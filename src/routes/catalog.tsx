@@ -1,0 +1,528 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useState, useEffect } from "react";
+import { AdminShell } from "@/components/admin/AdminShell";
+import { PageHeader } from "@/components/admin/PageHeader";
+import { StatusBadge } from "@/components/admin/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import * as Icons from "lucide-react";
+const { ChevronDown, ChevronRight, Plus, Pencil, Trash2, MapPin, IndianRupee, Loader2 } = Icons;
+import { toast } from "sonner";
+import { api } from "@/lib/api";
+import { SERVICE_IMAGES } from "@/lib/serviceImages";
+
+export const Route = createFileRoute("/catalog")({
+  head: () => ({ meta: [{ title: "Catalog — needs2u Admin" }, { name: "description", content: "Categories, services, pricing and availability." }] }),
+  component: Catalog,
+});
+
+type Category = { 
+  id: string; 
+  title: string; 
+  subtitle: string;
+  icon: string;
+  image: string;
+  active: boolean; 
+};
+
+type Service = { 
+  id: string; 
+  categoryId: string; 
+  name: string; 
+  description: string;
+  icon: string;
+  imageKey: string;
+  price: number;
+  discount?: number;
+  discountType?: "percent" | "flat";
+  estimatedTime: string;
+  gstRate?: number;
+  convenienceRate?: number;
+  insuranceFee?: number;
+  insuranceType?: "percent" | "flat";
+  chargesType?: "Inclusive" | "Exclusive";
+  freeVisitsPerUser?: number;
+  active: boolean; 
+  cities: string[];
+  isTrending: boolean;
+};
+
+function Catalog() {
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [services, setServices] = useState<Service[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadData = async () => {
+    try {
+      setLoading(true);
+      const [cats, subs] = await Promise.all([
+        api.getCategories(),
+        api.getAllSubcategories()
+      ]);
+      setCategories(cats.map((c: any) => ({ 
+        id: c._id, 
+        title: c.title || c.name || "", 
+        subtitle: c.subtitle || "",
+        icon: c.icon || "Home",
+        image: c.image || "",
+        active: true 
+      })));
+      setServices(subs.map((s: any) => ({
+        id: s._id,
+        categoryId: s.categoryId,
+        name: s.name || "",
+        description: s.description || "",
+        icon: s.icon || "Tools",
+        imageKey: s.imageKey || "",
+        price: s.price || 500,
+        gstRate: s.gstRate || 18,
+        convenienceRate: s.convenienceRate || 10,
+        insuranceFee: s.insuranceFee || 0,
+        insuranceType: s.insuranceType || "flat",
+        chargesType: s.chargesType || "Inclusive",
+        freeVisitsPerUser: s.freeVisitsPerUser || 0,
+        estimatedTime: s.estimatedTime || "1 hr",
+        active: true,
+        isTrending: s.isTrending || false,
+        cities: []
+      })));
+    } catch (error) {
+      toast.error("Failed to load catalog from server");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const [expandedCat, setExpandedCat] = useState<string | null>(null);
+
+  // Modals state
+  const [catDialogOpen, setCatDialogOpen] = useState(false);
+  const [srvDialogOpen, setSrvDialogOpen] = useState(false);
+
+  // Form states
+  const [editingCat, setEditingCat] = useState<Partial<Category>>({});
+  const [editingSrv, setEditingSrv] = useState<Partial<Service>>({});
+  
+  // Category Actions
+  const handleSaveCategory = async () => {
+    if (!editingCat.title?.trim()) return toast.error("Title is required");
+    try {
+      const payload = { 
+        title: editingCat.title, 
+        subtitle: editingCat.subtitle || "",
+        icon: editingCat.icon || "Home",
+        image: editingCat.image || ""
+      };
+
+      if (editingCat.id) {
+        await api.updateCategory(editingCat.id, payload);
+        toast.success("Category updated");
+      } else {
+        await api.createCategory(payload);
+        toast.success("Category created");
+      }
+      setCatDialogOpen(false);
+      loadData();
+    } catch (e) {
+      toast.error("Error saving category");
+    }
+  };
+
+  const handleDeleteCategory = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!confirm("Delete category and all its services?")) return;
+    try {
+      await api.deleteCategory(id);
+      toast.success("Category deleted");
+      loadData();
+    } catch (e) {
+      toast.error("Error deleting category");
+    }
+  };
+
+  // Service Actions
+  const handleSaveService = async () => {
+    if (!editingSrv.name?.trim()) return toast.error("Name is required");
+    if (!editingSrv.categoryId) return toast.error("Category is required");
+    
+    try {
+      const payload = {
+        name: editingSrv.name, 
+        description: editingSrv.description || "",
+        icon: editingSrv.icon || "Tools",
+        imageKey: editingSrv.imageKey || "",
+        price: Number(editingSrv.price) || 0,
+        discount: Number(editingSrv.discount) || 0,
+        discountType: editingSrv.discountType || "percent",
+        gstRate: Number(editingSrv.gstRate) || 18,
+        convenienceRate: Number(editingSrv.convenienceRate) || 10,
+        insuranceFee: Number(editingSrv.insuranceFee) || 0,
+        insuranceType: editingSrv.insuranceType || "flat",
+        chargesType: editingSrv.chargesType || "Inclusive",
+        freeVisitsPerUser: Number(editingSrv.freeVisitsPerUser) || 0,
+        estimatedTime: editingSrv.estimatedTime || "1 hr",
+        isTrending: Boolean(editingSrv.isTrending)
+      };
+
+      if (editingSrv.id) {
+        await api.updateSubcategory(editingSrv.categoryId, editingSrv.id, payload);
+        toast.success("Service updated");
+      } else {
+        await api.createSubcategory(editingSrv.categoryId, payload);
+        toast.success("Service created");
+      }
+      setSrvDialogOpen(false);
+      loadData();
+    } catch (e) {
+      toast.error("Error saving service");
+    }
+  };
+
+  const handleDeleteService = async (id: string, categoryId: string) => {
+    if (!confirm("Delete this service?")) return;
+    try {
+      await api.deleteSubcategory(categoryId, id);
+      toast.success("Service deleted");
+      loadData();
+    } catch (e) {
+      toast.error("Error deleting service");
+    }
+  };
+
+  const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>, isCategory: boolean) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const toastId = toast.loading("Uploading image...");
+      const { url } = await api.uploadImage(file);
+      if (isCategory) {
+        setEditingCat(c => ({ ...c, image: url }));
+      } else {
+        setEditingSrv(s => ({ ...s, imageKey: url }));
+      }
+      toast.success("Image uploaded", { id: toastId });
+    } catch (err) {
+      toast.error("Failed to upload image");
+    }
+  };
+
+  const openNewCategory = () => { setEditingCat({ title: "", subtitle: "", icon: "Home", image: "", active: true }); setCatDialogOpen(true); };
+  const openEditCategory = (cat: Category, e: React.MouseEvent) => { e.stopPropagation(); setEditingCat(cat); setCatDialogOpen(true); };
+  
+  const openNewService = (categoryId?: string) => { 
+    setEditingSrv({ name: "", description: "", icon: "Tools", imageKey: "", categoryId: categoryId || categories[0]?.id, price: 0, discount: 0, discountType: "percent", gstRate: 18, convenienceRate: 10, insuranceFee: 0, insuranceType: "flat", chargesType: "Inclusive", freeVisitsPerUser: 0, estimatedTime: "1 hr", cities: [], isTrending: false }); 
+    setSrvDialogOpen(true); 
+  };
+  const openEditService = (srv: Service) => { setEditingSrv(srv); setSrvDialogOpen(true); };
+
+  const activeCategory = categories.find(c => c.id === editingSrv.categoryId);
+  const activeCategoryTitle = activeCategory?.title?.toLowerCase() || '';
+  const isB2BCategory = activeCategoryTitle.includes('b2b');
+  const isRentalsCategory = activeCategoryTitle.includes('rental');
+  const isStandardService = !isB2BCategory && !isRentalsCategory;
+
+  if (loading) return <AdminShell><div className="flex h-[50vh] items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div></AdminShell>;
+
+  return (
+    <AdminShell>
+      <PageHeader
+        title="Categories & Services"
+        description="Manage the exact structure of categories and services including icons, images, and pricing used in the mobile app."
+        actions={
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={openNewCategory}><Plus className="h-3.5 w-3.5 mr-1.5" /> New category</Button>
+            <Button size="sm" onClick={() => openNewService()}><Plus className="h-3.5 w-3.5 mr-1.5" /> New service</Button>
+          </div>
+        }
+      />
+      <div className="p-6 space-y-4">
+        {categories.map(cat => {
+          const catServices = services.filter(s => s.categoryId === cat.id);
+          const isExpanded = expandedCat === cat.id;
+          const minPrice = Math.min(...catServices.map(s => s.price), 0);
+          const maxPrice = Math.max(...catServices.map(s => s.price), 0);
+          const priceBand = catServices.length > 0 ? `₹${minPrice} - ₹${maxPrice}` : "No services";
+          const catTitle = cat.title.toLowerCase();
+          const isB2B = catTitle.includes('b2b');
+          const isRentals = catTitle.includes('rental');
+          const isStandard = !isB2B && !isRentals;
+
+          return (
+            <div key={cat.id} className="rounded-lg border border-border bg-card overflow-hidden">
+              <div 
+                className="p-4 cursor-pointer hover:bg-muted/30 transition-colors flex items-center justify-between"
+                onClick={() => setExpandedCat(isExpanded ? null : cat.id)}
+              >
+                <div className="flex items-center gap-3">
+                  {isExpanded ? <ChevronDown className="h-5 w-5 text-muted-foreground" /> : <ChevronRight className="h-5 w-5 text-muted-foreground" />}
+                  {cat.image ? (
+                    <img src={cat.image} alt="" className="w-10 h-10 object-cover rounded-md bg-muted" />
+                  ) : (
+                    <div className="w-10 h-10 rounded-md bg-muted flex items-center justify-center text-xs text-muted-foreground">
+                      {(() => {
+                        const Icon = (Icons as any)[cat.icon] || Icons.HelpCircle;
+                        return <Icon className="w-5 h-5" />;
+                      })()}
+                    </div>
+                  )}
+                  <div>
+                    <div className="text-sm font-semibold flex items-center gap-2">
+                      {cat.title}
+                      <StatusBadge value={cat.active ? "Active" : "Inactive"} />
+                    </div>
+                    <div className="text-xs text-muted-foreground">{cat.subtitle}</div>
+                    <div className="mt-1 flex items-center gap-4 text-[11px] text-muted-foreground">
+                      <span>{isB2B ? "Subcategories" : isRentals ? "Types" : "Services"}: <span className="font-medium text-foreground num">{catServices.length}</span></span>
+                      {isStandard && <span>Price band: <span className="font-medium text-foreground num">{priceBand}</span></span>}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button variant="ghost" size="sm" onClick={(e) => openEditCategory(cat, e)}><Pencil className="h-3.5 w-3.5" /></Button>
+                  <Button variant="ghost" size="sm" onClick={(e) => handleDeleteCategory(cat.id, e)}><Trash2 className="h-3.5 w-3.5 text-destructive" /></Button>
+                </div>
+              </div>
+
+              {isExpanded && (
+                <div className="border-t border-border bg-muted/10 p-4">
+                  <div className="flex justify-between items-center mb-3">
+                    <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Services</h4>
+                    <Button variant="outline" size="sm" className="h-7 text-[11px]" onClick={() => openNewService(cat.id)}>
+                      <Plus className="h-3 w-3 mr-1" /> Add
+                    </Button>
+                  </div>
+                  
+                  {catServices.length === 0 ? (
+                    <div className="text-center py-6 text-sm text-muted-foreground">No services in this category.</div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {catServices.map(srv => (
+                        <div key={srv.id} className="rounded-md border border-border bg-background p-3">
+                          <div className="flex items-start gap-3">
+                            <div className="w-8 h-8 rounded bg-muted/50 flex items-center justify-center text-muted-foreground truncate overflow-hidden" title={srv.imageKey}>
+                              {srv.imageKey?.startsWith('http') ? (
+                                <img src={srv.imageKey} alt={srv.name} className="w-full h-full object-cover" />
+                              ) : SERVICE_IMAGES[srv.imageKey] ? (
+                                <img src={SERVICE_IMAGES[srv.imageKey]} alt={srv.name} className="w-full h-full object-cover" />
+                              ) : (() => {
+                                const Icon = (Icons as any)[srv.icon] || Icons.HelpCircle;
+                                return <Icon className="w-4 h-4" />;
+                              })()}
+                            </div>
+                            <div className="flex-1">
+                              <div className="font-medium text-sm flex justify-between items-center">
+                                <div className="flex items-center gap-2">
+                                  {srv.name}
+                                  {srv.isTrending && (
+                                    <span className="inline-flex items-center text-[9px] bg-orange-100 text-orange-700 font-medium px-1.5 py-0.5 rounded-sm">
+                                      🔥 Trending
+                                    </span>
+                                  )}
+                                </div>
+                                <Switch checked={srv.active} onCheckedChange={(v) => {
+                                  setServices(s => s.map(x => x.id === srv.id ? { ...x, active: v } : x));
+                                }} />
+                              </div>
+                              <div className="text-[11px] text-muted-foreground line-clamp-1 mt-1" title={srv.description}>{srv.description}</div>
+                              {isStandard && (
+                                <>
+                                  <div className="mt-2 text-[11px] flex items-center gap-1.5 text-muted-foreground">
+                                    <IndianRupee className="h-3 w-3" /> Base: ₹{srv.price}
+                                    {!!srv.discount && (
+                                      <span className="inline-flex items-center gap-1 text-[10px] bg-green-100 text-green-700 font-medium px-1.5 py-0.5 rounded-full">
+                                        {srv.discountType === 'flat' ? `₹${srv.discount} OFF` : `${srv.discount}% OFF`}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="mt-1 text-[11px] flex items-center gap-1.5 text-muted-foreground">
+                                    <span>Est. Time: {srv.estimatedTime}</span>
+                                  </div>
+                                </>
+                              )}
+                              {isRentals && srv.freeVisitsPerUser !== undefined && srv.freeVisitsPerUser > 0 && (
+                                <div className="mt-2 text-[11px] flex items-center gap-1.5 text-muted-foreground">
+                                  <span>Free Visits/User: <span className="font-medium text-foreground">{srv.freeVisitsPerUser}</span></span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          <div className="mt-3 flex gap-2">
+                            <button onClick={() => openEditService(srv)} className="rounded border border-input bg-muted/50 px-2 py-1 text-[10px] hover:bg-accent transition-colors flex-1 flex items-center justify-center gap-1"><Pencil className="h-3 w-3" /> Edit</button>
+                            <button onClick={() => handleDeleteService(srv.id, srv.categoryId)} className="rounded border border-input bg-red-500/10 text-red-500 px-2 py-1 text-[10px] hover:bg-red-500/20 transition-colors"><Trash2 className="h-3 w-3" /></button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Category Modal */}
+      <Dialog open={catDialogOpen} onOpenChange={setCatDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{editingCat.id ? "Edit Category" : "New Category"}</DialogTitle>
+            <DialogDescription className="sr-only">Make changes to your category here. Click save when you're done.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label>Category Title</Label>
+              <Input value={editingCat.title || ""} onChange={e => setEditingCat(c => ({...c, title: e.target.value}))} placeholder="e.g. Home Cleaning" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Subtitle</Label>
+              <Input value={editingCat.subtitle || ""} onChange={e => setEditingCat(c => ({...c, subtitle: e.target.value}))} placeholder="e.g. Maid, Cook, Babysitter & more" />
+            </div>
+            
+            <div className="space-y-1.5">
+              <Label>Category Image</Label>
+              <div className="space-y-2">
+                <Input type="file" accept="image/*" onChange={e => handleUploadImage(e, true)} />
+              </div>
+              {editingCat.image && <img src={editingCat.image} className="h-20 w-32 object-cover mt-2 rounded-md border" alt="Preview" />}
+            </div>            <div className="flex items-center justify-between pt-2">
+              <Label>Active Status</Label>
+              <Switch checked={editingCat.active} onCheckedChange={v => setEditingCat(c => ({...c, active: v}))} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setCatDialogOpen(false)}>Cancel</Button>
+            <Button onClick={handleSaveCategory}>Save Category</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Service Modal */}
+      <Dialog open={srvDialogOpen} onOpenChange={setSrvDialogOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{editingSrv.id ? "Edit Service" : "New Service"}</DialogTitle>
+            <DialogDescription className="sr-only">Make changes to your service here. Click save when you're done.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label>{isB2BCategory ? "B2B Subcategory" : isRentalsCategory ? "Rental Type" : "Service Name"}</Label>
+                <Input value={editingSrv.name || ""} onChange={e => setEditingSrv(s => ({...s, name: e.target.value}))} placeholder={isB2BCategory ? "e.g. Pharmaceuticals" : isRentalsCategory ? "e.g. PG / Hostel" : "e.g. AC Repair"} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Category</Label>
+                <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.categoryId || ""} onChange={e => setEditingSrv(s => ({...s, categoryId: e.target.value}))}>
+                  {categories.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
+                </select>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Description</Label>
+              <Input value={editingSrv.description || ""} onChange={e => setEditingSrv(s => ({...s, description: e.target.value}))} placeholder="Short description" />
+            </div>
+            
+            {isStandardService && (
+              <>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label>Price (₹)</Label>
+                    <Input type="number" value={editingSrv.price || ""} onChange={e => setEditingSrv(s => ({...s, price: Number(e.target.value)}))} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Estimated Time</Label>
+                    <Input value={editingSrv.estimatedTime || ""} onChange={e => setEditingSrv(s => ({...s, estimatedTime: e.target.value}))} placeholder="e.g. 1 hr" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label>Discount</Label>
+                    <Input type="number" value={editingSrv.discount || ""} onChange={e => setEditingSrv(s => ({...s, discount: Number(e.target.value)}))} placeholder="e.g. 10" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Discount Type</Label>
+                    <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.discountType || "percent"} onChange={e => setEditingSrv(s => ({...s, discountType: e.target.value as "percent"|"flat"}))}>
+                      <option value="percent">Percentage (%)</option>
+                      <option value="flat">Flat Amount (₹)</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label>GST Tax Rate (%)</Label>
+                    <Input type="number" value={editingSrv.gstRate ?? 18} onChange={e => setEditingSrv(s => ({...s, gstRate: Number(e.target.value)}))} placeholder="e.g. 18" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Convenience Fee Rate (%)</Label>
+                    <Input type="number" value={editingSrv.convenienceRate ?? 10} onChange={e => setEditingSrv(s => ({...s, convenienceRate: Number(e.target.value)}))} placeholder="e.g. 10" />
+                  </div>
+                </div>
+              </>
+            )}
+
+            {(isStandardService || isRentalsCategory) && (
+              <div className="grid grid-cols-2 gap-4">
+                {isStandardService && (
+                  <div className="space-y-1.5 flex flex-col">
+                    <Label>Insurance Fee</Label>
+                    <div className="flex gap-2">
+                      <Input type="number" className="flex-1" value={editingSrv.insuranceFee ?? 0} onChange={e => setEditingSrv(s => ({...s, insuranceFee: Number(e.target.value)}))} placeholder="e.g. 50" />
+                      <select className="w-24 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.insuranceType || "flat"} onChange={e => setEditingSrv(s => ({...s, insuranceType: e.target.value as "percent"|"flat"}))}>
+                        <option value="flat">₹ Flat</option>
+                        <option value="percent">% Pcnt</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+                {isRentalsCategory && (
+                  <div className="space-y-1.5 flex flex-col">
+                    <Label>Free Visits / User (Rentals)</Label>
+                    <Input type="number" value={editingSrv.freeVisitsPerUser ?? 0} onChange={e => setEditingSrv(s => ({...s, freeVisitsPerUser: Number(e.target.value)}))} placeholder="e.g. 2" />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {isStandardService && (
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label>Charges Type</Label>
+                  <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.chargesType || "Inclusive"} onChange={e => setEditingSrv(s => ({...s, chargesType: e.target.value as "Inclusive"|"Exclusive"}))}>
+                    <option value="Inclusive">Inclusive (GST in price)</option>
+                    <option value="Exclusive">Exclusive (GST added on top)</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5 flex flex-col justify-center">
+                  <Label>Is Trending?</Label>
+                  <div className="flex items-center gap-2 mt-2">
+                    <Switch checked={!!editingSrv.isTrending} onCheckedChange={v => setEditingSrv(s => ({...s, isTrending: v}))} />
+                    <span className="text-sm text-muted-foreground">Show in Trending section</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5 mt-2">
+              <Label>{isB2BCategory || isRentalsCategory ? "Icon / Image" : "Service Image"}</Label>
+              <div className="space-y-2">
+                <Input type="file" accept="image/*" onChange={e => handleUploadImage(e, false)} />
+              </div>
+              {editingSrv.imageKey && editingSrv.imageKey.startsWith('http') && <img src={editingSrv.imageKey} className="h-20 w-32 object-cover mt-2 rounded-md border" alt="Preview" />}
+            </div>
+
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setSrvDialogOpen(false)}>Cancel</Button>
+            <Button onClick={handleSaveService}>Save Service</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </AdminShell>
+  );
+}

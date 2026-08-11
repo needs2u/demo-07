@@ -1,0 +1,175 @@
+import axios from 'axios';
+
+const hostname = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+const isProd = typeof process !== 'undefined' && process.env.NODE_ENV === 'production' || import.meta.env?.PROD;
+export const SOCKET_URL = 'https://backend-production-e4c3.up.railway.app';
+export const API_URL = `${SOCKET_URL}/api`;
+
+export const resolveImageUrl = (url: string | null | undefined) => {
+  if (!url) return '';
+  let resolved = url;
+  if (url.startsWith('file://')) {
+    return url;
+  }
+  if (url.startsWith('http://') || url.startsWith('https://')) {
+    const isLocalAddress = url.includes('localhost') || url.includes('127.0.0.1') || url.includes('192.168.');
+    if (isLocalAddress && url.includes('/uploads/')) {
+      const filename = url.substring(url.lastIndexOf('/uploads/'));
+      resolved = `${SOCKET_URL}${filename}`;
+    }
+  } else if (url.includes('/uploads/')) {
+    const filename = url.substring(url.lastIndexOf('/uploads/'));
+    resolved = `${SOCKET_URL}${filename}`;
+  }
+  
+  if (SOCKET_URL.startsWith('https://') && resolved.startsWith('http://')) {
+    resolved = resolved.replace('http://', 'https://');
+  }
+  return resolved;
+};
+
+export const apiClient = axios.create({
+  baseURL: API_URL,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
+
+apiClient.interceptors.request.use((config) => {
+  const token = localStorage.getItem('admin_token');
+  if (token && config.headers) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+import { supabase } from './supabase';
+
+export const api = {
+  // Auth
+  adminLogin: (data: any) => apiClient.post('/auth/admin/login', data).then(res => res.data),
+  getAdminMe: () => apiClient.get('/auth/admin/me').then(res => res.data),
+
+  // Upload
+  uploadImage: async (file: File) => {
+    try {
+      const fileExt = file.name.split('.').pop();
+      const fileName = `${Math.random()}.${fileExt}`;
+      const filePath = `${fileName}`;
+
+      // Try uploading to Supabase Storage bucket named 'images'
+      const { error } = await supabase.storage.from('images').upload(filePath, file);
+      
+      if (!error) {
+        const { data } = supabase.storage.from('images').getPublicUrl(filePath);
+        return { url: data.publicUrl };
+      }
+      
+      console.warn('Supabase upload failed, falling back to local server upload:', error.message);
+    } catch (err) {
+      console.warn('Error with Supabase upload:', err);
+    }
+
+    // Fallback to local upload
+    const formData = new FormData();
+    formData.append('image', file);
+    return apiClient.post('/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    }).then(res => res.data);
+  },
+
+  // Categories
+  getCategories: () => apiClient.get('/categories').then(res => res.data),
+  createCategory: (data: any) => apiClient.post('/categories', data).then(res => res.data),
+  updateCategory: (id: string, data: any) => apiClient.put(`/categories/${id}`, data).then(res => res.data),
+  deleteCategory: (id: string) => apiClient.delete(`/categories/${id}`).then(res => res.data),
+
+  // Subcategories
+  getSubcategories: (categoryId: string) => apiClient.get(`/categories/${categoryId}/subcategories`).then(res => res.data),
+  getAllSubcategories: () => apiClient.get('/categories/subcategories/all').then(res => res.data),
+  createSubcategory: (categoryId: string, data: any) => apiClient.post(`/categories/${categoryId}/subcategories`, data).then(res => res.data),
+  updateSubcategory: (categoryId: string, subId: string, data: any) => apiClient.put(`/categories/${categoryId}/subcategories/${subId}`, data).then(res => res.data),
+  deleteSubcategory: (categoryId: string, subId: string) => apiClient.delete(`/categories/${categoryId}/subcategories/${subId}`).then(res => res.data),
+
+  // Workers
+  getWorkers: () => apiClient.get('/workers').then(res => res.data),
+  updateWorkerKycStatus: (id: string, status: string) => apiClient.patch(`/workers/${id}/kyc/status`, { status }).then(res => res.data),
+  updateWorkerBankStatus: (id: string, status: string) => apiClient.patch(`/workers/${id}/bank/status`, { status }).then(res => res.data),
+  updateWorkerVehicleStatus: (workerId: string, vehicleId: string, status: string) => apiClient.patch(`/workers/${workerId}/vehicles/${vehicleId}/status`, { status }).then(res => res.data),
+  
+  // Bookings
+  getBookings: () => apiClient.get('/bookings/all').then(res => res.data),
+  getBooking: (id: string) => apiClient.get(`/bookings/${id}`).then(res => res.data),
+  updateBookingStatus: (id: string, status: string) => apiClient.patch(`/bookings/${id}/status`, { status }).then(res => res.data),
+  getBookingChat: (id: string) => apiClient.get(`/chat/booking/${id}`).then(res => res.data),
+  
+  // Payments
+  getPayments: () => apiClient.get('/payments').then(res => res.data),
+  
+  // Users
+  getUsers: () => apiClient.get('/users').then(res => res.data),
+  
+  // Tickets
+  getTickets: () => apiClient.get('/tickets').then(res => res.data),
+  createTicket: (data: any) => apiClient.post('/tickets', data).then(res => res.data),
+  updateTicket: (id: string, data: any) => apiClient.patch(`/tickets/${id}`, data).then(res => res.data),
+  
+  // Stats/Analytics
+  getDashboardStats: (params?: { range?: string, from?: string, to?: string }) => apiClient.get('/stats', { params }).then(res => res.data),
+  getTopbarStats: () => apiClient.get('/stats/topbar').then(res => res.data),
+
+  // Notifications
+  getCampaigns: () => apiClient.get('/notifications/campaigns').then(res => res.data),
+  createCampaign: (data: any) => apiClient.post('/notifications', data).then(res => res.data),
+
+  // Roles & Admins
+  getRoles: () => apiClient.get('/roles').then(res => res.data),
+  createRole: (data: any) => apiClient.post('/roles', data).then(res => res.data),
+  updateRole: (id: string, data: any) => apiClient.put(`/roles/${id}`, data).then(res => res.data),
+  deleteRole: (id: string) => apiClient.delete(`/roles/${id}`).then(res => res.data),
+  getAdmins: () => apiClient.get('/admins').then(res => res.data),
+  createAdmin: (data: any) => apiClient.post('/admins', data).then(res => res.data),
+  deleteAdmin: (id: string) => apiClient.delete(`/admins/${id}`).then(res => res.data),
+
+  // Subscriptions
+  getSubscriptions: () => apiClient.get('/subscriptions').then(res => res.data),
+  createSubscription: (data: any) => apiClient.post('/subscriptions', data).then(res => res.data),
+  updateSubscription: (id: string, data: any) => apiClient.put(`/subscriptions/${id}`, data).then(res => res.data),
+  deleteSubscription: (id: string) => apiClient.delete(`/subscriptions/${id}`).then(res => res.data),
+
+  // Companies
+  getCompanies: () => apiClient.get('/companies').then(res => res.data),
+  createCompany: (data: any) => apiClient.post('/companies', data).then(res => res.data),
+  updateCompany: (id: string, data: any) => apiClient.put(`/companies/${id}`, data).then(res => res.data),
+  deleteCompany: (id: string) => apiClient.delete(`/companies/${id}`).then(res => res.data),
+
+  // Properties
+  getProperties: () => apiClient.get('/properties?includeUnverified=true').then(res => res.data),
+  verifyProperty: (id: string, verified: boolean) => apiClient.put(`/properties/${id}`, { verified }).then(res => res.data),
+  createProperty: (data: any) => apiClient.post('/properties', data).then(res => res.data),
+  updateProperty: (id: string, data: any) => apiClient.put(`/properties/${id}`, data).then(res => res.data),
+  deleteProperty: (id: string) => apiClient.delete(`/properties/${id}`).then(res => res.data),
+
+  // B2B Businesses
+  getB2BBusinesses: () => apiClient.get('/b2b?includeUnverified=true').then(res => res.data),
+  verifyB2BBusiness: (id: string, verified: boolean) => apiClient.put(`/b2b/${id}`, { isVerified: verified }).then(res => res.data),
+  createB2BBusiness: (data: any) => apiClient.post('/b2b', data).then(res => res.data),
+  updateB2BBusiness: (id: string, data: any) => apiClient.put(`/b2b/${id}`, data).then(res => res.data),
+  deleteB2BBusiness: (id: string) => apiClient.delete(`/b2b/${id}`).then(res => res.data),
+
+  // Coupons
+  getCoupons: () => apiClient.get('/coupons').then(res => res.data),
+  createCoupon: (data: any) => apiClient.post('/coupons', data).then(res => res.data),
+  updateCoupon: (id: string, data: any) => apiClient.put(`/coupons/${id}`, data).then(res => res.data),
+  deleteCoupon: (id: string) => apiClient.delete(`/coupons/${id}`).then(res => res.data),
+
+  // Settings
+  getSettings: () => apiClient.get('/settings').then(res => res.data),
+  updateSettings: (data: any) => apiClient.put('/settings', data).then(res => res.data),
+
+  // Milestones
+  getMilestones: () => apiClient.get('/milestones/all').then(res => res.data),
+  createMilestone: (data: any) => apiClient.post('/milestones', data).then(res => res.data),
+  updateMilestone: (id: string, data: any) => apiClient.put(`/milestones/${id}`, data).then(res => res.data),
+  deleteMilestone: (id: string) => apiClient.delete(`/milestones/${id}`).then(res => res.data),
+};
