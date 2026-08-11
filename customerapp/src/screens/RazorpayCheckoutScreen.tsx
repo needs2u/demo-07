@@ -16,7 +16,7 @@ export const RazorpayCheckoutScreen = () => {
 
   // In real app, amount should be passed down, here we assume it's in paise (e.g. 15000 = Rs 150)
   const paymentAmount = amount || 15000; 
-  const key_id = process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_TO1jGyTHvnPMqU';
+  const key_id = process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_live_TO3EluKLEiEPVb';
   
   const webViewUrl = `${SOCKET_URL}/public/checkout.html?amount=${paymentAmount}&bookingId=${bookingId || 'booking_123'}&key_id=${key_id}`;
 
