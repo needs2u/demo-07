@@ -100,9 +100,14 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
       if (typeof window !== 'undefined') {
         if (navigator?.mediaDevices?.getUserMedia) {
           try {
-            await navigator.mediaDevices.getUserMedia({ audio: true });
-          } catch (e) {
-            console.warn('Microphone permission request:', e);
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (stream) {
+              setStatusMessage('🎙️ Microphone Active! Speak into mic now...');
+            }
+          } catch (micErr: any) {
+            console.warn('Microphone permission denied:', micErr);
+            setErrorOccurred(true);
+            setStatusMessage('⚠️ Microphone Permission Blocked. Please click "Allow" in browser bar or tap options below.');
           }
         }
 
@@ -112,35 +117,41 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
             try { recognitionRef.current.abort(); } catch (e) {}
           }
           const recognition = new SpeechRecognition();
-          recognition.continuous = true;
+          recognition.continuous = false;
           recognition.interimResults = true;
+          recognition.maxAlternatives = 1;
           recognition.lang = 'en-IN';
 
           recognition.onstart = () => {
             setIsListening(true);
             setErrorOccurred(false);
-            setStatusMessage('🎙️ Listening... Speak into microphone now');
+            setStatusMessage('🎙️ Microphone Active! Speak into mic now...');
           };
 
           recognition.onresult = (event: any) => {
+            if (!event || !event.results) return;
             let currentText = '';
             for (let i = 0; i < event.results.length; ++i) {
-              currentText += event.results[i][0].transcript;
+              if (event.results[i] && event.results[i][0]) {
+                currentText += event.results[i][0].transcript + ' ';
+              }
             }
-            if (currentText) {
-              setTranscript(currentText);
+            const trimmed = currentText.trim();
+            if (trimmed) {
+              setTranscript(trimmed);
+              setStatusMessage(`Transcribed: "${trimmed}"`);
             }
           };
 
           recognition.onerror = (event: any) => {
             console.log('Speech error:', event.error);
             setErrorOccurred(true);
-            if (event.error === 'not-allowed') {
-              setStatusMessage('⚠️ Mic permission required. Speak or tap below.');
+            if (event.error === 'not-allowed' || event.error === 'permission-denied') {
+              setStatusMessage('⚠️ Mic permission blocked by browser. Click "Allow Mic" or tap options below.');
             } else if (event.error === 'no-speech') {
-              setStatusMessage('🎙️ Listening... Speak clearly or tap suggestions below.');
+              setStatusMessage('🎙️ Listening... Speak clearly now or tap options below.');
             } else {
-              setStatusMessage('🎙️ Voice active... Speak or tap suggestions below.');
+              setStatusMessage('🎙️ Voice active. Speak clearly or tap options below.');
             }
           };
 
@@ -155,11 +166,11 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
         }
       }
       setIsListening(true);
-      setStatusMessage('🎙️ Voice Active — Speak or tap suggestions below');
+      setStatusMessage('🎙️ Voice Active — Speak or tap options below');
     } catch (err) {
       console.warn('Speech Recognition exception:', err);
       setIsListening(true);
-      setStatusMessage('🎙️ Voice Active — Speak or tap suggestions below');
+      setStatusMessage('🎙️ Voice Active — Speak or tap options below');
     }
   };
 
