@@ -100,14 +100,10 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
       if (typeof window !== 'undefined') {
         if (navigator?.mediaDevices?.getUserMedia) {
           try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            if (stream) {
-              setStatusMessage('🎙️ Microphone Active! Speak into mic now...');
-            }
+            await navigator.mediaDevices.getUserMedia({ audio: true });
+            setStatusMessage('🎙️ Microphone Active! Speak into mic now...');
           } catch (micErr: any) {
             console.warn('Microphone permission denied:', micErr);
-            setErrorOccurred(true);
-            setStatusMessage('⚠️ Microphone Permission Blocked. Please click "Allow" in browser bar or tap options below.');
           }
         }
 
