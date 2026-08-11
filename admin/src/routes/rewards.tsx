@@ -65,8 +65,11 @@ function RewardsPage() {
       }
 
       setMilestones(milestonesData);
-      setCategories(catsData);
-      setSubcategories(subcatsData);
+      // Exclude N2U categories
+      setCategories(catsData.filter((c: any) => !c.title?.toLowerCase().includes('n2u')));
+      // Exclude subcategories belonging to N2U categories
+      const n2uCatIds = new Set(catsData.filter((c: any) => c.title?.toLowerCase().includes('n2u')).map((c: any) => c.id));
+      setSubcategories(subcatsData.filter((s: any) => !n2uCatIds.has(s.categoryId)));
     } catch (e) {
       toast.error("Failed to load rewards data");
     } finally {
@@ -141,11 +144,11 @@ function RewardsPage() {
     if (milestone.conditionType === 'BOOKING_COUNT') return `Complete ${val} Bookings`;
     if (milestone.conditionType === 'TOTAL_SPEND') return `Spend ₹${val} Total`;
     if (milestone.conditionType === 'CATEGORY_BOOKINGS') {
-      const cat = categories.find(c => c.id === milestone.targetCategoryId);
+      const cat = categories.find((c: any) => c.id === milestone.targetCategoryId);
       return `Complete ${val} Bookings in Category: ${cat?.title || 'Unknown'}`;
     }
     if (milestone.conditionType === 'SERVICE_BOOKINGS') {
-      const sub = subcategories.find(s => s.id === milestone.targetSubcategoryId);
+      const sub = subcategories.find((s: any) => s.id === milestone.targetSubcategoryId);
       return `Complete ${val} Bookings for Service: ${sub?.name || 'Unknown'}`;
     }
     return `Condition: ${milestone.conditionType} - ${val}`;
@@ -294,6 +297,7 @@ function RewardsPage() {
                   <SelectTrigger><SelectValue placeholder="Select a Category..." /></SelectTrigger>
                   <SelectContent>
                     {categories.map(c => <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>)}
+                    {categories.length === 0 && <div className="p-2 text-sm text-muted-foreground">No categories found</div>}
                   </SelectContent>
                 </Select>
               </div>
@@ -306,6 +310,7 @@ function RewardsPage() {
                   <Select value={newMilestone.targetCategoryId || ""} onValueChange={v => setNewMilestone({...newMilestone, targetCategoryId: v, targetSubcategoryId: undefined})}>
                     <SelectTrigger><SelectValue placeholder="Select a Category..." /></SelectTrigger>
                     <SelectContent>
+                      <SelectItem value="__all__">All Categories (excluding N2U)</SelectItem>
                       {categories.map(c => <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>)}
                     </SelectContent>
                   </Select>
@@ -316,7 +321,10 @@ function RewardsPage() {
                     <Select value={newMilestone.targetSubcategoryId || ""} onValueChange={v => setNewMilestone({...newMilestone, targetSubcategoryId: v})}>
                       <SelectTrigger><SelectValue placeholder="Select a Service..." /></SelectTrigger>
                       <SelectContent>
-                        {subcategories.filter(s => s.categoryId === newMilestone.targetCategoryId).map(s => (
+                        {(newMilestone.targetCategoryId === '__all__'
+                          ? subcategories
+                          : subcategories.filter(s => s.categoryId === newMilestone.targetCategoryId)
+                        ).map(s => (
                           <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
                         ))}
                       </SelectContent>
