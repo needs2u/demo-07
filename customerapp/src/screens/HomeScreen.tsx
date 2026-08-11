@@ -17,6 +17,7 @@ import { useResponsive } from '../lib/useResponsive';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
 import { getServiceIcon } from '../constants/ServiceIcons';
+import { VoiceSearchModal } from '../components/VoiceSearchModal';
 
 // Utility to fix localhost image URLs for physical devices
 const getImageUrl = (url?: string) => {
@@ -302,6 +303,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet, isLargeTablet } = useResponsive();
   const handleScroll = useTabBarScrollHandler();
   const [searchBarY, setSearchBarY] = useState(200);
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
   const getGreeting = () => {
     const hr = new Date().getHours();
@@ -780,13 +782,21 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                 onChangeText={setSearchQuery}
               />
               {searchQuery.length > 0 ? (
-                <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1 active:scale-90">
+                <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1 active:scale-90 mr-1">
                   <LucideIcon name="X" size={16} color="#94a3b8" />
                 </TouchableOpacity>
               ) : null}
+              <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1.5 bg-slate-100 rounded-full active:scale-95">
+                <LucideIcon name="Mic" size={16} color="#083281" />
+              </TouchableOpacity>
             </View>
           </View>
         </LinearGradient>
+        <VoiceSearchModal
+          visible={voiceModalOpen}
+          onClose={() => setVoiceModalOpen(false)}
+          onSpeechResult={(result) => setSearchQuery(result)}
+        />
         <View className="bg-white px-5 pt-1.5 flex-1">
           {/* Active Booking Banner */}
           {activeBooking && (

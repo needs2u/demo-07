@@ -78,6 +78,7 @@ export type RootStackParamList = {
   MyB2BBusinesses: undefined;
   EditB2BBusiness: { business: any } | undefined;
   MyB2BQuotes: undefined;
+  RazorpayCheckout: { amount: number; bookingId: string };
 };
 
 export type MainTabParamList = {

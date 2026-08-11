@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Dimensions, Image, SafeAreaView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Dimensions, Image } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { Ionicons } from '@expo/vector-icons';
@@ -66,7 +67,7 @@ export default function N2UProductScreen({ route, navigation }: Props) {
               {imagesToDisplay.map((imgKey, index) => (
                 <Image
                   key={index}
-                  source={{ uri: resolveImageUrl(imgKey) }}
+                  source={{ uri: resolveImageUrl(imgKey) || '' }}
                   style={styles.carouselImage}
                 />
               ))}

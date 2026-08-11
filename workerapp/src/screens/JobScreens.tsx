@@ -41,8 +41,11 @@ import {
   StarIcon,
   PackageIcon,
   UserIcon,
-  WrenchIcon
+  WrenchIcon,
+  MicIcon,
+  XCircleIcon
 } from '../components/CustomIcons';
+import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { useWorkerStore, Booking } from '../store/workerStore';
 import { updateBookingStatus, acceptJob, uploadImage, resolveImageUrl } from '../lib/api';
 import SupportTicketModal from '../components/SupportTicketModal';
@@ -109,6 +112,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [otpValue, setOtpValue] = useState('');
   const [otpError, setOtpError] = useState('');
   const [checklist, setChecklist] = useState<boolean[]>([false, false, false, false, false]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [socketConnected, setSocketConnected] = useState(false);
   const [routeCoordinates, setRouteCoordinates] = useState<{latitude: number, longitude: number}[]>([]);
   const [routeDistance, setRouteDistance] = useState<number | null>(null);
@@ -414,7 +419,17 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   };
 
   // Filters
-  const filteredJobs = dynamicJobs.filter(job => job.tag === activeFilter || activeFilter === 'Nearby');
+  const filteredJobs = dynamicJobs
+    .filter(job => job.tag === activeFilter || activeFilter === 'Nearby')
+    .filter(job => {
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase().trim();
+      return (
+        job.serviceType.toLowerCase().includes(q) ||
+        job.address.toLowerCase().includes(q) ||
+        job.id.toLowerCase().includes(q)
+      );
+    });
 
   const handleSelectJob = (job: Job) => {
     setSelectedJob(job);
@@ -515,6 +530,34 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         >
           <Text style={styles.screenHeading}>Available Jobs</Text>
           <Text style={styles.screenSub}>Accept high-paying requests nearby to earn</Text>
+
+          {/* Search Bar with Mic */}
+          <View style={styles.searchBarBox}>
+            <SearchIcon color={COLORS.textMuted} size={18} />
+            <TextInput
+              style={styles.searchBarInput}
+              placeholder="Search jobs by service, area or ID..."
+              placeholderTextColor={COLORS.textMuted}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
+            {searchQuery ? (
+              <TouchableOpacity onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
+                <XCircleIcon color={COLORS.textMuted} size={18} />
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity onPress={() => setVoiceModalOpen(true)} style={{ padding: 4 }}>
+                <MicIcon color={COLORS.primary} size={20} />
+              </TouchableOpacity>
+            )}
+          </View>
+          <VoiceSearchModal
+            visible={voiceModalOpen}
+            onClose={() => setVoiceModalOpen(false)}
+            onSpeechResult={(result) => setSearchQuery(result)}
+            placeholderHint="Say service or area e.g. Cleaning"
+            sampleSuggestions={['Cleaning', 'Electrician', 'Plumber', 'AC Service', 'Madhapur']}
+          />
 
           {/* Filter Pills */}
           <View style={styles.filterContainer}>
@@ -1406,6 +1449,24 @@ const styles = StyleSheet.create({
   },
 
   // 1. Available Jobs Screen
+  searchBarBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    borderWidth: 1.5,
+    borderColor: '#e2e8f0',
+    paddingHorizontal: 14,
+    height: 46,
+    marginBottom: 14,
+  },
+  searchBarInput: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+    marginLeft: 10,
+  },
   filterContainer: {
     flexDirection: 'row',
     marginBottom: 16,

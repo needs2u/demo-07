@@ -23,6 +23,7 @@ import { Subcategory } from '../types';
 import { SERVICE_IMAGES, SUB_SERVICES_METADATA } from '../constants/mockData';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
+import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { resolveImageUrl } from '../api/client';
 
 // Helper to convert hex to rgba gradient colors
@@ -336,6 +337,7 @@ const ScaleButton: React.FC<{
 
 export const ServicesScreen: React.FC<any> = ({ navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const {
     categories,
     subcategories,
@@ -649,12 +651,17 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
               <LucideIcon name="X" size={15} color="#94a3b8" />
             </TouchableOpacity>
           ) : (
-            <TouchableOpacity onPress={() => Alert.alert('Voice Search', 'Speak clearly into your microphone now...')} className="p-1 active:scale-90">
+            <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 active:scale-90">
               <LucideIcon name="Mic" size={16} color="#10B981" />
             </TouchableOpacity>
           )}
         </View>
       </View>
+      <VoiceSearchModal
+        visible={voiceModalOpen}
+        onClose={() => setVoiceModalOpen(false)}
+        onSpeechResult={(result) => setSearchQuery(result)}
+      />
 
       <ReanimatedAnimated.ScrollView
         style={[{ flex: 1 }, animatedFadeStyle]}

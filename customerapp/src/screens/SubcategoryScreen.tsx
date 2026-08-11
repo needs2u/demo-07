@@ -9,6 +9,7 @@ import { SERVICE_IMAGES, SUB_SERVICES_METADATA } from '../constants/mockData';
 import { useTranslation } from '../constants/translations';
 import { resolveImageUrl } from '../api/client';
 import { useResponsive } from '../lib/useResponsive';
+import { VoiceSearchModal } from '../components/VoiceSearchModal';
 
 // Utility to fix localhost image URLs for physical devices
 const getImageUrl = (url?: string) => {
@@ -73,6 +74,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
   useEffect(() => {
     if (categoryId === 'b2b') {
@@ -162,8 +164,22 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
             onChangeText={setSearchQuery}
             className="flex-1 text-slate-800 text-sm font-bold p-0"
           />
+          {searchQuery.length > 0 ? (
+            <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1">
+              <LucideIcon name="X" size={15} color="#94a3b8" />
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 active:scale-90">
+              <LucideIcon name="Mic" size={16} color="#083281" />
+            </TouchableOpacity>
+          )}
         </View>
       </View>
+      <VoiceSearchModal
+        visible={voiceModalOpen}
+        onClose={() => setVoiceModalOpen(false)}
+        onSpeechResult={(result) => setSearchQuery(result)}
+      />
  
       <ScrollView 
         showsVerticalScrollIndicator={false} 

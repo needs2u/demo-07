@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LucideIcon } from '../components/LucideIcon';
 import apiClient, { resolveImageUrl } from '../api/client';
+import { VoiceSearchModal } from '../components/VoiceSearchModal';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'N2UCategories'>;
 
@@ -17,6 +18,7 @@ export default function N2UCategoriesScreen({ route, navigation }: Props) {
   const [b2bCategories, setB2bCategories] = useState<any[]>([]);
   const [selectedCatId, setSelectedCatId] = useState(categoryId || '');
   const [searchQuery, setSearchQuery] = useState('');
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   
   const [products, setProducts] = useState<any[]>([]);
   const [loadingCats, setLoadingCats] = useState(true);
@@ -129,7 +131,22 @@ export default function N2UCategoriesScreen({ route, navigation }: Props) {
                 value={searchQuery}
                 onChangeText={setSearchQuery}
               />
+              {searchQuery.length > 0 ? (
+                <TouchableOpacity onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
+                  <LucideIcon name="X" size={16} color="#94a3b8" />
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity onPress={() => setVoiceModalOpen(true)} style={{ padding: 4 }}>
+                  <LucideIcon name="Mic" size={18} color="#083281" />
+                </TouchableOpacity>
+              )}
             </View>
+            <VoiceSearchModal
+              visible={voiceModalOpen}
+              onClose={() => setVoiceModalOpen(false)}
+              onSpeechResult={(result) => setSearchQuery(result)}
+              sampleSuggestions={['Textiles', 'Machinery', 'Chemicals', 'Electronics', 'Packaging']}
+            />
 
             {/* Products Grid */}
             <ScrollView showsVerticalScrollIndicator={false}>
@@ -146,7 +163,7 @@ export default function N2UCategoriesScreen({ route, navigation }: Props) {
                       <View style={styles.gridIconContainer}>
                         {sub.imageKey || (sub.images && sub.images.length > 0) ? (
                           <Image 
-                            source={{ uri: resolveImageUrl(sub.images && sub.images.length > 0 ? sub.images[0] : sub.imageKey) }} 
+                            source={{ uri: resolveImageUrl(sub.images && sub.images.length > 0 ? sub.images[0] : sub.imageKey) || '' }} 
                             style={styles.productImage} 
                           />
                         ) : (

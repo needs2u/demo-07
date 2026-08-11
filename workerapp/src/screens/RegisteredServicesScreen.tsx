@@ -2,7 +2,8 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Modal, TextInput, Alert, RefreshControl } from 'react-native';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge } from '../components/UI';
-import { ChevronLeftIcon, WrenchIcon, CheckCircleIcon, PlusIcon, SendIcon } from '../components/CustomIcons';
+import { ChevronLeftIcon, WrenchIcon, CheckCircleIcon, PlusIcon, SendIcon, SearchIcon, MicIcon, XCircleIcon } from '../components/CustomIcons';
+import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { useWorkerStore } from '../store/workerStore';
 import { getCategories, getSubcategories } from '../lib/api';
 
@@ -14,6 +15,8 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
   const { worker, refreshWorker } = useWorkerStore();
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [requestText, setRequestText] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
   // Dropdown & Catalog States
   const [allCategories, setAllCategories] = useState<any[]>([]);
@@ -101,9 +104,42 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
           </Text>
         </View>
 
+        {/* Search Bar with Mic */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 24, borderWidth: 1.5, borderColor: '#e2e8f0', paddingHorizontal: 14, height: 46, marginBottom: 16 }}>
+          <SearchIcon color={COLORS.textMuted} size={18} />
+          <TextInput
+            style={{ flex: 1, fontSize: 13, fontWeight: '600', color: COLORS.textPrimary, marginLeft: 10 }}
+            placeholder="Search your registered services..."
+            placeholderTextColor={COLORS.textMuted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+          {searchQuery ? (
+            <TouchableOpacity onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
+              <XCircleIcon color={COLORS.textMuted} size={18} />
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity onPress={() => setVoiceModalOpen(true)} style={{ padding: 4 }}>
+              <MicIcon color={COLORS.primary} size={20} />
+            </TouchableOpacity>
+          )}
+        </View>
+        <VoiceSearchModal
+          visible={voiceModalOpen}
+          onClose={() => setVoiceModalOpen(false)}
+          onSpeechResult={(result) => setSearchQuery(result)}
+          placeholderHint="Say service name e.g. Cleaning"
+        />
+
         {services.length > 0 ? (
           <View style={styles.servicesList}>
-            {services.map((service: any, idx: number) => {
+            {services
+              .filter((service: any) => {
+                if (!searchQuery.trim()) return true;
+                const name = typeof service === 'string' ? service : (service?.name || '');
+                return name.toLowerCase().includes(searchQuery.toLowerCase().trim());
+              })
+              .map((service: any, idx: number) => {
               const serviceName = typeof service === 'string' ? service : (service?.name || 'Unknown Service');
               return (
                 <Card key={idx} style={styles.serviceCard}>

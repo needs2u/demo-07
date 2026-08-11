@@ -28,6 +28,7 @@ export interface Subcategory {
   whatsNotIncluded?: string[];
   whyChooseUs?: string[];
   trustSafety?: string[];
+  images?: string[];
 }
 
 export interface Worker {
@@ -63,6 +64,8 @@ export interface Booking {
   address: string;
   durationHours: number;
   amount: number;
+  totalAmount?: number;
+  estimatedPrice?: number;
   baseAmount?: number;
   gstAmount?: number;
   convenienceFee?: number;

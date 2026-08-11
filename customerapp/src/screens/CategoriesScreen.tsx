@@ -17,6 +17,7 @@ import { useTranslation } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
 import { Subcategory } from '../types';
 import { getServiceIcon } from '../constants/ServiceIcons';
+import { VoiceSearchModal } from '../components/VoiceSearchModal';
 const SERVICE_IMAGES: Record<string, any> = {
   hourly_bookings: require('../../assets/withnobg/householdhelper.png'),
   bathroom_cleaning: require('../../assets/withnobg/bathcleaning.png'),
@@ -173,6 +174,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
 
   const { t, language } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [activeFilter, setActiveFilter] = useState('all');
   const filterScrollViewRef = useRef<ScrollView>(null);
 
@@ -294,11 +296,16 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                 <LucideIcon name="X" size={15} color="#94a3b8" />
               </TouchableOpacity>
             ) : (
-              <TouchableOpacity onPress={() => Alert.alert('Voice Search', 'Speak clearly...')} className="p-1 ml-1">
+              <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 ml-1">
                 <LucideIcon name="Mic" size={16} color="#2ea01b" />
               </TouchableOpacity>
             )}
           </View>
+          <VoiceSearchModal
+            visible={voiceModalOpen}
+            onClose={() => setVoiceModalOpen(false)}
+            onSpeechResult={(result) => setSearchQuery(result)}
+          />
           
           <TouchableOpacity 
             className="w-10 h-10 bg-white/20 rounded-full items-center justify-center border border-white/30"
