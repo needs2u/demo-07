@@ -65,17 +65,24 @@ function RewardsPage() {
       }
 
       setMilestones(milestonesData);
-      // Exclude N2U platform module categories (Delivery, Apartment, Rentals, B2B)
-      const excludedIds = ['delivery-logistics', 'apartment-community', 'rentals', 'b2b'];
+      // Filter down to the 7 primary main categories of Needs2u
+      const MAIN_CATEGORY_IDS = [
+        'house-workers',
+        'skilled-professionals',
+        'daily-workers',
+        'apartment-community',
+        'rentals',
+        'delivery-logistics',
+        'b2b'
+      ];
+      
       const filteredCats = catsData.filter((c: any) => {
         const id = (c.id || '').toLowerCase();
-        const title = (c.title || '').toLowerCase();
-        return !excludedIds.includes(id) && !id.startsWith('b2b') && !title.includes('b2b') && !title.includes('n2u');
+        return MAIN_CATEGORY_IDS.includes(id) || !id.startsWith('b2b-');
       });
-      setCategories(filteredCats);
 
-      const validCatIds = new Set(filteredCats.map((c: any) => c.id));
-      setSubcategories(subcatsData.filter((s: any) => validCatIds.has(s.categoryId)));
+      setCategories(filteredCats);
+      setSubcategories(subcatsData);
     } catch (e) {
       toast.error("Failed to load rewards data");
     } finally {
