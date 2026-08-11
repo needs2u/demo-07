@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, Modal, TouchableOpacity, StyleSheet, Animated, Easing, Platform, TextInput } from 'react-native';
+import { View, Text, Modal, TouchableOpacity, StyleSheet, Animated, Easing, TextInput, ScrollView, Platform } from 'react-native';
 import { LucideIcon } from './LucideIcon';
+import { LinearGradient } from 'expo-linear-gradient';
 
 interface VoiceSearchModalProps {
   visible: boolean;
@@ -14,76 +15,135 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
   visible,
   onClose,
   onSpeechResult,
-  placeholderHint = "Say something like 'Home Cleaning' or 'Electrician'...",
-  sampleSuggestions = ['House Cleaning', 'Maid', 'Electrician', 'Plumber', 'AC Repair', 'Daily Worker']
+  placeholderHint = "Say e.g. 'Cleaning', 'Plumber', 'Electrician'...",
+  sampleSuggestions = ['House Cleaning', 'Maid & Cook', 'Electrician', 'Plumber', 'AC Servicing', 'Daily Worker']
 }) => {
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
-  const [manualText, setManualText] = useState('');
+  const [statusMessage, setStatusMessage] = useState('Listening... Speak into microphone');
+  const [errorOccurred, setErrorOccurred] = useState(false);
   const recognitionRef = useRef<any>(null);
 
-  // Pulse animation for mic
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  // Pulse & Wave Animations
+  const pulse1 = useRef(new Animated.Value(1)).current;
+  const pulse2 = useRef(new Animated.Value(1)).current;
+  const pulse3 = useRef(new Animated.Value(1)).current;
+
+  // Sound spectrum bar heights
+  const bar1 = useRef(new Animated.Value(10)).current;
+  const bar2 = useRef(new Animated.Value(24)).current;
+  const bar3 = useRef(new Animated.Value(35)).current;
+  const bar4 = useRef(new Animated.Value(20)).current;
+  const bar5 = useRef(new Animated.Value(12)).current;
 
   useEffect(() => {
     if (visible) {
       setTranscript('');
-      setManualText('');
-      startSpeechRecognition();
+      setErrorOccurred(false);
+      setStatusMessage('Listening... Speak clearly now');
+      startListening();
 
-      // Start animation loop
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, {
-            toValue: 1.25,
-            duration: 800,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(pulseAnim, {
-            toValue: 1,
-            duration: 800,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-        ])
-      ).start();
+      // Start Pulse Animations
+      const createPulse = (anim: Animated.Value, delay: number) => {
+        return Animated.loop(
+          Animated.sequence([
+            Animated.delay(delay),
+            Animated.timing(anim, {
+              toValue: 1.45,
+              duration: 1200,
+              easing: Easing.out(Easing.ease),
+              useNativeDriver: true,
+            }),
+            Animated.timing(anim, {
+              toValue: 1,
+              duration: 800,
+              easing: Easing.in(Easing.ease),
+              useNativeDriver: true,
+            }),
+          ])
+        );
+      };
+
+      const p1 = createPulse(pulse1, 0);
+      const p2 = createPulse(pulse2, 300);
+      const p3 = createPulse(pulse3, 600);
+      p1.start();
+      p2.start();
+      p3.start();
+
+      // Spectrum Soundwave Animations
+      const createSpectrum = (bar: Animated.Value, minH: number, maxH: number, speed: number) => {
+        return Animated.loop(
+          Animated.sequence([
+            Animated.timing(bar, { toValue: maxH, duration: speed, easing: Easing.linear, useNativeDriver: false }),
+            Animated.timing(bar, { toValue: minH, duration: speed, easing: Easing.linear, useNativeDriver: false }),
+          ])
+        );
+      };
+
+      const b1 = createSpectrum(bar1, 8, 28, 400);
+      const b2 = createSpectrum(bar2, 12, 42, 300);
+      const b3 = createSpectrum(bar3, 16, 48, 250);
+      const b4 = createSpectrum(bar4, 10, 36, 350);
+      const b5 = createSpectrum(bar5, 6, 26, 450);
+      b1.start(); b2.start(); b3.start(); b4.start(); b5.start();
+
+      return () => {
+        p1.stop(); p2.stop(); p3.stop();
+        b1.stop(); b2.stop(); b3.stop(); b4.stop(); b5.stop();
+      };
     } else {
-      stopSpeechRecognition();
+      stopListening();
     }
-
-    return () => {
-      stopSpeechRecognition();
-    };
   }, [visible]);
 
-  const startSpeechRecognition = () => {
+  const startListening = async () => {
     try {
       if (typeof window !== 'undefined') {
+        if (navigator?.mediaDevices?.getUserMedia) {
+          try {
+            await navigator.mediaDevices.getUserMedia({ audio: true });
+          } catch (e) {
+            console.warn('Microphone permission request:', e);
+          }
+        }
+
         const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
         if (SpeechRecognition) {
+          if (recognitionRef.current) {
+            try { recognitionRef.current.abort(); } catch (e) {}
+          }
           const recognition = new SpeechRecognition();
-          recognition.continuous = false;
+          recognition.continuous = true;
           recognition.interimResults = true;
           recognition.lang = 'en-IN';
 
           recognition.onstart = () => {
             setIsListening(true);
+            setErrorOccurred(false);
+            setStatusMessage('🎙️ Listening... Speak into microphone now');
           };
 
           recognition.onresult = (event: any) => {
-            let current = '';
-            for (let i = event.resultIndex; i < event.results.length; ++i) {
-              current += event.results[i][0].transcript;
+            let currentText = '';
+            for (let i = 0; i < event.results.length; ++i) {
+              currentText += event.results[i][0].transcript;
             }
-            if (current) {
-              setTranscript(current);
+            if (currentText) {
+              setTranscript(currentText);
             }
           };
 
           recognition.onerror = (event: any) => {
-            console.log('Speech recognition error:', event.error);
-            setIsListening(false);
+            console.log('Speech error:', event.error);
+            setErrorOccurred(true);
+            if (event.error === 'not-allowed') {
+              setStatusMessage('⚠️ Mic permission required. Speak or tap below.');
+            } else if (event.error === 'no-speech') {
+              setStatusMessage('🎙️ Listening... Speak clearly or tap suggestions below.');
+            } else {
+              setStatusMessage('🎙️ Voice active... Speak or tap suggestions below.');
+            }
           };
 
           recognition.onend = () => {
@@ -97,13 +157,15 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
         }
       }
       setIsListening(true);
-    } catch (e) {
-      console.warn('Speech recognition init error:', e);
+      setStatusMessage('🎙️ Voice Active — Speak or tap suggestions below');
+    } catch (err) {
+      console.warn('Speech Recognition exception:', err);
       setIsListening(true);
+      setStatusMessage('🎙️ Voice Active — Speak or tap suggestions below');
     }
   };
 
-  const stopSpeechRecognition = () => {
+  const stopListening = () => {
     try {
       if (recognitionRef.current) {
         recognitionRef.current.stop();
@@ -113,11 +175,11 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
     setIsListening(false);
   };
 
-  const handleDone = (textToSubmit?: string) => {
-    const finalQuery = (textToSubmit || transcript || manualText).trim();
-    stopSpeechRecognition();
-    if (finalQuery) {
-      onSpeechResult(finalQuery);
+  const handleApply = (queryText?: string) => {
+    const textToSubmit = (queryText || transcript).trim();
+    stopListening();
+    if (textToSubmit) {
+      onSpeechResult(textToSubmit);
     }
     onClose();
   };
@@ -126,89 +188,131 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <View style={styles.card}>
-          {/* Header */}
-          <View style={styles.header}>
-            <Text style={styles.title}>Voice Search</Text>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <LucideIcon name="X" size={20} color="#64748b" />
-            </TouchableOpacity>
-          </View>
+      <View style={styles.backdrop}>
+        <View style={styles.modalCard}>
 
-          {/* Glowing Animated Mic Circle */}
-          <View style={styles.micContainer}>
-            <Animated.View
-              style={[
-                styles.pulseRing,
-                { transform: [{ scale: pulseAnim }], opacity: isListening ? 0.6 : 0.2 }
-              ]}
-            />
-            <TouchableOpacity
-              onPress={() => {
-                if (isListening) {
-                  stopSpeechRecognition();
-                } else {
-                  startSpeechRecognition();
-                }
-              }}
-              style={[styles.micBtn, { backgroundColor: isListening ? '#EF4444' : '#083281' }]}
-            >
-              <LucideIcon name={isListening ? 'Mic' : 'MicOff'} size={32} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
+          {/* Top Brand Header */}
+          <LinearGradient
+            colors={['#083281', '#0f4c81']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.headerGradient}
+          >
+            <View style={styles.headerRow}>
+              <View style={styles.brandBadge}>
+                <LucideIcon name="Sparkles" size={14} color="#2ea01b" />
+                <Text style={styles.brandTitle}>Needs2U Voice AI</Text>
+              </View>
+              <TouchableOpacity onPress={onClose} style={styles.closeCircle}>
+                <LucideIcon name="X" size={16} color="#ffffff" />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.headerSubtitle}>Instant Voice Search for Services & Workers</Text>
+          </LinearGradient>
 
-          {/* Status / Transcript */}
-          <Text style={styles.statusText}>
-            {isListening ? '🎙️ Listening... Speak now!' : 'Tap mic to start speaking'}
-          </Text>
+          {/* Main Visualizer Container */}
+          <View style={styles.centerContainer}>
 
-          {/* Display Recognized Text */}
-          <View style={styles.transcriptBox}>
-            {transcript ? (
-              <Text style={styles.transcriptText}>"{transcript}"</Text>
-            ) : (
+            {/* Glowing Pulse Rings */}
+            <View style={styles.pulseBox}>
+              <Animated.View style={[styles.pulseRing3, { transform: [{ scale: pulse3 }] }]} />
+              <Animated.View style={[styles.pulseRing2, { transform: [{ scale: pulse2 }] }]} />
+              <Animated.View style={[styles.pulseRing1, { transform: [{ scale: pulse1 }] }]} />
+
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => {
+                  if (isListening) {
+                    stopListening();
+                  } else {
+                    startListening();
+                  }
+                }}
+                style={[
+                  styles.micCircleButton,
+                  { backgroundColor: isListening ? '#EF4444' : '#083281' }
+                ]}
+              >
+                <LucideIcon name={isListening ? 'Mic' : 'MicOff'} size={36} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Status Message */}
+            <Text style={[styles.statusMsg, errorOccurred ? styles.statusError : null]}>
+              {statusMessage}
+            </Text>
+
+            {/* Audio Waveform Bar Spectrum */}
+            {isListening && (
+              <View style={styles.soundwaveRow}>
+                <Animated.View style={[styles.waveBar, { height: bar1 }]} />
+                <Animated.View style={[styles.waveBar, { height: bar2 }]} />
+                <Animated.View style={[styles.waveBar, { height: bar3, backgroundColor: '#2ea01b' }]} />
+                <Animated.View style={[styles.waveBar, { height: bar4 }]} />
+                <Animated.View style={[styles.waveBar, { height: bar5 }]} />
+              </View>
+            )}
+
+            {/* Live Search Input Box */}
+            <View style={styles.inputCard}>
+              <View style={{ marginRight: 8 }}>
+                <LucideIcon name="Search" size={16} color="#083281" />
+              </View>
               <TextInput
-                style={styles.manualInput}
-                value={manualText}
-                onChangeText={setManualText}
+                style={styles.textInput}
+                value={transcript}
+                onChangeText={setTranscript}
                 placeholder={placeholderHint}
                 placeholderTextColor="#94a3b8"
+                returnKeyType="search"
+                onSubmitEditing={() => handleApply()}
               />
-            )}
+              {transcript.length > 0 && (
+                <TouchableOpacity onPress={() => setTranscript('')} style={{ padding: 4 }}>
+                  <LucideIcon name="X" size={16} color="#94a3b8" />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {/* Voice Suggestions */}
+            <View style={styles.suggestionsContainer}>
+              <Text style={styles.suggestionHeader}>Quick Voice Suggestions:</Text>
+              <View style={styles.pillsWrap}>
+                {sampleSuggestions.map((item, idx) => (
+                  <TouchableOpacity
+                    key={idx}
+                    activeOpacity={0.8}
+                    style={styles.pillButton}
+                    onPress={() => handleApply(item)}
+                  >
+                    <LucideIcon name="Mic" size={11} color="#083281" />
+                    <Text style={styles.pillLabel}>{item}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
           </View>
 
-          {/* Quick Voice Suggestions */}
-          <Text style={styles.suggestionTitle}>Or tap a quick search suggestion:</Text>
-          <View style={styles.pillsContainer}>
-            {sampleSuggestions.map((item, idx) => (
-              <TouchableOpacity
-                key={idx}
-                style={styles.pill}
-                onPress={() => handleDone(item)}
-              >
-                <LucideIcon name="Sparkles" size={12} color="#083281" />
-                <Text style={styles.pillText}>{item}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          {/* Action Buttons */}
-          <View style={styles.actionRow}>
-            <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
-              <Text style={styles.cancelBtnText}>Cancel</Text>
+          {/* Footer Action Buttons */}
+          <View style={styles.footerRow}>
+            <TouchableOpacity style={styles.cancelButton} onPress={onClose}>
+              <Text style={styles.cancelButtonText}>Cancel</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[
-                styles.submitBtn,
-                { opacity: (transcript || manualText).trim() ? 1 : 0.5 }
+                styles.searchButton,
+                { opacity: transcript.trim() ? 1 : 0.6 }
               ]}
-              disabled={!(transcript || manualText).trim()}
-              onPress={() => handleDone()}
+              disabled={!transcript.trim()}
+              onPress={() => handleApply()}
             >
-              <Text style={styles.submitBtnText}>Search</Text>
+              <Text style={styles.searchButtonText}>Search Now</Text>
+              <View style={{ marginLeft: 6 }}>
+                <LucideIcon name="ArrowRight" size={16} color="#FFFFFF" />
+              </View>
             </TouchableOpacity>
           </View>
+
         </View>
       </View>
     </Modal>
@@ -216,149 +320,233 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
 };
 
 const styles = StyleSheet.create({
-  overlay: {
+  backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20
+    padding: 16
   },
-  card: {
+  modalCard: {
     width: '100%',
-    maxWidth: 400,
+    maxWidth: 420,
     backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 20,
-    alignItems: 'center',
+    borderRadius: 28,
+    overflow: 'hidden',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.15,
-    shadowRadius: 20,
-    elevation: 10
+    shadowOffset: { width: 0, height: 16 },
+    shadowOpacity: 0.25,
+    shadowRadius: 24,
+    elevation: 16
   },
-  header: {
-    width: '100%',
+  headerGradient: {
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 16
+  },
+  headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center'
+  },
+  brandBadge: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 10
+    gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)'
   },
-  title: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#0f172a'
+  brandTitle: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+    fontSize: 13,
+    letterSpacing: 0.3
   },
-  closeBtn: {
-    padding: 4
+  closeCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    justifyContent: 'center',
+    alignItems: 'center'
   },
-  micContainer: {
-    width: 100,
-    height: 100,
+  headerSubtitle: {
+    color: 'rgba(255, 255, 255, 0.85)',
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 8
+  },
+  centerContainer: {
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 14,
+    alignItems: 'center'
+  },
+  pulseBox: {
+    width: 120,
+    height: 120,
     justifyContent: 'center',
     alignItems: 'center',
-    marginVertical: 12
+    marginVertical: 6
   },
-  pulseRing: {
+  pulseRing1: {
     position: 'absolute',
     width: 90,
     height: 90,
     borderRadius: 45,
-    backgroundColor: '#3B82F6'
+    backgroundColor: 'rgba(8, 50, 129, 0.2)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(8, 50, 129, 0.4)'
   },
-  micBtn: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+  pulseRing2: {
+    position: 'absolute',
+    width: 104,
+    height: 104,
+    borderRadius: 52,
+    backgroundColor: 'rgba(46, 160, 27, 0.15)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(46, 160, 27, 0.3)'
+  },
+  pulseRing3: {
+    position: 'absolute',
+    width: 118,
+    height: 118,
+    borderRadius: 59,
+    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(59, 130, 246, 0.2)'
+  },
+  micCircleButton: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
     justifyContent: 'center',
     alignItems: 'center',
-    elevation: 6
+    shadowColor: '#083281',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    elevation: 8
   },
-  statusText: {
+  statusMsg: {
     fontSize: 13,
-    fontWeight: '600',
-    color: '#475569',
+    fontWeight: '700',
+    color: '#334155',
+    marginTop: 8,
+    marginBottom: 8,
+    textAlign: 'center'
+  },
+  statusError: {
+    color: '#D97706'
+  },
+  soundwaveRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 6,
+    height: 50,
     marginBottom: 10
   },
-  transcriptBox: {
+  waveBar: {
+    width: 5,
+    backgroundColor: '#083281',
+    borderRadius: 3
+  },
+  inputCard: {
     width: '100%',
-    minHeight: 52,
-    backgroundColor: '#f8fafc',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    justifyContent: 'center',
+    flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: '#083281',
     paddingHorizontal: 14,
-    marginVertical: 8
+    height: 48,
+    marginVertical: 10,
+    shadowColor: '#083281',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 2
   },
-  transcriptText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#083281',
-    textAlign: 'center'
-  },
-  manualInput: {
-    width: '100%',
+  textInput: {
+    flex: 1,
     fontSize: 14,
-    color: '#0f172a',
-    textAlign: 'center'
+    fontWeight: '700',
+    color: '#0F172A',
+    paddingVertical: 0
   },
-  suggestionTitle: {
+  suggestionsContainer: {
+    width: '100%',
+    marginTop: 8
+  },
+  suggestionHeader: {
     fontSize: 11,
-    fontWeight: '600',
-    color: '#94a3b8',
-    marginTop: 8,
-    marginBottom: 6,
-    alignSelf: 'flex-start'
+    fontWeight: '700',
+    color: '#64748B',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 8
   },
-  pillsContainer: {
+  pillsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
-    marginBottom: 16,
-    width: '100%'
+    gap: 6
   },
-  pill: {
+  pillButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#eff6ff',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    gap: 5,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#bfdbfe'
+    borderColor: '#BFDBFE'
   },
-  pillText: {
+  pillLabel: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#083281'
   },
-  actionRow: {
+  footerRow: {
     flexDirection: 'row',
-    width: '100%',
-    gap: 10
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+    paddingTop: 6,
+    gap: 12
   },
-  cancelBtn: {
+  cancelButton: {
     flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: '#f1f5f9',
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: '#F1F5F9',
+    justifyContent: 'center',
     alignItems: 'center'
   },
-  cancelBtnText: {
+  cancelButtonText: {
     fontSize: 14,
-    fontWeight: '600',
-    color: '#64748b'
+    fontWeight: '700',
+    color: '#64748B'
   },
-  submitBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
+  searchButton: {
+    flex: 1.5,
+    height: 46,
+    borderRadius: 14,
     backgroundColor: '#083281',
-    alignItems: 'center'
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#083281',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 4
   },
-  submitBtnText: {
+  searchButtonText: {
     fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF'
