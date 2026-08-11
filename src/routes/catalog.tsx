@@ -62,7 +62,23 @@ function Catalog() {
         api.getCategories(),
         api.getAllSubcategories()
       ]);
-      setCategories(cats.map((c: any) => ({ 
+      
+      const MAIN_CATEGORY_IDS = [
+        'house-workers',
+        'skilled-professionals',
+        'daily-workers',
+        'apartment-community',
+        'rentals',
+        'delivery-logistics',
+        'b2b'
+      ];
+
+      const primaryCats = cats.filter((c: any) => {
+        const id = (c._id || c.id || '').toLowerCase();
+        return MAIN_CATEGORY_IDS.includes(id) || !id.startsWith('b2b-');
+      });
+
+      setCategories(primaryCats.map((c: any) => ({ 
         id: c._id, 
         title: c.title || c.name || "", 
         subtitle: c.subtitle || "",
