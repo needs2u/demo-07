@@ -26,6 +26,8 @@ function RewardsPage() {
   });
   const [loading, setLoading] = useState(true);
   const [milestones, setMilestones] = useState<any[]>([]);
+  const [categories, setCategories] = useState<any[]>([]);
+  const [subcategories, setSubcategories] = useState<any[]>([]);
   const [isMilestoneModalOpen, setIsMilestoneModalOpen] = useState(false);
   
   const [newMilestone, setNewMilestone] = useState({
@@ -34,15 +36,19 @@ function RewardsPage() {
     conditionType: "BOOKING_COUNT",
     conditionValue: "2",
     rewardCoins: "100",
-    isActive: true
+    isActive: true,
+    targetCategoryId: undefined as string | undefined,
+    targetSubcategoryId: undefined as string | undefined
   });
 
   const loadData = async () => {
     try {
       setLoading(true);
-      const [settingsData, milestonesData] = await Promise.all([
+      const [settingsData, milestonesData, catsData, subcatsData] = await Promise.all([
         api.getSettings(),
-        api.getMilestones()
+        api.getMilestones(),
+        api.getCategories(),
+        api.getAllSubcategories()
       ]);
 
       const mapped: Record<string, string> = {};
@@ -59,6 +65,8 @@ function RewardsPage() {
       }
 
       setMilestones(milestonesData);
+      setCategories(catsData);
+      setSubcategories(subcatsData);
     } catch (e) {
       toast.error("Failed to load rewards data");
     } finally {
@@ -88,10 +96,17 @@ function RewardsPage() {
       if (!newMilestone.title || !newMilestone.conditionValue || !newMilestone.rewardCoins) {
         return toast.error("Please fill all required fields");
       }
+      if (newMilestone.conditionType === "CATEGORY_BOOKINGS" && !newMilestone.targetCategoryId) {
+        return toast.error("Please select a category");
+      }
+      if (newMilestone.conditionType === "SERVICE_BOOKINGS" && !newMilestone.targetSubcategoryId) {
+        return toast.error("Please select a service");
+      }
+
       await api.createMilestone(newMilestone);
       toast.success("Milestone created successfully");
       setIsMilestoneModalOpen(false);
-      setNewMilestone({ title: "", description: "", conditionType: "BOOKING_COUNT", conditionValue: "2", rewardCoins: "100", isActive: true });
+      setNewMilestone({ title: "", description: "", conditionType: "BOOKING_COUNT", conditionValue: "2", rewardCoins: "100", isActive: true, targetCategoryId: undefined, targetSubcategoryId: undefined });
       loadData();
     } catch (e) {
       toast.error("Failed to create milestone");
@@ -119,6 +134,21 @@ function RewardsPage() {
     } catch (e) {
       toast.error("Failed to delete milestone");
     }
+  };
+
+  const formatCondition = (milestone: any) => {
+    const val = milestone.conditionValue;
+    if (milestone.conditionType === 'BOOKING_COUNT') return `Complete ${val} Bookings`;
+    if (milestone.conditionType === 'TOTAL_SPEND') return `Spend ₹${val} Total`;
+    if (milestone.conditionType === 'CATEGORY_BOOKINGS') {
+      const cat = categories.find(c => c.id === milestone.targetCategoryId);
+      return `Complete ${val} Bookings in Category: ${cat?.title || 'Unknown'}`;
+    }
+    if (milestone.conditionType === 'SERVICE_BOOKINGS') {
+      const sub = subcategories.find(s => s.id === milestone.targetSubcategoryId);
+      return `Complete ${val} Bookings for Service: ${sub?.name || 'Unknown'}`;
+    }
+    return `Condition: ${milestone.conditionType} - ${val}`;
   };
 
   return (
@@ -195,7 +225,7 @@ function RewardsPage() {
                           </div>
                           <p className="text-sm text-muted-foreground mt-1">{milestone.description}</p>
                           <div className="text-xs font-mono text-primary mt-2">
-                            Condition: {milestone.conditionType === 'BOOKING_COUNT' ? 'Complete' : 'Spend ₹'} {milestone.conditionValue} {milestone.conditionType === 'BOOKING_COUNT' ? 'Bookings' : ''}
+                            {formatCondition(milestone)}
                           </div>
                         </div>
                         <div className="flex items-center gap-4">
@@ -239,21 +269,63 @@ function RewardsPage() {
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Condition Type</Label>
-                <Select value={newMilestone.conditionType} onValueChange={v => setNewMilestone({...newMilestone, conditionType: v})}>
+                <Select value={newMilestone.conditionType} onValueChange={v => setNewMilestone({...newMilestone, conditionType: v, targetCategoryId: undefined, targetSubcategoryId: undefined})}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="BOOKING_COUNT">Number of Bookings</SelectItem>
+                    <SelectItem value="BOOKING_COUNT">Total Bookings Count</SelectItem>
                     <SelectItem value="TOTAL_SPEND">Total Spend (₹)</SelectItem>
+                    <SelectItem value="CATEGORY_BOOKINGS">Specific Category Bookings</SelectItem>
+                    <SelectItem value="SERVICE_BOOKINGS">Specific Service Bookings</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Target Value</Label>
+                <Label>Target Condition Value</Label>
                 <Input type="number" placeholder="e.g. 2" value={newMilestone.conditionValue} onChange={e => setNewMilestone({...newMilestone, conditionValue: e.target.value})} />
               </div>
             </div>
+
+            {newMilestone.conditionType === 'CATEGORY_BOOKINGS' && (
+              <div className="space-y-2">
+                <Label>Select Category</Label>
+                <Select value={newMilestone.targetCategoryId || ""} onValueChange={v => setNewMilestone({...newMilestone, targetCategoryId: v})}>
+                  <SelectTrigger><SelectValue placeholder="Select a Category..." /></SelectTrigger>
+                  <SelectContent>
+                    {categories.map(c => <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {newMilestone.conditionType === 'SERVICE_BOOKINGS' && (
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label>Filter by Category</Label>
+                  <Select value={newMilestone.targetCategoryId || ""} onValueChange={v => setNewMilestone({...newMilestone, targetCategoryId: v, targetSubcategoryId: undefined})}>
+                    <SelectTrigger><SelectValue placeholder="Select a Category..." /></SelectTrigger>
+                    <SelectContent>
+                      {categories.map(c => <SelectItem key={c.id} value={c.id}>{c.title}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {newMilestone.targetCategoryId && (
+                  <div className="space-y-2">
+                    <Label>Select Service</Label>
+                    <Select value={newMilestone.targetSubcategoryId || ""} onValueChange={v => setNewMilestone({...newMilestone, targetSubcategoryId: v})}>
+                      <SelectTrigger><SelectValue placeholder="Select a Service..." /></SelectTrigger>
+                      <SelectContent>
+                        {subcategories.filter(s => s.categoryId === newMilestone.targetCategoryId).map(s => (
+                          <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="space-y-2">
               <Label>Reward Coins</Label>
               <Input type="number" placeholder="e.g. 100" value={newMilestone.rewardCoins} onChange={e => setNewMilestone({...newMilestone, rewardCoins: e.target.value})} />
