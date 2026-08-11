@@ -18,6 +18,7 @@ import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
 import { getServiceIcon } from '../constants/ServiceIcons';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
+import { saveOrUpdateAddress, deduplicateAddresses } from '../utils/addressManager';
 
 // Utility to fix localhost image URLs for physical devices
 const getImageUrl = (url?: string) => {
@@ -574,9 +575,8 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
         type: 'recent' as const
       };
 
-      const updatedAddresses = [gpsAddress, ...addresses];
-      setAddresses(updatedAddresses);
-      await AsyncStorage.setItem('saved_addresses', JSON.stringify(updatedAddresses));
+      const updatedAddresses = await saveOrUpdateAddress(gpsAddress as any, addresses as any);
+      setAddresses(updatedAddresses as any);
       setLocation(currentCity);
       await AsyncStorage.setItem('selected_full_address', fullAddress);
       setSelectedFullAddress(fullAddress);
@@ -601,13 +601,8 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
       type: addressType || 'recent'
     };
 
-    const updatedAddresses = [newAddress, ...addresses];
-    setAddresses(updatedAddresses);
-    try {
-      await AsyncStorage.setItem('saved_addresses', JSON.stringify(updatedAddresses));
-    } catch (e) {
-      console.log('Failed to save manual address: ', e);
-    }
+    const updatedAddresses = await saveOrUpdateAddress(newAddress as any, addresses as any);
+    setAddresses(updatedAddresses as any);
     
     setLocation(locality.split(',')[0].trim());
     await AsyncStorage.setItem('selected_full_address', locality);

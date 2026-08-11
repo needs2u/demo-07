@@ -13,13 +13,20 @@ import * as Location from 'expo-location';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
+import { loadAddressesFromStorage, saveOrUpdateAddress, deleteAddressFromStorage, setDefaultAddressInStorage, AddressItem as ManagedAddressItem } from '../utils/addressManager';
 
 type AddressItem = {
   id: string;
   title: string;
   subtitle: string;
-  type: 'home' | 'work' | 'other';
+  type: 'home' | 'work' | 'other' | 'recent';
   isDefault?: boolean;
+  flatNo?: string;
+  apartmentName?: string;
+  streetName?: string;
+  locality?: string;
+  landmark?: string;
+  pinCode?: string;
 };
 
 export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navigation, route }) => {
@@ -29,6 +36,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
 
   // Screen View States: 'overview' | 'form' | 'map' | 'search'
   const [currentView, setCurrentView] = useState<'overview' | 'form' | 'map' | 'search'>('overview');
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
   // Manual Form States
@@ -88,15 +96,9 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
 
   useEffect(() => {
     const loadSavedAddresses = async () => {
-      try {
-        const saved = await AsyncStorage.getItem('saved_addresses');
-        if (saved) {
-          setAddresses(JSON.parse(saved));
-        } else {
-          await AsyncStorage.setItem('saved_addresses', JSON.stringify(addresses));
-        }
-      } catch (e) {
-        console.log('Failed to load saved addresses: ', e);
+      const loaded = await loadAddressesFromStorage();
+      if (loaded.length > 0) {
+        setAddresses(loaded as any);
       }
     };
     loadSavedAddresses();
@@ -174,6 +176,38 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     }
   };
 
+  // Edit Saved Address
+  const handleEditAddress = (item: AddressItem) => {
+    setEditingId(item.id);
+    setFlatNo(item.flatNo || item.title || '');
+    setApartmentName(item.apartmentName || '');
+    setStreetName(item.streetName || '');
+    setLocality(item.locality || '');
+    setLandmark(item.landmark || '');
+    setPinCode(item.pinCode || '');
+    setAddressType(item.type as any || 'home');
+    setCurrentView('form');
+  };
+
+  // Delete Saved Address
+  const handleDeleteAddress = async (id: string) => {
+    Alert.alert(
+      'Delete Address',
+      'Are you sure you want to remove this delivery address?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            const updated = await deleteAddressFromStorage(id, addresses as any);
+            setAddresses(updated as any);
+          }
+        }
+      ]
+    );
+  };
+
   // Save Address Details Form
   const handleSaveAddress = async () => {
     const newErrors: Record<string, string> = {};
@@ -190,23 +224,25 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     setLocation(fullFormattedLocation);
     setUserCoordinates({ latitude: mapRegion.latitude, longitude: mapRegion.longitude });
 
-    const newAddr: AddressItem = {
-      id: Date.now().toString(),
+    const newAddr: ManagedAddressItem = {
+      id: editingId || Date.now().toString(),
       title: addressType === 'home' ? 'Home' : addressType === 'work' ? 'Office' : flatNo,
       subtitle: `${flatNo}, ${apartmentName ? apartmentName + ', ' : ''}${locality}, Hyderabad - ${pinCode}`,
-      type: addressType
+      type: addressType as any,
+      flatNo,
+      apartmentName,
+      streetName,
+      locality,
+      landmark,
+      pinCode,
+      lat: mapRegion.latitude,
+      lng: mapRegion.longitude
     };
 
-    const updatedAddresses = [newAddr, ...addresses];
-    setAddresses(updatedAddresses);
+    const updatedAddresses = await saveOrUpdateAddress(newAddr, addresses as any);
+    setAddresses(updatedAddresses as any);
 
-    try {
-      await AsyncStorage.setItem('saved_addresses', JSON.stringify(updatedAddresses));
-      await AsyncStorage.setItem('selected_full_address', newAddr.subtitle);
-    } catch (e) {
-      console.log('Failed to save address locally: ', e);
-    }
-
+    setEditingId(null);
     setFlatNo('');
     setApartmentName('');
     setStreetName('');
@@ -353,7 +389,20 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                       </View>
                     </View>
 
-                    <LucideIcon name="ChevronRight" size={14} color="#94a3b8" />
+                    <View className="flex-row items-center gap-1.5">
+                      <TouchableOpacity
+                        onPress={(e) => { e.stopPropagation(); handleEditAddress(item); }}
+                        className="p-2 bg-slate-100/80 rounded-xl active:scale-90"
+                      >
+                        <LucideIcon name="Pencil" size={13} color="#083281" />
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={(e) => { e.stopPropagation(); handleDeleteAddress(item.id); }}
+                        className="p-2 bg-red-50 rounded-xl active:scale-90"
+                      >
+                        <LucideIcon name="Trash2" size={13} color="#ef4444" />
+                      </TouchableOpacity>
+                    </View>
                   </TouchableOpacity>
                 ))}
               </View>

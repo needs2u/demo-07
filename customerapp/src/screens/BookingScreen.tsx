@@ -8,6 +8,7 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { loadAddressesFromStorage } from '../utils/addressManager';
 
 const TIME_SLOTS = [
   '08:00 AM',
@@ -179,11 +180,10 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
         if (fullAddr) {
           setAddress(fullAddr);
         } else {
-          const savedStr = await AsyncStorage.getItem('saved_addresses');
-          if (savedStr) {
-            const saved = JSON.parse(savedStr);
-            const def = saved.find((a: any) => a.isDefault) || saved[0];
-            if (def) {
+          const saved = await loadAddressesFromStorage();
+          if (saved.length > 0) {
+            const def = saved.find(a => a.isDefault) || saved[0];
+            if (def && def.subtitle) {
               setAddress(def.subtitle);
             }
           }

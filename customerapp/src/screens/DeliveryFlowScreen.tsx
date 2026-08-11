@@ -23,6 +23,7 @@ import { useTranslation } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
 import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from 'react-native-maps';
+import { loadAddressesFromStorage, saveOrUpdateAddress, AddressItem } from '../utils/addressManager';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 
@@ -153,6 +154,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const [deliveryType, setDeliveryType] = useState<DeliveryType>(null);
   const [pickupAddress, setPickupAddress] = useState<string>('');
   const [dropAddress, setDropAddress] = useState<string>('');
+  const [savedAddressesList, setSavedAddressesList] = useState<AddressItem[]>([]);
 
   // Receiver
   const [receiverName, setReceiverName] = useState<string>('');
@@ -219,13 +221,13 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
   // Prefill address on mount
   useEffect(() => {
-    const initializePickupAddress = async () => {
+    const initializeAddresses = async () => {
       try {
-        const saved = await AsyncStorage.getItem('saved_addresses');
-        if (saved) {
-          const list = JSON.parse(saved);
-          const defaultAddr = list.find((a: any) => a.isDefault) || list[0];
-          if (defaultAddr) {
+        const list = await loadAddressesFromStorage();
+        setSavedAddressesList(list);
+        if (list.length > 0) {
+          const defaultAddr = list.find(a => a.isDefault) || list[0];
+          if (defaultAddr && defaultAddr.subtitle) {
             setPickupAddress(defaultAddr.subtitle);
             if (userCoordinates) {
               setPickupCoords(userCoordinates);
@@ -244,7 +246,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         }
       }
     };
-    initializePickupAddress();
+    initializeAddresses();
   }, [storeLocation, userCoordinates]);
 
   useEffect(() => {
@@ -979,6 +981,34 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 <Text className="text-slate-800 font-bold mb-4" style={{ fontSize: 18, fontWeight: '700' }}>
                   Delivery Addresses
                 </Text>
+
+                {/* Saved Address Quick Selector Pills */}
+                {savedAddressesList.length > 0 && (
+                  <View className="mb-4">
+                    <Text className="text-slate-400 font-bold text-[10px] uppercase tracking-wider mb-2">
+                      QUICK SELECT SAVED ADDRESS:
+                    </Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row">
+                      {savedAddressesList.map((addr, idx) => (
+                        <TouchableOpacity
+                          key={idx}
+                          onPress={() => {
+                            if (!pickupAddress) {
+                              setPickupAddress(addr.subtitle);
+                            } else {
+                              setDropAddress(addr.subtitle);
+                            }
+                          }}
+                          className="bg-white border border-slate-200 px-3 py-2 rounded-full mr-2 flex-row items-center shadow-xs active:scale-95"
+                        >
+                          <LucideIcon name={addr.type === 'home' ? 'Home' : addr.type === 'work' ? 'Briefcase' : 'MapPin'} size={12} color="#083281" className="mr-1.5" />
+                          <Text className="text-[#083281] font-bold text-xs mr-1">{addr.title}:</Text>
+                          <Text className="text-slate-600 font-semibold text-xs max-w-[140px]" numberOfLines={1}>{addr.subtitle}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                  </View>
+                )}
 
                 {/* Pickup & Dropoff unified container */}
                 <View className="bg-white rounded-[24px] p-5 mb-6 border border-slate-100 shadow-sm">
