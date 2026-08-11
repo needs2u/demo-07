@@ -48,7 +48,50 @@ type Service = {
   active: boolean; 
   cities: string[];
   isTrending: boolean;
+  whatsIncluded?: string[];
+  whatsNotIncluded?: string[];
+  whyChooseUs?: string[];
+  trustSafety?: string[];
+  whatsIncludedStr?: string;
+  whatsNotIncludedStr?: string;
+  whyChooseUsStr?: string;
+  trustSafetyStr?: string;
 };
+
+const DEFAULT_WHATS_INCLUDED = [
+  "General Wiping & Dusting",
+  "Organizer & Setup Support",
+  "Sanitization & Deep Cleaning",
+  "Professional Quality Check"
+];
+
+const DEFAULT_WHATS_NOT_INCLUDED = [
+  "Deep stain removal & restoration",
+  "Moving heavy furniture",
+  "Outer window & facade scaling",
+  "Construction waste disposal"
+];
+
+const DEFAULT_WHY_CHOOSE_US = [
+  "Trained & Background Verified Professionals",
+  "Safe & Eco-Friendly Products & Equipment",
+  "100% Satisfaction Guarantee",
+  "On-Time Arrival & Prompt Servicing"
+];
+
+const DEFAULT_TRUST_SAFETY = [
+  "Background Verified Workers",
+  "Damage Protection Assured",
+  "Secure & Encrypted Payments",
+  "100% Satisfaction Guarantee"
+];
+
+const FOUR_CATEGORIES = [
+  'house-workers',
+  'skilled-professionals',
+  'daily-workers',
+  'apartment-community'
+];
 
 function Catalog() {
   const [categories, setCategories] = useState<Category[]>([]);
@@ -103,7 +146,11 @@ function Catalog() {
         estimatedTime: s.estimatedTime || "1 hr",
         active: true,
         isTrending: s.isTrending || false,
-        cities: []
+        cities: [],
+        whatsIncluded: s.whatsIncluded?.length ? s.whatsIncluded : DEFAULT_WHATS_INCLUDED,
+        whatsNotIncluded: s.whatsNotIncluded?.length ? s.whatsNotIncluded : DEFAULT_WHATS_NOT_INCLUDED,
+        whyChooseUs: s.whyChooseUs?.length ? s.whyChooseUs : DEFAULT_WHY_CHOOSE_US,
+        trustSafety: s.trustSafety?.length ? s.trustSafety : DEFAULT_TRUST_SAFETY
       })));
     } catch (error) {
       toast.error("Failed to load catalog from server");
@@ -187,6 +234,13 @@ function Catalog() {
         isTrending: Boolean(editingSrv.isTrending)
       };
 
+      if (isFourCategory(editingSrv.categoryId)) {
+        payload.whatsIncluded = (editingSrv.whatsIncludedStr || '').split('\n').map(s => s.trim()).filter(Boolean);
+        payload.whatsNotIncluded = (editingSrv.whatsNotIncludedStr || '').split('\n').map(s => s.trim()).filter(Boolean);
+        payload.whyChooseUs = (editingSrv.whyChooseUsStr || '').split('\n').map(s => s.trim()).filter(Boolean);
+        payload.trustSafety = (editingSrv.trustSafetyStr || '').split('\n').map(s => s.trim()).filter(Boolean);
+      }
+
       if (editingSrv.id) {
         await api.updateSubcategory(editingSrv.categoryId, editingSrv.id, payload);
         toast.success("Service updated");
@@ -233,16 +287,46 @@ function Catalog() {
   const openEditCategory = (cat: Category, e: React.MouseEvent) => { e.stopPropagation(); setEditingCat(cat); setCatDialogOpen(true); };
   
   const openNewService = (categoryId?: string) => { 
-    setEditingSrv({ name: "", description: "", icon: "Tools", imageKey: "", categoryId: categoryId || categories[0]?.id, price: 0, discount: 0, discountType: "percent", gstRate: 18, convenienceRate: 10, insuranceFee: 0, insuranceType: "flat", chargesType: "Inclusive", freeVisitsPerUser: 0, estimatedTime: "1 hr", cities: [], isTrending: false }); 
+    const catId = categoryId || categories[0]?.id;
+    setEditingSrv({ 
+      name: "", description: "", icon: "Tools", imageKey: "", 
+      categoryId: catId, price: 0, discount: 0, discountType: "percent", 
+      gstRate: 18, convenienceRate: 10, insuranceFee: 0, insuranceType: "flat", 
+      chargesType: "Inclusive", freeVisitsPerUser: 0, estimatedTime: "1 hr", 
+      cities: [], isTrending: false,
+      whatsIncludedStr: DEFAULT_WHATS_INCLUDED.join('\n'),
+      whatsNotIncludedStr: DEFAULT_WHATS_NOT_INCLUDED.join('\n'),
+      whyChooseUsStr: DEFAULT_WHY_CHOOSE_US.join('\n'),
+      trustSafetyStr: DEFAULT_TRUST_SAFETY.join('\n')
+    }); 
     setSrvDialogOpen(true); 
   };
-  const openEditService = (srv: Service) => { setEditingSrv(srv); setSrvDialogOpen(true); };
+
+  const openEditService = (srv: Service) => { 
+    setEditingSrv({
+      ...srv,
+      whatsIncludedStr: (srv.whatsIncluded && srv.whatsIncluded.length > 0 ? srv.whatsIncluded : DEFAULT_WHATS_INCLUDED).join('\n'),
+      whatsNotIncludedStr: (srv.whatsNotIncluded && srv.whatsNotIncluded.length > 0 ? srv.whatsNotIncluded : DEFAULT_WHATS_NOT_INCLUDED).join('\n'),
+      whyChooseUsStr: (srv.whyChooseUs && srv.whyChooseUs.length > 0 ? srv.whyChooseUs : DEFAULT_WHY_CHOOSE_US).join('\n'),
+      trustSafetyStr: (srv.trustSafety && srv.trustSafety.length > 0 ? srv.trustSafety : DEFAULT_TRUST_SAFETY).join('\n')
+    }); 
+    setSrvDialogOpen(true); 
+  };
 
   const activeCategory = categories.find(c => c.id === editingSrv.categoryId);
   const activeCategoryTitle = activeCategory?.title?.toLowerCase() || '';
   const isB2BCategory = activeCategoryTitle.includes('b2b');
   const isRentalsCategory = activeCategoryTitle.includes('rental');
   const isStandardService = !isB2BCategory && !isRentalsCategory;
+
+  const isFourCategory = (catId?: string) => {
+    if (!catId) return false;
+    const idLower = catId.toLowerCase();
+    if (FOUR_CATEGORIES.includes(idLower)) return true;
+    const cat = categories.find(c => c.id === catId);
+    const titleLower = (cat?.title || '').toLowerCase();
+    return titleLower.includes('house') || titleLower.includes('skilled') || titleLower.includes('daily') || titleLower.includes('apartment');
+  };
 
   if (loading) return <AdminShell><div className="flex h-[50vh] items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div></AdminShell>;
 
@@ -531,6 +615,55 @@ function Catalog() {
               </div>
               {editingSrv.imageKey && editingSrv.imageKey.startsWith('http') && <img src={editingSrv.imageKey} className="h-20 w-32 object-cover mt-2 rounded-md border" alt="Preview" />}
             </div>
+
+            {isFourCategory(editingSrv.categoryId) && (
+              <div className="space-y-4 border-t border-border pt-4 mt-4">
+                <div className="space-y-1">
+                  <h4 className="font-semibold text-sm text-foreground">Service Details Sections (Preloaded Default Content)</h4>
+                  <p className="text-xs text-muted-foreground">Manage sections shown on the mobile app service detail screen for House Workers, Skilled Professionals, Daily Workers & Apartment & Community.</p>
+                </div>
+                
+                <div className="space-y-1.5">
+                  <Label>What's Included (1 item per line)</Label>
+                  <textarea
+                    className="w-full min-h-[90px] p-2.5 rounded-md border border-input bg-background text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+                    value={editingSrv.whatsIncludedStr || ''}
+                    onChange={e => setEditingSrv(s => ({ ...s, whatsIncludedStr: e.target.value }))}
+                    placeholder="Enter each included feature on a new line..."
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>What's Not Included (1 item per line)</Label>
+                  <textarea
+                    className="w-full min-h-[90px] p-2.5 rounded-md border border-input bg-background text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+                    value={editingSrv.whatsNotIncludedStr || ''}
+                    onChange={e => setEditingSrv(s => ({ ...s, whatsNotIncludedStr: e.target.value }))}
+                    placeholder="Enter each excluded feature on a new line..."
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>Why Choose Needs2U? (1 item per line)</Label>
+                  <textarea
+                    className="w-full min-h-[90px] p-2.5 rounded-md border border-input bg-background text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+                    value={editingSrv.whyChooseUsStr || ''}
+                    onChange={e => setEditingSrv(s => ({ ...s, whyChooseUsStr: e.target.value }))}
+                    placeholder="Enter each reason on a new line..."
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>Trust & Safety (1 item per line)</Label>
+                  <textarea
+                    className="w-full min-h-[90px] p-2.5 rounded-md border border-input bg-background text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+                    value={editingSrv.trustSafetyStr || ''}
+                    onChange={e => setEditingSrv(s => ({ ...s, trustSafetyStr: e.target.value }))}
+                    placeholder="Enter each trust point on a new line..."
+                  />
+                </div>
+              </div>
+            )}
 
           </div>
           <DialogFooter>

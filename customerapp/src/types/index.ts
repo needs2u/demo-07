@@ -24,6 +24,10 @@ export interface Subcategory {
   chargesType?: 'Inclusive' | 'Exclusive';
   estimatedTime?: string;
   quantity?: number;
+  whatsIncluded?: string[];
+  whatsNotIncluded?: string[];
+  whyChooseUs?: string[];
+  trustSafety?: string[];
 }
 
 export interface Worker {

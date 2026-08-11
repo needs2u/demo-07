@@ -56,6 +56,9 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
 
   // Inclusions depending on the subservice type
   const getInclusions = () => {
+    if (subcat?.whatsIncluded && subcat.whatsIncluded.length > 0) {
+      return subcat.whatsIncluded.map((item) => ({ label: item, icon: 'Check' }));
+    }
     if (metadata && 'inclusions' in metadata && metadata.inclusions && metadata.inclusions.length > 0) {
       return metadata.inclusions;
     }
@@ -144,6 +147,9 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
 
   // Exclusions depending on the subservice type
   const getExclusions = () => {
+    if (subcat?.whatsNotIncluded && subcat.whatsNotIncluded.length > 0) {
+      return subcat.whatsNotIncluded.map((item) => ({ label: item }));
+    }
     if (metadata && 'exclusions' in metadata && metadata.exclusions && metadata.exclusions.length > 0) {
       return metadata.exclusions;
     }
@@ -356,35 +362,33 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
         </View>
 
         {/* Why Choose Section */}
-        <View className="mt-8 px-6">
-          <Text className="text-slate-800 font-bold text-lg mb-4">Why Choose Needs2U?</Text>
-          <View className="space-y-6">
-            <View className="flex-row items-center">
-              <View className="w-7.5 items-center justify-center">
-                <LucideIcon name="Users" size={18} color="#083281" />
+        {(() => {
+          const defaultWhyChooseIcons = ['Users', 'Sparkles', 'ShieldCheck', 'Clock'];
+          const whyChooseItems = subcat?.whyChooseUs && subcat.whyChooseUs.length > 0
+            ? subcat.whyChooseUs
+            : [
+                'Trained & Verified Professionals',
+                'Safe & Eco-Friendly Cleaning Products',
+                '100% Satisfaction Guarantee',
+                'On-time Arrival & Prompt Servicing'
+              ];
+
+          return (
+            <View className="mt-8 px-6">
+              <Text className="text-slate-800 font-bold text-lg mb-4">Why Choose Needs2U?</Text>
+              <View className="space-y-6">
+                {whyChooseItems.map((item, idx) => (
+                  <View key={idx} className="flex-row items-center">
+                    <View className="w-7.5 items-center justify-center">
+                      <LucideIcon name={(defaultWhyChooseIcons[idx % defaultWhyChooseIcons.length] as any)} size={18} color="#083281" />
+                    </View>
+                    <Text className="ml-3 text-slate-700 font-bold text-sm flex-1">{item}</Text>
+                  </View>
+                ))}
               </View>
-              <Text className="ml-3 text-slate-700 font-bold text-sm">Trained & Verified Professionals</Text>
             </View>
-            <View className="flex-row items-center">
-              <View className="w-7.5 items-center justify-center">
-                <LucideIcon name="Sparkles" size={18} color="#083281" />
-              </View>
-              <Text className="ml-3 text-slate-700 font-bold text-sm">Safe & Eco-Friendly Cleaning Products</Text>
-            </View>
-            <View className="flex-row items-center">
-              <View className="w-7.5 items-center justify-center">
-                <LucideIcon name="ShieldCheck" size={18} color="#083281" />
-              </View>
-              <Text className="ml-3 text-slate-700 font-bold text-sm">100% Satisfaction Guarantee</Text>
-            </View>
-            <View className="flex-row items-center">
-              <View className="w-7.5 items-center justify-center">
-                <LucideIcon name="Clock" size={18} color="#083281" />
-              </View>
-              <Text className="ml-3 text-slate-700 font-bold text-sm">On-time Arrival & Prompt Servicing</Text>
-            </View>
-          </View>
-        </View>
+          );
+        })()}
 
         {/* Before / After Customer Gallery (Conditioned for cleaning services) */}
         {isCleaningService && (
@@ -419,35 +423,33 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
         )}
 
         {/* Trust & Safety Segment */}
-        <View className="mt-8 px-6">
-          <Text className="text-slate-800 font-bold text-lg mb-4">Trust & Safety</Text>
-          <View className="space-y-5 px-0.5">
-            <View className="flex-row items-center">
-              <View style={{ marginRight: 18 }}>
-                <LucideIcon name="ShieldCheck" size={18} color="#083281" />
+        {(() => {
+          const defaultTrustIcons = ['ShieldCheck', 'ShieldAlert', 'Lock', 'ThumbsUp'];
+          const trustSafetyItems = subcat?.trustSafety && subcat.trustSafety.length > 0
+            ? subcat.trustSafety
+            : [
+                'Background Verified Workers',
+                'Damage Protection Assured',
+                'Secure & encrypted Payments',
+                'Satisfaction Guarantee'
+              ];
+
+          return (
+            <View className="mt-8 px-6">
+              <Text className="text-slate-800 font-bold text-lg mb-4">Trust & Safety</Text>
+              <View className="space-y-5 px-0.5">
+                {trustSafetyItems.map((item, idx) => (
+                  <View key={idx} className="flex-row items-center">
+                    <View style={{ marginRight: 18 }}>
+                      <LucideIcon name={(defaultTrustIcons[idx % defaultTrustIcons.length] as any)} size={18} color="#083281" />
+                    </View>
+                    <Text className="text-slate-700 font-bold text-sm flex-1">{item}</Text>
+                  </View>
+                ))}
               </View>
-              <Text className="text-slate-700 font-bold text-sm flex-1">Background Verified Workers</Text>
             </View>
-            <View className="flex-row items-center">
-              <View style={{ marginRight: 18 }}>
-                <LucideIcon name="ShieldAlert" size={18} color="#083281" />
-              </View>
-              <Text className="text-slate-700 font-bold text-sm flex-1">Damage Protection Assured</Text>
-            </View>
-            <View className="flex-row items-center">
-              <View style={{ marginRight: 18 }}>
-                <LucideIcon name="Lock" size={18} color="#083281" />
-              </View>
-              <Text className="text-slate-700 font-bold text-sm flex-1">Secure & encrypted Payments</Text>
-            </View>
-            <View className="flex-row items-center">
-              <View style={{ marginRight: 18 }}>
-                <LucideIcon name="ThumbsUp" size={18} color="#083281" />
-              </View>
-              <Text className="text-slate-700 font-bold text-sm flex-1">Satisfaction Guarantee</Text>
-            </View>
-          </View>
-        </View>
+          );
+        })()}
 
         {/* Top Reviews Segment */}
         <View className="mt-8 px-6 mb-12">
