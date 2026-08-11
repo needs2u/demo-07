@@ -1,0 +1,519 @@
+import React, { useEffect, useState, useRef } from 'react';
+import { View, Text, TouchableOpacity, Image, StyleSheet, Alert, Linking, Modal, FlatList, KeyboardAvoidingView, Platform, TextInput } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { RootStackScreenProps } from '../navigation/types';
+import { useStore } from '../store/useStore';
+import { LucideIcon } from '../components/LucideIcon';
+import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapViewDirections from 'react-native-maps-directions';
+import { SOCKET_URL } from '../api/client';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import io from 'socket.io-client';
+import { StatusBar } from 'expo-status-bar';
+import { useTranslation } from '../constants/translations';
+import * as Location from 'expo-location';
+import CancelBookingModal from '../components/CancelBookingModal';
+import SupportTicketModal from '../components/SupportTicketModal';
+import { useResponsive } from '../lib/useResponsive';
+
+export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> = ({ route, navigation }) => {
+  const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet } = useResponsive();
+  const { bookingId } = route.params;
+  const { bookings, updateBookingStatus, userCoordinates, loadBookings, cart } = useStore();
+  const { t } = useTranslation();
+  
+  const mapRef = useRef<MapView>(null);
+  const fallbackStartMs = useRef(Date.now());
+
+  const booking = bookings.find((b) => b.id === bookingId);
+
+  const [workerLocation, setWorkerLocation] = useState({ 
+    latitude: booking?.worker?.lat || 17.4474, 
+    longitude: booking?.worker?.lng || 78.3762 
+  });
+  const [userLocation, setUserLocation] = useState(
+    booking?.lat && booking?.lng 
+      ? { latitude: booking.lat, longitude: booking.lng }
+      : (userCoordinates || { latitude: 17.4400, longitude: 78.3800 })
+  );
+  const [pulseScale, setPulseScale] = useState(1);
+  const socketRef = React.useRef<any>(null);
+
+  // Automatically fit map view to show both customer and worker
+  useEffect(() => {
+    if (mapRef.current && workerLocation && userLocation) {
+      const timeoutId = setTimeout(() => {
+        try {
+          mapRef.current?.fitToCoordinates([
+            { latitude: userLocation.latitude, longitude: userLocation.longitude },
+            { latitude: workerLocation.latitude, longitude: workerLocation.longitude }
+          ], {
+            edgePadding: { top: 120, right: 60, bottom: 320, left: 60 },
+            animated: true,
+          });
+        } catch (e) {
+          console.warn('fitToCoordinates failed:', e);
+        }
+      }, 600);
+
+      return () => clearTimeout(timeoutId);
+    }
+  }, [workerLocation, userLocation]);
+
+  // Chat States
+  const [chatModalVisible, setChatModalVisible] = useState(false);
+  const [chatMessages, setChatMessages] = useState<any[]>([]);
+  const [chatInput, setChatInput] = useState('');
+  const [unreadMessages, setUnreadMessages] = useState(0);
+  const chatModalVisibleRef = useRef(chatModalVisible);
+  useEffect(() => { chatModalVisibleRef.current = chatModalVisible; }, [chatModalVisible]);
+
+  // WIP and Payment States
+  const [liveBookingStatus, setLiveBookingStatus] = useState<any>(booking?.status || 'Pending');
+  const [elapsedTime, setElapsedTime] = useState(0);
+  const [paymentSheetVisible, setPaymentSheetVisible] = useState(booking?.status === 'PaymentPending');
+  const [cashWaiting, setCashWaiting] = useState(false);
+  
+  const [supportOptionsVisible, setSupportOptionsVisible] = useState(false);
+  const [ticketModalVisible, setTicketModalVisible] = useState(false);
+  const [issueModalVisible, setIssueModalVisible] = useState(false);
+  const [cancelModalVisible, setCancelModalVisible] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
+
+  // Polling fallback to ensure status stays up to date
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    if (liveBookingStatus !== 'Completed' && liveBookingStatus !== 'Cancelled') {
+      interval = setInterval(() => {
+        if (typeof loadBookings === 'function') {
+          loadBookings();
+        }
+      }, 5000);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [liveBookingStatus]);
+
+  // Sync state status with store status (for polling updates)
+  useEffect(() => {
+    if (booking?.status && booking.status !== liveBookingStatus) {
+      setLiveBookingStatus(booking.status);
+    }
+  }, [booking?.status]);
+
+  // Handle status transitions (payment and completion screens)
+  useEffect(() => {
+    if (liveBookingStatus === 'PaymentPending') {
+      setPaymentSheetVisible(true);
+    } else if (liveBookingStatus === 'Completed') {
+      setPaymentSheetVisible(false);
+      navigation.navigate('BookingCompleted', { bookingId: bookingId });
+    }
+  }, [liveBookingStatus, bookingId, navigation]);
+
+  useEffect(() => {
+    if (!booking) return;
+    const workerId = booking.workerId?._id || booking.workerId || 'mock-worker-123';
+    // Connect to Socket.IO using the exact same API base URL
+    const socket = io(SOCKET_URL);
+    socketRef.current = socket;
+    let locationSubscription: any = null;
+    
+    const startTracking = async () => {
+      let { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        console.warn('Permission to access location was denied');
+        return;
+      }
+
+      let loc;
+      try {
+        loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      } catch (e) {
+        loc = await Location.getLastKnownPositionAsync({});
+      }
+      if (!loc) return;
+      
+      setUserLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+      
+      // Emit the customer's fixed location once
+      socket.emit('customer_location_update', { 
+        bookingId, 
+        lat: loc.coords.latitude, 
+        lng: loc.coords.longitude 
+      });
+    };
+
+    socket.on('connect', () => {
+      socket.emit('join_tracking_room', bookingId);
+      socket.emit('join_booking_chat', bookingId);
+      startTracking();
+      
+      // Fetch initial chat history
+      fetch(`${SOCKET_URL}/api/chat/booking/${bookingId}`)
+        .then(res => res.json())
+        .then(data => {
+          if (Array.isArray(data)) {
+            setChatMessages(data);
+          }
+        })
+        .catch(console.error);
+    });
+    
+    socket.on(`worker_location_${bookingId}`, (data: { lat: number, lng: number }) => {
+      if (data.lat && data.lng) {
+        setWorkerLocation({ latitude: data.lat, longitude: data.lng });
+      }
+    });
+
+    // Fallback for legacy global broadcast
+    socket.on(`location_changed_${workerId}`, (data: { lat: number, lng: number }) => {
+      if (data.lat && data.lng) {
+        setWorkerLocation({ latitude: data.lat, longitude: data.lng });
+      }
+    });
+
+    socket.on('receive_booking_message', (message: any) => {
+      setChatMessages(prev => [...prev, message]);
+      if (!chatModalVisibleRef.current) {
+        setUnreadMessages(prev => prev + 1);
+      }
+    });
+
+    socket.on(`booking_status_updated_${bookingId}`, (data: any) => {
+      const newStatus = typeof data === 'string' ? data : data.status;
+      const startedAt = data.startedAt;
+      
+      setLiveBookingStatus(newStatus);
+      updateBookingStatus(bookingId, newStatus as any);
+      
+      if (startedAt) {
+        // Update local booking data
+        const currentBooking = useStore.getState().bookings.find(b => b.id === bookingId);
+        if (currentBooking) {
+           currentBooking.startedAt = startedAt;
+        }
+      }
+    });
+
+    let progressTimer: NodeJS.Timeout;
+    if (liveBookingStatus === 'InProgress') {
+      const currentBooking = useStore.getState().bookings.find(b => b.id === bookingId);
+      const startMs = currentBooking?.startedAt ? new Date(currentBooking.startedAt).getTime() : fallbackStartMs.current;
+      
+      const updateTimer = () => {
+        setElapsedTime(Math.floor((Date.now() - startMs) / 1000));
+      };
+      
+      updateTimer();
+      progressTimer = setInterval(updateTimer, 1000);
+    }
+
+    const interval = setInterval(() => {
+      setPulseScale((prev) => (prev === 1 ? 1.2 : 1));
+    }, 1000);
+
+    return () => {
+      clearInterval(interval);
+      if (progressTimer) clearInterval(progressTimer);
+      if (locationSubscription) locationSubscription.remove();
+      socket.disconnect();
+    };
+  }, [bookingId, booking, liveBookingStatus, navigation, updateBookingStatus]);
+
+  if (!booking) {
+    return (
+      <SafeAreaView className="flex-1 bg-slate-50 justify-center items-center">
+        <Text className="text-slate-500 font-bold">{t('booking_details_not_found')}</Text>
+      </SafeAreaView>
+    );
+  }
+
+  const workerName = booking.workerId?.name || booking.worker?.name || 'Service Partner';
+  const workerAvatar = booking.workerId?.avatar || booking.worker?.avatar || 'https://via.placeholder.com/150';
+  const workerProfession = booking.workerId?.profession || booking.worker?.profession || 'Service Professional';
+
+
+  const handleReloadWorker = () => { if (socketRef.current) socketRef.current.emit('request_worker_coordinate_refresh', { bookingId }); };
+  const handleCallWorker = () => {
+    if (!booking.workerId && !booking.worker) { Alert.alert('Error', 'Worker details not available'); return; }
+    const targetId = (booking.workerId as any)?._id || (booking.workerId as any)?.id || (booking.worker as any)?.id || (booking.worker as any)?._id || '';
+    navigation.navigate('InAppCall', { targetId, bookingId });
+  };
+  const handleSendChatMessage = () => {
+    if (!chatInput.trim() || !socketRef.current) return;
+    socketRef.current.emit('send_booking_message', { bookingId: bookingId, text: chatInput.trim(), senderRole: 'user', timestamp: new Date().toISOString() });
+    setChatInput('');
+  };
+
+  const getWorkerIconInfo = (serviceName: string) => {
+    const defaultInfo = { name: 'Wrench', color: '#083281', bg: '#f5f3ff' };
+    if (!serviceName) return defaultInfo;
+    const nameLower = serviceName.toLowerCase();
+    if (nameLower.includes('plumb')) return { name: 'Droplet', color: '#0284c7', bg: '#f0f9ff' };
+    if (nameLower.includes('electr')) return { name: 'Zap', color: '#ea580c', bg: '#fff7ed' };
+    if (nameLower.includes('clean')) return { name: 'Sparkles', color: '#db2777', bg: '#fdf2f8' };
+    if (nameLower.includes('paint')) return { name: 'Palette', color: '#16a34a', bg: '#f0fdf4' };
+    return defaultInfo;
+  };
+
+  const getIssueCategories = (serviceName: string) => {
+    const defaultIssues = ['Delay in starting', 'Professional behavior issue', 'Requested extra charges', 'Materials unavailable'];
+    if (!serviceName) return defaultIssues;
+    const nameLower = serviceName.toLowerCase();
+    if (nameLower.includes('plumb')) return ['Tap still leaking after fix', 'Water pressure is low', 'Incomplete work installation', ...defaultIssues];
+    if (nameLower.includes('electr')) return ['Sparking / short circuit check', 'Incomplete wiring work', 'Switch still not working', ...defaultIssues];
+    return defaultIssues;
+  };
+
+  const handleRaiseIssue = (issue: string) => { Alert.alert('Issue Raised', `Your support ticket for "${issue}" has been registered. Our manager will call you in 5 minutes.`, [{ text: 'OK', onPress: () => setIssueModalVisible(false) }]); };
+  const handleCancelBooking = async (reason: string) => {
+    setIsCancelling(true);
+    try { await useStore.getState().cancelBooking(bookingId, reason); setCancelModalVisible(false); Alert.alert('Cancelled', 'Your booking request was cancelled successfully.'); navigation.goBack(); } 
+    catch (e) { Alert.alert('Error', 'Could not cancel booking at this time.'); } 
+    finally { setIsCancelling(false); }
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-white relative" edges={['top', 'left', 'right']}>
+      <StatusBar style="dark" />
+      <View className="bg-white px-5 py-4 border-b border-slate-100 flex-row items-center justify-between z-10">
+        <TouchableOpacity className="bg-slate-50 p-2.5 rounded-full border border-slate-100 active:scale-95" onPress={() => navigation.navigate('Main', { screen: 'HomeTab' })}>
+          <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
+        </TouchableOpacity>
+        <Text className="text-slate-800 font-extrabold text-lg flex-1 text-center">{t('track_booking')}</Text>
+        
+        <View className="flex-row items-center space-x-2">
+          <TouchableOpacity className="bg-slate-50 p-2.5 rounded-full border border-slate-100 active:scale-95" onPress={() => setSupportOptionsVisible(true)}>
+            <LucideIcon name="Headphones" size={18} color="#063970" />
+          </TouchableOpacity>
+          <TouchableOpacity 
+            onPress={() => navigation.navigate('Cart')}
+            className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95"
+          >
+            <LucideIcon name="ShoppingCart" size={18} color="#334155" />
+            {cart.length > 0 && (
+              <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+                <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      <View className="flex-1 relative overflow-hidden" style={styles.mapContainer}>
+        <MapView 
+          ref={mapRef} 
+          style={{ width: '100%', height: '100%' }} 
+          initialRegion={{ 
+            latitude: (userLocation.latitude + workerLocation.latitude) / 2, 
+            longitude: (userLocation.longitude + workerLocation.longitude) / 2, 
+            latitudeDelta: 0.02, 
+            longitudeDelta: 0.02 
+          }}
+        >
+          {/* Customer Marker */}
+          <Marker 
+            coordinate={userLocation} 
+            title="My Location"
+            description="Your service address"
+          >
+            <View style={{ backgroundColor: '#083281', padding: 8, borderRadius: 20, borderWidth: 2, borderColor: '#ffffff', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 3.84, elevation: 5 }}>
+              <LucideIcon name="MapPin" size={16} color="#ffffff" />
+            </View>
+          </Marker>
+
+          {/* Worker Marker */}
+          {booking.status !== 'Pending' && (
+            <Marker 
+              coordinate={workerLocation} 
+              title={workerName}
+              description="Service Partner"
+            >
+              <View style={{ backgroundColor: '#2CA01C', padding: 8, borderRadius: 20, borderWidth: 2, borderColor: '#ffffff', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 3.84, elevation: 5 }}>
+                <LucideIcon name="User" size={16} color="#ffffff" />
+              </View>
+            </Marker>
+          )}
+
+          {booking.status !== 'Pending' && (
+            <Polyline 
+              coordinates={[workerLocation, userLocation]} 
+              strokeWidth={4} 
+              strokeColor="#083281" 
+              lineDashPattern={[5, 5]} 
+            />
+          )}
+        </MapView>
+        <TouchableOpacity className="absolute bottom-64 right-6 bg-white p-3 rounded-full shadow-md border border-slate-100 active:scale-90" onPress={handleReloadWorker}><LucideIcon name="RefreshCw" size={20} color="#475569" /></TouchableOpacity>
+        <TouchableOpacity className="absolute bottom-80 right-6 bg-white p-3 rounded-full shadow-md border border-slate-100 active:scale-90" onPress={() => { if (mapRef.current) mapRef.current.animateToRegion({ latitude: userLocation.latitude, longitude: userLocation.longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 1000); }}><LucideIcon name="LocateFixed" size={20} color="#475569" /></TouchableOpacity>
+      </View>
+
+      <View 
+        className="absolute top-24 bg-white/95 rounded-[24px] px-6 py-5 border border-slate-100 shadow-lg flex-row items-center justify-between z-10" 
+        style={[
+          styles.floatingPanel, 
+          { 
+            width: isTablet ? layout.maxContentWidth : screenWidth - 48, 
+            left: isTablet ? '50%' : 24, 
+            marginLeft: isTablet ? -layout.maxContentWidth / 2 : 0 
+          }
+        ]}
+      >
+        <View className="flex-1 pr-4">
+          <View className="flex-row items-center">
+            <View className="w-2.5 h-2.5 -[#083281] rounded-full mr-2" />
+            <Text className="text-slate-800 text-sm font-extrabold">{liveBookingStatus}</Text>
+          </View>
+          <Text className="text-slate-400 text-[10px] font-bold mt-1">Booking ID: {booking.id}</Text>
+        </View>
+        <View className="bg-primary-50 px-3 py-1.5 rounded-xl border -[#083281]/50"><Text className="-[#083281] text-xs font-bold">{booking.etaMinutes} {t('mins')}</Text></View>
+      </View>
+
+      <View 
+        className="absolute bottom-6 bg-white rounded-[28px] p-5 border border-slate-100 shadow-xl z-10" 
+        style={[
+          styles.floatingPanel, 
+          { 
+            width: isTablet ? layout.maxContentWidth : screenWidth - 48, 
+            left: isTablet ? '50%' : 24, 
+            marginLeft: isTablet ? -layout.maxContentWidth / 2 : 0 
+          }
+        ]}
+      >
+        {liveBookingStatus === 'Pending' ? (
+          <View className="items-center py-4">
+            <View className="w-16 h-16 bg-primary-50 rounded-[22px] items-center justify-center mb-3 border-4 border-slate-50 shadow-inner"><LucideIcon name="Search" size={28} color="#083281" className="opacity-80" /></View>
+            <Text className="text-slate-800 font-extrabold text-lg text-center mb-1">Finding Partners...</Text>
+            <TouchableOpacity className="py-2 active:scale-95" onPress={() => setCancelModalVisible(true)}><Text className="text-red-500 font-bold text-sm">Cancel Request</Text></TouchableOpacity>
+          </View>
+        ) : liveBookingStatus === 'InProgress' ? (
+          <View className="items-center py-2">
+            <Text style={{ fontSize: 32, fontWeight: '800', color: '#083281' }}>{String(Math.floor(elapsedTime / 60)).padStart(2, '0')}:{String(elapsedTime % 60).padStart(2, '0')}</Text>
+            <TouchableOpacity className="mt-4 bg-red-50/50 py-3.5 px-4 w-full rounded-2xl items-center border border-red-100" onPress={() => setCancelModalVisible(true)}><Text className="text-red-500 font-bold">Cancel Service</Text></TouchableOpacity>
+          </View>
+        ) : (
+          <View>
+            {(liveBookingStatus === 'Accepted' || liveBookingStatus === 'Enroute' || liveBookingStatus === 'Arrived') && booking.startOtp ? (
+              <View className="bg-primary-50 border -[#083281] rounded-2xl p-3 mb-4 items-center">
+                <Text className="text-slate-500 font-bold text-xs uppercase tracking-wider">Share OTP to Start Service</Text>
+                <Text className="text-[#083281] font-bold text-2xl mt-0.5 tracking-[4px]">{booking.startOtp}</Text>
+              </View>
+            ) : null}
+
+            <View className="flex-row items-center justify-between">
+              <View className="flex-row items-center flex-1 mr-4">
+                {workerAvatar && workerAvatar.startsWith('http') ? (
+                  <Image source={{ uri: workerAvatar }} style={{ width: 48, height: 48, borderRadius: 14, borderWidth: 1, borderColor: '#f1f5f9', marginRight: 12, backgroundColor: '#f8fafc' }} />
+                ) : (
+                  <View style={{ width: 48, height: 48, borderRadius: 14, borderWidth: 1, borderColor: '#f1f5f9', marginRight: 12, backgroundColor: '#eff6ff', alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontSize: 22 }}>{workerAvatar || '👨‍🔧'}</Text>
+                  </View>
+                )}
+                <View className="flex-1"><Text className="text-slate-800 font-extrabold text-base">{workerName}</Text></View>
+              </View>
+              <View className="flex-row items-center space-x-2">
+                <TouchableOpacity className="bg-slate-50 p-3 rounded-full border border-slate-200/80 active:scale-90" onPress={handleCallWorker}><LucideIcon name="Phone" size={18} color="#1e293b" /></TouchableOpacity>
+                <TouchableOpacity className="bg-slate-50 p-3 rounded-full border border-slate-200/80 relative active:scale-90" onPress={() => { setChatModalVisible(true); setUnreadMessages(0); }}><LucideIcon name="MessageSquare" size={18} color="#083281" /></TouchableOpacity>
+              </View>
+            </View>
+            {(liveBookingStatus === 'Completed' || liveBookingStatus === 'Resolved') ? (
+              <TouchableOpacity className="mt-4 bg-[#083281] py-3.5 rounded-2xl items-center shadow-sm active:scale-[0.99]" onPress={() => { 
+                const subscription = import('react-native').then(({ DeviceEventEmitter }) => {
+                  const sub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${bookingId}`, (paymentId: string) => {
+                    setLiveBookingStatus('Completed'); Alert.alert('Success', 'Payment completed: ' + paymentId);
+                    sub.remove();
+                  });
+                });
+                navigation.navigate('RazorpayCheckout', { amount: (booking?.totalAmount || booking?.estimatedPrice || 150) * 100, bookingId }); 
+              }}><Text className="text-white font-bold text-sm">Pay through app</Text></TouchableOpacity>
+            ) : (
+              <TouchableOpacity className="mt-4 bg-white py-3.5 rounded-2xl items-center border border-red-200 shadow-sm active:scale-[0.99] active:bg-slate-50" onPress={() => setCancelModalVisible(true)}><Text className="text-red-500 font-bold text-sm">Cancel Booking</Text></TouchableOpacity>
+            )}
+          </View>
+        )}
+      </View>
+
+      <Modal visible={chatModalVisible} animationType="slide" transparent={true}>
+        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.4)', justifyContent: 'flex-end' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={[styles.chatModalContainer, isTablet ? { width: layout.maxContentWidth, alignSelf: 'center', borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, marginBottom: 40, height: '65%' } : {}]}>
+            <View style={styles.chatModalHeader}><Text style={styles.chatModalTitle}>Chat with {workerName}</Text><TouchableOpacity onPress={() => setChatModalVisible(false)}><Text style={{ fontSize: 18, color: '#94a3b8' }}>✕</Text></TouchableOpacity></View>
+            <FlatList data={chatMessages} renderItem={({ item }) => <View style={{ alignSelf: item.senderRole === 'user' ? 'flex-end' : 'flex-start', marginBottom: 12 }}><View style={{ backgroundColor: item.senderRole === 'user' ? '#083281' : '#f1f5f9', padding: 12, borderRadius: 16 }}><Text style={{ color: item.senderRole === 'user' ? '#fff' : '#1e293b' }}>{item.text}</Text></View></View>} />
+            <View style={styles.chatInputRow}><TextInput value={chatInput} onChangeText={setChatInput} placeholder="Type..." style={styles.chatInputText} /><TouchableOpacity onPress={handleSendChatMessage} style={[styles.chatSendBtn, { backgroundColor: chatInput.trim() ? '#083281' : '#e2e8f0' }]}><Text style={{ color: '#fff' }}>{'>'}</Text></TouchableOpacity></View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <CancelBookingModal visible={cancelModalVisible} onClose={() => setCancelModalVisible(false)} onConfirm={handleCancelBooking} isLoading={isCancelling} />
+
+      {/* Support Options Modal */}
+      <Modal visible={supportOptionsVisible} animationType="fade" transparent={true} onRequestClose={() => setSupportOptionsVisible(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.6)', justifyContent: 'center', alignItems: 'center' }}>
+          <View className="bg-white rounded-2xl w-5/6 overflow-hidden">
+            <View className="bg-slate-50 px-5 py-4 border-b border-slate-100 flex-row justify-between items-center">
+              <Text className="text-slate-800 font-extrabold text-lg">Help & Support</Text>
+              <TouchableOpacity onPress={() => setSupportOptionsVisible(false)} className="p-1 rounded-full bg-slate-200">
+                <LucideIcon name="X" size={16} color="#64748b" />
+              </TouchableOpacity>
+            </View>
+            <View className="p-5">
+              <TouchableOpacity 
+                className="flex-row items-center bg-primary-50/50 p-4 rounded-xl border -[#083281] mb-3 active:-[#083281]/50"
+                onPress={() => {
+                  setSupportOptionsVisible(false);
+                  navigation.navigate('LiveChat');
+                }}
+              >
+                <View className="bg-[#083281] w-10 h-10 rounded-full items-center justify-center mr-4 shadow-sm shadow-blue-500/20">
+                  <LucideIcon name="MessageSquare" size={20} color="#ffffff" />
+                </View>
+                <View className="flex-1">
+                  <Text className="text-slate-800 font-extrabold text-sm mb-0.5">Live Support Chat</Text>
+                  <Text className="text-slate-500 font-medium text-xs">Chat directly with our support team</Text>
+                </View>
+                <LucideIcon name="ChevronRight" size={18} color="#94a3b8" />
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                className="flex-row items-center bg-orange-50/50 p-4 rounded-xl border border-orange-100 active:bg-orange-100/50"
+                onPress={() => {
+                  setSupportOptionsVisible(false);
+                  setTicketModalVisible(true);
+                }}
+              >
+                <View className="bg-orange-500 w-10 h-10 rounded-full items-center justify-center mr-4 shadow-sm shadow-orange-500/20">
+                  <LucideIcon name="FileText" size={20} color="#ffffff" />
+                </View>
+                <View className="flex-1">
+                  <Text className="text-slate-800 font-extrabold text-sm mb-0.5">Raise a Ticket</Text>
+                  <Text className="text-slate-500 font-medium text-xs">Submit an issue for review</Text>
+                </View>
+                <LucideIcon name="ChevronRight" size={18} color="#94a3b8" />
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <SupportTicketModal 
+        visible={ticketModalVisible} 
+        onClose={() => setTicketModalVisible(false)} 
+        userId={useStore.getState().user?.id}
+      />
+    </SafeAreaView>
+  );
+};
+
+const styles = StyleSheet.create({
+  mapContainer: { width: '100%', height: '100%' },
+  floatingPanel: { shadowColor: '#0f172a', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.08, shadowRadius: 16, elevation: 8 },
+  chatModalContainer: { backgroundColor: '#fff', borderTopLeftRadius: 28, borderTopRightRadius: 28, height: '65%', shadowColor: '#0f172a', shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.08, shadowRadius: 10, elevation: 10 },
+  chatModalHeader: { flexDirection: 'row', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderColor: '#e2e8f0', alignItems: 'center' },
+  chatModalTitle: { fontSize: 16, fontWeight: '800', color: '#1e293b' },
+  chatInputRow: { flexDirection: 'row', padding: 12, borderTopWidth: 1, borderColor: '#e2e8f0', alignItems: 'center' },
+  chatInputText: { flex: 1, backgroundColor: '#f8fafc', borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10 },
+  chatSendBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }
+});
+
+export default LiveTrackingScreen;

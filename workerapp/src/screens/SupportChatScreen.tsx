@@ -1,0 +1,183 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { View, Text, TextInput, TouchableOpacity, FlatList, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { LucideIcon } from '../components/LucideIcon';
+import { StatusBar } from 'expo-status-bar';
+import { io, Socket } from 'socket.io-client';
+import apiClient, { SOCKET_URL } from '../api/client';
+import { useStore } from '../store/useStore';
+
+type Props = {
+  navigation: any;
+};
+
+type Message = {
+  id: string;
+  text: string;
+  isUser: boolean;
+  createdAt?: string | Date;
+  timestamp?: Date; // Local fallback
+};
+
+export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
+  const { worker } = useStore();
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [inputText, setInputText] = useState('');
+  const [isLoading, setIsLoading] = useState(true);
+  const flatListRef = useRef<FlatList>(null);
+  const socketRef = useRef<Socket | null>(null);
+
+  useEffect(() => {
+    if (!worker) return;
+
+    // Load History
+    apiClient.get(`/chat/history/${worker.id}?type=worker`).then((res) => {
+      setMessages(res.data);
+      setIsLoading(false);
+      setTimeout(() => {
+        flatListRef.current?.scrollToEnd({ animated: true });
+      }, 300);
+    }).catch(err => {
+      console.error(err);
+      setIsLoading(false);
+    });
+
+    // Initialize Socket
+    socketRef.current = io(SOCKET_URL);
+    socketRef.current.emit('join_support_room', { workerId: worker.id });
+
+    socketRef.current.on('receive_support_message', (newMessage: Message) => {
+      setMessages(prev => [...prev, newMessage]);
+      setTimeout(() => {
+        flatListRef.current?.scrollToEnd({ animated: true });
+      }, 100);
+    });
+
+    return () => {
+      socketRef.current?.disconnect();
+    };
+  }, [worker]);
+
+  const sendMessage = () => {
+    if (!inputText.trim() || !worker) return;
+    
+    const text = inputText.trim();
+    setInputText('');
+    
+    socketRef.current?.emit('send_support_message', {
+      workerId: worker.id,
+      text: text,
+      isUser: true, // true means it's the mobile client (worker) sending
+    });
+  };
+
+  const renderMessage = ({ item }: { item: Message }) => {
+    const isMe = item.isUser;
+    
+    let timeString = '';
+    if (item.createdAt) {
+      timeString = new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } else if (item.timestamp) {
+      timeString = item.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    return (
+      <View className={`flex-row mb-4 ${isMe ? 'justify-end' : 'justify-start'}`}>
+        {!isMe && (
+          <View className="bg-blue-50 w-8 h-8 rounded-full items-center justify-center mr-2 mt-auto">
+            <LucideIcon name="MessageSquare" size={14} color="#1a56db" />
+          </View>
+        )}
+        <View 
+          className={`max-w-[75%] px-4 py-3 rounded-2xl shadow-sm ${
+            isMe ? '-[#083281] rounded-br-sm' : 'bg-white border border-slate-100 rounded-bl-sm'
+          }`}
+        >
+          <Text className={`text-sm ${isMe ? 'text-white' : 'text-slate-700'}`}>
+            {item.text}
+          </Text>
+          <Text className={`text-[10px] mt-1 text-right ${isMe ? 'text-white/70' : 'text-slate-400'}`}>
+            {timeString}
+          </Text>
+        </View>
+      </View>
+    );
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-slate-50">
+      <StatusBar style="dark" />
+      
+      {/* Header */}
+      <View className="flex-row items-center px-5 py-4 border-b border-slate-100 shadow-sm z-10 bg-white">
+        <TouchableOpacity onPress={() => navigation.goBack()} className="mr-4 p-2 -ml-2 rounded-full active:bg-slate-50">
+          <LucideIcon name="ArrowLeft" size={24} color="#1e293b" />
+        </TouchableOpacity>
+        <View className="flex-1 flex-row items-center">
+          <View className="relative mr-3">
+            <View className="-[#083281] w-10 h-10 rounded-full items-center justify-center">
+              <LucideIcon name="Headphones" size={20} color="#1a56db" />
+            </View>
+            <View className="absolute bottom-0 right-0 w-3 h-3 -[#2CA01C] border-2 border-white rounded-full" />
+          </View>
+          <View>
+            <Text className="text-slate-800 font-extrabold text-base">Live Support</Text>
+            <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Typically replies in 2 mins</Text>
+          </View>
+        </View>
+      </View>
+
+      <KeyboardAvoidingView 
+        style={{ flex: 1 }} 
+        behavior={Platform.OS === 'ios' ? 'padding' : 'padding'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+      >
+        {isLoading ? (
+          <View className="flex-1 items-center justify-center">
+            <ActivityIndicator size="large" color="#1a56db" />
+          </View>
+        ) : (
+          <FlatList
+            ref={flatListRef}
+            data={messages}
+            keyExtractor={(item, index) => item.id || `local-${index}`}
+            renderItem={renderMessage}
+            contentContainerStyle={{ padding: 20, paddingBottom: 10 }}
+            showsVerticalScrollIndicator={false}
+            ListEmptyComponent={
+              <View className="items-center mt-10">
+                <Text className="text-slate-400 text-sm font-medium">Send a message to start the chat.</Text>
+              </View>
+            }
+          />
+        )}
+
+        {/* Input Area */}
+        <View className="bg-white px-5 py-3 border-t border-slate-100 flex-row items-center shadow-lg">
+          <TouchableOpacity className="p-2 mr-1">
+            <LucideIcon name="Paperclip" size={20} color="#94a3b8" />
+          </TouchableOpacity>
+          <View className="flex-1 bg-slate-50 border border-slate-200 rounded-full px-4 py-1.5 flex-row items-center">
+            <TextInput
+              value={inputText}
+              onChangeText={setInputText}
+              placeholder="Type your message..."
+              placeholderTextColor="#94a3b8"
+              className="flex-1 text-slate-700 text-sm h-10"
+              multiline
+            />
+          </View>
+          <TouchableOpacity 
+            onPress={sendMessage}
+            disabled={!inputText.trim()}
+            className={`ml-3 p-3 rounded-full shadow-sm ${inputText.trim() ? '-[#083281]' : 'bg-slate-200'}`}
+          >
+            <LucideIcon name="Send" size={16} color="#ffffff" />
+          </TouchableOpacity>
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+};
+
+export default SupportChatScreen;

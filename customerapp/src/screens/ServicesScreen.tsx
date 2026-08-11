@@ -1,0 +1,1141 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  Image,
+  StyleSheet,
+  TextInput,
+  Alert,
+  Animated,
+  TouchableWithoutFeedback,
+  FlatList
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
+import ReanimatedAnimated, { useSharedValue, useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import { useStore } from '../store/useStore';
+import { LucideIcon } from '../components/LucideIcon';
+import { StatusBar } from 'expo-status-bar';
+import { useTranslation } from '../constants/translations';
+import { Subcategory } from '../types';
+import { SERVICE_IMAGES, SUB_SERVICES_METADATA } from '../constants/mockData';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useResponsive } from '../lib/useResponsive';
+import { resolveImageUrl } from '../api/client';
+
+// Helper to convert hex to rgba gradient colors
+const getGradientColors = (hex: string): readonly [string, string, string] => {
+  let rgb = '11, 74, 183';
+  if (hex) {
+    // Clean hex if it contains alpha or formatting
+    const cleanHex = hex.replace('#', '').substring(0, 6);
+    if (cleanHex.length === 6) {
+      const r = parseInt(cleanHex.substring(0, 2), 16);
+      const g = parseInt(cleanHex.substring(2, 4), 16);
+      const b = parseInt(cleanHex.substring(4, 6), 16);
+      rgb = `${r}, ${g}, ${b}`;
+    }
+  }
+  return [
+    `rgba(${rgb}, 0)`,
+    `rgba(${rgb}, 0.45)`,
+    `rgba(${rgb}, 0.85)`
+  ];
+};
+
+// Premium Bento Grid configuration for categories using local assets and light gradients
+const BENTO_CONFIG: Record<string, {
+  image: any;
+  badge: string;
+  badgeBg: string;
+  badgeTextColor: string;
+  description: string;
+  subTitle: string;
+  professionals: string;
+  startingPrice: string;
+  icon: string;
+  iconBg: string;
+  iconColor: string;
+  gradient: string[];
+  rating: string;
+  imageStyle?: any;
+}> = {
+  'house-workers': {
+    image: require('../../assets/n2pics/householdhelper.png'),
+    badge: 'Most Booked',
+    badgeBg: '#FEF3C7',
+    badgeTextColor: '#B45309',
+    description: 'Trusted maids, babysitters, cooks.',
+    subTitle: 'Maids, Cooks, Babysitters',
+    professionals: '120+ Experts',
+    startingPrice: '₹149/hr',
+    icon: 'Home',
+    iconBg: '#F3F0FF',
+    iconColor: '#3c8973ff', // Dark green
+    gradient: ['#ECFDF5', '#D1FAE5'], // Light green
+    rating: '4.8',
+    imageStyle: { right: -3, width: '100%', height: 400, top: 0, left: undefined, bottom: undefined }
+  },
+  'skilled-professionals': {
+    image: require('../../assets/n2pics/electrian.png'),
+    badge: 'Trending',
+    badgeBg: '#D1FAE5',
+    badgeTextColor: '#8edcceff',
+    description: 'Electricians, plumbers and experts.',
+    subTitle: 'Plumbing, Electrician, Repair',
+    professionals: '285+ Experts',
+    startingPrice: '₹199/hr',
+    icon: 'Wrench',
+    iconBg: '#EFF6FF',
+    iconColor: '#6581ceff', // Dark blue
+    gradient: ['#EFF6FF', '#bdd2efff'], // Light blue
+    rating: '4.9',
+    imageStyle: { right: 0, width: '100%', height: 410, top: 0, left: undefined, bottom: undefined }
+  },
+  'daily-workers': {
+    image: require('../../assets/n2pics/dailymain.png'),
+    badge: 'Best Rates',
+    badgeBg: '#FFEDD5',
+    badgeTextColor: '#C2410C',
+    description: 'Hire helpers for general daily tasks.',
+    subTitle: 'Helpers, Loading, Cleaning',
+    professionals: '200+ helpers',
+    startingPrice: '₹400/day',
+    icon: 'Users',
+    iconBg: '#dff1ffff',
+    iconColor: '#87cee6ff', // Dark orange
+    gradient: ['#dff1ffff', '#a3cde8ff'], // Light orange
+    rating: '4.8',
+    imageStyle: { right: 0, width: '100%', height: 270, top: -10, left: undefined, bottom: undefined }
+  },
+  'rentals': {
+    image: require('../../assets/n2pics/rent.png'),
+    badge: 'No Broker',
+    badgeBg: '#FCE7F3',
+    badgeTextColor: '#BE185D',
+    description: 'Hostels, PGs, villas, and shared rooms.',
+    subTitle: 'PGs, Hostels, Rooms, Villas',
+    professionals: '450+ properties',
+    startingPrice: '₹6000/mo',
+    icon: 'BedDouble',
+    iconBg: '#e4e9ffff',
+    iconColor: '#7095e6ca', // Dark purple
+    gradient: ['#f3f6ffd8', '#495fc4e2'], // Light purple
+    rating: '4.8',
+    imageStyle: { right: 0, width: '100%', height: 200, top: 0, left: undefined, bottom: undefined }
+  },
+  'apartment-community': {
+    image: require('../../assets/n2pics/proffesinals.png'),
+    badge: 'Premium',
+    badgeBg: '#E0F2FE',
+    badgeTextColor: '#0369A1',
+    description: 'society tasks and maintenance.',
+    subTitle: 'Maintenance, Security, Helper',
+    professionals: '60+ Staff',
+    startingPrice: '₹299/visit',
+    icon: 'Building2',
+    iconBg: '#FFF7ED',
+    iconColor: '#9bb6f0ff', // Indigo
+    gradient: ['#EEF2FF', '#E0E7FF'], // Light indigo
+    rating: '4.7',
+    imageStyle: { right: 0, width: '100%', height: 270, top: 0, left: undefined, bottom: undefined }
+  },
+  'delivery-logistics': {
+    image: require('../../assets/n2pics/delivery.png'),
+    badge: 'Fast Dispatch',
+    badgeBg: '#FEE2E2',
+    badgeTextColor: '#991B1B',
+    description: 'Delivery boys and parcel dispatch logistics.',
+    subTitle: 'Courier, Parcel, Moving',
+    professionals: '110+ Drivers',
+    startingPrice: '₹49/km',
+    icon: 'Truck',
+    iconBg: '#FFFBEB',
+    iconColor: '#184ec2ff', // Dark pink
+    gradient: ['#FDF2F8', '#FCE7F3'], // Light pink
+    rating: '4.7',
+    imageStyle: { right: 8, width: '95%', height: 350, top: 0, left: undefined, bottom: undefined }
+  },
+  'b2b': {
+    image: require('../../assets/n2pics/b2b.jpeg'),
+    badge: 'Bulk Orders',
+    badgeBg: '#E0F2FE',
+    badgeTextColor: '#0369A1',
+    description: 'Business to Business Solutions.',
+    subTitle: 'Wholesale, Bulk, Cargo, Sourcing',
+    professionals: '500+ Businesses',
+    startingPrice: '₹999/order',
+    icon: 'Briefcase',
+    iconBg: '#F0FDF4',
+    iconColor: '#b1c8fcff', // Royal Blue theme
+    gradient: ['#EFF6FF', '#DBEAFE'],
+    rating: '4.8',
+    imageStyle: { right: 0, width: '100%', height: 270, top: 0, left: undefined, bottom: undefined }
+  }
+};
+
+const HERO_BANNERS: Array<{
+  id: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  image: any;
+  color: string;
+  imageStyle?: any;
+}> = [
+    {
+      id: '1',
+      title: 'Book Trusted Home Services',
+      subtitle: 'Verified professionals at your doorstep.',
+      badge: 'Popular',
+      image: require('../../assets/n2pics/householdhelper.png'),
+      color: '#059669', // Emerald Green
+      imageStyle: { right: 0, width: '90%', height: 400, top: 0, left: undefined, bottom: undefined }
+    },
+    {
+      id: '2',
+      title: 'Get 20% Off On Deep Cleaning',
+      subtitle: 'Make your home sparkle today.',
+      badge: 'Limited Offer',
+      image: require('../../assets/n2pics/homecleaning.png'),
+      color: '#0284c7', // Sky Blue
+      imageStyle: { right: 0, width: '100%', height: 400, top: -10, left: undefined, bottom: undefined }
+    },
+    {
+      id: '3',
+      title: 'Plumbing & Electrical Repairs',
+      subtitle: 'Fast troubleshooting within 45 mins.',
+      badge: 'Emergency',
+      image: require('../../assets/n2pics/electrian.png'),
+      color: '#1d4ed8', // Royal Blue
+      imageStyle: { right: 0, width: '100%', height: 400, top: 0, left: undefined, bottom: undefined }
+    }
+  ];
+
+const TRENDING_SERVICES: any[] = []; // Removed mock data
+;
+
+const POPULAR_PROFESSIONALS = [
+  {
+    id: 'p1',
+    name: 'Rahul Sharma',
+    role: 'Certified Electrician',
+    rating: '4.9',
+    experience: '8 Yrs Exp',
+    verified: true,
+    available: 'Available Now',
+    avatar: 'https://randomuser.me/api/portraits/men/32.jpg'
+  },
+  {
+    id: 'p2',
+    name: 'Sneha Reddy',
+    role: 'Premium Home Cook',
+    rating: '4.8',
+    experience: '5 Yrs Exp',
+    verified: true,
+    available: 'Available from 2 PM',
+    avatar: 'https://randomuser.me/api/portraits/women/44.jpg'
+  },
+  {
+    id: 'p3',
+    name: 'Amit Verma',
+    role: 'Express Plumber',
+    rating: '4.8',
+    experience: '6 Yrs Exp',
+    verified: true,
+    available: 'Available Now',
+    avatar: 'https://randomuser.me/api/portraits/men/46.jpg'
+  }
+];
+
+const COUPON_GRADIENTS = [
+  ['#10B981', '#059669'],
+  ['#3B82F6', '#2563EB'],
+  ['#F59E0B', '#D97706'],
+  ['#EC4899', '#DB2777'],
+  ['#8B5CF6', '#6D28D9']
+];
+
+const WHY_CHOOSE_ITEMS = [
+  { id: 'wc1', title: 'Verified Pros', desc: '100% ID checked experts.', icon: 'ShieldCheck', color: '#10B981' },
+  { id: 'wc2', title: 'Secure Payments', desc: 'Encrypted post-service pay.', icon: 'CreditCard', color: '#3B82F6' },
+  { id: 'wc3', title: 'Same Day Service', desc: 'Quick visits within 2 hours.', icon: 'Clock', color: '#EA580C' },
+  { id: 'wc4', title: 'Affordable Rates', desc: 'Flat rate cards with zero catch.', icon: 'BadgePercent', color: '#EC4899' },
+  { id: 'wc5', title: '24/7 Support', desc: 'Dedicated helpline desk.', icon: 'Headphones', color: '#8B5CF6' },
+  { id: 'wc6', title: 'Quality Work', desc: '30-Day free rework cover.', icon: 'Sparkles', color: '#ca8a04' }
+];
+
+const RECENT_BOOKING = {
+  id: 'b-rec-1',
+  serviceName: 'Sofa Cleaning & Vacuuming',
+  date: 'Completed on June 28, 2026',
+  price: '₹599',
+  workerName: 'Rajesh Kumar',
+  subcategoryId: 'sofa-cleaning'
+};
+
+const RECOMMENDED_SERVICES = [
+  {
+    id: 'sofa-clean-rec',
+    title: 'Sofa Clean & Vacuum',
+    price: '₹499',
+    rating: '4.8',
+    image: 'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?q=80&w=300'
+  },
+  {
+    id: 'fan-repair-rec',
+    title: 'Ceiling Fan Repair',
+    price: '₹149',
+    rating: '4.7',
+    image: 'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?q=80&w=300'
+  }
+];
+
+// Custom scale button with Spring physics
+const ScaleButton: React.FC<{
+  children: React.ReactNode;
+  onPress: () => void;
+  style?: any;
+  className?: string;
+  activeScale?: number;
+}> = ({ children, onPress, style, className, activeScale = 0.96 }) => {
+  const scaleValue = useRef(new Animated.Value(1)).current;
+
+  const handlePressIn = () => {
+    Animated.spring(scaleValue, {
+      toValue: activeScale,
+      useNativeDriver: true,
+      tension: 110,
+      friction: 6,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.spring(scaleValue, {
+      toValue: 1,
+      useNativeDriver: true,
+      tension: 110,
+      friction: 6,
+    }).start();
+  };
+
+  return (
+    <TouchableWithoutFeedback
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      onPress={onPress}
+    >
+      <Animated.View style={[{ transform: [{ scale: scaleValue }] }, style]} className={className}>
+        {children}
+      </Animated.View>
+    </TouchableWithoutFeedback>
+  );
+};
+
+export const ServicesScreen: React.FC<any> = ({ navigation }) => {
+  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const {
+    categories,
+    subcategories,
+    setSelectedCategory,
+    setSelectedSubcategory,
+    trendingServices,
+    loadTrendingServices,
+    loadCategories,
+    loadAllSubcategories,
+    cart,
+    addToCart,
+    coupons,
+    loadCoupons
+  } = useStore();
+
+  const { t } = useTranslation();
+  const [searchQuery, setSearchQuery] = useState('');
+  const handleScroll = useTabBarScrollHandler();
+
+  // Fade-in animation on mount using Reanimated
+  const fadeAnim = useSharedValue(0);
+  useEffect(() => {
+    fadeAnim.value = withTiming(1, { duration: 500 });
+  }, []);
+
+  const animatedFadeStyle = useAnimatedStyle(() => {
+    return {
+      opacity: fadeAnim.value,
+    };
+  });
+
+  // Sorted Categories according to original order
+  const categoryOrder = [
+    'house-workers',
+    'skilled-professionals',
+    'daily-workers',
+    'apartment-community',
+    'rentals',
+    'delivery-logistics',
+    'b2b'
+  ];
+
+  const sortedCategories = [...categories].sort((a, b) => {
+    const idxA = categoryOrder.indexOf(a.id);
+    const idxB = categoryOrder.indexOf(b.id);
+    if (idxA === -1 && idxB === -1) return 0;
+    if (idxA === -1) return 1;
+    if (idxB === -1) return -1;
+    return idxA - idxB;
+  });
+
+  useEffect(() => {
+    if (categories.length === 0) {
+      loadCategories();
+    }
+    if (subcategories.length === 0) {
+      loadAllSubcategories();
+    }
+    if (trendingServices.length === 0) {
+      loadTrendingServices();
+    }
+    if (coupons.length === 0) {
+      loadCoupons();
+    }
+  }, []);
+
+  // Auto-sliding Carousel State
+  const scrollRef = useRef<ScrollView>(null);
+  const [activeBanner, setActiveBanner] = useState(0);
+
+  useEffect(() => {
+    if (searchQuery.trim().length > 0) return;
+    const timer = setInterval(() => {
+      const nextIndex = (activeBanner + 1) % HERO_BANNERS.length;
+      setActiveBanner(nextIndex);
+      scrollRef.current?.scrollTo({
+        x: nextIndex * (screenWidth - 40),
+        animated: true,
+      });
+    }, 5000);
+
+    return () => clearInterval(timer);
+  }, [activeBanner, searchQuery]);
+
+  const handleCategoryNavigation = (category: any) => {
+    if (category.id === 'rentals') {
+      navigation.navigate('RentalsHome');
+    } else if (category.id === 'delivery-logistics') {
+      setSelectedCategory(category);
+      navigation.navigate('DeliveryFlow');
+    } else if (category.id === 'b2b') {
+      navigation.navigate('B2BMain');
+    } else {
+      setSelectedCategory(category);
+      navigation.navigate('Subcategory', { categoryId: category.id });
+    }
+  };
+
+  const handleSubcategoryBook = (subcat: any) => {
+    if (
+      subcat.categoryId === 'house-workers' || 
+      subcat.categoryId === 'daily-workers' ||
+      subcat.id === 'apt-maid' ||
+      subcat.id === 'apt-housekeeping' ||
+      subcat.id === 'apt-care'
+    ) {
+      navigation.navigate('HouseWorkerDetails', { subcategoryId: subcat.id });
+    } else {
+      const needsForm = subcat.categoryId === 'skilled-professionals' ||
+        subcat.categoryId === 'delivery-logistics' ||
+        subcat.categoryId === 'apartment-community';
+
+      if (needsForm) {
+        if (subcat.categoryId === 'delivery-logistics') {
+          navigation.navigate('DeliveryFlow');
+        } else {
+          navigation.navigate('ServiceForm', { subcategoryId: subcat.id });
+        }
+      } else {
+        setSelectedSubcategory(subcat);
+        navigation.navigate('Booking', { workerId: 'broadcast' });
+      }
+    }
+  };
+
+  const renderSubcatCard = (subcat: Subcategory) => {
+    const fallbackImage = (subcat.imageKey && SERVICE_IMAGES[subcat.imageKey])
+      || SERVICE_IMAGES[subcat.id]
+      || SERVICE_IMAGES[subcat.id.replace(/-/g, '_')]
+      || require('../../assets/n2pics/help.png');
+
+    const metadata = SUB_SERVICES_METADATA[subcat.id] || {
+      rating: '4.8',
+      reviews: '1.2K',
+      duration: '1 - 2 Hours',
+      price: `₹${subcat.price || 299}`,
+      image: fallbackImage,
+      iconName: 'Grid',
+      iconColor: '#063970',
+      iconBg: '#EEF2FF'
+    };
+
+    const isDirectToDetails = subcat.categoryId === 'house-workers' || subcat.categoryId === 'daily-workers';
+
+    const subcatSub = subcat.id.includes('electrician')
+      ? 'Installation • Repair • Maintenance'
+      : subcat.id.includes('plumber')
+      ? 'Leakage • Installation • Repair'
+      : subcat.id.includes('carpenter')
+      ? 'Furniture • Repair • Installation'
+      : subcat.id.includes('ac-cooling')
+      ? 'AC Repair • Installation • Servicing'
+      : 'Professional • Reliable • Quick Service';
+
+    const cardWidth = isTablet ? (screenWidth - spacing.lg * 2 - spacing.md) / 2 : '100%';
+    const imageWidth = isTablet ? 140 : (screenWidth < 360 ? 110 : 125);
+
+    return (
+      <ScaleButton
+        key={subcat.id}
+        onPress={() => handleSubcategoryBook(subcat)}
+        style={{ width: cardWidth }}
+        className="bg-white rounded-[24px] border border-slate-100/80 mb-3 flex-row items-stretch shadow-sm shadow-slate-100/10 overflow-hidden"
+      >
+        <Image
+          source={fallbackImage}
+          style={{ width: imageWidth, height: '100%' }}
+          resizeMode="cover"
+        />
+        <View className="flex-1 justify-between p-3.5 pr-4">
+          <View>
+            <Text className="text-slate-800 font-extrabold leading-5" style={{ fontSize: typography.headline + 1 }} numberOfLines={1}>
+              {t(subcat.id) || subcat.name}
+            </Text>
+            <Text className="text-slate-400 font-semibold mt-0.5" style={{ fontSize: typography.caption }} numberOfLines={1}>
+              {subcatSub}
+            </Text>
+
+            <View className="flex-row items-center mt-2 space-x-3.5">
+              <View className="flex-row items-center">
+                <LucideIcon name="Star" size={12} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
+                <Text className="text-slate-800 font-extrabold" style={{ fontSize: typography.small + 1 }}>
+                  {metadata.rating} <Text className="text-slate-400 font-semibold" style={{ fontSize: typography.small }}>({metadata.reviews})</Text>
+                </Text>
+              </View>
+              <View className="flex-row items-center">
+                <LucideIcon name="Clock" size={12} color="#94a3b8" className="mr-0.5" />
+                <Text className="text-slate-500 font-bold" style={{ fontSize: typography.small + 1 }}>{metadata.duration}</Text>
+              </View>
+            </View>
+
+            {isDirectToDetails ? (
+              <View className="flex-row items-center mt-2 space-x-1.5">
+                <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30">
+                  <LucideIcon name="ShieldCheck" size={11} color="#10B981" className="mr-1" />
+                  <Text className="text-emerald-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Verified</Text>
+                </View>
+                <View className="bg-blue-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-blue-100/30">
+                  <LucideIcon name="Award" size={11} color="#3B82F6" className="mr-1" />
+                  <Text className="text-blue-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Experts</Text>
+                </View>
+              </View>
+            ) : (
+              <View className="flex-row items-center mt-2">
+                <View className="bg-primary-50/50 rounded-md px-1.5 py-0.5 flex-row items-center border border-blue-100/30">
+                  <LucideIcon name="ShieldCheck" size={11} color="#3B82F6" className="mr-1" />
+                  <Text className="text-slate-600 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>30-Day Warranty</Text>
+                </View>
+              </View>
+            )}
+          </View>
+
+          <View className="flex-row justify-between items-center mt-1.5 pt-2 border-t border-slate-100/60">
+            <View>
+              <Text className="text-primary font-semibold tracking-wider mb-0.5" style={{ fontSize: Math.max(8, typography.small - 3) }}>
+                {t('starts_at') || 'Starts'}
+              </Text>
+              <View className="flex-row items-baseline">
+                <Text className="text-primary-600 font-bold leading-5" style={{ fontSize: typography.body + 2 }}>
+                  ₹{subcat.price || metadata.price.replace('₹', '')}
+                </Text>
+                <Text className="font-medium text-neutral-500 line-through ml-1.5" style={{ fontSize: typography.small + 2 }}>
+                  ₹999
+                </Text>
+              </View>
+            </View>
+
+            <View className="bg-slate-50 p-1.5 rounded-full border border-slate-100">
+              <LucideIcon name="ChevronRight" size={14} color="#64748B" />
+            </View>
+          </View>
+        </View>
+      </ScaleButton>
+    );
+  };
+
+  const searchResults = searchQuery.trim().length > 0
+    ? subcategories.filter((subcat) => {
+      const displayName = t(subcat.id) || subcat.name;
+      return (
+        displayName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        subcat.name.toLowerCase().includes(searchQuery.toLowerCase())
+      );
+    })
+    : [];
+
+  return (
+    <SafeAreaView className="flex-1 bg-[#F7F9FC]" edges={['top', 'left', 'right']}>
+      <StatusBar style="dark" />
+
+      {/* HEADER SECTION */}
+      <View className="px-5 py-3 flex-row items-center justify-between bg-white border-b border-slate-100 shadow-sm shadow-slate-100/10">
+        <View className="flex-row items-center">
+          <TouchableOpacity
+            className="bg-slate-50 border border-slate-100 p-2 rounded-full mr-3 active:scale-95"
+            onPress={() => {
+              if (navigation.canGoBack()) {
+                navigation.goBack();
+              } else {
+                navigation.navigate('HomeTab');
+              }
+            }}
+          >
+            <LucideIcon name="ArrowLeft" size={18} color="#1E293B" />
+          </TouchableOpacity>
+          <View>
+            {/* <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Good Morning 👋</Text> */}
+            <Text className="text-slate-800 text-[15px] font-extrabold">Find Premium Services</Text>
+          </View>
+        </View>
+
+        <TouchableOpacity
+          onPress={() => navigation.navigate('Cart')}
+          className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95"
+        >
+          <LucideIcon name="ShoppingCart" size={18} color="#1E293B" />
+          {cart.length > 0 && (
+            <View className="absolute -top-1 -right-1 bg-blue-600 w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+              <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+      </View>
+
+      {/* FLOATING SEARCH BAR */}
+      <View style={{ alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : '100%', paddingHorizontal: spacing.lg }} className="pt-3.5 pb-2">
+        {/* <Text
+          style={{
+            fontSize: 13,
+            fontStyle: 'italic',
+            color: '#1E3A8A',
+            textAlign: 'center',
+            marginBottom: 8,
+            fontWeight: '600'
+          }}
+          className="tracking-wider"
+        >
+          Bringing professionals to your doorsteps
+        </Text> */}
+        <View className="bg-white flex-row items-center px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
+          <LucideIcon name="Search" size={18} color="#94a3b8" className="mr-2.5" />
+          <TextInput
+            placeholder="Search home services, rentals, repairs..."
+            placeholderTextColor="#94a3b8"
+            className="flex-1 text-slate-800 font-extrabold text-xs p-0 h-8"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+          {searchQuery.length > 0 ? (
+            <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1">
+              <LucideIcon name="X" size={15} color="#94a3b8" />
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity onPress={() => Alert.alert('Voice Search', 'Speak clearly into your microphone now...')} className="p-1 active:scale-90">
+              <LucideIcon name="Mic" size={16} color="#10B981" />
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
+      <ReanimatedAnimated.ScrollView
+        style={[{ flex: 1 }, animatedFadeStyle]}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 60 }}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
+      >
+        {searchQuery.trim().length > 0 ? (
+          /* Search Mode */
+          <View style={{ paddingHorizontal: spacing.lg }} className="pt-4">
+            <Text style={{ fontSize: typography.headline }} className="text-slate-800 font-extrabold mb-3 px-1">Search Results</Text>
+            {searchResults.length > 0 ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+                {searchResults.map((subcat) => renderSubcatCard(subcat))}
+              </View>
+            ) : (
+              <View className="py-12 items-center justify-center bg-white rounded-[24px] border border-slate-100 p-6">
+                <View className="bg-emerald-50 p-4.5 rounded-full mb-3">
+                  <LucideIcon name="Search" size={30} color="#10B981" />
+                </View>
+                <Text className="text-slate-800 font-bold text-sm text-center">No matches found</Text>
+                <Text className="text-slate-400 font-bold text-[11px] text-center mt-1">
+                  We couldn't locate any services matching "{searchQuery}"
+                </Text>
+              </View>
+            )}
+          </View>
+        ) : (
+          /* Default Premium Mode */
+          <View>
+            {/* HERO BANNER CAROUSEL */}
+            <View className="mt-4">
+              <ScrollView
+                ref={scrollRef}
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: 20 }}
+                onMomentumScrollEnd={(e) => {
+                  const slide = Math.round(e.nativeEvent.contentOffset.x / (screenWidth - 40));
+                  setActiveBanner(slide);
+                }}
+              >
+                {HERO_BANNERS.map((banner) => (
+                  <ScaleButton
+                    key={banner.id}
+                    onPress={() => {
+                      if (banner.id === '1' || banner.id === '2') {
+                        const cat = categories.find(c => c.id === 'house-workers');
+                        if (cat) handleCategoryNavigation(cat);
+                      } else if (banner.id === '3') {
+                        const cat = categories.find(c => c.id === 'skilled-professionals');
+                        if (cat) handleCategoryNavigation(cat);
+                      }
+                    }}
+                    style={{
+                      width: screenWidth - 40,
+                      minHeight: 200,
+                      marginRight: banner.id !== '3' ? 10 : 0
+                    }}
+                    className="rounded-[32px] overflow-hidden shadow-sm shadow-slate-200/40"
+                  >
+                    <View className="flex-1 relative justify-end" style={{ height: 200 }}>
+                      {/* Background Image */}
+                      <Image
+                        source={banner.image}
+                        style={
+                          banner.imageStyle
+                            ? [
+                              {
+                                position: 'absolute',
+                                left: 0,
+                                right: 0,
+                              },
+                              banner.imageStyle,
+                            ]
+                            : {
+                              position: 'absolute',
+                              left: 0,
+                              right: 0,
+                              top: 0,
+                              bottom: 0,
+                            }
+                        }
+                        resizeMode="cover"
+                      />
+
+                      {/* Gradient Overlay */}
+                      <LinearGradient
+                        colors={getGradientColors(banner.color)}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 0, y: 1 }}
+                        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '60%' }}
+                      />
+
+                      {/* Content Overlay */}
+                      <View
+                        style={{
+                          padding: spacing.lg,
+                          flexDirection: 'row',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-end',
+                          zIndex: 10,
+                          flex: 1
+                        }}
+                      >
+                        {/* Left Content */}
+                        <View className="flex-1 mr-4">
+                          {/* Status Badge */}
+                          <View className="bg-white/20 px-3 py-1 rounded-full self-start mb-2">
+                            <Text className="text-white font-extrabold uppercase tracking-widest text-[9px]">
+                              {banner.badge}
+                            </Text>
+                          </View>
+
+                          {/* Banner Title */}
+                          <Text
+                            style={{ fontSize: typography.title2, color: '#ffffff' }}
+                            className="font-extrabold mb-1"
+                          >
+                            {banner.title}
+                          </Text>
+
+                          {/* Subtitle */}
+                          <Text
+                            style={{ fontSize: typography.subheadline, color: 'rgba(255, 255, 255, 0.85)' }}
+                            className="font-medium"
+                            numberOfLines={1}
+                          >
+                            {banner.subtitle}
+                          </Text>
+                        </View>
+
+                        {/* Right Content: Pill Button with "Book Now" and Arrow */}
+                        <View className="flex-row items-center bg-white px-3.5 py-2.5 rounded-full shadow-md" style={{ gap: 6 }}>
+                          <Text style={{ fontSize: 10, fontWeight: '800', color: banner.color }} className="uppercase tracking-wider">
+                            Book Now
+                          </Text>
+                          <LucideIcon name="ArrowRight" size={layout.iconSize(14)} color={banner.color} />
+                        </View>
+                      </View>
+                    </View>
+                  </ScaleButton>
+                ))}
+              </ScrollView>
+
+              {/* Carousel Indicators */}
+              <View className="flex-row justify-center space-x-1.5 mt-2.5">
+                {HERO_BANNERS.map((_, index) => (
+                  <View
+                    key={index}
+                    className={`h-1.5 rounded-full transition-all duration-300 ${activeBanner === index ? 'w-4 bg-[#10B981]' : 'w-1.5 bg-slate-200'
+                      }`}
+                  />
+                ))}
+              </View>
+            </View>
+
+            {/* TOP CATEGORIES - GRADIENT BANNER CARDS */}
+            <View style={{ paddingHorizontal: spacing.lg }} className="mt-6">
+              <Text style={{ fontSize: typography.title2 }} className="text-slate-800 font-bold mb-3.5 px-1">Top Categories</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+                {sortedCategories.map((category, index) => {
+                  const bento = BENTO_CONFIG[category.id] || BENTO_CONFIG['house-workers'];
+                  const cardWidth = isTablet ? (screenWidth - spacing.lg * 2 - spacing.md) / 2 : '100%';
+
+                  return (
+                    <ScaleButton
+                      key={category.id}
+                      onPress={() => handleCategoryNavigation(category)}
+                      style={{
+                        width: cardWidth,
+                        marginBottom: spacing.md
+                      }}
+                      className="rounded-[32px] overflow-hidden shadow-sm shadow-slate-200/40"
+                    >
+                      <View style={{ minHeight: isTablet ? 220 : 200 }} className="relative justify-end">
+                        <Image
+                          source={bento.image}
+                          style={
+                            bento.imageStyle
+                              ? [
+                                {
+                                  position: 'absolute',
+                                  left: 0,
+                                  right: 0,
+                                },
+                                bento.imageStyle,
+                              ]
+                              : {
+                                position: 'absolute',
+                                left: 0,
+                                right: 0,
+                                top: 0,
+                                bottom: 0,
+                              }
+                          }
+                          resizeMode="cover"
+                        />
+
+                        {/* Rich Colored Overlay Gradient */}
+                        <LinearGradient
+                          colors={getGradientColors(bento.iconColor)}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 0, y: 1 }}
+                          style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '60%' }}
+                        />
+
+                        {/* Content Overlay */}
+                        <View
+                          style={{
+                            padding: spacing.lg,
+                            flexDirection: 'row',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-end',
+                            zIndex: 10
+                          }}
+                        >
+                          {/* Left Content */}
+                          <View className="flex-1 mr-4">
+                            {/* Status Badge */}
+                            <View className="bg-white/20 px-3 py-1 rounded-full self-start mb-2">
+                              <Text className="text-white font-extrabold uppercase tracking-widest text-[9px]">
+                                {bento.badge}
+                              </Text>
+                            </View>
+
+                            {/* Category Title */}
+                            <Text
+                              style={{ fontSize: typography.title2, color: '#ffffff' }}
+                              className="font-extrabold mb-1"
+                            >
+                              {category.title}
+                            </Text>
+
+                            {/* Subtitle */}
+                            <Text
+                              style={{ fontSize: typography.subheadline, color: 'rgba(255, 255, 255, 0.85)' }}
+                              className="font-medium"
+                              numberOfLines={1}
+                            >
+                              {bento.subTitle}
+                            </Text>
+                          </View>
+
+                          {/* Right Content: Pill Button with "Book Now" and Arrow */}
+                          <View className="flex-row items-center bg-white px-3.5 py-2.5 rounded-full shadow-md" style={{ gap: 6 }}>
+                            <Text style={{ fontSize: 10, fontWeight: '800', color: bento.iconColor }} className="uppercase tracking-wider">
+                              Book Now
+                            </Text>
+                            <LucideIcon name="ArrowRight" size={layout.iconSize(14)} color={bento.iconColor} />
+                          </View>
+                        </View>
+                      </View>
+                    </ScaleButton>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* SPECIAL OFFERS */}
+            <View className="mt-7">
+              <Text className="text-slate-800 text-[16px] font-bold mb-3.5 px-6">Special Offers</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: 20 }}
+              >
+                {coupons.filter(c => c.isActive).map((coupon, index) => {
+                  const gradient = COUPON_GRADIENTS[index % COUPON_GRADIENTS.length];
+                  const title = coupon.discountType === 'percentage' ? `Flat ${coupon.discountValue}% OFF` : `₹${coupon.discountValue} Cashback`;
+                  const subtitle = coupon.minOrderValue ? `On orders above ₹${coupon.minOrderValue}` : 'Valid on selected services';
+                  const expiry = coupon.expiryDate ? `Expires ${new Date(coupon.expiryDate).toLocaleDateString()}` : 'Limited time offer';
+
+                  return (
+                    <ScaleButton
+                      key={coupon.id}
+                      onPress={() => Alert.alert('Promo Applied', `Coupon code ${coupon.code} copied!`)}
+                      style={{ width: 220, height: 110, marginRight: 10 }}
+                      className="rounded-[24px] overflow-hidden"
+                    >
+                      <LinearGradient
+                        colors={gradient as any}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        className="p-4 h-full justify-between"
+                      >
+                        <View>
+                          <Text className="text-white font-bold text-sm">{title}</Text>
+                          <Text className="text-white/80 font-bold text-[9px] mt-0.5" numberOfLines={1}>{subtitle}</Text>
+                        </View>
+
+                        <View className="flex-row items-center justify-between pt-2 border-t border-white/20">
+                          <View className="bg-white/20 px-2 py-0.5 rounded border border-white/10">
+                            <Text className="text-white font-bold text-[8px] tracking-wider">{coupon.code}</Text>
+                          </View>
+                          <Text className="text-white/90 text-[8.5px] font-semibold">{expiry}</Text>
+                        </View>
+                      </LinearGradient>
+                    </ScaleButton>
+                  );
+                })}
+              </ScrollView>
+            </View>
+
+            {/* TRENDING SERVICES */}
+            <View className="mt-7">
+              <Text className="text-slate-800 text-[16px] font-bold mb-3.5 px-6">Trending Services</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: 20 }}
+              >
+                {trendingServices.map((item) => (
+                  <ScaleButton
+                    key={item.id}
+                    onPress={() => handleSubcategoryBook(item)}
+                    style={{ width: 150, marginRight: 10 }}
+                    className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 p-2.5 overflow-hidden"
+                  >
+                    <Image source={{ uri: resolveImageUrl(item.images?.[0] || item.imageKey) || 'https://images.unsplash.com/photo-1621905252507-b354bc25edac?q=80&w=300' }} style={{ width: '100%', height: 95, borderRadius: 16 }} resizeMode="cover" />
+
+                    {!!item.discount && (
+                      <View className="absolute top-4 left-4 bg-red-500 px-1.5 py-0.5 rounded">
+                        <Text className="text-white text-[8px] font-bold">{item.discountType === 'flat' ? `₹${item.discount} OFF` : `${item.discount}% OFF`}</Text>
+                      </View>
+                    )}
+
+                    <View className="pt-2">
+                      <Text className="text-slate-800 font-extrabold text-[11px]" numberOfLines={1}>{item.name}</Text>
+
+                      <View className="flex-row items-center mt-1">
+                        <LucideIcon name="Star" size={9} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
+                        <Text className="text-slate-800 font-bold text-[9px]">4.8</Text>
+                        <Text className="text-slate-400 font-semibold text-[8px] ml-1">({item.estimatedTime || '1 hr'})</Text>
+                      </View>
+
+                      <View className="flex-row items-center justify-between mt-2 pt-1.5 border-t border-slate-50">
+                        <Text className="text-[#10B981] font-bold text-[11px]">₹{item.price}</Text>
+                        <View className="bg-[#10B981] p-1.5 rounded-lg">
+                          <LucideIcon name="ArrowRight" size={9} color="#ffffff" />
+                        </View>
+                      </View>
+                    </View>
+                  </ScaleButton>
+                ))}
+              </ScrollView>
+            </View>
+
+            {/* POPULAR PROFESSIONALS */}
+            <View className="mt-7">
+              <Text className="text-slate-800 text-[16px] font-bold mb-3.5 px-6">Popular Professionals</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: 20 }}
+              >
+                {POPULAR_PROFESSIONALS.map((prof) => (
+                  <ScaleButton
+                    key={prof.id}
+                    onPress={() => Alert.alert('Booking Partner', `Requesting assignment for ${prof.name}`)}
+                    style={{ width: 180, marginRight: 10 }}
+                    className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 p-3.5"
+                  >
+                    <View className="flex-row items-center">
+                      <Image source={{ uri: prof.avatar }} style={{ width: 44, height: 44, borderRadius: 22 }} />
+                      <View className="ml-2.5 flex-1">
+                        <View className="flex-row items-center">
+                          <Text className="text-slate-900 font-bold text-[11px]" numberOfLines={1}>{prof.name}</Text>
+                          <LucideIcon name="ShieldCheck" size={10} color="#10B981" className="ml-0.5 fill-[#10B981]/10" />
+                        </View>
+                        <Text className="text-slate-400 font-bold text-[8.5px]" numberOfLines={1}>{prof.role}</Text>
+                      </View>
+                    </View>
+
+                    <View className="flex-row items-center justify-between mt-3 space-x-2">
+                      <View className="flex-row items-center">
+                        <LucideIcon name="Star" size={10} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
+                        <Text className="text-slate-800 font-bold text-[9px]">{prof.rating}</Text>
+                      </View>
+                      <Text className="text-slate-400 font-extrabold text-[8px]">{prof.experience}</Text>
+                    </View>
+
+                    <View className="mt-3.5 pt-2.5 border-t border-slate-50 flex-row items-center justify-between">
+                      <Text className="text-[#10B981] font-bold text-[8px]">{prof.available}</Text>
+                      <View className="bg-emerald-50 border border-emerald-100/50 px-2 py-1 rounded-md">
+                        <Text className="text-[#10B981] text-[8.5px] font-bold">Hire</Text>
+                      </View>
+                    </View>
+                  </ScaleButton>
+                ))}
+              </ScrollView>
+            </View>
+
+            {/* RECENT BOOKINGS */}
+            <View className="px-5 mt-7">
+              <Text className="text-slate-800 text-[16px] font-bold mb-3 px-1">Recent Booking</Text>
+              <ScaleButton
+                onPress={() => {
+                  const matched = subcategories.find(s => s.id === RECENT_BOOKING.subcategoryId);
+                  if (matched) handleSubcategoryBook(matched);
+                }}
+                className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 p-4 flex-row items-center justify-between"
+              >
+                <View className="flex-row items-center">
+                  <View className="bg-emerald-50 p-2.5 rounded-2xl mr-3 border border-emerald-100/20">
+                    <LucideIcon name="Clock" size={16} color="#10B981" />
+                  </View>
+                  <View>
+                    <Text className="text-slate-900 font-bold text-xs">{RECENT_BOOKING.serviceName}</Text>
+                    <Text className="text-slate-400 font-bold text-[9px] mt-0.5">{RECENT_BOOKING.date} • {RECENT_BOOKING.workerName}</Text>
+                  </View>
+                </View>
+
+                <View className="bg-[#10B981] px-3.5 py-2 rounded-xl">
+                  <Text className="text-white text-[10px] font-bold">Book Again</Text>
+                </View>
+              </ScaleButton>
+            </View>
+
+            {/* RECOMMENDED SERVICES */}
+            <View className="px-5 mt-7">
+              <Text className="text-slate-800 text-[16px] font-bold mb-3.5 px-1">Recommended Services</Text>
+
+              <View className="space-y-3">
+                {RECOMMENDED_SERVICES.map((rec) => (
+                  <ScaleButton
+                    key={rec.id}
+                    onPress={() => Alert.alert('Recommendation', `Selected recommendation for ${rec.title}`)}
+                    className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 p-3.5 flex-row items-center justify-between"
+                  >
+                    <View className="flex-row items-center">
+                      <Image source={{ uri: rec.image }} style={{ width: 56, height: 56, borderRadius: 14 }} resizeMode="cover" />
+                      <View className="ml-3.5">
+                        <Text className="text-slate-900 font-bold text-xs">{rec.title}</Text>
+                        <View className="flex-row items-center mt-1">
+                          <LucideIcon name="Star" size={10} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
+                          <Text className="text-slate-800 font-extrabold text-[9.5px]">{rec.rating}</Text>
+                          <Text className="text-[#10B981] font-bold text-[10.5px] ml-3">{rec.price}</Text>
+                        </View>
+                      </View>
+                    </View>
+
+                    <View className="bg-slate-50 border border-slate-100 p-2.5 rounded-full">
+                      <LucideIcon name="ArrowRight" size={12} color="#1E293B" />
+                    </View>
+                  </ScaleButton>
+                ))}
+              </View>
+            </View>
+
+            {/* WHY CHOOSE NEEDS2U */}
+            <View className="px-5 mt-8">
+              <Text className="text-slate-800 text-[16px] font-bold mb-1 px-1">Why Choose Needs2U</Text>
+              <Text className="text-slate-400 font-semibold text-[10px] mb-4 px-1">Experience home services at their absolute finest</Text>
+
+              <View className="flex-row flex-wrap justify-between">
+                {WHY_CHOOSE_ITEMS.map((item) => (
+                  <View
+                    key={item.id}
+                    style={{ width: '48.5%', height: 110 }}
+                    className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 p-4 mb-3"
+                  >
+                    <View
+                      className="w-8 h-8 rounded-full items-center justify-center shadow-sm"
+                      style={{ backgroundColor: item.color + '15' }} // 15% opacity color
+                    >
+                      <LucideIcon name={item.icon} size={15} color={item.color} />
+                    </View>
+                    <Text className="text-slate-800 font-bold text-[11px] mt-2.5">{item.title}</Text>
+                    <Text className="text-slate-400 font-bold text-[8.5px] mt-0.5 leading-3" numberOfLines={2}>{item.desc}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          </View>
+        )}
+      </ReanimatedAnimated.ScrollView>
+    </SafeAreaView>
+  );
+};
+
+export default ServicesScreen;

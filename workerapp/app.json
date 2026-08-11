@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "Needs2U Partner",
+    "slug": "Needs2U-Partner",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/n2pics/logowithlagel.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#ffffff"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.tarakanadh253.Needs2UPartner"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "565132fa-ed1e-4230-af9e-66e96dcb2e05"
+      }
+    }
+  }
+}

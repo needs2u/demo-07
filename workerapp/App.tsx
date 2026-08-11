@@ -1,0 +1,1058 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  StyleSheet, 
+  Text, 
+  View, 
+  TouchableOpacity, 
+  StatusBar, 
+  Platform, 
+  Dimensions, 
+  ScrollView,
+  Alert,
+  AppState,
+  BackHandler
+} from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { COLORS } from './src/theme/colors';
+import { loginWorker, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories } from './src/lib/api';
+import { socket } from './src/lib/socket';
+import { useWorkerStore } from './src/store/workerStore';
+import * as Notifications from 'expo-notifications';
+import * as Device from 'expo-device';
+import * as Location from 'expo-location';
+import Constants from 'expo-constants';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
+
+// Import Icons
+import { 
+  HomeIcon, 
+  BriefcaseIcon, 
+  WalletIcon, 
+  BellIcon, 
+  UserIcon, 
+  CheckCircleIcon,
+  ChevronLeftIcon,
+  TruckIcon,
+  HelpCircleIcon
+} from './src/components/CustomIcons';
+
+// Import Screens
+import { SplashScreen, WelcomeScreen, LoginScreen, OTPScreen } from './src/screens/AuthScreens';
+import { OnboardingScreen } from './src/screens/OnboardingScreen';
+import { DashboardScreen } from './src/screens/DashboardScreen';
+import { JobScreens } from './src/screens/JobScreens';
+import { EarningsScreen } from './src/screens/EarningsScreen';
+import { VehicleScreen } from './src/screens/VehicleScreen';
+import { ProfileScreen } from './src/screens/ProfileScreen';
+import { UtilityScreens } from './src/screens/UtilityScreens';
+import { KycScreen } from './src/screens/KycScreen';
+import { BankInfoScreen } from './src/screens/BankInfoScreen';
+import { EditProfileScreen } from './src/screens/EditProfileScreen';
+import { RegisteredServicesScreen } from './src/screens/RegisteredServicesScreen';
+import { SettingsScreen } from './src/screens/SettingsScreen';
+import { JobHistoryScreen } from './src/screens/JobHistoryScreen';
+import { IncomingJobModal } from './src/components/IncomingJobModal';
+
+import { Job } from './src/screens/JobScreens';
+
+const { width: windowWidth, height: windowHeight } = Dimensions.get('window');
+const isWeb = Platform.OS === 'web';
+
+async function registerForPushNotificationsAsync() {
+  let token;
+  if (Platform.OS === 'android') {
+    Notifications.setNotificationChannelAsync('default', {
+      name: 'default',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+      lightColor: '#FF231F7C',
+    });
+  }
+
+  if (Device.isDevice) {
+    const { status: existingStatus } = await Notifications.getPermissionsAsync();
+    let finalStatus = existingStatus;
+    if (existingStatus !== 'granted') {
+      const { status } = await Notifications.requestPermissionsAsync();
+      finalStatus = status;
+    }
+    if (finalStatus !== 'granted') {
+      console.warn('Failed to get push token for push notification!');
+      return;
+    }
+    try {
+      token = await Notifications.getExpoPushTokenAsync({
+        projectId: Constants.expoConfig?.extra?.eas?.projectId || 'dummy-project-id',
+      });
+    } catch (err) {
+      console.warn('Expo Push Notifications are not supported in Expo Go. Falling back to local notifications.');
+    }
+  } else {
+    console.log('Must use physical device for Push Notifications');
+  }
+  return token?.data;
+}
+
+export default function App() {
+  // Navigation State
+  const [activeScreen, setActiveScreen] = useState<
+    'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory'
+  >('Splash');
+  
+  // App Global States
+  const [activeJob, setActiveJob] = useState<Job | null>(null);
+  const [loginMobile, setLoginMobile] = useState('');
+  const [firebaseConfirmation, setFirebaseConfirmation] = useState<any>(null);
+  const [isSimulationMode, setIsSimulationMode] = useState(false);
+  const [firebaseIdToken, setFirebaseIdToken] = useState('');
+  
+  const { setWorker, isOnline, setOnlineStatus: setIsOnline, worker, refreshWorker } = useWorkerStore();
+
+  const [incomingJobData, setIncomingJobData] = useState<any>(null);
+  
+  useEffect(() => {
+    // Setup Push Notifications if logged in
+    if (worker?._id) {
+      registerForPushNotificationsAsync().then(token => {
+        if (token) {
+          updateWorkerPushToken(worker._id, token).catch(e => console.error('Error saving push token:', e));
+        }
+      });
+    }
+
+    // Handle incoming push notifications
+    const notificationListener = Notifications.addNotificationReceivedListener(notification => {
+      // If we receive a push notification and the app is open, we can refresh the data
+      refreshWorker();
+      // Socket will also fire so the modal will show
+    });
+
+    const responseListener = Notifications.addNotificationResponseReceivedListener(response => {
+      const data = response.notification.request.content.data;
+      if (data?.bookingId) {
+        // If they tapped the notification, navigate to jobs
+        refreshWorker();
+        navigateTo('Jobs');
+      }
+    });
+
+    socket.on('new_job_request', (data: any) => {
+      // Basic global listener so worker receives alert on any screen
+      const currentWorker = useWorkerStore.getState().worker;
+      const isCurrentlyOnline = useWorkerStore.getState().isOnline;
+      
+      if (!isCurrentlyOnline) {
+        return; // Ignore if offline
+      }
+
+      const workerSubIds = currentWorker?.subcategories?.map((s: any) => s.id || s._id) || [];
+      if (!data.subcategoryId || workerSubIds.length === 0 || workerSubIds.includes(data.subcategoryId)) {
+        refreshWorker();
+        // Show the full-screen incoming job modal
+        setIncomingJobData(data);
+        
+        // If app is in background, trigger a local notification to ensure they see it!
+        if (AppState.currentState !== 'active') {
+          Notifications.scheduleNotificationAsync({
+            content: {
+              title: "New Job Request!",
+              body: `A customer requested ${data.serviceName || 'a service'} nearby. Tap to view.`,
+              sound: true,
+              data: { bookingId: data.bookingId },
+            },
+            trigger: null, // trigger immediately
+          });
+        }
+      }
+    });
+    return () => {
+      notificationListener.remove();
+      responseListener.remove();
+      socket.off('new_job_request');
+    };
+  }, [worker?._id, refreshWorker]);
+
+  // Global Location Tracking for Admin Ops
+  useEffect(() => {
+    let globalPoll: NodeJS.Timeout | null = null;
+    
+    const sendGlobalLocation = async () => {
+      if (!isOnline || !worker?._id) return;
+      try {
+        let { status } = await Location.getForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          // Attempt to request if not granted yet
+          const req = await Location.requestForegroundPermissionsAsync();
+          if (req.status !== 'granted') return;
+        }
+
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        socket.emit('worker_location_update', { 
+          workerId: worker._id, 
+          bookingId: '', // Blank means they are just idle/online
+          lat: loc.coords.latitude, 
+          lng: loc.coords.longitude 
+        });
+      } catch (err) {
+        // Silently fail global tracking
+      }
+    };
+
+    if (isOnline) {
+      // Fire immediately
+      sendGlobalLocation();
+      // Then every 10 seconds
+      globalPoll = setInterval(sendGlobalLocation, 10000);
+    }
+
+    return () => {
+      if (globalPoll) clearInterval(globalPoll);
+    };
+  }, [isOnline, worker?._id]);
+
+  // Handle Android Hardware Back Button
+  useEffect(() => {
+    const onBackPress = () => {
+      // Allow app to exit on main root screens
+      if (['Splash', 'Welcome', 'Dashboard'].includes(activeScreen)) {
+        return false;
+      }
+      
+      // Map screens to their back destinations
+      const backMap: Record<string, 'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory'> = {
+        'Jobs': 'Dashboard',
+        'Wallet': 'Dashboard',
+        'Notifications': 'Dashboard',
+        'Profile': 'Dashboard',
+        'Support': 'Dashboard',
+        'Earnings': 'Wallet',
+        'Vehicles': 'Profile',
+        'Kyc': 'Profile',
+        'BankInfo': 'Profile',
+        'EditProfile': 'Profile',
+        'RegisteredServices': 'Profile',
+        'Settings': 'Profile',
+        'JobHistory': 'Profile',
+        'Login': 'Welcome',
+        'OTP': 'Login',
+        'Onboarding': 'Welcome'
+      };
+
+      const prevScreen = backMap[activeScreen];
+      if (prevScreen) {
+        navigateTo(prevScreen);
+        return true; // Prevent default app exit
+      }
+      
+      return false; // Allow exit if map not found (fallback)
+    };
+
+    const backHandler = BackHandler.addEventListener('hardwareBackPress', onBackPress);
+    return () => backHandler.remove();
+  }, [activeScreen]);
+
+  const handleAcceptIncomingJob = async (bookingId: string) => {
+    try {
+      if (worker?._id) {
+        await acceptJob(worker._id, bookingId);
+        await refreshWorker();
+        
+        // Ensure the job immediately opens in JobScreens
+        if (incomingJobData) {
+          setActiveJob({
+            id: bookingId,
+            serviceType: incomingJobData.serviceName || 'Service',
+            address: typeof incomingJobData.address === 'object' ? `${incomingJobData.address.street || ''}, ${incomingJobData.address.city || ''}` : incomingJobData.address || 'Customer Location',
+            amount: incomingJobData.totalAmount || incomingJobData.totalPrice || incomingJobData.amount || incomingJobData.subcategory?.price || 500,
+            eta: '10 min',
+            distance: '2.5 km',
+            tag: 'Assigned',
+            status: 'Accepted',
+            customerName: incomingJobData.user?.name || 'Customer',
+            duration: '1 hr',
+            notes: 'Please head to the location.',
+            checklist: ['Verify customer name', 'Confirm service details'],
+            rawBooking: incomingJobData,
+            priorityFee: incomingJobData.priorityFee || 0
+          });
+        }
+
+        setIncomingJobData(null);
+        navigateTo('Jobs'); // Send them to jobs tab to see it
+        alert("Job Accepted successfully!");
+      }
+    } catch (e: any) {
+      const errMsg = e.response?.data?.message || e.message || 'Unknown error';
+      alert(`Error accepting job: ${errMsg}`);
+      setIncomingJobData(null);
+    }
+  };
+
+  // Screen Change Helpers
+  const navigateTo = (screen: any) => {
+    setActiveScreen(screen);
+  };
+
+  const handleToggleOnline = () => {
+    setIsOnline(!isOnline);
+  };
+
+  // Render current screen inside the viewport
+  const renderScreenContent = () => {
+    switch (activeScreen) {
+      case 'Splash':
+        return <SplashScreen onNext={() => {
+          const currentWorker = useWorkerStore.getState().worker;
+          navigateTo(currentWorker ? 'Dashboard' : 'Welcome');
+        }} />;
+      case 'Welcome':
+        return (
+          <WelcomeScreen 
+            onRegister={() => navigateTo('Onboarding')} 
+            onLogin={() => navigateTo('Login')} 
+          />
+        );
+      case 'Login':
+        return (
+          <LoginScreen 
+            onLoginSuccess={(mobile, isSim, confirmation) => {
+              setLoginMobile(mobile);
+              setIsSimulationMode(isSim);
+              setFirebaseConfirmation(confirmation);
+              navigateTo('OTP');
+            }} 
+            onDirectLoginSuccess={(worker) => {
+              setWorker(worker);
+              navigateTo('Dashboard');
+            }}
+            onDirectRegisterRedirect={(phone, token) => {
+              setLoginMobile(phone);
+              setFirebaseIdToken(token);
+              navigateTo('Onboarding');
+            }}
+            onBack={() => navigateTo('Welcome')}
+          />
+        );
+      case 'OTP':
+        return (
+          <OTPScreen 
+            mobile={loginMobile} 
+            confirmation={firebaseConfirmation}
+            isSimulation={isSimulationMode}
+            onVerifySuccess={(result) => {
+              if (result.exists) {
+                setWorker(result.worker);
+                navigateTo('Dashboard');
+              } else {
+                if (result.idToken) {
+                  setFirebaseIdToken(result.idToken);
+                }
+                alert("OTP verified! Number is not registered. Please complete onboarding to create your profile.");
+                navigateTo('Onboarding');
+              }
+            }}
+            onBack={() => navigateTo('Login')}
+          />
+        );
+      case 'Onboarding':
+        return (
+          <OnboardingScreen 
+            onComplete={async (data) => {
+              try {
+                const registrationPhone = data?.phoneNumber || loginMobile || `98765${Math.floor(10000 + Math.random() * 90000)}`;
+                const workerName = data?.fullName && typeof data.fullName === 'string' ? data.fullName : "New Partner";
+                const workerEmail = data?.email && typeof data.email === 'string' && data.email.trim() !== '' 
+                  ? data.email 
+                  : `partner_${registrationPhone}@needs2u.com`;
+                
+                // 1. Upload files
+                let avatarUrl = '👨‍🔧';
+                let aadhaarUrl = '';
+                let aadhaarBackUrl = '';
+                let panUrl = '';
+                let drivingLicenseUrl = '';
+                let rcImageUrl = '';
+                let vehicleImageUrl = '';
+
+                try {
+                  if (data?.profilePic) {
+                    const uploaded = await uploadImage(data.profilePic);
+                    if (uploaded) avatarUrl = uploaded;
+                  }
+                } catch (err) {
+                  console.log("Avatar upload failed:", err);
+                }
+
+                try {
+                  const localAadhaar = data?.docs?.aadhaarFront?.uri;
+                  if (localAadhaar) {
+                    const uploaded = await uploadImage(localAadhaar);
+                    if (uploaded) aadhaarUrl = uploaded;
+                  }
+                } catch (err) {
+                  console.log("Aadhaar Front upload failed:", err);
+                }
+
+                try {
+                  const localAadhaarBack = data?.docs?.aadhaarBack?.uri;
+                  if (localAadhaarBack) {
+                    const uploaded = await uploadImage(localAadhaarBack);
+                    if (uploaded) aadhaarBackUrl = uploaded;
+                  }
+                } catch (err) {
+                  console.log("Aadhaar Back upload failed:", err);
+                }
+
+                try {
+                  const localPan = data?.docs?.panCard?.uri;
+                  if (localPan) {
+                    const uploaded = await uploadImage(localPan);
+                    if (uploaded) panUrl = uploaded;
+                  }
+                } catch (err) {
+                  console.log("PAN upload failed:", err);
+                }
+
+                try {
+                  const localLicense = data?.docs?.drivingLicense?.uri;
+                  if (localLicense) {
+                    const uploaded = await uploadImage(localLicense);
+                    if (uploaded) drivingLicenseUrl = uploaded;
+                  }
+                } catch (err) {
+                  console.log("Driving License upload failed:", err);
+                }
+
+                try {
+                  const localRc = data?.docs?.vehicleRc?.uri;
+                  if (localRc) {
+                    const uploaded = await uploadImage(localRc);
+                    if (uploaded) rcImageUrl = uploaded;
+                  }
+                } catch (err) {
+                  console.log("Vehicle RC upload failed:", err);
+                }
+
+                try {
+                  const localVehicle = data?.docs?.vehiclePhoto?.uri;
+                  if (localVehicle) {
+                    const uploaded = await uploadImage(localVehicle);
+                    if (uploaded) vehicleImageUrl = uploaded;
+                  }
+                } catch (err) {
+                  console.log("Vehicle Photo upload failed:", err);
+                }
+
+                // 2. Register worker
+                const workerData = await registerWorker({
+                  phone: registrationPhone,
+                  name: workerName,
+                  email: workerEmail,
+                  idToken: firebaseIdToken
+                });
+
+                const workerId = workerData.id || workerData._id;
+
+                // 3. Map subcategories to DB IDs dynamically
+                let subcategories: string[] = [];
+                try {
+                  const dbSubcategories = await getSubcategories();
+                  if (dbSubcategories && dbSubcategories.length > 0) {
+                    subcategories = dbSubcategories
+                      .filter((s: any) => data?.selectedSubs?.includes(s.name))
+                      .map((s: any) => s.id);
+                  }
+                } catch (err) {
+                  console.log("Failed to match dynamic subcategories, falling back:", err);
+                }
+
+                if (subcategories.length === 0) {
+                  const catIdToSubcatDbId: Record<string, string> = {
+                    '1': 'plumber',
+                    '2': 'electrician',
+                    '3': 'ac-cooling',
+                    '4': 'carpenter',
+                    '5': 'hourly-bookings'
+                  };
+                  subcategories = (data?.selectedCatIds || []).map((id: string) => catIdToSubcatDbId[id]).filter(Boolean);
+                }
+
+                // 4. Update basic details
+                await updateWorkerProfile(workerId, {
+                  avatar: avatarUrl,
+                  subcategories: subcategories,
+                  experienceYears: data?.experience ? parseInt(data.experience) : undefined,
+                  address: data?.address ? `${data.address}, ${data.city || ''}, ${data.state || ''} - ${data.pincode || ''}` : undefined,
+                  dob: data?.dob || undefined,
+                  gender: data?.gender || undefined,
+                  languages: data?.languages || undefined,
+                  prefArea: data?.prefArea || undefined
+                });
+
+                // 5. Update KYC
+                await updateWorkerKyc(workerId, {
+                  aadhaarNumber: 'PENDING',
+                  panNumber: 'PENDING',
+                  aadhaarImage: aadhaarUrl,
+                  aadhaarBackImage: aadhaarBackUrl,
+                  panImage: panUrl,
+                  drivingLicense: drivingLicenseUrl
+                });
+
+                // 6. Update Bank Info
+                if (data?.bankInfo) {
+                  await updateWorkerBankInfo(workerId, {
+                    bankName: data.bankInfo.bankName || '',
+                    accountNumber: data.bankInfo.accNumber || '',
+                    ifscCode: data.bankInfo.ifsc || '',
+                    upiId: ''
+                  });
+                }
+
+                // 7. Update Vehicle Info
+                if (data?.vehicleNumber) {
+                  await addWorkerVehicle(workerId, {
+                    type: 'Motorcycle',
+                    model: 'Honda Activa 6G',
+                    plate: data.vehicleNumber.trim().toUpperCase(),
+                    capacity: 'Up to 20 kg',
+                    rcImage: rcImageUrl,
+                    vehicleImage: vehicleImageUrl
+                  });
+                }
+
+                // 8. Log in to get full record
+                const finalWorker = await loginWorker(registrationPhone);
+                const completeWorker = {
+                  ...finalWorker,
+                  _id: finalWorker.id || finalWorker._id
+                };
+                setWorker(completeWorker);
+                navigateTo('Dashboard');
+              } catch (error: any) {
+                const errorMsg = error?.response?.data?.message || error?.message || "Please check your network or try again.";
+                alert(`Registration failed! ${errorMsg}`);
+              }
+            }} 
+            onBackToWelcome={() => navigateTo('Welcome')}
+          />
+        );
+      case 'Dashboard':
+        return (
+          <DashboardScreen 
+            isOnline={isOnline} 
+            onToggleOnline={handleToggleOnline} 
+            onNavigateTo={(screen, params) => {
+              if (screen === 'JobDetails' && params?.job) {
+                setActiveJob(params.job);
+                navigateTo('Jobs');
+              } else {
+                navigateTo(screen);
+              }
+            }}
+          />
+        );
+      case 'Jobs':
+        return (
+          <JobScreens 
+            isOnline={isOnline} 
+            onNavigateTo={(screen) => navigateTo(screen)} 
+            activeJob={activeJob}
+            setActiveJob={setActiveJob}
+          />
+        );
+      case 'Wallet':
+      case 'Earnings':
+        return <EarningsScreen onNavigateTo={(screen) => navigateTo(screen)} />;
+      case 'Vehicles':
+        return <VehicleScreen />;
+      case 'Notifications':
+        return <UtilityScreens activeModule="notifications" />;
+      case 'Profile':
+        return <ProfileScreen onNavigateTo={(screen) => navigateTo(screen)} />;
+      case 'Support':
+        return <UtilityScreens activeModule="support" />;
+      case 'Kyc':
+        return <KycScreen onBack={() => navigateTo('Profile')} />;
+      case 'BankInfo':
+        return <BankInfoScreen onBack={() => navigateTo('Profile')} />;
+      case 'EditProfile':
+        return <EditProfileScreen onBack={() => navigateTo('Profile')} />;
+      case 'RegisteredServices':
+        return <RegisteredServicesScreen onBack={() => navigateTo('Profile')} />;
+      case 'Settings':
+        return <SettingsScreen onBack={() => navigateTo('Profile')} />;
+      case 'JobHistory':
+        return <JobHistoryScreen onNavigateTo={(screen) => navigateTo(screen)} />;
+      default:
+        return <DashboardScreen isOnline={isOnline} onToggleOnline={handleToggleOnline} onNavigateTo={(screen) => navigateTo(screen)} />;
+    }
+  };
+
+  // Bottom Navigation Bar Renderer
+  const renderBottomNavigation = () => {
+    // Only show bottom navigation when the user is inside dashboard / operations screens!
+    const showTabs = [
+      'Dashboard', 
+      'Jobs', 
+      'Wallet', 
+      'Earnings', 
+      'Notifications', 
+      'Profile', 
+      'Support', 
+      'Vehicles'
+    ].includes(activeScreen);
+
+    if (!showTabs) return null;
+
+    const tabs = [
+      { id: 'Dashboard' as const, label: 'Home', icon: <HomeIcon color={activeScreen === 'Dashboard' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
+      { id: 'Jobs' as const, label: 'Jobs', icon: <BriefcaseIcon color={activeScreen === 'Jobs' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
+      { id: 'Wallet' as const, label: 'Wallet', icon: <WalletIcon color={['Wallet', 'Earnings'].includes(activeScreen) ? COLORS.primary : COLORS.textSecondary} size={22} /> },
+      { id: 'Notifications' as const, label: 'Alerts', icon: <BellIcon color={activeScreen === 'Notifications' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
+      { id: 'Profile' as const, label: 'Profile', icon: <UserIcon color={['Profile', 'Vehicles'].includes(activeScreen) ? COLORS.primary : COLORS.textSecondary} size={22} /> }
+    ];
+
+    return (
+      <View style={styles.tabBar}>
+        {tabs.map((tab) => {
+          const isActive = activeScreen === tab.id || 
+            (tab.id === 'Wallet' && activeScreen === 'Earnings') ||
+            (tab.id === 'Profile' && activeScreen === 'Vehicles');
+          return (
+            <TouchableOpacity
+              key={tab.id}
+              style={styles.tabBtn}
+              onPress={() => navigateTo(tab.id)}
+            >
+              {tab.icon}
+              <Text style={[styles.tabLabel, isActive ? styles.tabLabelActive : null]}>{tab.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    );
+  };
+
+  // Render custom header title based on active screen
+  const getHeaderTitle = () => {
+    switch (activeScreen) {
+      case 'Dashboard': return 'Needs2U Partner';
+      case 'Jobs': return 'Job Center';
+      case 'Wallet': return 'Wallet & Earnings';
+      case 'Earnings': return 'My Earnings';
+      case 'Notifications': return 'Notifications';
+      case 'Profile': return 'Partner Profile';
+      case 'Support': return 'FAQ & Support';
+      case 'Vehicles': return 'My Vehicles';
+      default: return 'Needs2U Partner';
+    }
+  };
+
+  const renderHeaderRight = () => {
+    if (activeScreen === 'Profile') {
+      return (
+        <TouchableOpacity style={styles.headerOptionBtn} onPress={() => navigateTo('Vehicles')}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <TruckIcon color={COLORS.primaryDark} size={11} />
+            <Text style={[styles.headerOptionBtnText, { marginLeft: 4 }]}>Vehicles</Text>
+          </View>
+        </TouchableOpacity>
+      );
+    }
+    if (activeScreen === 'Dashboard') {
+      return (
+        <TouchableOpacity style={styles.headerOptionBtn} onPress={() => navigateTo('Support')}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <HelpCircleIcon color={COLORS.primaryDark} size={11} />
+            <Text style={[styles.headerOptionBtnText, { marginLeft: 4 }]}>Help</Text>
+          </View>
+        </TouchableOpacity>
+      );
+    }
+    return null;
+  };
+
+  const appView = (
+    <SafeAreaView style={styles.appContainer}>
+      <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+      
+      {/* Dynamic Screen Header */}
+      {['Jobs', 'Wallet', 'Earnings', 'Notifications', 'Profile', 'Support', 'Vehicles'].includes(activeScreen) && (
+        <View style={styles.appHeader}>
+          {['Earnings', 'Support', 'Vehicles'].includes(activeScreen) ? (
+            <TouchableOpacity style={styles.headerBack} onPress={() => navigateTo(activeScreen === 'Earnings' ? 'Wallet' : activeScreen === 'Vehicles' ? 'Profile' : 'Dashboard')}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <ChevronLeftIcon color={COLORS.textSecondary} size={12} strokeWidth={2.5} />
+                <Text style={[styles.headerBackText, { marginLeft: 2 }]}>Back</Text>
+              </View>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.headerSpacer} />
+          )}
+          <Text style={styles.appHeaderTitle}>{getHeaderTitle()}</Text>
+          <View style={styles.headerRightAction}>
+            {renderHeaderRight()}
+          </View>
+        </View>
+      )}
+
+      {/* Screen Body Content */}
+      <View style={styles.screenBody}>
+        {renderScreenContent()}
+      </View>
+
+      {/* Bottom Tab Bar */}
+      {renderBottomNavigation()}
+    </SafeAreaView>
+  );
+
+  // If running on PC browser, wrap the app inside a gorgeous high-fidelity iPhone Frame Emulator
+  return (
+    <SafeAreaProvider>
+      {isWeb && windowWidth > 500 ? (
+        <View style={styles.webWrapper}>
+          <View style={styles.webInfoContainer}>
+            <View style={styles.webLogoRow}>
+              <View style={styles.webLogo}>
+                <Text style={styles.webLogoText}>N2U</Text>
+              </View>
+              <View>
+                <Text style={styles.webPortalTitle}>Needs2U Partner</Text>
+                <Text style={styles.webPortalSub}>Worker Hub & Logistics Terminal</Text>
+              </View>
+            </View>
+            
+            <Text style={styles.webDesc}>
+              Welcome to the official developer sandbox and preview console for the **Needs2U Partner** mobile application! 
+              This responsive emulator allows you to click through and interact with the complete worker workflow.
+            </Text>
+
+            <View style={styles.sandboxCredentialsCard}>
+              <Text style={styles.sandboxCredTitle}>Sandbox Test Guide</Text>
+              <Text style={styles.sandboxCredBullet}>• **Splash Screen**: Auto-advances in 2.5s.</Text>
+              <Text style={styles.sandboxCredBullet}>• **Register / Onboarding**: Complete the dynamic 9-step wizard flow, document uploads, and facial verification simulator.</Text>
+              <Text style={styles.sandboxCredBullet}>• **Login**: Enter any 10-digit mobile number, secure password, and mock OTP verification (code: **1234**).</Text>
+              <Text style={styles.sandboxCredBullet}>• **Dashboard**: Go Online/Offline to simulate job alerts, check ratings, and navigate quick actions.</Text>
+              <Text style={styles.sandboxCredBullet}>• **Logistics Catalog**: View all 20 vehicles and register new ones.</Text>
+              <Text style={styles.sandboxCredBullet}>• **Active Job Lifecycle**: Try accepting a job, launching live GPS routing, entering the customer start OTP (**1234**), and raising final invoices!</Text>
+            </View>
+
+            <Text style={styles.webFooter}>
+              Designed & Engineered with Expo, TypeScript, and NativeWind styling presets.
+            </Text>
+          </View>
+
+          {/* Dynamic Phone Emulator Frame */}
+          <View style={styles.phoneFrame}>
+            {/* Phone Speaker & Camera Bezel Bezel cutout */}
+            <View style={styles.phoneSpeakerCutout} />
+            
+            {/* Phone Side volume/power keys decoration */}
+            <View style={styles.phoneBtnLeft1} />
+            <View style={styles.phoneBtnLeft2} />
+            <View style={styles.phoneBtnRight} />
+
+            {/* Simulated Mobile Status bar */}
+            <View style={styles.phoneStatusBar}>
+              <Text style={styles.phoneStatusTime}>4:20 PM</Text>
+              <View style={styles.phoneStatusIcons}>
+                <Text style={styles.phoneStatusText}>5G  100%</Text>
+              </View>
+            </View>
+
+            {/* Internal App Viewport */}
+            <View style={styles.phoneAppViewport}>
+              {appView}
+            </View>
+
+            {/* iPhone Home Swipe Bar */}
+            <View style={styles.phoneHomeIndicator} />
+          </View>
+        </View>
+      ) : (
+        appView
+      )}
+      <IncomingJobModal 
+        jobData={incomingJobData} 
+        onAccept={handleAcceptIncomingJob} 
+        onDecline={() => setIncomingJobData(null)} 
+      />
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  // Web Wrapper Layout
+  webWrapper: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#0F172A', // Premium Slate Dark Mode Background
+    paddingHorizontal: 40,
+    minHeight: '100vh' as any,
+    overflow: 'hidden',
+  },
+  webInfoContainer: {
+    flex: 1,
+    maxWidth: 550,
+    marginRight: 80,
+    paddingVertical: 20,
+  },
+  webLogoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  webLogo: {
+    backgroundColor: COLORS.primary,
+    width: 60,
+    height: 60,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 16,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.25,
+    shadowRadius: 16,
+  },
+  webLogoText: {
+    color: '#fff',
+    fontSize: 24,
+    fontWeight: '900',
+  },
+  webPortalTitle: {
+    color: '#fff',
+    fontSize: 28,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  webPortalSub: {
+    color: COLORS.primary,
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 1.5,
+    marginTop: 2,
+    textTransform: 'uppercase',
+  },
+  webDesc: {
+    color: '#94A3B8',
+    fontSize: 15,
+    lineHeight: 24,
+    marginBottom: 24,
+  },
+  sandboxCredentialsCard: {
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    marginBottom: 24,
+  },
+  sandboxCredTitle: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '800',
+    marginBottom: 12,
+  },
+  sandboxCredBullet: {
+    color: '#CBD5E1',
+    fontSize: 13,
+    lineHeight: 20,
+    marginVertical: 2,
+  },
+  webFooter: {
+    color: '#64748B',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
+  // iPhone 15 Frame Emulator
+  phoneFrame: {
+    width: 380,
+    height: 780,
+    backgroundColor: '#1E293B',
+    borderRadius: 50,
+    borderWidth: 10,
+    borderColor: '#334155', // Slate Grey Bezel Frame
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 20 },
+    shadowOpacity: 0.5,
+    shadowRadius: 40,
+    position: 'relative',
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  phoneSpeakerCutout: {
+    position: 'absolute',
+    top: 6,
+    left: '50%',
+    marginLeft: -55,
+    width: 110,
+    height: 25,
+    borderRadius: 15,
+    backgroundColor: '#000',
+    zIndex: 100,
+  },
+  phoneBtnLeft1: {
+    position: 'absolute',
+    left: -13,
+    top: 130,
+    width: 4,
+    height: 35,
+    backgroundColor: '#334155',
+    borderRadius: 2,
+  },
+  phoneBtnLeft2: {
+    position: 'absolute',
+    left: -13,
+    top: 180,
+    width: 4,
+    height: 55,
+    backgroundColor: '#334155',
+    borderRadius: 2,
+  },
+  phoneBtnRight: {
+    position: 'absolute',
+    right: -13,
+    top: 160,
+    width: 4,
+    height: 70,
+    backgroundColor: '#334155',
+    borderRadius: 2,
+  },
+  phoneStatusBar: {
+    height: 32,
+    backgroundColor: '#fff',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 28,
+    zIndex: 99,
+  },
+  phoneStatusTime: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#000',
+  },
+  phoneStatusIcons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  phoneStatusText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#000',
+  },
+  phoneAppViewport: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+  phoneHomeIndicator: {
+    position: 'absolute',
+    bottom: 8,
+    left: '50%',
+    marginLeft: -60,
+    width: 120,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#000',
+    zIndex: 100,
+  },
+
+  // Inside Mobile Container
+  appContainer: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  appHeader: {
+    height: 54,
+    backgroundColor: '#fff',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderColor: COLORS.borderLight,
+  },
+  appHeaderTitle: {
+    fontSize: 17,
+    fontWeight: '900',
+    color: COLORS.textPrimary,
+    textAlign: 'center',
+    flex: 1,
+  },
+  headerBack: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  headerBackText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  headerSpacer: {
+    width: 50,
+  },
+  headerRightAction: {
+    alignItems: 'flex-end',
+    width: 80,
+  },
+  headerOptionBtn: {
+    backgroundColor: COLORS.primaryLight,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  headerOptionBtnText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
+  },
+  screenBody: {
+    flex: 1,
+  },
+
+  // Bottom Navigation Bar
+  tabBar: {
+    height: 62,
+    backgroundColor: '#fff',
+    borderTopWidth: 1,
+    borderColor: COLORS.borderLight,
+    flexDirection: 'row',
+    paddingBottom: Platform.OS === 'ios' ? 12 : 6,
+    paddingTop: 6,
+  },
+  tabBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    marginTop: 4,
+  },
+  tabLabelActive: {
+    color: COLORS.primary,
+    fontWeight: '800',
+  },
+});

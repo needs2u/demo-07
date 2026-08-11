@@ -1,0 +1,197 @@
+import React, { useState } from 'react';
+import { View, Text, FlatList, TouchableOpacity, TextInput, StyleSheet, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { RootStackScreenProps } from '../navigation/types';
+import { useStore } from '../store/useStore';
+import { LucideIcon } from '../components/LucideIcon';
+import { StatusBar } from 'expo-status-bar';
+import { useTranslation } from '../constants/translations';
+
+export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigation }) => {
+  const { walletBalance, transactions, addWalletFunds, fetchTransactions, cart } = useStore();
+  const [rechargeAmount, setRechargeAmount] = useState('');
+  const { t } = useTranslation();
+
+  React.useEffect(() => {
+    fetchTransactions();
+  }, [fetchTransactions]);
+
+  const handleAddFunds = (amount: number) => {
+    addWalletFunds(amount);
+    Alert.alert(
+      t('recharge_success_title'),
+      t('recharge_success_msg').replace('{amount}', amount.toString()) + ` New Balance: ₹${walletBalance + amount}.`,
+      [{ text: t('recharge_success_btn') }]
+    );
+  };
+
+  const handleCustomAddFunds = () => {
+    const amt = parseFloat(rechargeAmount);
+    if (isNaN(amt) || amt <= 0) {
+      Alert.alert(t('invalid_amount_title'), t('invalid_amount_msg'), [{ text: t('ok') }]);
+      return;
+    }
+    handleAddFunds(amt);
+    setRechargeAmount('');
+  };
+
+  const [refreshing, setRefreshing] = useState(false);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await fetchTransactions();
+    setRefreshing(false);
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-slate-50">
+      <StatusBar style="dark" />
+      
+      {/* Header */}
+      <View className="bg-white px-5 py-4 border-b border-slate-100 flex-row justify-between items-center">
+        <View className="flex-row items-center">
+          <Text className="text-slate-800 font-extrabold text-lg">{t('my_wallet')}</Text>
+        </View>
+
+        <TouchableOpacity 
+          onPress={() => navigation.navigate('Cart')}
+          className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95 ml-2"
+        >
+          <LucideIcon name="ShoppingCart" size={18} color="#334155" />
+          {cart.length > 0 && (
+            <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+              <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+      </View>
+
+      <FlatList
+        data={transactions}
+        keyExtractor={(item) => item.id}
+        showsVerticalScrollIndicator={false}
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+        contentContainerStyle={{ padding: 20 }}
+        ListHeaderComponent={
+          <View className="mb-6 space-y-6">
+            {/* Holographic Balance Card */}
+            <View 
+              className="bg-primary-brand rounded-3xl p-6 border -[#083281] relative overflow-hidden"
+              style={styles.balanceCard}
+            >
+              {/* Graphic Overlays */}
+              <View className="absolute -top-16 -right-16 w-44 h-44 bg-[#083281] rounded-full opacity-30" />
+              <View className="absolute -bottom-10 -left-10 w-32 h-32 -[#083281] rounded-full opacity-20" />
+
+              <View className="flex-row justify-between items-center mb-6">
+                <Text className="-[#083281] text-xs font-bold uppercase tracking-wider">{t('available_balance')}</Text>
+                <LucideIcon name="Wallet" size={24} color="#ffffff" />
+              </View>
+
+              <Text className="text-white text-4xl font-extrabold tracking-tight">
+                ₹{walletBalance.toLocaleString('en-IN')}
+              </Text>
+              
+              <Text className="-[#083281] text-xxs font-bold uppercase tracking-wider mt-4">
+                {t('virtual_card')}
+              </Text>
+            </View>
+
+            {/* Quick Recharge Card */}
+            <View className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm">
+              <Text className="text-slate-800 font-extrabold text-base mb-3">{t('recharge_wallet')}</Text>
+              
+              {/* Quick options */}
+              <View className="flex-row justify-between mb-4">
+                {[500, 1000, 2000].map((amt) => (
+                  <TouchableOpacity
+                    key={amt}
+                    className="bg-primary-50 border -[#083281] px-4 py-2.5 rounded-2xl flex-1 mx-1 items-center active:-[#083281]"
+                    onPress={() => handleAddFunds(amt)}
+                  >
+                    <Text className="text-primary-brand font-extrabold text-xs">+₹{amt}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {/* Custom input */}
+              <View className="flex-row items-center border border-slate-200 rounded-2xl bg-slate-50 px-4 py-3">
+                <Text className="text-slate-500 font-bold text-base mr-2">₹</Text>
+                <TextInput
+                  placeholder={t('enter_amount')}
+                  placeholderTextColor="#94a3b8"
+                  keyboardType="numeric"
+                  value={rechargeAmount}
+                  onChangeText={setRechargeAmount}
+                  className="flex-1 text-slate-700 font-bold text-sm p-0"
+                />
+                <TouchableOpacity 
+                  className="bg-primary-brand px-4 py-2 rounded-xl"
+                  style={styles.addBtn}
+                  onPress={handleCustomAddFunds}
+                >
+                  <Text className="text-white font-bold text-xs">{t('add')}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <Text className="text-slate-800 font-extrabold text-base">{t('transaction_history')}</Text>
+          </View>
+        }
+        ListEmptyComponent={
+          <View className="items-center justify-center py-10 bg-white rounded-3xl border border-slate-100 p-6 shadow-sm">
+            <LucideIcon name="History" size={36} color="#cbd5e1" className="mb-2" />
+            <Text className="text-slate-400 font-bold">{t('no_transactions')}</Text>
+          </View>
+        }
+        renderItem={({ item }) => (
+          <View className="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm flex-row items-center justify-between mb-3">
+            <View className="flex-row items-center flex-1 mr-4">
+              <View className={`p-2.5 rounded-xl mr-3 ${item.type === 'credit' ? 'bg-[#eaf5e8]' : 'bg-rose-50'}`}>
+                <LucideIcon 
+                  name={item.type === 'credit' ? 'ArrowUpRight' : 'ArrowDownLeft'} 
+                  size={18} 
+                  color={item.type === 'credit' ? '#2CA01C' : '#ef4444'} 
+                />
+              </View>
+              <View className="flex-1">
+                <Text className="text-slate-800 font-extrabold text-sm" numberOfLines={1}>
+                  {item.title}
+                </Text>
+                <Text className="text-slate-400 text-xxs font-semibold mt-0.5">
+                  {new Date(item.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                </Text>
+              </View>
+            </View>
+
+            <View className="items-end">
+              <Text className={`font-extrabold text-sm ${item.type === 'credit' ? '-[#2CA01C]' : 'text-slate-800'}`}>
+                {item.type === 'credit' ? '+' : '-'}₹{item.amount}
+              </Text>
+              <Text className="text-slate-400 text-xxs font-bold mt-0.5 uppercase tracking-wide">
+                {item.status}
+              </Text>
+            </View>
+          </View>
+        )}
+      />
+    </SafeAreaView>
+  );
+};
+
+const styles = StyleSheet.create({
+  balanceCard: {
+    backgroundColor: '#063970',
+    shadowColor: '#063970',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  addBtn: {
+    backgroundColor: '#063970',
+  }
+});
+
+export default WalletScreen;

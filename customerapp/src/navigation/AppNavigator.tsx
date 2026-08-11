@@ -1,0 +1,459 @@
+import React, { useRef, useEffect } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Animated, Platform, Easing } from 'react-native';
+import { NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { RootStackParamList, MainTabParamList } from './types';
+import { LucideIcon } from '../components/LucideIcon';
+import { useTranslation } from '../constants/translations';
+import { useResponsive } from '../lib/useResponsive';
+import { useStore } from '../store/useStore';
+import Reanimated, { useAnimatedStyle, interpolate, withTiming, Easing as ReanimatedEasing } from 'react-native-reanimated';
+import { getTabBarSharedValue } from '../lib/tabBarShared';
+
+// Import Screens
+import SplashScreen from '../screens/SplashScreen';
+import OnboardingScreen from '../screens/OnboardingScreen';
+import HomeScreen from '../screens/HomeScreen';
+import BookingsScreen from '../screens/BookingsScreen';
+import RazorpayCheckoutScreen from '../screens/RazorpayCheckoutScreen';
+import N2UHomeScreen from '../screens/N2UHomeScreen';
+import N2UCategoriesScreen from '../screens/N2UCategoriesScreen';
+import N2UProductScreen from '../screens/N2UProductScreen';
+import HelpScreen from '../screens/HelpScreen';
+import WalletScreen from '../screens/WalletScreen';
+import RewardsScreen from '../screens/RewardsScreen';
+import ServicesScreen from '../screens/ServicesScreen';
+import ProfileScreen from '../screens/ProfileScreen';
+import CategoriesScreen from '../screens/CategoriesScreen';
+import SubcategoryScreen from '../screens/SubcategoryScreen';
+import ServiceFormScreen from '../screens/ServiceFormScreen';
+import { HouseWorkerDetailsScreen } from '../screens/HouseWorkerDetailsScreen'; // Premium detailed onboarding details
+import CartScreen from '../screens/CartScreen';
+import SubscriptionsScreen from '../screens/SubscriptionsScreen'; // verified import
+import DeliveryFlowScreen from '../screens/DeliveryFlowScreen';
+import RegisterScreen from '../screens/RegisterScreen';
+import { LoginScreen } from '../screens/LoginScreen';
+import { AddressScreen } from '../screens/AddressScreen';
+import WorkerListScreen from '../screens/WorkerListScreen';
+import WorkerDetailsScreen from '../screens/WorkerDetailsScreen';
+import BookingScreen from '../screens/BookingScreen';
+import LiveTrackingScreen from '../screens/LiveTrackingScreen';
+import BookingCompletedScreen from '../screens/BookingCompletedScreen';
+
+import EditProfileScreen from '../screens/EditProfileScreen';
+import PrivacySafetyScreen from '../screens/PrivacySafetyScreen';
+import TermsOfServiceScreen from '../screens/TermsOfServiceScreen';
+import SupportFAQScreen from '../screens/SupportFAQScreen';
+import LiveChatScreen from '../screens/LiveChatScreen';
+import CallSupportScreen from '../screens/CallSupportScreen';
+import InAppCallScreen from '../screens/InAppCallScreen';
+import NotificationScreen from '../screens/NotificationScreen';
+import RentalsHomeScreen from '../screens/rentals/RentalsHomeScreen';
+import RentalsSearchScreen from '../screens/rentals/RentalsSearchScreen';
+import RentalsListingScreen from '../screens/rentals/RentalsListingScreen';
+import RentalsPropertyDetailScreen from '../screens/rentals/RentalsPropertyDetailScreen';
+import RentalsPostScreen from '../screens/rentals/RentalsPostScreen';
+import RentalsScheduleScreen from '../screens/rentals/RentalsScheduleScreen';
+import RentalsSavedScreen from '../screens/rentals/RentalsSavedScreen';
+import RentalsChatsScreen from '../screens/rentals/RentalsChatsScreen';
+import RentalsChatRoomScreen from '../screens/rentals/RentalsChatRoomScreen';
+import RentalsAmenitiesScreen from '../screens/rentals/RentalsAmenitiesScreen';
+import RentalsApplyScreen from '../screens/rentals/RentalsApplyScreen';
+
+// Import B2B Screens
+import { Ionicons } from '@expo/vector-icons';
+import B2BHomeScreen from '../screens/b2b/B2BHomeScreen';
+import B2BSearchScreen from '../screens/b2b/B2BSearchScreen';
+import B2BDashboardScreen from '../screens/b2b/B2BDashboardScreen';
+import B2BProfileScreen from '../screens/b2b/B2BProfileScreen';
+import MyB2BBusinessesScreen from '../screens/b2b/MyB2BBusinessesScreen';
+import EditB2BBusinessScreen from '../screens/b2b/EditB2BBusinessScreen';
+import MyB2BQuotesScreen from '../screens/b2b/MyB2BQuotesScreen';
+import { colors as b2bColors } from '../screens/b2b/b2bStyles';
+
+const Stack = createNativeStackNavigator<RootStackParamList>();
+const Tab = createBottomTabNavigator<MainTabParamList>();
+const B2BTab = createBottomTabNavigator();
+
+// B2B Nested Tab Navigator
+const B2BTabNavigator = () => {
+  return (
+    <B2BTab.Navigator
+      screenOptions={({ route }) => ({
+        headerShown: false,
+        tabBarIcon: ({ focused, color, size }) => {
+          let iconName: any;
+          if (route.name === 'B2BHome') {
+            iconName = focused ? 'home' : 'home-outline';
+          } else if (route.name === 'B2BSearch') {
+            iconName = focused ? 'search' : 'search-outline';
+          } else if (route.name === 'B2BDashboard') {
+            iconName = focused ? 'briefcase' : 'briefcase-outline';
+          }
+          return <Ionicons name={iconName} size={size} color={color} />;
+        },
+        tabBarActiveTintColor: b2bColors.primary,
+        tabBarInactiveTintColor: b2bColors.textMuted,
+        tabBarStyle: {
+          backgroundColor: b2bColors.surface,
+          borderTopColor: b2bColors.border,
+          height: 60,
+          paddingBottom: 10,
+          paddingTop: 10,
+        }
+      })}
+    >
+      <B2BTab.Screen name="B2BHome" component={B2BHomeScreen} options={{ tabBarLabel: 'Home' }} />
+      <B2BTab.Screen name="B2BSearch" component={B2BSearchScreen} options={{ tabBarLabel: 'Search' }} />
+      <B2BTab.Screen name="B2BDashboard" component={B2BDashboardScreen} options={{ tabBarLabel: 'Dashboard' }} />
+    </B2BTab.Navigator>
+  );
+};
+
+// Liquid Glass Custom Tab Bar Component
+const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
+  const { width: totalWidth, isTablet } = useResponsive();
+  const { isTabBarVisible } = useStore();
+  const tabHeight = isTablet ? 96 : (Platform.OS === 'ios' ? 88 : 72);
+  const tabBarSharedValue = getTabBarSharedValue();
+
+  const mainTabRoutes = ['HomeTab', 'ServicesTab', 'N2UTab', 'ProfileTab'];
+  const tabWidth = totalWidth / mainTabRoutes.length;
+  
+  // Find which main tab is active or fallback
+  const activeRouteName = state.routes[state.index].name;
+  const activeMainTabIndex = mainTabRoutes.indexOf(activeRouteName);
+  const isMainTabActive = activeMainTabIndex !== -1;
+  
+  // Animated translation of active indicator bubble
+  const translateX = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (isMainTabActive) {
+      Animated.spring(translateX, {
+        toValue: activeMainTabIndex * tabWidth,
+        useNativeDriver: true,
+        tension: 65,
+        friction: 10,
+      }).start();
+    }
+  }, [state.index, tabWidth, isMainTabActive, activeMainTabIndex]);
+
+  useEffect(() => {
+    tabBarSharedValue.value = withTiming(isTabBarVisible ? 0 : 1, {
+      duration: isTabBarVisible ? 250 : 235,
+      easing: isTabBarVisible ? ReanimatedEasing.inOut(ReanimatedEasing.cubic) : ReanimatedEasing.out(ReanimatedEasing.cubic),
+    });
+  }, [isTabBarVisible, tabHeight]);
+
+  const animatedStyle = useAnimatedStyle(() => {
+    const translateY = interpolate(
+      tabBarSharedValue.value,
+      [0, 1],
+      [0, tabHeight * 1.2]
+    );
+
+    const opacity = interpolate(
+      tabBarSharedValue.value,
+      [0, 1],
+      [1, 0]
+    );
+
+    const scale = interpolate(
+      tabBarSharedValue.value,
+      [0, 1],
+      [1, 0.98]
+    );
+
+    const shadowOpacity = interpolate(
+      tabBarSharedValue.value,
+      [0, 1],
+      [0.45, 0]
+    );
+
+    const elevation = interpolate(
+      tabBarSharedValue.value,
+      [0, 1],
+      [8, 0]
+    );
+
+    return {
+      opacity,
+      elevation,
+      shadowOpacity,
+      transform: [
+        { translateY },
+        { scale }
+      ]
+    };
+  });
+
+  return (
+    <Reanimated.View style={[styles.container, { 
+      height: tabHeight,
+      paddingTop: isTablet ? 14 : 10,
+    }, animatedStyle]}>
+      {/* Sliding Glass Capsule Indicator */}
+      <Animated.View
+        style={[
+          styles.slidingPill,
+          {
+            width: tabWidth - (isTablet ? 24 : 16),
+            height: isTablet ? 60 : 52,
+            borderRadius: isTablet ? 30 : 26,
+            top: isTablet ? 14 : 10,
+            transform: [{ translateX: Animated.add(translateX, isTablet ? 12 : 8) }],
+            opacity: isMainTabActive ? 1 : 0,
+          },
+        ]}
+      />
+
+      {state.routes.map((route: any, index: number) => {
+        const isMainTab = mainTabRoutes.includes(route.name);
+        if (!isMainTab) return null;
+
+        const { options } = descriptors[route.key];
+        const label =
+          options.tabBarLabel !== undefined
+            ? options.tabBarLabel
+            : options.title !== undefined
+            ? options.title
+            : route.name;
+
+        const isFocused = state.index === index;
+
+        const onPress = () => {
+          const event = navigation.emit({
+            type: 'tabPress',
+            target: route.key,
+            canPreventDefault: true,
+          });
+
+          if (!isFocused && !event.defaultPrevented) {
+            navigation.navigate({ name: route.name, merge: true });
+          }
+        };
+
+        const onLongPress = () => {
+          navigation.emit({
+            type: 'tabLongPress',
+            target: route.key,
+          });
+        };
+
+        let iconName = 'HelpCircle';
+        if (route.name === 'HomeTab') iconName = 'Home';
+        else if (route.name === 'N2UTab') iconName = 'Package';
+        else if (route.name === 'HelpTab') iconName = 'MessageSquare';
+        else if (route.name === 'ServicesTab') iconName = 'Grid';
+        else if (route.name === 'ProfileTab') iconName = 'User';
+
+        return (
+          <TouchableOpacity
+            key={route.key}
+            accessibilityRole="button"
+            accessibilityState={isFocused ? { selected: true } : {}}
+            accessibilityLabel={options.tabBarAccessibilityLabel}
+            testID={options.tabBarTestID}
+            onPress={onPress}
+            onLongPress={onLongPress}
+            style={[styles.tabButton, { height: isTablet ? 60 : 52, paddingBottom: isTablet ? 0 : 3 }]}
+            activeOpacity={0.7}
+          >
+            <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+              <LucideIcon
+                name={iconName}
+                size={isTablet ? 24 : (isFocused ? 20 : 18)}
+                color={isFocused ? '#10B981' : '#94a3b8'}
+              />
+              <Text
+                style={{
+                  color: isFocused ? '#10B981' : '#94a3b8',
+                  fontSize: isTablet ? 11 : 9,
+                  fontWeight: '900',
+                  textTransform: 'uppercase',
+                  letterSpacing: 0.5,
+                  marginTop: isTablet ? 4 : 2,
+                }}
+              >
+                {label}
+              </Text>
+            </View>
+          </TouchableOpacity>
+        );
+      })}
+    </Reanimated.View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flexDirection: 'row',
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: '#ECF0F3', // Soft UI gray base
+    borderTopWidth: 1.5,
+    borderTopColor: '#FFFFFF', // High-fidelity top border light reflection
+    alignItems: 'flex-start',
+    // Neumorphic shadow casting upwards
+    shadowColor: '#A3B1C6',
+    shadowOffset: { width: 0, height: -5 },
+    shadowOpacity: 0.45,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  tabButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  slidingPill: {
+    position: 'absolute',
+    backgroundColor: '#ECF0F3', // Matches container background for seamless Neumorphism
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF', // White highlight on top/left of the pill
+    // Neumorphic dark shadow for extruded bubble effect
+    shadowColor: '#97A7C3',
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 0.6,
+    shadowRadius: 5,
+    elevation: 4,
+  },
+});
+
+// Bottom Tab Navigator Setup
+const MainTabNavigator = () => {
+  const { t } = useTranslation();
+  return (
+    <Tab.Navigator
+      tabBar={(props) => <CustomTabBar {...props} t={t} />}
+      screenOptions={{
+        headerShown: false,
+      }}
+    >
+      <Tab.Screen
+        name="HomeTab"
+        component={HomeScreen}
+        options={{ tabBarLabel: t('tab_home') }}
+      />
+      <Tab.Screen
+        name="ServicesTab"
+        component={ServicesScreen}
+        options={{ tabBarLabel: 'Services' }}
+      />
+      <Tab.Screen
+        name="N2UTab"
+        component={N2UHomeScreen}
+        options={{ tabBarLabel: 'N2U' }}
+      />
+      <Tab.Screen
+        name="ProfileTab"
+        component={ProfileScreen}
+        options={{ tabBarLabel: t('tab_profile') }}
+      />
+      <Tab.Screen
+        name="RentalsHome"
+        component={RentalsHomeScreen}
+        options={{ tabBarLabel: 'Rentals' }}
+      />
+      <Tab.Screen
+        name="B2BMain"
+        component={B2BHomeScreen}
+        options={{ tabBarLabel: 'B2B' }}
+      />
+      <Tab.Screen
+        name="B2BSearch"
+        component={B2BSearchScreen}
+        options={{ tabBarLabel: 'B2B Search' }}
+      />
+      <Tab.Screen
+        name="B2BDashboard"
+        component={B2BDashboardScreen}
+        options={{ tabBarLabel: 'B2B Dashboard' }}
+      />
+    </Tab.Navigator>
+  );
+};
+
+// Root Stack Navigator Setup
+export const AppNavigator = () => {
+  return (
+    <NavigationContainer>
+      <Stack.Navigator
+        initialRouteName="Splash"
+        screenOptions={{
+          headerShown: false,
+          animation: 'slide_from_right',
+        }}
+      >
+        <Stack.Screen name="Splash" component={SplashScreen} />
+        <Stack.Screen name="Onboarding" component={OnboardingScreen} />
+        <Stack.Screen name="Register" component={RegisterScreen} />
+        <Stack.Screen name="Login" component={LoginScreen} />
+        <Stack.Screen name="Address" component={AddressScreen} />
+
+        {/* Main Tab Routes */}
+        <Stack.Screen name="Main" component={MainTabNavigator} />
+
+        {/* Core Sub Pages */}
+        <Stack.Screen name="Categories" component={CategoriesScreen} />
+        <Stack.Screen name="N2UCategories" component={N2UCategoriesScreen} />
+        <Stack.Screen name="N2UProduct" component={N2UProductScreen} />
+        <Stack.Screen name="Subcategory" component={SubcategoryScreen} />
+        <Stack.Screen name="DeliveryFlow" component={DeliveryFlowScreen} />
+        <Stack.Screen name="WorkerList" component={WorkerListScreen} />
+        <Stack.Screen name="WorkerDetails" component={WorkerDetailsScreen} />
+        <Stack.Screen name="Booking" component={BookingScreen} />
+
+        {/* Live Tracking & Success Feedback Screens */}
+        <Stack.Screen name="LiveTracking" component={LiveTrackingScreen} />
+        <Stack.Screen name="BookingCompleted" component={BookingCompletedScreen} />
+        <Stack.Screen name="RazorpayCheckout" component={RazorpayCheckoutScreen} />
+
+        {/* Profile & Legal Pages */}
+        <Stack.Screen name="EditProfile" component={EditProfileScreen} />
+        <Stack.Screen name="PrivacySafety" component={PrivacySafetyScreen} />
+        <Stack.Screen name="TermsOfService" component={TermsOfServiceScreen} />
+        <Stack.Screen name="SupportFAQ" component={SupportFAQScreen} />
+        <Stack.Screen name="Help" component={HelpScreen as any} />
+
+        {/* Help Pages */}
+        <Stack.Screen name="LiveChat" component={LiveChatScreen} />
+        <Stack.Screen name="CallSupport" component={CallSupportScreen} />
+        <Stack.Screen name="InAppCall" component={InAppCallScreen} />
+        <Stack.Screen name="Notifications" component={NotificationScreen} />
+        <Stack.Screen name="Wallet" component={WalletScreen} />
+        <Stack.Screen name="Rewards" component={RewardsScreen} />
+        <Stack.Screen name="Services" component={ServicesScreen} />
+        <Stack.Screen name="Cart" component={CartScreen} />
+        <Stack.Screen name="ServiceForm" component={ServiceFormScreen} />
+        <Stack.Screen name="HouseWorkerDetails" component={HouseWorkerDetailsScreen} />
+        <Stack.Screen name="Subscriptions" component={SubscriptionsScreen} />
+        <Stack.Screen name="Bookings" component={BookingsScreen} />
+
+        {/* Rentals Flow - Original screens */}
+        <Stack.Screen name="RentalsSearch" component={RentalsSearchScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="RentalsListing" component={RentalsListingScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="RentalsPropertyDetail" component={RentalsPropertyDetailScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="RentalsPost" component={RentalsPostScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="RentalsSchedule" component={RentalsScheduleScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="RentalsSaved" component={RentalsSavedScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="RentalsChats" component={RentalsChatsScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="RentalsChatRoom" component={RentalsChatRoomScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="RentalsAmenities" component={RentalsAmenitiesScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="RentalsApply" component={RentalsApplyScreen} options={{ headerShown: false }} />
+
+        {/* B2B Screens */}
+        <Stack.Screen name="B2BProfile" component={B2BProfileScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="MyB2BBusinesses" component={MyB2BBusinessesScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="EditB2BBusiness" component={EditB2BBusinessScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="MyB2BQuotes" component={MyB2BQuotesScreen} options={{ headerShown: false }} />
+      </Stack.Navigator>
+    </NavigationContainer>
+  );
+};
+
+export default AppNavigator;

@@ -1,0 +1,2134 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  View, 
+  Text, 
+  StyleSheet, 
+  ScrollView, 
+  TouchableOpacity, 
+  TextInput, 
+  Dimensions, 
+  Image,
+  ActivityIndicator,
+  Platform,
+  KeyboardAvoidingView,
+  Alert
+} from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
+import { COLORS } from '../theme/colors';
+
+// Real Webcam Preview Component for Web Viewport
+const WebCameraView: React.FC = () => {
+  const videoRef = React.useRef<HTMLVideoElement | null>(null);
+
+  React.useEffect(() => {
+    let stream: MediaStream | null = null;
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.mediaDevices) {
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 220, height: 220 } })
+        .then(s => {
+          stream = s;
+          if (videoRef.current) {
+            videoRef.current.srcObject = s;
+          }
+        })
+        .catch(err => {
+          console.log("Webcam access error:", err);
+        });
+    }
+    return () => {
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+      }
+    };
+  }, []);
+
+  if (Platform.OS !== 'web') {
+    return null;
+  }
+
+  return (
+    <video 
+      ref={videoRef} 
+      autoPlay 
+      playsInline 
+      muted 
+      style={{ 
+        width: 180, 
+        height: 180, 
+        objectFit: 'cover', 
+        borderRadius: 90, 
+        borderWidth: 2, 
+        borderColor: COLORS.primary 
+      }} 
+    />
+  );
+};
+
+// Web Image Picker Helper
+const pickImageWeb = (callback: (uri: string) => void) => {
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = (e: any) => {
+      const file = e.target.files?.[0];
+      if (file) {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          if (event.target?.result) {
+            callback(event.target.result as string);
+          }
+        };
+        reader.readAsDataURL(file);
+      }
+    };
+    input.click();
+  }
+};
+
+// Mobile Device Image Picker Helper
+const pickImageMobile = async (callback: (uri: string) => void) => {
+  try {
+    const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    
+    if (!permissionResult.granted) {
+      alert("Permission to access media library is required to upload images!");
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      quality: 0.8,
+    });
+
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      callback(result.assets[0].uri);
+    }
+  } catch (error) {
+    console.log("Error picking image:", error);
+    alert("Error picking image from device");
+  }
+};
+
+// Mobile Device Camera Capture Helper
+const capturePhotoMobile = async (callback: (uri: string) => void) => {
+  try {
+    const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
+    
+    if (!permissionResult.granted) {
+      alert("Permission to access camera is required to take a selfie!");
+      return;
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      cameraType: ImagePicker.CameraType.front,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.8,
+    });
+
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      callback(result.assets[0].uri);
+    }
+  } catch (error) {
+    console.log("Error capturing photo:", error);
+    alert("Error capturing photo from camera");
+  }
+};
+
+import { Card, Button, Input, ProgressBar, Badge } from '../components/UI';
+import { getCategories, getSubcategories } from '../lib/api';
+interface ServiceCategory {
+  id: string;
+  name: string;
+  icon: string;
+  subcategories: string[];
+  services: { id: string; name: string; duration: string; price: number; subcategory: string }[];
+}
+
+const WORKER_CATEGORIES: ServiceCategory[] = [
+  { 
+    id: '1', name: 'Plumber', icon: 'wrench', subcategories: ['Pipe Repair', 'Installation'], 
+    services: [
+      { id: 'p1', name: 'Fix Leaking Pipe', duration: '1 hr', price: 300, subcategory: 'Pipe Repair' },
+      { id: 'p2', name: 'Tap Installation', duration: '30 mins', price: 150, subcategory: 'Installation' }
+    ]
+  },
+  { 
+    id: '2', name: 'Electrician', icon: 'zap', subcategories: ['Wiring', 'Appliance Repair'], 
+    services: [
+      { id: 'e1', name: 'House Wiring', duration: '2 hrs', price: 800, subcategory: 'Wiring' }
+    ]
+  },
+  { 
+    id: '3', name: 'AC Repair', icon: 'snowflake', subcategories: ['Servicing'], 
+    services: [
+      { id: 'ac1', name: 'General AC Service', duration: '1.5 hrs', price: 499, subcategory: 'Servicing' }
+    ]
+  },
+  { id: '4', name: 'Carpenter', icon: 'hammer', subcategories: [], services: [] },
+  { id: '5', name: 'Cleaning', icon: 'brush', subcategories: [], services: [] }
+];
+import { 
+  CheckCircleIcon, 
+  ChevronRightIcon, 
+  UploadCloudIcon, 
+  UserIcon, 
+  BriefcaseIcon, 
+  WalletIcon, 
+  MapPinIcon,
+  CameraIcon,
+  WrenchIcon,
+  ZapIcon,
+  SnowflakeIcon,
+  HammerIcon,
+  BrushIcon,
+  FlameIcon,
+  GlobeIcon,
+  MonitorIcon,
+  LayersIcon,
+  LayoutIcon,
+  PackageIcon,
+  AwardIcon,
+  BuildingIcon,
+  LockIcon,
+  ShieldIcon,
+  CheckIcon,
+  HomeIcon,
+  FileTextIcon,
+  CalendarIcon,
+  AlertTriangleIcon,
+  ArrowLeftIcon,
+  ChevronDownIcon
+} from '../components/CustomIcons';
+
+const { width } = Dimensions.get('window');
+
+interface OnboardingScreenProps {
+  onComplete: (data?: any) => void;
+  onBackToWelcome: () => void;
+}
+
+export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, onBackToWelcome }) => {
+  const [currentStep, setCurrentStep] = useState(1);
+  const totalSteps = 8; // Steps 1 to 8, Step 9 is the final Success screen!
+
+  const [categoriesList, setCategoriesList] = useState<ServiceCategory[]>(WORKER_CATEGORIES);
+
+  useEffect(() => {
+    const loadDynamicCatalog = async () => {
+      try {
+        const [cats, subs] = await Promise.all([getCategories(), getSubcategories()]);
+        if (cats && cats.length > 0 && subs && subs.length > 0) {
+          const mapped: ServiceCategory[] = cats.map((cat: any) => {
+            const catSubcats = subs.filter((s: any) => s.categoryId === cat.id);
+            return {
+              id: cat.id,
+              name: cat.title || cat.name,
+              icon: (cat.icon || 'wrench').toLowerCase(),
+              subcategories: catSubcats.map((s: any) => s.name),
+              services: catSubcats.map((s: any) => ({
+                id: s.id,
+                name: s.name,
+                duration: s.estimatedTime || '2 hrs',
+                price: s.price || 500,
+                subcategory: s.name
+              }))
+            };
+          });
+          setCategoriesList(mapped);
+        }
+      } catch (err) {
+        console.warn("Failed to fetch dynamic onboarding categories, using fallback:", err);
+      }
+    };
+    loadDynamicCatalog();
+  }, []);
+
+  // Form States
+  // Step 1: Personal
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [dob, setDob] = useState('');
+  const [gender, setGender] = useState('');
+  const [profilePic, setProfilePic] = useState<string | null>(null);
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [selDay, setSelDay] = useState('15');
+  const [selMonth, setSelMonth] = useState('08');
+  const [selYear, setSelYear] = useState('1995');
+
+  // Step 2: Work
+  const [selectedCatIds, setSelectedCatIds] = useState<string[]>([]);
+  const [selectedSubs, setSelectedSubs] = useState<string[]>([]);
+  const [experience, setExperience] = useState('');
+  const [languages, setLanguages] = useState<string[]>([]);
+  const [prefArea, setPrefArea] = useState('');
+  const [vehicleNumber, setVehicleNumber] = useState('');
+  const [langDropdownOpen, setLangDropdownOpen] = useState(false);
+
+  // Step 3: Services
+  const [selectedServices, setSelectedServices] = useState<string[]>([]);
+
+  // Step 4: Address
+  const [address, setAddress] = useState('');
+  const [city, setCity] = useState('');
+  const [state, setState] = useState('');
+  const [pincode, setPincode] = useState('');
+  const [detectingLocation, setDetectingLocation] = useState(false);
+
+  // Step 5: Bank
+  const [accHolder, setAccHolder] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [accNumber, setAccNumber] = useState('');
+  const [ifsc, setIfsc] = useState('');
+
+  // Step 6: Documents Uploads
+  const [docs, setDocs] = useState<{
+    [key: string]: { uploaded: boolean; progress: number; uri?: string };
+  }>({
+    aadhaarFront: { uploaded: false, progress: 0 },
+    aadhaarBack: { uploaded: false, progress: 0 },
+    panCard: { uploaded: false, progress: 0 },
+    profilePhoto: { uploaded: false, progress: 0 },
+    drivingLicense: { uploaded: false, progress: 0 },
+    vehicleRc: { uploaded: false, progress: 0 },
+    vehiclePhoto: { uploaded: false, progress: 0 }
+  });
+
+  // Step 7: Face Verification
+  const [selfieCaptured, setSelfieCaptured] = useState(false);
+  const [isVerifyingFace, setIsVerifyingFace] = useState(false);
+
+  // Helper getters
+  const activeCategories = categoriesList.filter(c => selectedCatIds.includes(c.id));
+
+  const getCategoryIcon = (id: string, color = COLORS.primary, size = 28) => {
+    switch (id) {
+      case '1': return <WrenchIcon color={color} size={size} />;
+      case '2': return <ZapIcon color={color} size={size} />;
+      case '3': return <SnowflakeIcon color={color} size={size} />;
+      case '4': return <HammerIcon color={color} size={size} />;
+      case '5': return <BrushIcon color={color} size={size} />;
+      case 'cat_house_workers': case 'house-workers': case 'house_workers': return <BrushIcon color={color} size={size} />;
+      case 'cat_electrician': return <ZapIcon color={color} size={size} />;
+      case 'cat_plumber': case 'skilled-professionals': case 'skilled_professionals': return <WrenchIcon color={color} size={size} />;
+      case 'cat_carpenter': return <HammerIcon color={color} size={size} />;
+      case 'cat_ac_cooling': return <SnowflakeIcon color={color} size={size} />;
+      case 'cat_appliance_repair': return <WrenchIcon color={color} size={size} />;
+      case 'cat_painting': return <BrushIcon color={color} size={size} />;
+      case 'cat_welding_fabrication': return <FlameIcon color={color} size={size} />;
+      case 'cat_cctv_security': return <ShieldIcon color={color} size={size} />;
+      case 'cat_internet_network': return <GlobeIcon color={color} size={size} />;
+      case 'cat_home_automation': return <HomeIcon color={color} size={size} />;
+      case 'cat_mobile_computer': return <MonitorIcon color={color} size={size} />;
+      case 'cat_mason_tile': return <LayersIcon color={color} size={size} />;
+      case 'cat_false_ceiling': return <LayoutIcon color={color} size={size} />;
+      case 'cat_glass_aluminium': return <LayoutIcon color={color} size={size} />;
+      case 'cat_delivery_logistics': case 'delivery-logistics': case 'delivery_logistics': return <PackageIcon color={color} size={size} />;
+      case 'daily-workers': case 'daily_workers': return <BriefcaseIcon color={color} size={size} />;
+      case 'apartment-community': case 'apartment_community': return <BuildingIcon color={color} size={size} />;
+      case 'rentals': return <HomeIcon color={color} size={size} />;
+      case 'b2b': return <BriefcaseIcon color={color} size={size} />;
+      default: return <BriefcaseIcon color={color} size={size} />;
+    }
+  };
+
+  const handleNextStep = () => {
+    if (currentStep === 2) {
+      if (selectedCatIds.length === 0) {
+        alert('Please select at least one primary category.');
+        return;
+      }
+      if (selectedSubs.length === 0) {
+        alert('Please select at least one primary subcategory.');
+        return;
+      }
+    }
+    if (currentStep < 9) {
+      if (currentStep === 8) {
+        Alert.alert(
+          "Application Submitted", 
+          "After verification, you will receive an email about the verification result."
+        );
+      }
+      setCurrentStep(currentStep + 1);
+    } else {
+      onComplete({
+        fullName,
+        email,
+        dob,
+        gender,
+        profilePic,
+        selectedCatIds,
+        selectedSubs,
+        experience,
+        languages,
+        prefArea,
+        vehicleNumber,
+        address,
+        city,
+        state,
+        pincode,
+        bankInfo: {
+          accHolder,
+          bankName,
+          accNumber,
+          ifsc
+        },
+        docs
+      });
+    }
+  };
+
+  const handlePrevStep = () => {
+    if (currentStep > 1) {
+      setCurrentStep(currentStep - 1);
+    } else {
+      onBackToWelcome();
+    }
+  };
+
+  const toggleService = (srvId: string) => {
+    if (selectedServices.includes(srvId)) {
+      setSelectedServices(selectedServices.filter(id => id !== srvId));
+    } else {
+      setSelectedServices([...selectedServices, srvId]);
+    }
+  };
+
+  const handleUploadDoc = (key: keyof typeof docs) => {
+    if (Platform.OS === 'web') {
+      pickImageWeb((uri) => {
+        setDocs(prev => ({
+          ...prev,
+          [key]: { uploaded: false, progress: 20, uri }
+        }));
+        
+        setTimeout(() => {
+          setDocs(prev => ({
+            ...prev,
+            [key]: { uploaded: false, progress: 60, uri }
+          }));
+        }, 200);
+
+        setTimeout(() => {
+          setDocs(prev => ({
+            ...prev,
+            [key]: { uploaded: true, progress: 100, uri }
+          }));
+          if (key === 'profilePhoto') {
+            setProfilePic(uri);
+          }
+        }, 500);
+      });
+    } else {
+      pickImageMobile((uri) => {
+        // Run interactive file upload with progress bar animation
+        setDocs(prev => ({
+          ...prev,
+          [key]: { uploaded: false, progress: 20, uri }
+        }));
+        
+        setTimeout(() => {
+          setDocs(prev => ({
+            ...prev,
+            [key]: { uploaded: false, progress: 60, uri }
+          }));
+        }, 300);
+
+        setTimeout(() => {
+          setDocs(prev => ({
+            ...prev,
+            [key]: { uploaded: true, progress: 100, uri }
+          }));
+          if (key === 'profilePhoto') {
+            setProfilePic(uri);
+          }
+        }, 800);
+      });
+    }
+  };
+
+  const triggerFaceVerify = () => {
+    if (Platform.OS === 'web') {
+      setIsVerifyingFace(true);
+      setTimeout(() => {
+        setIsVerifyingFace(false);
+        setSelfieCaptured(true);
+        setProfilePic('https://images.unsplash.com/photo-1540569014015-19a7be504e3a?w=120&auto=format&fit=crop');
+        setDocs(prev => ({
+          ...prev,
+          profilePhoto: { uploaded: true, progress: 100 }
+        }));
+      }, 2000);
+    } else {
+      capturePhotoMobile((uri) => {
+        setIsVerifyingFace(true);
+        setTimeout(() => {
+          setIsVerifyingFace(false);
+          setSelfieCaptured(true);
+          setProfilePic(uri);
+          setDocs(prev => ({
+            ...prev,
+            profilePhoto: { uploaded: true, progress: 100, uri }
+          }));
+        }, 1500); // Analysis simulation
+      });
+    }
+  };
+
+  const handleAutoDetectLocation = async () => {
+    setDetectingLocation(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        alert('Permission to access location was denied');
+        setDetectingLocation(false);
+        return;
+      }
+
+      const location = await Location.getCurrentPositionAsync({});
+      const [geocode] = await Location.reverseGeocodeAsync({
+        latitude: location.coords.latitude,
+        longitude: location.coords.longitude
+      });
+
+      if (geocode) {
+        setAddress(geocode.name || geocode.street || '');
+        setCity(geocode.city || geocode.subregion || '');
+        setState(geocode.region || '');
+        setPincode(geocode.postalCode || '');
+        setPrefArea(geocode.district || geocode.subregion || '');
+      }
+    } catch (error) {
+      console.log('Error fetching location:', error);
+      alert('Could not auto-detect location. Please enter manually.');
+    } finally {
+      setDetectingLocation(false);
+    }
+  };
+
+  const days = Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0'));
+  const months = [
+    { val: '01', label: 'Jan' }, { val: '02', label: 'Feb' }, { val: '03', label: 'Mar' },
+    { val: '04', label: 'Apr' }, { val: '05', label: 'May' }, { val: '06', label: 'Jun' },
+    { val: '07', label: 'Jul' }, { val: '08', label: 'Aug' }, { val: '09', label: 'Sep' },
+    { val: '10', label: 'Oct' }, { val: '11', label: 'Nov' }, { val: '12', label: 'Dec' }
+  ];
+  const years = Array.from({ length: 60 }, (_, i) => String(2012 - i));
+
+  const handleConfirmDate = () => {
+    setDob(`${selDay}/${selMonth}/${selYear}`);
+    setShowDatePicker(false);
+  };
+
+
+  return (
+    <KeyboardAvoidingView 
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
+      style={{ flex: 1 }}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
+    >
+      <View style={styles.container}>
+      {/* Header with back button */}
+      {currentStep < 9 && (
+        <View style={styles.header}>
+          <TouchableOpacity onPress={handlePrevStep} style={[styles.backBtn, { flexDirection: 'row', alignItems: 'center' }]}>
+            <ArrowLeftIcon size={16} color={COLORS.textSecondary} />
+            <Text style={[styles.backBtnText, { marginLeft: 4 }]}>Back</Text>
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Partner Onboarding</Text>
+          <View style={{ width: 60 }} />
+        </View>
+      )}
+
+      {/* Step Progress Bar */}
+      {currentStep < 9 && (
+        <View style={styles.progressContainer}>
+          <ProgressBar 
+            progress={currentStep / totalSteps} 
+            stepsCount={totalSteps} 
+            currentStep={currentStep} 
+          />
+        </View>
+      )}
+
+      <ScrollView contentContainerStyle={styles.scrollContent} style={styles.scroll}>
+        
+        {/* ==========================================
+            STEP 1: PERSONAL INFORMATION
+            ========================================== */}
+        {currentStep === 1 && (
+          <View>
+            <Text style={styles.stepTitle}>Personal Details</Text>
+            <Text style={styles.stepDesc}>Tell us about yourself. This helps customers build trust.</Text>
+            
+            <Card style={styles.formCard}>
+              {/* Profile pic upload placeholder */}
+              <View style={styles.profileUploadWrapper}>
+                <TouchableOpacity 
+                  style={styles.profileCircle}
+                  onPress={() => handleUploadDoc('profilePhoto')}
+                >
+                  {profilePic ? (
+                    <Image source={{ uri: profilePic }} style={{ width: 80, height: 80, borderRadius: 40 }} />
+                  ) : (
+                    <View style={{ alignItems: 'center' }}>
+                      <CameraIcon color={COLORS.textMuted} size={24} />
+                      <Text style={styles.profileUploadText}>Upload Photo</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+                <Text style={styles.profileReqText}>High-resolution passport-style photo required</Text>
+              </View>
+
+              <Input label="Full Name (as in Aadhaar)" placeholder="Enter full name" value={fullName} onChangeText={setFullName} />
+              <Input label="Email Address" placeholder="Enter email" value={email} onChangeText={setEmail} keyboardType="email-address" />
+              <Input label="Phone Number" placeholder="Enter 10-digit mobile number" value={phoneNumber} onChangeText={setPhoneNumber} keyboardType="phone-pad" maxLength={10} />
+              <View style={styles.row}>
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Text style={styles.dropdownLabel}>Date of Birth</Text>
+                  <TouchableOpacity 
+                    style={styles.dropdownTrigger} 
+                    onPress={() => setShowDatePicker(true)}
+                  >
+                    <Text style={dob ? styles.dropdownTriggerText : styles.dropdownTriggerPlaceholder}>
+                      {dob || 'DD/MM/YYYY'}
+                    </Text>
+                    <CalendarIcon size={16} color={COLORS.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+                <View style={{ flex: 1, marginLeft: 8 }}>
+                  <Text style={styles.dropdownLabel}>Gender</Text>
+                  <View style={styles.genderRow}>
+                    {['Male', 'Female'].map(g => (
+                      <TouchableOpacity 
+                        key={g} 
+                        style={[styles.genderBtn, gender === g ? styles.genderBtnActive : null]}
+                        onPress={() => setGender(g)}
+                      >
+                        <Text style={[styles.genderBtnText, gender === g ? styles.genderBtnTextActive : null]}>{g}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+              </View>
+
+              {/* Scrollable Calendar Date Picker Overlay */}
+              {showDatePicker && (
+                <View style={styles.datePickerContainer}>
+                  <Card style={styles.datePickerCard}>
+                    <Text style={styles.datePickerTitle}>Select Date of Birth</Text>
+                    
+                    <View style={styles.datePickerGrid}>
+                      {/* Day selector */}
+                      <View style={styles.datePickerCol}>
+                        <Text style={styles.datePickerColHeader}>Day</Text>
+                        <ScrollView style={styles.datePickerScroll} nestedScrollEnabled={true}>
+                          {days.map(d => (
+                            <TouchableOpacity 
+                              key={d} 
+                              style={[styles.datePickerItem, selDay === d ? styles.datePickerItemActive : null]}
+                              onPress={() => setSelDay(d)}
+                            >
+                              <Text style={[styles.datePickerItemText, selDay === d ? styles.datePickerItemTextActive : null]}>{d}</Text>
+                            </TouchableOpacity>
+                          ))}
+                        </ScrollView>
+                      </View>
+
+                      {/* Month selector */}
+                      <View style={styles.datePickerCol}>
+                        <Text style={styles.datePickerColHeader}>Month</Text>
+                        <ScrollView style={styles.datePickerScroll} nestedScrollEnabled={true}>
+                          {months.map(m => (
+                            <TouchableOpacity 
+                              key={m.val} 
+                              style={[styles.datePickerItem, selMonth === m.val ? styles.datePickerItemActive : null]}
+                              onPress={() => setSelMonth(m.val)}
+                            >
+                              <Text style={[styles.datePickerItemText, selMonth === m.val ? styles.datePickerItemTextActive : null]}>{m.label}</Text>
+                            </TouchableOpacity>
+                          ))}
+                        </ScrollView>
+                      </View>
+
+                      {/* Year selector */}
+                      <View style={styles.datePickerCol}>
+                        <Text style={styles.datePickerColHeader}>Year</Text>
+                        <ScrollView style={styles.datePickerScroll} nestedScrollEnabled={true}>
+                          {years.map(y => (
+                            <TouchableOpacity 
+                              key={y} 
+                              style={[styles.datePickerItem, selYear === y ? styles.datePickerItemActive : null]}
+                              onPress={() => setSelYear(y)}
+                            >
+                              <Text style={[styles.datePickerItemText, selYear === y ? styles.datePickerItemTextActive : null]}>{y}</Text>
+                            </TouchableOpacity>
+                          ))}
+                        </ScrollView>
+                      </View>
+                    </View>
+
+                    <View style={styles.datePickerActions}>
+                      <TouchableOpacity style={styles.datePickerCancelBtn} onPress={() => setShowDatePicker(false)}>
+                        <Text style={styles.datePickerCancelBtnText}>Cancel</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.datePickerConfirmBtn} onPress={handleConfirmDate}>
+                        <Text style={styles.datePickerConfirmBtnText}>Confirm</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </Card>
+                </View>
+              )}
+            </Card>
+          </View>
+        )}
+
+        {/* ==========================================
+            STEP 2: WORK INFORMATION
+            ========================================== */}
+        {currentStep === 2 && (
+          <View>
+            <Text style={styles.stepTitle}>Work Selection</Text>
+            <Text style={styles.stepDesc}>Select your main service categories and work area.</Text>
+            
+            <Card style={styles.formCard}>
+              <Text style={styles.fieldLabel}>Primary Categories (Select all that apply)</Text>
+              <View style={styles.catGrid}>
+                {categoriesList.map(cat => {
+                  const isSelected = selectedCatIds.includes(cat.id);
+                  return (
+                    <TouchableOpacity
+                      key={cat.id}
+                      style={[styles.catCard, isSelected ? styles.catCardActive : null]}
+                      onPress={() => {
+                        if (isSelected) {
+                          const newCats = selectedCatIds.filter(id => id !== cat.id);
+                          setSelectedCatIds(newCats);
+                          const allowedSubs = categoriesList.filter(c => newCats.includes(c.id)).flatMap(c => c.subcategories);
+                          setSelectedSubs(selectedSubs.filter(sub => allowedSubs.includes(sub)));
+                          setSelectedServices([]);
+                        } else {
+                          setSelectedCatIds([...selectedCatIds, cat.id]);
+                        }
+                      }}
+                    >
+                      <View style={{ marginBottom: 8 }}>{getCategoryIcon(cat.id, isSelected ? COLORS.primaryDark : COLORS.textSecondary, 28)}</View>
+                      <Text style={[styles.catName, isSelected ? styles.catNameActive : null]}>{cat.name}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <Text style={[styles.fieldLabel, { marginTop: 16 }]}>Primary Subcategories (Select all that apply)</Text>
+              <View style={styles.subGrid}>
+                {activeCategories.flatMap(cat => 
+                  cat.subcategories.map(sub => {
+                    const isSelected = selectedSubs.includes(sub);
+                    return (
+                      <TouchableOpacity
+                        key={`${cat.id}_${sub}`}
+                        style={[styles.subCard, isSelected ? styles.subCardActive : null]}
+                        onPress={() => {
+                          if (isSelected) {
+                            setSelectedSubs(selectedSubs.filter(s => s !== sub));
+                            setSelectedServices([]);
+                          } else {
+                            setSelectedSubs([...selectedSubs, sub]);
+                          }
+                        }}
+                      >
+                        <Text style={[styles.subText, isSelected ? styles.subTextActive : null]}>
+                          {sub} ({cat.name.replace(' Services', '').replace(' Work', '').replace(' (Customized Options)', '')})
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })
+                )}
+              </View>
+
+              <View style={styles.row}>
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Input label="Experience (Years)" placeholder="e.g. 5 Years" value={experience} onChangeText={setExperience} />
+                </View>
+                <View style={{ flex: 1, marginLeft: 8 }}>
+                  <Text style={styles.dropdownLabel}>Languages Known</Text>
+                  <TouchableOpacity 
+                    style={styles.dropdownTrigger} 
+                    onPress={() => setLangDropdownOpen(!langDropdownOpen)}
+                  >
+                    <Text style={languages.length > 0 ? styles.dropdownTriggerText : styles.dropdownTriggerPlaceholder} numberOfLines={1}>
+                      {languages.length > 0 ? languages.join(', ') : 'Select Languages'}
+                    </Text>
+                    <ChevronDownIcon size={16} color={COLORS.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {langDropdownOpen && (
+                <Card style={styles.dropdownMenu}>
+                  <ScrollView style={{ maxHeight: 150 }} nestedScrollEnabled={true}>
+                    {['English', 'Hindi', 'Kannada', 'Tamil', 'Telugu', 'Malayalam', 'Marathi', 'Bengali'].map(lang => {
+                      const isSelected = languages.includes(lang);
+                      return (
+                        <TouchableOpacity 
+                          key={lang} 
+                          style={styles.dropdownItem} 
+                          onPress={() => {
+                            if (isSelected) {
+                              setLanguages(languages.filter(l => l !== lang));
+                            } else {
+                              setLanguages([...languages, lang]);
+                            }
+                          }}
+                        >
+                          <Text style={[styles.dropdownItemText, isSelected ? styles.dropdownItemTextActive : null]}>
+                            {lang}
+                          </Text>
+                          {isSelected && <CheckIcon size={14} color={COLORS.primary} />}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                </Card>
+              )}
+
+              <View style={{ position: 'relative', marginBottom: 15 }}>
+                <Input label="Preferred Work Location Areas" placeholder="e.g. Sector 4, Whitefield" value={prefArea} onChangeText={setPrefArea} style={{ paddingRight: 110 }} />
+                <TouchableOpacity 
+                  style={[styles.inlineDetectBtn, { flexDirection: 'row', alignItems: 'center' }]}
+                  onPress={handleAutoDetectLocation}
+                >
+                  <MapPinIcon size={12} color={COLORS.primaryDark} />
+                  <Text style={[styles.inlineDetectBtnText, { marginLeft: 4 }]}>Auto Areas</Text>
+                </TouchableOpacity>
+              </View>
+              
+              {selectedCatIds.includes('cat_delivery_logistics') && (
+                <Input 
+                  label="Vehicle Registration Number" 
+                  placeholder="e.g. KA-03-HA-1234" 
+                  value={vehicleNumber} 
+                  onChangeText={setVehicleNumber} 
+                />
+              )}
+            </Card>
+          </View>
+        )}
+
+        {/* ==========================================
+            STEP 3: SERVICE SELECTION
+            ========================================== */}
+        {currentStep === 3 && (
+          <View>
+            <Text style={styles.stepTitle}>Select Services Offered</Text>
+            <Text style={styles.stepDesc}>Check the specific services you can perform. Payouts are based on these.</Text>
+            
+            <Card style={styles.formCard}>
+              <View style={styles.categoryBadgeRow}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', flex: 1, gap: 4 }}>
+                  {activeCategories.map(cat => (
+                    <Badge key={cat.id} label={cat.name} type="success" />
+                  ))}
+                </View>
+              </View>
+              <View style={{ marginBottom: 12 }}>
+                <Text style={styles.sectionHeading}>Selected Subcategories:</Text>
+                <Text style={styles.subTitleText}>{selectedSubs.join(', ')}</Text>
+              </View>
+
+              <Text style={styles.sectionHeading}>Rate card for your services:</Text>
+              
+              {activeCategories.flatMap(cat => 
+                cat.services.filter(srv => selectedSubs.includes(srv.subcategory)).map(srv => {
+                  const isSelected = selectedServices.includes(srv.id);
+                  return (
+                    <TouchableOpacity
+                      key={srv.id}
+                      style={[styles.srvSelectRow, isSelected ? styles.srvSelectRowActive : null]}
+                      onPress={() => toggleService(srv.id)}
+                    >
+                      <View style={styles.srvLeft}>
+                        <View style={[styles.checkbox, isSelected ? styles.checkboxActive : null]}>
+                          {isSelected && <CheckIcon size={12} color="#fff" strokeWidth={3} />}
+                        </View>
+                        <View style={styles.srvDetails}>
+                          <Text style={styles.srvName}>{srv.name}</Text>
+                          <Text style={styles.srvDur}>Category: {cat.name} | Est. Duration: {srv.duration}</Text>
+                        </View>
+                      </View>
+                      <View style={styles.srvRight}>
+                        <Text style={styles.srvPrice}>₹{srv.price}</Text>
+                        <Text style={styles.srvPayoutLabel}>Your payout</Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+            </Card>
+          </View>
+        )}
+
+        {/* ==========================================
+            STEP 4: ADDRESS INFORMATION
+            ========================================== */}
+        {currentStep === 4 && (
+          <View>
+            <Text style={styles.stepTitle}>Address Details</Text>
+            <Text style={styles.stepDesc}>Specify your permanent residential address for verified mapping.</Text>
+            
+            <Card style={styles.formCard}>
+              <TouchableOpacity 
+                style={styles.locationDetectBtn} 
+                onPress={handleAutoDetectLocation}
+                disabled={detectingLocation}
+              >
+                {detectingLocation ? (
+                  <ActivityIndicator color={COLORS.primary} size="small" />
+                ) : (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+                    <MapPinIcon size={16} color={COLORS.primaryDark} />
+                    <Text style={[styles.locationDetectBtnText, { marginLeft: 6 }]}>Auto-Detect Current Location</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+
+              <Input label="House/Flat No, Building, Street" placeholder="Enter street address" value={address} onChangeText={setAddress} />
+              <Input label="City" placeholder="Enter City" value={city} onChangeText={setCity} />
+              
+              <View style={styles.row}>
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Input label="State" placeholder="Enter State" value={state} onChangeText={setState} />
+                </View>
+                <View style={{ flex: 1, marginLeft: 8 }}>
+                  <Input label="Pincode" placeholder="Enter Pincode" value={pincode} onChangeText={setPincode} keyboardType="number-pad" />
+                </View>
+              </View>
+            </Card>
+          </View>
+        )}
+
+        {/* ==========================================
+            STEP 5: BANK DETAILS
+            ========================================== */}
+        {currentStep === 5 && (
+          <View>
+            <Text style={styles.stepTitle}>Bank Payout Details</Text>
+            <Text style={styles.stepDesc}>Add your bank account details. Payouts are made directly into this account.</Text>
+            
+            <Card style={styles.formCard}>
+              <Input label="Account Holder Name" placeholder="Enter holder name" value={accHolder} onChangeText={setAccHolder} />
+              <Input label="Bank Name" placeholder="e.g. State Bank of India" value={bankName} onChangeText={setBankName} />
+              <Input label="Account Number" placeholder="Enter bank account number" value={accNumber} onChangeText={setAccNumber} keyboardType="number-pad" />
+              <Input label="IFSC Code" placeholder="e.g. SBIN0001234" value={ifsc} onChangeText={setIfsc} />
+              
+              <View style={styles.bankSecurityBanner}>
+                <ShieldIcon color={COLORS.success} size={24} />
+                <View style={{ width: 8 }} />
+                <Text style={styles.bankSecurityText}>Your banking details are highly secured and will only be used for payouts.</Text>
+              </View>
+            </Card>
+          </View>
+        )}
+
+        {/* ==========================================
+            STEP 6: DOCUMENTS UPLOAD
+            ========================================== */}
+        {currentStep === 6 && (
+          <View>
+            <Text style={styles.stepTitle}>Upload Documents</Text>
+            <Text style={styles.stepDesc}>Please upload clear photos of official documents. Payouts require successful verification.</Text>
+            <Card style={styles.formCard}>
+              {[
+                { label: 'Aadhaar Card Front', key: 'aadhaarFront' as const },
+                { label: 'Aadhaar Card Back', key: 'aadhaarBack' as const },
+                { label: 'PAN Card Front', key: 'panCard' as const },
+                { label: 'Passport Profile Photo', key: 'profilePhoto' as const },
+                ...(selectedCatIds.includes('cat_delivery_logistics') ? [
+                  { label: 'Driving License', key: 'drivingLicense' as const },
+                  { label: 'Vehicle RC (Registration)', key: 'vehicleRc' as const },
+                  { label: 'Vehicle Photo', key: 'vehiclePhoto' as const }
+                ] : [])
+              ].map((doc) => {
+                const isUploaded = docs[doc.key].uploaded;
+                const progress = docs[doc.key].progress;
+                return (
+                  <View key={doc.key} style={styles.uploadRow}>
+                    <View style={styles.uploadInfo}>
+                      <Text style={styles.uploadLabel}>{doc.label}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
+                        {isUploaded ? (
+                          <>
+                            <CheckCircleIcon size={14} color={COLORS.success} />
+                            <Text style={[styles.uploadStatus, { color: COLORS.success, marginLeft: 4 }]}>
+                              Uploaded & Scanned
+                            </Text>
+                          </>
+                        ) : progress > 0 ? (
+                          <Text style={[styles.uploadStatus, { color: COLORS.primary }]}>
+                            Uploading {progress}%...
+                          </Text>
+                        ) : (
+                          <>
+                            <AlertTriangleIcon size={14} color={COLORS.danger} />
+                            <Text style={[styles.uploadStatus, { color: COLORS.danger, marginLeft: 4 }]}>
+                              Action Required
+                            </Text>
+                          </>
+                        )}
+                        {isUploaded && docs[doc.key].uri && (
+                          <Image 
+                            source={{ uri: docs[doc.key].uri }} 
+                            style={styles.miniDocThumbnail} 
+                          />
+                        )}
+                      </View>
+                      {progress > 0 && progress < 100 && (
+                        <View style={styles.miniProgressBarBg}>
+                          <View style={[styles.miniProgressBarFill, { width: `${progress}%` }]} />
+                        </View>
+                      )}
+                    </View>
+                    <TouchableOpacity 
+                      style={[styles.uploadBtn, isUploaded ? styles.uploadBtnActive : null]}
+                      onPress={() => handleUploadDoc(doc.key)}
+                      disabled={progress > 0 && progress < 100}
+                    >
+                      {isUploaded ? (
+                        <Text style={styles.uploadBtnTextActive}>Replace</Text>
+                      ) : (
+                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                          {progress > 0 && progress < 100 ? (
+                            <ActivityIndicator color={COLORS.primary} size="small" style={{ marginRight: 4 }} />
+                          ) : (
+                            <UploadCloudIcon color={COLORS.primary} size={16} />
+                          )}
+                          <Text style={styles.uploadBtnText}>
+                            {progress > 0 && progress < 100 ? 'Uploading' : 'Upload'}
+                          </Text>
+                        </View>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+            </Card>
+          </View>
+        )}
+
+        {/* ==========================================
+            STEP 7: FACE VERIFICATION
+            ========================================== */}
+        {currentStep === 7 && (
+          <View>
+            <Text style={styles.stepTitle}>Face Verification</Text>
+            <Text style={styles.stepDesc}>Verify your identity using our instant face scan to activate your profile.</Text>
+            
+            <Card style={styles.cameraFrameCard}>
+              <View style={styles.cameraViewfinder}>
+                {selfieCaptured ? (
+                  <View style={styles.selfieResult}>
+                    {profilePic ? (
+                      <Image source={{ uri: profilePic }} style={{ width: 120, height: 120, borderRadius: 60 }} />
+                    ) : (
+                      <UserIcon color={COLORS.primary} size={60} />
+                    )}
+                    <View style={styles.successBadgeCircle}>
+                      <CheckIcon size={16} color="#fff" strokeWidth={3} />
+                    </View>
+                  </View>
+                ) : (
+                  <View style={{ width: '100%', height: '100%', position: 'relative', justifyContent: 'center', alignItems: 'center' }}>
+                    {Platform.OS === 'web' && !isVerifyingFace && <WebCameraView />}
+                    
+                    <View style={styles.cameraOverlay}>
+                      {isVerifyingFace ? (
+                        <View style={{ alignItems: 'center' }}>
+                          <Text style={styles.cameraText}>Verifying Face Profile...</Text>
+                          <Text style={styles.cameraSubtext}>Don't close or look away</Text>
+                        </View>
+                      ) : (
+                        <View style={styles.faceOutline} />
+                      )}
+                    </View>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.cameraInstructions}>
+                <Text style={styles.instructionHeadline}>Selfie Instructions:</Text>
+                <Text style={styles.instructionBullet}>• Place your face inside the oval frame above.</Text>
+                <Text style={styles.instructionBullet}>• Ensure there is proper lighting in the room.</Text>
+                <Text style={styles.instructionBullet}>• Do not wear caps, hats, or dark sunglasses.</Text>
+              </View>
+
+              <Button
+                title={selfieCaptured ? "Face Profile Match: 99.4%" : isVerifyingFace ? "Analyzing..." : "Capture Face Profile"}
+                onPress={triggerFaceVerify}
+                variant={selfieCaptured ? "success" : "primary"}
+                size="md"
+                disabled={isVerifyingFace}
+                style={{ marginTop: 10 }}
+              />
+            </Card>
+          </View>
+        )}
+
+        {/* ==========================================
+            STEP 8: REVIEW & SUBMIT APPLICATION
+            ========================================== */}
+        {currentStep === 8 && (
+          <View>
+            <Text style={styles.stepTitle}>Review & Submit</Text>
+            <Text style={styles.stepDesc}>Check all details carefully. Once submitted, profile verification takes 4 hours.</Text>
+            
+            {/* Personal Card */}
+            <Card style={styles.summaryCard}>
+              <View style={styles.summaryHeader}>
+                <Text style={styles.summaryTitle}>Personal & Contact</Text>
+                <TouchableOpacity onPress={() => setCurrentStep(1)}>
+                  <Text style={styles.editBtn}>Edit</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.summaryBody}>
+                <Text style={styles.summaryText}>Name: <Text style={styles.summaryVal}>{fullName}</Text></Text>
+                <Text style={styles.summaryText}>Gender: <Text style={styles.summaryVal}>{gender}</Text></Text>
+                <Text style={styles.summaryText}>Date of Birth: <Text style={styles.summaryVal}>{dob}</Text></Text>
+                <Text style={styles.summaryText}>Email: <Text style={styles.summaryVal}>{email}</Text></Text>
+              </View>
+            </Card>
+
+            {/* Work & Services Card */}
+            <Card style={styles.summaryCard}>
+              <View style={styles.summaryHeader}>
+                <Text style={styles.summaryTitle}>Work Profile & Services</Text>
+                <TouchableOpacity onPress={() => setCurrentStep(2)}>
+                  <Text style={styles.editBtn}>Edit</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.summaryBody}>
+                <Text style={styles.summaryText}>Categories: <Text style={styles.summaryVal}>{activeCategories.map(c => c.name).join(', ')}</Text></Text>
+                <Text style={styles.summaryText}>Subcategories: <Text style={styles.summaryVal}>{selectedSubs.join(', ')}</Text></Text>
+                <Text style={styles.summaryText}>Experience: <Text style={styles.summaryVal}>{experience}</Text></Text>
+                <Text style={styles.summaryText}>Selected Services: <Text style={styles.summaryVal}>{selectedServices.length} Selected</Text></Text>
+                <Text style={styles.summaryText}>Preferred Area: <Text style={styles.summaryVal}>{prefArea}</Text></Text>
+                {selectedCatIds.includes('cat_delivery_logistics') && (
+                  <Text style={styles.summaryText}>Vehicle Number: <Text style={styles.summaryVal}>{vehicleNumber || 'Not Entered'}</Text></Text>
+                )}
+              </View>
+            </Card>
+
+            {/* Bank Card */}
+            <Card style={styles.summaryCard}>
+              <View style={styles.summaryHeader}>
+                <Text style={styles.summaryTitle}>Bank Payouts</Text>
+                <TouchableOpacity onPress={() => setCurrentStep(5)}>
+                  <Text style={styles.editBtn}>Edit</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.summaryBody}>
+                <Text style={styles.summaryText}>Holder: <Text style={styles.summaryVal}>{accHolder}</Text></Text>
+                <Text style={styles.summaryText}>Bank Name: <Text style={styles.summaryVal}>{bankName}</Text></Text>
+                <Text style={styles.summaryText}>Account: <Text style={styles.summaryVal}>*******{accNumber.slice(-4)}</Text></Text>
+                <Text style={styles.summaryText}>IFSC Code: <Text style={styles.summaryVal}>{ifsc}</Text></Text>
+              </View>
+            </Card>
+
+            {/* Documents */}
+            <Card style={styles.summaryCard}>
+              <View style={styles.summaryHeader}>
+                <Text style={styles.summaryTitle}>Uploaded Credentials</Text>
+                <TouchableOpacity onPress={() => setCurrentStep(6)}>
+                  <Text style={styles.editBtn}>Edit</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.summaryBody}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 4 }}>
+                  <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>Aadhaar Front & Back: </Text>
+                  <View style={{ marginRight: 4, marginLeft: 2 }}>
+                    <CheckCircleIcon size={14} color={COLORS.primaryDark} />
+                  </View>
+                  <Text style={styles.summaryValSuccess}>Verified Scan</Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 4 }}>
+                  <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>PAN Card Scan: </Text>
+                  <View style={{ marginRight: 4, marginLeft: 2 }}>
+                    <AlertTriangleIcon size={14} color={COLORS.warning} />
+                  </View>
+                  <Text style={styles.summaryValPending}>Under Scan</Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 4 }}>
+                  <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>Face selfie profile: </Text>
+                  <View style={{ marginRight: 4, marginLeft: 2 }}>
+                    <CheckCircleIcon size={14} color={COLORS.primaryDark} />
+                  </View>
+                  <Text style={styles.summaryValSuccess}>99.4% Match</Text>
+                </View>
+                {selectedCatIds.includes('cat_delivery_logistics') && (
+                  <>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 4 }}>
+                      <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>Driving License: </Text>
+                      {docs.drivingLicense.uploaded ? (
+                        <>
+                          <View style={{ marginRight: 4, marginLeft: 2 }}>
+                            <CheckCircleIcon size={14} color={COLORS.primaryDark} />
+                          </View>
+                          <Text style={styles.summaryValSuccess}>Uploaded</Text>
+                        </>
+                      ) : (
+                        <>
+                          <View style={{ marginRight: 4, marginLeft: 2 }}>
+                            <AlertTriangleIcon size={14} color={COLORS.warning} />
+                          </View>
+                          <Text style={styles.summaryValPending}>Missing</Text>
+                        </>
+                      )}
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 4 }}>
+                      <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>Vehicle RC: </Text>
+                      {docs.vehicleRc.uploaded ? (
+                        <>
+                          <View style={{ marginRight: 4, marginLeft: 2 }}>
+                            <CheckCircleIcon size={14} color={COLORS.primaryDark} />
+                          </View>
+                          <Text style={styles.summaryValSuccess}>Uploaded</Text>
+                        </>
+                      ) : (
+                        <>
+                          <View style={{ marginRight: 4, marginLeft: 2 }}>
+                            <AlertTriangleIcon size={14} color={COLORS.warning} />
+                          </View>
+                          <Text style={styles.summaryValPending}>Missing</Text>
+                        </>
+                      )}
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 4 }}>
+                      <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>Vehicle Photo: </Text>
+                      {docs.vehiclePhoto.uploaded ? (
+                        <>
+                          <View style={{ marginRight: 4, marginLeft: 2 }}>
+                            <CheckCircleIcon size={14} color={COLORS.primaryDark} />
+                          </View>
+                          <Text style={styles.summaryValSuccess}>Uploaded</Text>
+                        </>
+                      ) : (
+                        <>
+                          <View style={{ marginRight: 4, marginLeft: 2 }}>
+                            <AlertTriangleIcon size={14} color={COLORS.warning} />
+                          </View>
+                          <Text style={styles.summaryValPending}>Missing</Text>
+                        </>
+                      )}
+                    </View>
+                  </>
+                )}
+              </View>
+            </Card>
+
+            <View style={styles.consentRow}>
+              <Text style={styles.consentText}>
+                By submitting, you agree to Needs2U's Partner Terms of Service and authorize documents background verification checks.
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {/* ==========================================
+            STEP 9: SUCCESS / APPLICATION SUBMITTED
+            ========================================== */}
+        {currentStep === 9 && (
+          <View style={styles.successScreen}>
+            <View style={styles.successBadge}>
+              <AwardIcon color={COLORS.success} size={40} />
+            </View>
+            
+            <Text style={styles.successTitle}>Application Submitted!</Text>
+            <Text style={styles.successSubtitle}>
+              Congratulations! We have received your partner application. It is currently under process.
+            </Text>
+
+            {/* Vertical timeline status tracking */}
+            <View style={styles.timelineContainer}>
+              {[
+                { title: 'Application Submitted', desc: 'Received successfully on 01 June 2026', done: true },
+                { title: 'Documents Verification', desc: 'Verifying Aadhaar & PAN database records', active: true },
+                { title: 'Partner Agreement', desc: 'Signing digital code of conduct', pending: true },
+                { title: 'Profile Go-Live!', desc: 'Ready to receive nearby jobs', pending: true }
+              ].map((t, idx) => (
+                <View key={idx} style={styles.timelineRow}>
+                  <View style={styles.timelineLeft}>
+                    <View style={[
+                      styles.timelineCircle,
+                      t.done ? styles.timelineCircleDone : null,
+                      t.active ? styles.timelineCircleActive : null,
+                      t.pending ? styles.timelineCirclePending : null
+                    ]}>
+                      {t.done && <CheckIcon size={12} color="#fff" strokeWidth={3} />}
+                      {t.active && <View style={styles.timelinePulse} />}
+                    </View>
+                    {idx < 3 && <View style={[styles.timelineLine, t.done ? styles.timelineLineDone : null]} />}
+                  </View>
+                  <View style={styles.timelineRight}>
+                    <Text style={[
+                      styles.timelineTitleText,
+                      t.done ? styles.timelineTextDoneColor : null,
+                      t.active ? styles.timelineTextActiveColor : null
+                    ]}>{t.title}</Text>
+                    <Text style={styles.timelineDescText}>{t.desc}</Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+
+            <Button 
+              title="Enter App Sandbox Dashboard" 
+              onPress={() => onComplete({
+                fullName,
+                email,
+                phoneNumber,
+                dob,
+                gender,
+                profilePic,
+                selectedCatIds,
+                selectedSubs,
+                experience,
+                languages,
+                prefArea,
+                vehicleNumber,
+                address,
+                city,
+                state,
+                pincode,
+                bankInfo: {
+                  accHolder,
+                  bankName,
+                  accNumber,
+                  ifsc
+                },
+                docs
+              })} 
+              variant="primary" 
+              size="lg" 
+              style={{ width: '100%', marginTop: 20 }}
+            />
+          </View>
+        )}
+
+        {/* Standard flow actions (Continue / Next) */}
+        {currentStep < 9 && (
+          <View style={styles.actionRow}>
+            <Button
+              title={currentStep === 8 ? "Submit Application" : "Save & Continue"}
+              onPress={handleNextStep}
+              variant="primary"
+              size="lg"
+              style={styles.continueBtn}
+            />
+          </View>
+        )}
+
+      </ScrollView>
+    </View>
+    </KeyboardAvoidingView>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    backgroundColor: COLORS.surface,
+    borderBottomWidth: 1,
+    borderColor: COLORS.borderLight,
+  },
+  backBtn: {
+    padding: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
+  },
+  backBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  headerTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  progressContainer: {
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 20,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderColor: COLORS.borderLight,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: 16,
+    paddingBottom: 40,
+  },
+  stepTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    marginTop: 10,
+  },
+  stepDesc: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    marginTop: 4,
+    marginBottom: 16,
+  },
+  formCard: {
+    padding: 16,
+    borderRadius: 16,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 4,
+  },
+  
+  // Step 1: Personal
+  profileUploadWrapper: {
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  profileCircle: {
+    width: 90,
+    height: 90,
+    borderRadius: 45,
+    backgroundColor: COLORS.borderLight,
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    marginBottom: 8,
+    borderStyle: 'dashed',
+  },
+  profileEmoji: {
+    fontSize: 50,
+  },
+  profileUploadText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
+    marginTop: 2,
+  },
+  profileReqText: {
+    fontSize: 11,
+    color: COLORS.textMuted,
+    fontWeight: '500',
+  },
+  dropdownLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+    marginBottom: 4,
+  },
+  genderRow: {
+    flexDirection: 'row',
+    height: 48,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#F8FAFC',
+  },
+  genderBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  genderBtnActive: {
+    backgroundColor: COLORS.primary,
+  },
+  genderBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  genderBtnTextActive: {
+    color: COLORS.textOnPrimary,
+  },
+
+  // Step 2: Work Selection
+  fieldLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    marginBottom: 8,
+  },
+  catGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+  },
+  catCard: {
+    width: '48%',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    padding: 12,
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: COLORS.borderLight,
+    marginVertical: 5,
+  },
+  catCardActive: {
+    backgroundColor: COLORS.primaryLight,
+    borderColor: COLORS.primary,
+  },
+  catIcon: {
+    fontSize: 26,
+    marginBottom: 6,
+  },
+  catName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  catNameActive: {
+    color: COLORS.primaryDark,
+  },
+  subGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginBottom: 16,
+  },
+  subCard: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: COLORS.borderLight,
+    marginRight: 8,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  subCardActive: {
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.primary,
+  },
+  subText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  subTextActive: {
+    color: COLORS.primaryDark,
+    fontWeight: '700',
+  },
+
+  // Step 3: Services
+  categoryBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  categoryBadgeDivider: {
+    fontSize: 14,
+    color: COLORS.textMuted,
+    marginHorizontal: 8,
+  },
+  subTitleText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  sectionHeading: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    marginBottom: 10,
+  },
+  srvSelectRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 12,
+    borderWidth: 1.5,
+    borderColor: COLORS.borderLight,
+    borderRadius: 12,
+    marginVertical: 6,
+    backgroundColor: '#F8FAFC',
+  },
+  srvSelectRowActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primaryLight,
+  },
+  srvLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: COLORS.textMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  checkboxActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  checkboxTick: {
+    color: COLORS.textOnPrimary,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  srvDetails: {
+    flex: 1,
+  },
+  srvName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  srvDur: {
+    fontSize: 11,
+    color: COLORS.textMuted,
+    marginTop: 2,
+  },
+  srvRight: {
+    alignItems: 'flex-end',
+  },
+  srvPrice: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.primaryDark,
+  },
+  srvPayoutLabel: {
+    fontSize: 9,
+    color: COLORS.textMuted,
+    marginTop: 1,
+  },
+
+  // Step 5: Bank
+  bankSecurityBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.accentLight,
+    padding: 12,
+    borderRadius: 12,
+    marginTop: 16,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  bankSecurityText: {
+    fontSize: 11,
+    color: '#1E3A8A',
+    fontWeight: '600',
+    flex: 1,
+  },
+
+  // Step 6: Documents
+  uploadRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderColor: COLORS.borderLight,
+  },
+  uploadInfo: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  uploadLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  uploadStatus: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  uploadBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    backgroundColor: 'transparent',
+  },
+  uploadBtnActive: {
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.borderLight,
+  },
+  uploadBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
+    marginLeft: 4,
+  },
+  uploadBtnTextActive: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+
+  // Step 7: Face Verification Selfie Frame
+  cameraFrameCard: {
+    alignItems: 'center',
+    padding: 16,
+  },
+  cameraViewfinder: {
+    width: '100%',
+    height: 240,
+    backgroundColor: '#0F172A',
+    borderRadius: 16,
+    overflow: 'hidden',
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cameraOverlay: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.4)',
+  },
+  faceOutline: {
+    width: 140,
+    height: 180,
+    borderRadius: 70,
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+    borderStyle: 'dashed',
+  },
+  cameraText: {
+    color: COLORS.textOnPrimary,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  cameraSubtext: {
+    color: COLORS.primaryLight,
+    fontSize: 12,
+    marginTop: 4,
+  },
+  selfieResult: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  successBadgeCircle: {
+    position: 'absolute',
+    bottom: -5,
+    right: -5,
+    backgroundColor: COLORS.primary,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#0F172A',
+  },
+  cameraInstructions: {
+    width: '100%',
+    marginVertical: 14,
+  },
+  instructionHeadline: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    marginBottom: 6,
+  },
+  instructionBullet: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    lineHeight: 18,
+  },
+
+  // Step 8: Review & Submit
+  summaryCard: {
+    padding: 14,
+    borderRadius: 14,
+    marginVertical: 5,
+  },
+  summaryHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderBottomWidth: 1,
+    borderColor: COLORS.borderLight,
+    paddingBottom: 8,
+    marginBottom: 8,
+  },
+  summaryTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  editBtn: {
+    fontSize: 12,
+    color: COLORS.primaryDark,
+    fontWeight: '700',
+  },
+  summaryBody: {
+    paddingVertical: 2,
+  },
+  summaryText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    marginVertical: 3,
+  },
+  summaryVal: {
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  summaryValSuccess: {
+    fontWeight: '700',
+    color: COLORS.primaryDark,
+  },
+  summaryValPending: {
+    fontWeight: '700',
+    color: COLORS.warning,
+  },
+  consentRow: {
+    marginVertical: 14,
+    paddingHorizontal: 4,
+  },
+  consentText: {
+    fontSize: 11,
+    color: COLORS.textMuted,
+    lineHeight: 16,
+    textAlign: 'center',
+  },
+
+  // Step 9: Application Submitted Timeline
+  successScreen: {
+    alignItems: 'center',
+    paddingVertical: 10,
+  },
+  successBadge: {
+    width: 70,
+    height: 70,
+    borderRadius: 35,
+    backgroundColor: COLORS.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  successEmoji: {
+    fontSize: 36,
+  },
+  successTitle: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: COLORS.textPrimary,
+    textAlign: 'center',
+  },
+  successSubtitle: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginTop: 6,
+    paddingHorizontal: 16,
+    lineHeight: 20,
+    marginBottom: 20,
+  },
+  timelineContainer: {
+    width: '100%',
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    marginBottom: 10,
+  },
+  timelineRow: {
+    flexDirection: 'row',
+    minHeight: 65,
+  },
+  timelineLeft: {
+    alignItems: 'center',
+    marginRight: 16,
+  },
+  timelineCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timelineCircleDone: {
+    backgroundColor: COLORS.primary,
+  },
+  timelineCircleActive: {
+    backgroundColor: COLORS.primaryLight,
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+  },
+  timelineCirclePending: {
+    backgroundColor: COLORS.borderLight,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+  },
+  timelineTick: {
+    color: COLORS.textOnPrimary,
+    fontSize: 12,
+    fontWeight: 'bold',
+  },
+  timelinePulse: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: COLORS.primary,
+  },
+  timelineLine: {
+    width: 2,
+    flex: 1,
+    backgroundColor: COLORS.border,
+    marginVertical: 4,
+  },
+  timelineLineDone: {
+    backgroundColor: COLORS.primary,
+  },
+  timelineRight: {
+    flex: 1,
+    paddingBottom: 12,
+  },
+  timelineTitleText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textMuted,
+  },
+  timelineTextDoneColor: {
+    color: COLORS.textPrimary,
+  },
+  timelineTextActiveColor: {
+    color: COLORS.primaryDark,
+  },
+  timelineDescText: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+
+  // Continuing buttons
+  actionRow: {
+    marginTop: 10,
+  },
+  continueBtn: {
+    width: '100%',
+  },
+  // Custom Styles for Dropdown, Auto-detect Location and Progress bars
+  locationDetectBtn: {
+    backgroundColor: COLORS.primaryLight,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+    borderWidth: 1.5,
+    borderColor: 'rgba(16, 185, 129, 0.2)',
+  },
+  locationDetectBtnText: {
+    color: COLORS.primaryDark,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  dropdownTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    height: 48,
+  },
+  dropdownTriggerText: {
+    color: COLORS.textPrimary,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  dropdownTriggerPlaceholder: {
+    color: COLORS.textMuted,
+    fontSize: 14,
+  },
+  dropdownArrow: {
+    color: COLORS.textMuted,
+    fontSize: 10,
+  },
+  dropdownMenu: {
+    marginTop: 6,
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.borderLight,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 6,
+    maxHeight: 180,
+    zIndex: 10,
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+  },
+  dropdownItemText: {
+    fontSize: 13,
+    color: COLORS.textPrimary,
+  },
+  dropdownItemTextActive: {
+    color: COLORS.primaryDark,
+    fontWeight: '700',
+  },
+  dropdownItemCheck: {
+    color: COLORS.primary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  inlineDetectBtn: {
+    position: 'absolute',
+    right: 12,
+    bottom: 12,
+    backgroundColor: COLORS.primaryLight,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 6,
+  },
+  inlineDetectBtnText: {
+    color: COLORS.primaryDark,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  miniProgressBarBg: {
+    height: 4,
+    backgroundColor: COLORS.border,
+    borderRadius: 2,
+    width: 120,
+    marginTop: 6,
+  },
+  miniProgressBarFill: {
+    height: '100%',
+    backgroundColor: COLORS.primary,
+    borderRadius: 2,
+  },
+  // Date Picker Styles
+  datePickerContainer: {
+    marginVertical: 12,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderRadius: 14,
+    backgroundColor: '#F8FAFC',
+    overflow: 'hidden',
+  },
+  datePickerCard: {
+    padding: 12,
+    backgroundColor: COLORS.surface,
+    borderRadius: 14,
+  },
+  datePickerTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  datePickerGrid: {
+    flexDirection: 'row',
+    height: 150,
+  },
+  datePickerCol: {
+    flex: 1,
+    alignItems: 'center',
+    borderRightWidth: 1,
+    borderColor: COLORS.borderLight,
+  },
+  datePickerColHeader: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    marginBottom: 6,
+    textTransform: 'uppercase',
+  },
+  datePickerScroll: {
+    width: '100%',
+  },
+  datePickerItem: {
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '100%',
+  },
+  datePickerItemActive: {
+    backgroundColor: COLORS.primaryLight,
+    borderRadius: 6,
+  },
+  datePickerItemText: {
+    fontSize: 13,
+    color: COLORS.textPrimary,
+  },
+  datePickerItemTextActive: {
+    color: COLORS.primaryDark,
+    fontWeight: '800',
+  },
+  datePickerActions: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    borderTopWidth: 1,
+    borderColor: COLORS.borderLight,
+    paddingTop: 10,
+  },
+  datePickerCancelBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+  datePickerCancelBtnText: {
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  datePickerConfirmBtn: {
+    backgroundColor: COLORS.primary,
+    paddingVertical: 8,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+  },
+  datePickerConfirmBtnText: {
+    color: COLORS.textOnPrimary,
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  miniDocThumbnail: {
+    width: 30,
+    height: 20,
+    borderRadius: 3,
+    marginLeft: 8,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+  },
+});

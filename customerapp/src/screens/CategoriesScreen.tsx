@@ -1,0 +1,410 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  Alert,
+  Platform
+} from 'react-native';
+import { Image } from 'expo-image';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useStore } from '../store/useStore';
+import { LucideIcon } from '../components/LucideIcon';
+import { StatusBar } from 'expo-status-bar';
+import { useTranslation } from '../constants/translations';
+import { useResponsive } from '../lib/useResponsive';
+import { Subcategory } from '../types';
+import { getServiceIcon } from '../constants/ServiceIcons';
+const SERVICE_IMAGES: Record<string, any> = {
+  hourly_bookings: require('../../assets/withnobg/householdhelper.png'),
+  bathroom_cleaning: require('../../assets/withnobg/bathcleaning.png'),
+  fridge_cleaning: require('../../assets/withnobg/fridgeclean.png'),
+  packing_unpacking: require('../../assets/withnobg/packunpack.png'),
+  utensils: require('../../assets/withnobg/utensilscleaning.png'),
+  kitchen_prep: require('../../assets/withnobg/cook.png'),
+  dusting_wiping: require('../../assets/withnobg/dustingwipping.png'),
+  sweeping_mopping: require('../../assets/withnobg/mopping.png'),
+  pre_party_clean: require('../../assets/withnobg/pre-partyclean.png'),
+  wardrobe_cleaning: require('../../assets/withnobg/wardore.png'),
+  after_party_clean: require('../../assets/withnobg/afterpartyclean.png'),
+  ironing_folding: require('../../assets/withnobg/ironing.png'),
+  window_cleaning: require('../../assets/withnobg/windowclean.png'),
+  laundry: require('../../assets/withnobg/laundary.png'),
+  kitchen_cleaning: require('../../assets/withnobg/kitclean.png'),
+  balcony_cleaning: require('../../assets/withnobg/balconyclean.png'),
+  fan_cleaning: require('../../assets/withnobg/fanclean.png'),
+
+  // Skilled Professionals
+  electrician: require('../../assets/withnobg/electrian.png'),
+  plumber: require('../../assets/withnobg/plumber.png'),
+  carpenter: require('../../assets/withnobg/carpenter.png'),
+  ac_cooling: require('../../assets/n2pics/ac.png'),
+  appliance_repair: require('../../assets/withnobg/appli.png'),
+  painting: require('../../assets/n2pics/painter.png'),
+  welding_fabrication: require('../../assets/withnobg/welding.png'),
+  internet_network: require('../../assets/n2pics/internetrepair.png'),
+  mobile_computer: require('../../assets/n2pics/mobilerepair.png'),
+  false_ceiling: require('../../assets/n2pics/flasecealing.png'),
+  glass_aluminium: require('../../assets/n2pics/glasswork.png'),
+
+  // Individual Skilled Professionals Appliances
+  refrigerator: require('../../assets/withnobg/frifront.png'),
+  washing_machine: require('../../assets/withnobg/washmachine.png'),
+  television: require('../../assets/withnobg/tv.png'),
+  microwave_oven: require('../../assets/withnobg/oven.png'),
+  water_purifier: require('../../assets/withnobg/waterpurifier.png'),
+  geyser: require('../../assets/withnobg/geyser.png'),
+  hob_gas_stove: require('../../assets/withnobg/stove.png'),
+  dishwasher: require('../../assets/withnobg/dishwasher.png'),
+  ceiling_fan: require('../../assets/withnobg/fanladder.png'),
+  inverter_ups: require('../../assets/withnobg/ups.png'),
+  vacuum_cleaner: require('../../assets/withnobg/vaccum.png'),
+  mixer_grinder: require('../../assets/withnobg/mixer.png'),
+  induction_cooktop: require('../../assets/withnobg/induction.png'),
+  coffee_machine: require('../../assets/withnobg/coffie.png'),
+  generator: require('../../assets/withnobg/generator.png'),
+  solar_system: require('../../assets/withnobg/solar.png'),
+
+  // Delivery & Logistics
+  delivery_bike: require('../../assets/n2pics/bike.png'),
+  delivery_auto: require('../../assets/n2pics/auto.png'),
+  delivery_trolley: require('../../assets/n2pics/8ft.png'),
+
+  // Daily Workers
+  construction_labor: require('../../assets/n2pics/constructionhelper.png'),
+  loading_unloading: require('../../assets/n2pics/loadunload.png'),
+  warehouse_worker: require('../../assets/n2pics/warehousehelper.png'),
+  farm_worker: require('../../assets/n2pics/farmhelper.png'),
+  event_setup: require('../../assets/n2pics/eventhelper.png'),
+  coolie: require('../../assets/n2pics/loadunload.png'),
+  factory_helper: require('../../assets/withnobg/machine.png'),
+  roadside_helper: require('../../assets/n2pics/scooty.png'),
+  packers_helper: require('../../assets/n2pics/loadunload.png'),
+
+  // Newly Added Specific House Workers Images
+  car_cleaning: require('../../assets/withnobg/carwash.png'),
+  cabinet_cleaning: require('../../assets/withnobg/kitcabnitclean.png'),
+  plant_care: require('../../assets/withnobg/plantcare.png'),
+  babysitter: require('../../assets/withnobg/babycare.png'),
+  adult_care: require('../../assets/withnobg/adultcare.png'),
+
+  // Newly Added Skilled Professionals Images
+  cctv_security: require('../../assets/withnobg/cc.png'),
+  home_automation: require('../../assets/withnobg/homeauto.png'),
+  mason_tile: require('../../assets/withnobg/construction.png'),
+  chimney_repair: require('../../assets/withnobg/kitchenchimney.png'),
+
+  // B2B Services Mapping
+  b2b_pharmaceuticals: require('../../assets/withnobg/pharma.png'),
+  b2b_electronics: require('../../assets/withnobg/ele.png'),
+  b2b_textiles: require('../../assets/withnobg/textile.png'),
+  b2b_agriculture: require('../../assets/picsn/b2b_agriculture.png'),
+  b2b_machinery: require('../../assets/picsn/b2b_machinery.png'),
+  b2b_furniture: require('../../assets/picsn/b2b_furniture.png'),
+  b2b_solar_renewable: require('../../assets/picsn/b2b_solar_renewable.png'),
+  b2b_medical_equipment: require('../../assets/picsn/b2b_medical_equipment.png'),
+  b2b_jewellery: require('../../assets/picsn/b2b_jewellery.png'),
+  b2b_toys: require('../../assets/picsn/b2b_toys.png'),
+  b2b_packaging: require('../../assets/withnobg/packunpack.png'),
+  b2b_food_processing: require('../../assets/picsn/b2b_food_processing.png'),
+  b2b_software_ai: require('../../assets/withnobg/mobilerepair.png'),
+  b2b_healthcare: require('../../assets/picsn/b2b_healthcare.png'),
+  b2b_medical_coding_bpo: require('../../assets/picsn/b2b_medical_coding_bpo.png'),
+  b2b_logistics_freight: require('../../assets/n2pics/delivery.png'),
+  b2b_legal_ca: require('../../assets/picsn/b2b_legal_ca.png'),
+  b2b_education_training: require('../../assets/picsn/b2b_education_training.png'),
+
+  // Rentals Services Mapping
+  rental_house: { uri: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=400&q=80' },
+  rental_apartment: { uri: 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=400&q=80' },
+  rental_pg: { uri: 'https://images.unsplash.com/photo-1555854877-bab0e564b8d5?auto=format&fit=crop&w=400&q=80' },
+  rental_pg_hostel: { uri: 'https://images.unsplash.com/photo-1555854877-bab0e564b8d5?auto=format&fit=crop&w=400&q=80' },
+  rental_commercial: { uri: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=400&q=80' },
+  rental_commercial_space: { uri: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=400&q=80' },
+  rental_warehouse: { uri: 'https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?auto=format&fit=crop&w=400&q=80' },
+  rental_coworking: { uri: 'https://images.unsplash.com/photo-1527192491265-7e15c55b1ed2?auto=format&fit=crop&w=400&q=80' },
+
+  // Apartment & Community Services Mapping
+  apt_security: require('../../assets/withnobg/security.png'),
+  apt_pest_control: require('../../assets/withnobg/pestfull.png'),
+  apt_care: require('../../assets/withnobg/babycare.png'),
+  apt_lift: require('../../assets/withnobg/lift.png'),
+};
+
+const getServiceImage = (subcat: Subcategory) => {
+  const specificKey = subcat.id.replace(/-/g, '_');
+  if (SERVICE_IMAGES[specificKey]) {
+    return SERVICE_IMAGES[specificKey];
+  }
+  const key = subcat.imageKey || specificKey;
+  return SERVICE_IMAGES[key] || { uri: getServiceIcon(subcat.id) };
+};
+
+const truncateText = (text: string, maxLength = 15) => {
+  if (text.length <= maxLength) return text;
+  return text.substring(0, maxLength - 3) + '...';
+};
+
+const getCategoryImage = (categoryId: string) => {
+  const mapping: Record<string, any> = {
+    'house-workers': require('../../assets/picsn/hou.png'),
+    'skilled-professionals': require('../../assets/picsn/skill.png'),
+    'daily-workers': require('../../assets/n2pics/dailymain.png'),
+    'apartment-community': require('../../assets/picsn/aprt.png'),
+    'rentals': require('../../assets/n2pics/rent.png'),
+    'delivery-logistics': require('../../assets/picsn/del.png'),
+    'b2b': require('../../assets/n2pics/b2b.jpeg'),
+  };
+  return mapping[categoryId];
+};
+
+export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
+  const { width: screenWidth, spacing, layout, isTablet } = useResponsive();
+  const {
+    categories,
+    subcategories,
+    setSelectedCategory,
+    setSelectedSubcategory,
+    loadCategories,
+    loadAllSubcategories,
+  } = useStore();
+
+  const { t, language } = useTranslation();
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeFilter, setActiveFilter] = useState('all');
+  const filterScrollViewRef = useRef<ScrollView>(null);
+
+  const categoryOrder = [
+    'house-workers',
+    'skilled-professionals',
+    'daily-workers',
+    'apartment-community',
+    'rentals',
+    'delivery-logistics',
+    'b2b'
+  ];
+
+  const sortedCategories = [...categories].sort((a, b) => {
+    const idxA = categoryOrder.indexOf(a.id);
+    const idxB = categoryOrder.indexOf(b.id);
+    if (idxA === -1 && idxB === -1) return 0;
+    if (idxA === -1) return 1;
+    if (idxB === -1) return -1;
+    return idxA - idxB;
+  });
+
+  const filterOptions = [
+    { id: 'all', title: 'All' },
+    ...sortedCategories.map(c => {
+      const trans = t(c.id);
+      const title = trans === c.id ? c.title : trans;
+      return { id: c.id, title: language === 'en' ? c.title : title };
+    })
+  ];
+
+  useEffect(() => {
+    if (activeFilter === 'all') {
+      filterScrollViewRef.current?.scrollTo({ x: 0, animated: true });
+      return;
+    }
+    const index = filterOptions.findIndex(f => f.id === activeFilter);
+    if (index !== -1) {
+      let offset = 0;
+      for (let i = 0; i < index; i++) {
+        const titleLength = filterOptions[i].title.length;
+        // Estimate chip width: padding (40px) + estimated text width + margin-right (12px)
+        const estimatedWidth = 40 + (titleLength * 7.5) + 12;
+        offset += estimatedWidth;
+      }
+      filterScrollViewRef.current?.scrollTo({ x: Math.max(0, offset - 20), animated: true });
+    }
+  }, [activeFilter, filterOptions]);
+
+  useEffect(() => {
+    if (categories.length === 0) loadCategories();
+    if (subcategories.length === 0) loadAllSubcategories();
+  }, []);
+
+  const handleSubcategoryBook = (subcat: Subcategory) => {
+    if (subcat.categoryId === 'rentals') {
+      navigation.navigate('RentalsHome', { activeCategory: subcat.id });
+      return;
+    }
+    
+    if (subcat.categoryId === 'b2b') {
+      navigation.navigate('B2BMain', { 
+        screen: 'B2BSearch', 
+        params: { category: subcat.name } 
+      });
+      return;
+    }
+
+    if (subcat.categoryId === 'house-workers' || subcat.categoryId === 'skilled-professionals') {
+      navigation.navigate('HouseWorkerDetails', { subcategoryId: subcat.id });
+      return;
+    }
+
+    const needsForm = subcat.categoryId === 'delivery-logistics' ||
+      subcat.categoryId === 'apartment-community';
+
+    if (needsForm) {
+      navigation.navigate('ServiceForm', { subcategoryId: subcat.id });
+    } else {
+      setSelectedSubcategory(subcat);
+      navigation.navigate('Booking', { workerId: 'broadcast' });
+    }
+  };
+
+  const handleCategoryNavigation = (category: any) => {
+    if (category.id === 'rentals') {
+      navigation.navigate('RentalsHome');
+    } else if (category.id === 'delivery-logistics') {
+      setSelectedCategory(category);
+      navigation.navigate('DeliveryFlow');
+    } else if (category.id === 'b2b') {
+      navigation.navigate('B2BMain');
+    } else {
+      setSelectedCategory(category);
+      navigation.navigate('Subcategory', { categoryId: category.id });
+    }
+  };
+
+  const itemWidth = (screenWidth - 40 - 24) / 3;
+
+  return (
+    <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
+      <StatusBar style="light" />
+
+      {/* HEADER SECTION - Solid Green Theme */}
+      <View style={{ backgroundColor: '#2ea01b' }} className="px-5 pb-4 pt-3 z-10">
+        <View className="flex-row items-center justify-between mb-4">
+          <View className="bg-white flex-row items-center flex-1 px-4 py-3 mr-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
+            <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
+            <TextInput
+              placeholder="Search for services..."
+              placeholderTextColor="#94a3b8"
+              className="flex-1 text-slate-800 font-bold text-xs p-0 h-8"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
+            {searchQuery.length > 0 ? (
+              <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1 ml-1">
+                <LucideIcon name="X" size={15} color="#94a3b8" />
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity onPress={() => Alert.alert('Voice Search', 'Speak clearly...')} className="p-1 ml-1">
+                <LucideIcon name="Mic" size={16} color="#2ea01b" />
+              </TouchableOpacity>
+            )}
+          </View>
+          
+          <TouchableOpacity 
+            className="w-10 h-10 bg-white/20 rounded-full items-center justify-center border border-white/30"
+            onPress={() => Alert.alert('Menu', 'Opened menu options')}
+          >
+            <LucideIcon name="Menu" size={18} color="#ffffff" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Filter Chips */}
+        <ScrollView
+          ref={filterScrollViewRef}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          className="overflow-visible"
+        >
+          {filterOptions.map((chip) => (
+            <TouchableOpacity
+              key={chip.id}
+              onPress={() => setActiveFilter(chip.id)}
+              className={`mr-3 px-5 py-2 rounded-full border ${activeFilter === chip.id ? 'bg-white border-white' : 'bg-transparent border-white/40'}`}
+            >
+              <Text className="text-[11px] font-extrabold" style={activeFilter === chip.id ? { color: '#2ea01b' } : { color: '#ffffff' }}>
+                {chip.title}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </View>
+
+      <ScrollView className="flex-1 -mt-4 pt-8" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100 }}>
+
+        {sortedCategories.filter(cat => activeFilter === 'all' || cat.id === activeFilter).map((cat) => {
+          const catSubcats = subcategories.filter(s => s.categoryId === cat.id && s.id !== 'roadside-helper');
+          
+          if (catSubcats.length === 0) return null;
+
+          return (
+            <View key={cat.id} className="mb-8">
+              <View className="flex-row justify-between items-center mb-5 px-5">
+                <Text className="text-slate-900 text-lg font-bold capitalize flex-1 pr-4">
+                  {language === 'en' ? cat.title : (t(cat.id) === cat.id ? cat.title : t(cat.id))}
+                </Text>
+                <TouchableOpacity onPress={() => handleCategoryNavigation(cat)}>
+                  <Text style={{ color: '#2ea01b' }} className="text-[11px] font-bold uppercase tracking-wider">
+                    Explore
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+                {catSubcats.map((subcat, index) => {
+                  const rawName = t(subcat.id);
+                  const nameResolved = rawName === subcat.id ? subcat.name : rawName;
+                  const displayName = truncateText(nameResolved, 15);
+
+                  return (
+                    <TouchableOpacity
+                      key={subcat.id}
+                      activeOpacity={0.7}
+                      className="items-center justify-start p-0 mb-6"
+                      style={{ width: '33.33%' }}
+                      onPress={() => handleSubcategoryBook(subcat)}
+                    >
+                      <View 
+                        className="mb-2 bg-white items-center justify-start" 
+                        style={{ 
+                          width: 104, 
+                          height: 124,
+                          borderRadius: 18,
+                          borderWidth: 1.5,
+                          borderBottomWidth: 5,
+                          borderColor: '#cbd5e1',
+                          borderBottomColor: '#94a3b8',
+                          shadowColor: '#0f172a',
+                          shadowOffset: { width: 0, height: 4 },
+                          shadowOpacity: 0.12,
+                          shadowRadius: 6,
+                          elevation: 5,
+                          overflow: Platform.OS === 'ios' ? 'visible' : 'hidden',
+                        }}
+                      >
+                        <View style={{ width: '100%', height: 86, overflow: 'hidden', padding: 0 }}>
+                          <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%' }} contentFit="contain" />
+                        </View>
+                        <View className="flex-1 justify-center items-center px-1.5 w-full">
+                          <Text 
+                            style={{ fontSize: 9.5, lineHeight: 11 }} 
+                            className="text-slate-800 font-extrabold text-center uppercase tracking-wide"
+                            numberOfLines={2}
+                          >
+                            {displayName}
+                          </Text>
+                        </View>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          );
+        })}
+        
+      </ScrollView>
+    </SafeAreaView>
+  );
+};
+
+export default CategoriesScreen;

@@ -1,0 +1,203 @@
+import React, { useState, useEffect } from 'react';
+import { View, Text, ScrollView, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { LucideIcon } from '../../components/LucideIcon';
+import { colors, globalStyles } from './b2bStyles';
+import apiClient from '../../api/client';
+
+export default function B2BDashboardScreen({ navigation }: any) {
+  const [stats, setStats] = useState({ totalViews: 0, newLeads: 0, ownerName: 'Loading...' });
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchStats();
+  }, []);
+
+  const fetchStats = async () => {
+    try {
+      const res = await apiClient.get('/b2b/dashboard-stats');
+      setStats(res.data);
+    } catch (error) {
+      console.error('Error fetching dashboard stats', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+  return (
+    <SafeAreaView style={globalStyles.container}>
+      <ScrollView showsVerticalScrollIndicator={false}>
+        <View style={styles.header}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+              <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
+            </TouchableOpacity>
+            <View>
+              <Text style={globalStyles.heading1}>Owner Panel</Text>
+              <Text style={globalStyles.textMuted}>{stats.ownerName}</Text>
+            </View>
+          </View>
+          <TouchableOpacity style={styles.bellBtn}>
+            <LucideIcon name="Bell" size={24} color={colors.textMain} />
+            <View style={styles.notificationBadge} />
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.statsContainer}>
+          <View style={styles.statCard}>
+            <View style={[styles.iconWrapper, { backgroundColor: colors.primaryLight }]}>
+              <LucideIcon name="Users" size={24} color={colors.primary} />
+            </View>
+            <Text style={styles.statValue}>
+              {loading ? <ActivityIndicator size="small" color={colors.primary} /> : stats.totalViews}
+            </Text>
+            <Text style={styles.statLabel}>Profile Views</Text>
+          </View>
+          
+          <View style={styles.statCard}>
+            <View style={[styles.iconWrapper, { backgroundColor: 'rgba(16, 185, 129, 0.1)' }]}>
+              <LucideIcon name="MessageSquare" size={24} color={colors.success} />
+            </View>
+            <Text style={styles.statValue}>
+              {loading ? <ActivityIndicator size="small" color={colors.success} /> : stats.newLeads}
+            </Text>
+            <Text style={styles.statLabel}>New Leads</Text>
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={[globalStyles.heading2, { marginBottom: 20 }]}>B2B Management</Text>
+          
+          <TouchableOpacity 
+            style={styles.manageCard}
+            onPress={() => navigation.navigate('MyB2BBusinesses')}
+          >
+            <View style={[styles.iconWrapper, { backgroundColor: 'rgba(37, 99, 235, 0.1)' }]}>
+              <LucideIcon name="Briefcase" size={24} color="#083281" />
+            </View>
+            <View style={{ flex: 1, marginLeft: 15 }}>
+              <Text style={styles.manageTitle}>My Businesses</Text>
+              <Text style={styles.manageDesc}>Edit and manage your active business listings</Text>
+            </View>
+            <LucideIcon name="ChevronRight" size={20} color={colors.textLight} />
+          </TouchableOpacity>
+
+          <TouchableOpacity 
+            style={styles.manageCard}
+            onPress={() => navigation.navigate('MyB2BQuotes')}
+          >
+            <View style={[styles.iconWrapper, { backgroundColor: 'rgba(16, 185, 129, 0.1)' }]}>
+              <LucideIcon name="MessageSquare" size={24} color="#2CA01C" />
+            </View>
+            <View style={{ flex: 1, marginLeft: 15 }}>
+              <Text style={styles.manageTitle}>Quotes & Leads</Text>
+              <Text style={styles.manageDesc}>View and respond to incoming customer inquiries</Text>
+            </View>
+            <LucideIcon name="ChevronRight" size={20} color={colors.textLight} />
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: {
+    padding: 20,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  backBtn: {
+    padding: 5,
+  },
+  bellBtn: {
+    width: 45,
+    height: 45,
+    borderRadius: 25,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notificationBadge: {
+    position: 'absolute',
+    top: 10,
+    right: 12,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.danger,
+  },
+  statsContainer: {
+    flexDirection: 'row',
+    paddingHorizontal: 20,
+    gap: 15,
+    marginBottom: 30,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    padding: 20,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  iconWrapper: {
+    width: 50,
+    height: 50,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  statValue: {
+    fontSize: 28,
+    fontWeight: 'bold',
+    color: colors.textMain,
+    marginBottom: 4,
+  },
+  statLabel: {
+    fontSize: 14,
+    color: colors.textMuted,
+    marginBottom: 12,
+  },
+  trendText: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: colors.primary,
+    backgroundColor: colors.primaryLight,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    alignSelf: 'flex-start' as const,
+  },
+  section: {
+    paddingHorizontal: 20,
+  },
+  manageCard: {
+    backgroundColor: colors.surface,
+    padding: 20,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  manageTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: colors.textMain,
+    marginBottom: 4,
+  },
+  manageDesc: {
+    fontSize: 13,
+    color: colors.textMuted,
+  },
+});

@@ -1,0 +1,165 @@
+import React, { useState } from 'react';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { RootStackScreenProps } from '../navigation/types';
+import { LucideIcon } from '../components/LucideIcon';
+import { useStore } from '../store/useStore';
+import { TRANSLATIONS } from '../constants/translations';
+import { StatusBar } from 'expo-status-bar';
+
+export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = ({ navigation }) => {
+  const { user, updateUser, language } = useStore();
+  const t = TRANSLATIONS[language] || TRANSLATIONS.en;
+
+  const [name, setName] = useState(user?.name || '');
+  const [email, setEmail] = useState(user?.email || '');
+  const [phone, setPhone] = useState(user?.phone || '');
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleSave = async () => {
+    if (!name.trim()) {
+      Alert.alert('Error', 'Name cannot be empty');
+      return;
+    }
+    
+    setIsLoading(true);
+    try {
+      await updateUser({ name, email, phone });
+      Alert.alert('Success', 'Profile updated successfully!');
+      navigation.goBack();
+    } catch (error: any) {
+      Alert.alert('Update Failed', error.response?.data?.message || 'Something went wrong');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-white">
+      <StatusBar style="dark" />
+      
+      {/* Header */}
+      <View className="flex-row items-center px-5 py-4 border-b border-slate-100">
+        <TouchableOpacity onPress={() => navigation.goBack()} className="mr-4 p-2 -ml-2 rounded-full active:bg-slate-50">
+          <LucideIcon name="ArrowLeft" size={24} color="#1e293b" />
+        </TouchableOpacity>
+        <Text className="text-slate-800 font-extrabold text-lg flex-1">Edit Profile</Text>
+      </View>
+
+      <ScrollView className="flex-1 px-5 pt-6">
+        <View className="items-center mb-8">
+          <View className="bg-primary-50 w-24 h-24 rounded-full items-center justify-center border -[#083281] shadow-inner relative">
+            <LucideIcon name="User" size={40} color="#063970" />
+            <View className="absolute bottom-0 right-0 bg-primary-brand w-8 h-8 rounded-full items-center justify-center border-2 border-white">
+              <LucideIcon name="Camera" size={14} color="#ffffff" />
+            </View>
+          </View>
+        </View>
+
+        <View className="space-y-4">
+          <Text className="text-slate-800 font-extrabold text-sm mb-2 px-1">Editable Details</Text>
+          {/* Name Field */}
+          <View>
+            <Text className="text-slate-500 font-bold text-xs mb-1.5 ml-1">Full Name</Text>
+            <View className="flex-row items-center bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3">
+              <LucideIcon name="User" size={18} color="#94a3b8" className="mr-3" />
+              <TextInput 
+                value={name}
+                onChangeText={setName}
+                placeholder="Enter your full name"
+                className="flex-1 text-slate-800 font-semibold text-sm p-0"
+              />
+            </View>
+          </View>
+
+          {/* Email Field */}
+          <View>
+            <Text className="text-slate-500 font-bold text-xs mb-1.5 ml-1">Email Address</Text>
+            <View className="flex-row items-center bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3">
+              <LucideIcon name="Mail" size={18} color="#94a3b8" className="mr-3" />
+              <TextInput 
+                value={email}
+                onChangeText={setEmail}
+                placeholder="Enter your email"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                className="flex-1 text-slate-800 font-semibold text-sm p-0"
+              />
+            </View>
+          </View>
+
+          {/* Phone Field */}
+          <View>
+            <Text className="text-slate-500 font-bold text-xs mb-1.5 ml-1">Phone Number</Text>
+            <View className="flex-row items-center bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3">
+              <LucideIcon name="Phone" size={18} color="#94a3b8" className="mr-3" />
+              <TextInput 
+                value={phone}
+                onChangeText={setPhone}
+                placeholder="Enter your phone number"
+                keyboardType="phone-pad"
+                className="flex-1 text-slate-800 font-semibold text-sm p-0"
+              />
+            </View>
+            <Text className="text-slate-400 text-[10px] ml-1 mt-1 font-medium">
+              We may need to verify this number via OTP if you change it.
+            </Text>
+          </View>
+        </View>
+
+        {/* Read-Only Fields */}
+        <View className="mt-8 space-y-4 pb-4">
+          <Text className="text-slate-800 font-extrabold text-sm mb-2 px-1">Account Information</Text>
+          
+          <View className="flex-row items-center justify-between bg-slate-50 border border-slate-100 rounded-2xl p-4">
+            <View className="flex-row items-center">
+              <View className="bg-white p-2 rounded-full mr-3 shadow-sm border border-slate-100">
+                <LucideIcon name="Shield" size={16} color="#64748b" />
+              </View>
+              <Text className="text-slate-600 font-bold text-xs">Account Role</Text>
+            </View>
+            <Text className="text-slate-800 font-extrabold text-sm capitalize">{user?.role || 'Customer'}</Text>
+          </View>
+
+          <View className="flex-row items-center justify-between bg-slate-50 border border-slate-100 rounded-2xl p-4">
+            <View className="flex-row items-center">
+              <View className="bg-white p-2 rounded-full mr-3 shadow-sm border border-slate-100">
+                <LucideIcon name="Wallet" size={16} color="#64748b" />
+              </View>
+              <Text className="text-slate-600 font-bold text-xs">Wallet Balance</Text>
+            </View>
+            <Text className="text-slate-800 font-extrabold text-sm">₹{user?.walletBalance || 0}</Text>
+          </View>
+
+          <View className="flex-row items-center justify-between bg-slate-50 border border-slate-100 rounded-2xl p-4">
+            <View className="flex-row items-center">
+              <View className="bg-white p-2 rounded-full mr-3 shadow-sm border border-slate-100">
+                <LucideIcon name="Calendar" size={16} color="#64748b" />
+              </View>
+              <Text className="text-slate-600 font-bold text-xs">Member Since</Text>
+            </View>
+            <Text className="text-slate-800 font-extrabold text-sm">
+              {user?.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'Recently'}
+            </Text>
+          </View>
+        </View>
+
+        <View className="mt-6 mb-12">
+          <TouchableOpacity 
+            onPress={handleSave}
+            disabled={isLoading}
+            className={`w-full py-4 rounded-xl items-center shadow-md ${isLoading ? '-[#083281]' : 'bg-primary-brand active:bg-primary-700'}`}
+          >
+            {isLoading ? (
+              <ActivityIndicator color="#ffffff" size="small" />
+            ) : (
+              <Text className="text-white font-bold text-base">Save Changes</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+};
+
+export default EditProfileScreen;

@@ -1,0 +1,97 @@
+export const colors = {
+  primary: '#2ea01b',
+  primaryLight: '#ecfdf5',
+  secondary: '#f59e0b',
+  background: '#f8fafc',
+  surface: '#ffffff',
+  textMain: '#0f172a',
+  textMuted: '#64748b',
+  border: '#f1f5f9',
+  success: '#2ea01b',
+  danger: '#ef4444',
+  warning: '#f59e0b',
+  textLight: '#94a3b8',
+};
+
+export const globalStyles = {
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    padding: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    elevation: 3,
+    borderColor: colors.border,
+    borderWidth: 1,
+  },
+  btnPrimary: {
+    backgroundColor: colors.primary,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    flexDirection: 'row' as const,
+  },
+  btnPrimaryText: {
+    color: '#fff',
+    fontWeight: 'bold' as const,
+    fontSize: 16,
+  },
+  btnOutline: {
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    flexDirection: 'row' as const,
+  },
+  btnOutlineText: {
+    color: colors.textMain,
+    fontWeight: 'bold' as const,
+    fontSize: 16,
+  },
+  heading: {
+    fontSize: 28,
+    fontWeight: 'bold' as const,
+    color: colors.textMain,
+    marginBottom: 8,
+  },
+  heading1: {
+    fontSize: 32,
+    fontWeight: 'bold' as const,
+    color: colors.textMain,
+    marginBottom: 8,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 16,
+    color: colors.textMain,
+  },
+  heading2: {
+    fontSize: 24,
+    fontWeight: 'bold' as const,
+    color: colors.textMain,
+    marginBottom: 8,
+  },
+  text: {
+    fontSize: 16,
+    color: colors.textMain,
+  },
+  textMuted: {
+    fontSize: 14,
+    color: colors.textMuted,
+  }
+};

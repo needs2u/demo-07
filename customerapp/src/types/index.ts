@@ -1,0 +1,89 @@
+export interface Category {
+  id: string;
+  title: string;
+  subtitle: string;
+  icon: string; // Name of Lucide icon
+  image?: any; // Optional illustration path (remote URL or require)
+  servicesCount?: string;
+}
+
+export interface Subcategory {
+  id: string;
+  categoryId: string;
+  name: string;
+  description: string;
+  icon: string;
+  imageKey?: string;
+  price?: number;
+  discount?: number;
+  discountType?: 'percent' | 'flat';
+  gstRate?: number;
+  convenienceRate?: number;
+  insuranceFee?: number;
+  insuranceType?: 'percent' | 'flat';
+  chargesType?: 'Inclusive' | 'Exclusive';
+  estimatedTime?: string;
+  quantity?: number;
+}
+
+export interface Worker {
+  id: string;
+  name: string;
+  avatar: string;
+  rating: number;
+  reviewsCount: number;
+  pricePerDay: number;
+  pricePerHour: number;
+  distance: string; // e.g. "2.1 km away"
+  availability: 'Available' | 'Busy' | 'Offline';
+  experienceYears: number;
+  jobsCompleted: number;
+  memberSince: string;
+  about: string;
+  skills: string[];
+  profession: string;
+  phoneNumber: string;
+  subcategories?: any[];
+  lat?: number;
+  lng?: number;
+}
+
+export interface Booking {
+  id: string;
+  serviceName: string;
+  worker: Worker;
+  workerId?: any;
+  subcategoryId?: any;
+  date: string;
+  time: string;
+  address: string;
+  durationHours: number;
+  amount: number;
+  baseAmount?: number;
+  gstAmount?: number;
+  convenienceFee?: number;
+  insuranceFee?: number;
+  chargesType?: 'Inclusive' | 'Exclusive';
+  priorityFee?: number;
+  paymentMethod: string;
+  status: 'Pending' | 'Assigned' | 'Accepted' | 'Enroute' | 'Arrived' | 'InProgress' | 'Ongoing' | 'PaymentPending' | 'Completed' | 'Cancelled' | 'Expired';
+  rating?: number;
+  review?: string;
+  cancelReason?: string;
+  startOtp?: string;
+  etaMinutes?: number;
+  startedAt?: string;
+  beforeImage?: string;
+  afterImage?: string;
+  lat?: number;
+  lng?: number;
+}
+
+export interface Transaction {
+  id: string;
+  title: string;
+  amount: number;
+  type: 'credit' | 'debit';
+  date: string;
+  status: 'Success' | 'Pending' | 'Failed';
+}
