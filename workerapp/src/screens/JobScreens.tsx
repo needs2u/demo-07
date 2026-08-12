@@ -774,7 +774,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 longitudeDelta: 0.02,
               }}
             >
-              <Marker coordinate={workerLocation}>
+              <Marker coordinate={workerLocation} tracksViewChanges={true}>
                 <MapWorkerMarker
                   serviceName={selectedJob.serviceType}
                   categoryName={selectedJob.tag}
@@ -782,7 +782,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 />
               </Marker>
 
-              <Marker coordinate={customerLocation}>
+              <Marker coordinate={customerLocation} tracksViewChanges={true}>
                 <MapCustomerMarker label="Customer Address" type="customer" />
               </Marker>
 

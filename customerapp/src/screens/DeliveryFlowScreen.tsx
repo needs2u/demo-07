@@ -1079,6 +1079,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         coordinate={pickupCoords}
                         title="Pickup Location"
                         description={pickupAddress}
+                        tracksViewChanges={true}
                       >
                         <MapCustomerMarker label="Pickup Location" type="pickup" />
                       </Marker>
@@ -1088,6 +1089,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         coordinate={dropoffCoords}
                         title="Dropoff Location"
                         description={dropAddress}
+                        tracksViewChanges={true}
                       >
                         <MapCustomerMarker label="Dropoff Location" type="dropoff" />
                       </Marker>

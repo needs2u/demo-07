@@ -320,6 +320,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             coordinate={userLocation} 
             title="My Location"
             description="Your service address"
+            tracksViewChanges={true}
           >
             <MapCustomerMarker label="Delivery Address" type="customer" />
           </Marker>
@@ -330,6 +331,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               coordinate={workerLocation} 
               title={workerName}
               description="Service Partner"
+              tracksViewChanges={true}
             >
               <MapWorkerMarker
                 serviceName={(booking as any)?.subcategory?.name || (booking as any)?.serviceName || (booking as any)?.title}

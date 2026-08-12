@@ -316,7 +316,8 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   useEffect(() => {
     loadCategories();
     loadAllSubcategories();
-  }, []);
+    loadBookings();
+  }, [loadBookings]);
 
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', () => {
@@ -326,7 +327,11 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   }, [navigation, user, loadBookings]);
 
   const activeBooking = useMemo(() => {
-    return bookings.find(b => ['Pending', 'Assigned', 'En Route', 'In Progress'].includes(b.status));
+    return bookings.find(b => {
+      if (!b || !b.status) return false;
+      const s = String(b.status).toLowerCase().replace(/_/g, ' ').replace(/-/g, ' ').trim();
+      return ['pending', 'accepted', 'assigned', 'en route', 'enroute', 'arrived', 'in progress', 'inprogress', 'started', 'ongoing', 'payment pending'].includes(s);
+    });
   }, [bookings]);
 
   const [refreshing, setRefreshing] = useState(false);

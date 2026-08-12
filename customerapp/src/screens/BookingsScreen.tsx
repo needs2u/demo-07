@@ -199,8 +199,12 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
   };
 
   const filteredBookings = bookings.filter((b) => {
-    if (activeTab === 'ongoing') return ['Pending', 'Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending', 'Ongoing'].includes(b.status);
-    if (activeTab === 'completed') return b.status === 'Completed';
+    if (!b || !b.status) return false;
+    const s = String(b.status).toLowerCase().replace(/_/g, ' ').replace(/-/g, ' ').trim();
+    if (activeTab === 'ongoing') {
+      return ['pending', 'accepted', 'assigned', 'en route', 'enroute', 'arrived', 'in progress', 'inprogress', 'payment pending', 'paymentpending', 'ongoing', 'started'].includes(s);
+    }
+    if (activeTab === 'completed') return s === 'completed';
     return true; // 'all'
   });
 

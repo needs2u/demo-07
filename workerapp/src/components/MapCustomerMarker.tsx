@@ -16,7 +16,7 @@ export const MapCustomerMarker: React.FC<MapCustomerMarkerProps> = ({
   const pinColor = isPickup ? '#2EA01C' : (isDropoff ? '#EF4444' : '#083281');
 
   return (
-    <View style={styles.container}>
+    <View collapsable={false} style={styles.container}>
       <View style={[styles.glowRing, { shadowColor: pinColor }]}>
         <View style={[styles.markerCard, { borderColor: pinColor }]}>
           <Svg width={24} height={24} viewBox="0 0 24 24" fill="none">

@@ -259,7 +259,7 @@ export const MapWorkerMarker: React.FC<MapWorkerMarkerProps> = ({
   const isDelivery = ['bike', 'auto', 'pickup', 'truck', 'bicycle'].includes(markerType);
 
   return (
-    <View style={styles.outerContainer}>
+    <View collapsable={false} style={styles.outerContainer}>
       <View style={styles.glowRing}>
         <View style={styles.markerCard}>
           {isDelivery ? (
