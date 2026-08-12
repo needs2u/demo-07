@@ -12,7 +12,16 @@
       "backgroundColor": "#ffffff"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.anonymous.needs2u",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Needs2U requires microphone access for voice search and hands-free service queries.",
+        "NSSpeechRecognitionUsageDescription": "Needs2U uses speech recognition to convert your spoken words into search queries.",
+        "NSLocationWhenInUseUsageDescription": "Needs2U needs location access to detect your delivery address and show nearby workers.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Needs2U uses your location for real-time tracking of bookings and worker arrival.",
+        "NSCameraUsageDescription": "Needs2U requires camera access to capture photos for booking verification.",
+        "NSPhotoLibraryUsageDescription": "Needs2U requires photo library access to upload images."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -26,12 +35,40 @@
         "googleMaps": {
           "apiKey": "AIzaSyDummyKeyToPreventAndroidCrashOnMapsInit"
         }
-      }
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.CAMERA",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.VIBRATE",
+        "android.permission.WAKE_LOCK"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "plugins": [],
+    "plugins": [
+      "expo-speech-recognition",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Needs2U needs location access to detect your delivery address and track worker arrival."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Needs2U needs access to your photos to upload task images.",
+          "cameraPermission": "Needs2U needs access to your camera to capture work photos."
+        }
+      ]
+    ],
     "extra": {
       "eas": {
         "projectId": "a4c6a9f1-3ae1-441e-92a5-93d0f9fcc597"

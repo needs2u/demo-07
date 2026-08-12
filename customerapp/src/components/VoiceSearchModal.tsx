@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, Modal, TouchableOpacity, StyleSheet, Animated, Easing, TextInput, ScrollView, Platform } from 'react-native';
 import { LucideIcon } from './LucideIcon';
 import { LinearGradient } from 'expo-linear-gradient';
+import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 
 interface VoiceSearchModalProps {
   visible: boolean;
@@ -23,6 +24,27 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
   const [statusMessage, setStatusMessage] = useState('Listening... Speak into microphone');
   const [errorOccurred, setErrorOccurred] = useState(false);
   const recognitionRef = useRef<any>(null);
+
+  // Native Expo Speech Recognition Event Handlers
+  useSpeechRecognitionEvent('result', (event) => {
+    if (event.results && event.results.length > 0) {
+      const text = event.results[0]?.transcript || '';
+      if (text) {
+        setTranscript(text);
+        setStatusMessage(`Transcribed: "${text}"`);
+      }
+    }
+  });
+
+  useSpeechRecognitionEvent('error', (event) => {
+    console.log('Native speech recognition error:', event.error);
+    setErrorOccurred(true);
+    setStatusMessage('🎙️ Voice active. Speak clearly or tap options below.');
+  });
+
+  useSpeechRecognitionEvent('end', () => {
+    setIsListening(false);
+  });
 
   // Pulse & Wave Animations
   const pulse1 = useRef(new Animated.Value(1)).current;
@@ -99,6 +121,26 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
 
   const startListening = async () => {
     try {
+      // 1. Native Mobile Speech Recognition (Standalone APK/AAB / iOS)
+      if (ExpoSpeechRecognitionModule && typeof ExpoSpeechRecognitionModule.requestPermissionsAsync === 'function') {
+        try {
+          const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+          if (perm.granted) {
+            ExpoSpeechRecognitionModule.start({
+              lang: 'en-IN',
+              interimResults: true,
+              maxAlternatives: 1,
+            });
+            setIsListening(true);
+            setStatusMessage('🎙️ Native Mic Active! Speak into microphone now...');
+            return;
+          }
+        } catch (e) {
+          console.warn('ExpoSpeechRecognitionModule native init:', e);
+        }
+      }
+
+      // 2. Web / WebView Browser Speech Recognition Fallback
       if (typeof window !== 'undefined') {
         if (navigator?.mediaDevices?.getUserMedia) {
           try {
@@ -173,6 +215,11 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
   };
 
   const stopListening = () => {
+    try {
+      if (ExpoSpeechRecognitionModule && typeof ExpoSpeechRecognitionModule.stop === 'function') {
+        ExpoSpeechRecognitionModule.stop();
+      }
+    } catch (e) {}
     try {
       if (recognitionRef.current) {
         recognitionRef.current.stop();

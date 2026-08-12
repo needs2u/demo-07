@@ -17,6 +17,7 @@
     "expo-notifications": "~0.32.17",
     "expo-print": "~15.0.8",
     "expo-sharing": "^14.0.8",
+    "expo-speech-recognition": "^56.0.1",
     "expo-status-bar": "~3.0.9",
     "lucide-react-native": "^1.23.0",
     "react": "19.1.0",

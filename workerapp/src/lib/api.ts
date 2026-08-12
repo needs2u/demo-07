@@ -9,6 +9,7 @@ const getBaseURL = () => {
 
 export const BASE_URL = getBaseURL();
 export const API_URL = BASE_URL;
+export const SOCKET_URL = BASE_URL;
 
 export const resolveImageUrl = (url: string | null | undefined) => {
   if (!url) return '';

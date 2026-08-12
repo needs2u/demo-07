@@ -1,11 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, FlatList, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, FlatList, KeyboardAvoidingView, Platform, ActivityIndicator, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { io, Socket } from 'socket.io-client';
-import apiClient, { SOCKET_URL } from '../api/client';
-import { useStore } from '../store/useStore';
+import { api as apiClient, SOCKET_URL } from '../lib/api';
+import { useWorkerStore } from '../store/workerStore';
+import { COLORS } from '../theme/colors';
 
 type Props = {
   navigation: any;
@@ -16,11 +17,11 @@ type Message = {
   text: string;
   isUser: boolean;
   createdAt?: string | Date;
-  timestamp?: Date; // Local fallback
+  timestamp?: Date;
 };
 
 export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
-  const { worker } = useStore();
+  const { worker } = useWorkerStore();
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -30,21 +31,19 @@ export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
   useEffect(() => {
     if (!worker) return;
 
-    // Load History
-    apiClient.get(`/chat/history/${worker.id}?type=worker`).then((res) => {
+    apiClient.get(`/api/chat/history/${(worker as any).id || (worker as any)._id}?type=worker`).then((res: any) => {
       setMessages(res.data);
       setIsLoading(false);
       setTimeout(() => {
         flatListRef.current?.scrollToEnd({ animated: true });
       }, 300);
-    }).catch(err => {
+    }).catch((err: any) => {
       console.error(err);
       setIsLoading(false);
     });
 
-    // Initialize Socket
     socketRef.current = io(SOCKET_URL);
-    socketRef.current.emit('join_support_room', { workerId: worker.id });
+    socketRef.current.emit('join_support_room', { workerId: (worker as any).id || (worker as any)._id });
 
     socketRef.current.on('receive_support_message', (newMessage: Message) => {
       setMessages(prev => [...prev, newMessage]);
@@ -65,9 +64,9 @@ export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
     setInputText('');
     
     socketRef.current?.emit('send_support_message', {
-      workerId: worker.id,
+      workerId: (worker as any).id || (worker as any)._id,
       text: text,
-      isUser: true, // true means it's the mobile client (worker) sending
+      isUser: true,
     });
   };
 
@@ -82,21 +81,22 @@ export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
     }
 
     return (
-      <View className={`flex-row mb-4 ${isMe ? 'justify-end' : 'justify-start'}`}>
+      <View style={[styles.msgRow, isMe ? styles.msgRowMe : styles.msgRowOther]}>
         {!isMe && (
-          <View className="bg-blue-50 w-8 h-8 rounded-full items-center justify-center mr-2 mt-auto">
-            <LucideIcon name="MessageSquare" size={14} color="#1a56db" />
+          <View style={styles.avatarCircle}>
+            <LucideIcon name="MessageSquare" size={14} color="#083281" />
           </View>
         )}
         <View 
-          className={`max-w-[75%] px-4 py-3 rounded-2xl shadow-sm ${
-            isMe ? '-[#083281] rounded-br-sm' : 'bg-white border border-slate-100 rounded-bl-sm'
-          }`}
+          style={[
+            styles.bubble,
+            isMe ? styles.bubbleMe : styles.bubbleOther
+          ]}
         >
-          <Text className={`text-sm ${isMe ? 'text-white' : 'text-slate-700'}`}>
+          <Text style={isMe ? styles.bubbleTextMe : styles.bubbleTextOther}>
             {item.text}
           </Text>
-          <Text className={`text-[10px] mt-1 text-right ${isMe ? 'text-white/70' : 'text-slate-400'}`}>
+          <Text style={isMe ? styles.timeTextMe : styles.timeTextOther}>
             {timeString}
           </Text>
         </View>
@@ -105,24 +105,24 @@ export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50">
+    <SafeAreaView style={styles.container}>
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="flex-row items-center px-5 py-4 border-b border-slate-100 shadow-sm z-10 bg-white">
-        <TouchableOpacity onPress={() => navigation.goBack()} className="mr-4 p-2 -ml-2 rounded-full active:bg-slate-50">
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
           <LucideIcon name="ArrowLeft" size={24} color="#1e293b" />
         </TouchableOpacity>
-        <View className="flex-1 flex-row items-center">
-          <View className="relative mr-3">
-            <View className="-[#083281] w-10 h-10 rounded-full items-center justify-center">
-              <LucideIcon name="Headphones" size={20} color="#1a56db" />
+        <View style={styles.headerInfo}>
+          <View style={styles.avatarWrap}>
+            <View style={styles.headerIconBg}>
+              <LucideIcon name="Headphones" size={20} color="#FFFFFF" />
             </View>
-            <View className="absolute bottom-0 right-0 w-3 h-3 -[#2CA01C] border-2 border-white rounded-full" />
+            <View style={styles.onlineBadge} />
           </View>
           <View>
-            <Text className="text-slate-800 font-extrabold text-base">Live Support</Text>
-            <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Typically replies in 2 mins</Text>
+            <Text style={styles.headerTitle}>Live Support</Text>
+            <Text style={styles.headerSub}>Typically replies in 2 mins</Text>
           </View>
         </View>
       </View>
@@ -133,8 +133,8 @@ export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
         keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
       >
         {isLoading ? (
-          <View className="flex-1 items-center justify-center">
-            <ActivityIndicator size="large" color="#1a56db" />
+          <View style={styles.loaderWrap}>
+            <ActivityIndicator size="large" color="#083281" />
           </View>
         ) : (
           <FlatList
@@ -145,32 +145,35 @@ export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
             contentContainerStyle={{ padding: 20, paddingBottom: 10 }}
             showsVerticalScrollIndicator={false}
             ListEmptyComponent={
-              <View className="items-center mt-10">
-                <Text className="text-slate-400 text-sm font-medium">Send a message to start the chat.</Text>
+              <View style={styles.emptyWrap}>
+                <Text style={styles.emptyText}>Send a message to start the chat.</Text>
               </View>
             }
           />
         )}
 
         {/* Input Area */}
-        <View className="bg-white px-5 py-3 border-t border-slate-100 flex-row items-center shadow-lg">
-          <TouchableOpacity className="p-2 mr-1">
+        <View style={styles.inputArea}>
+          <TouchableOpacity style={{ padding: 6, marginRight: 4 }}>
             <LucideIcon name="Paperclip" size={20} color="#94a3b8" />
           </TouchableOpacity>
-          <View className="flex-1 bg-slate-50 border border-slate-200 rounded-full px-4 py-1.5 flex-row items-center">
+          <View style={styles.inputCard}>
             <TextInput
               value={inputText}
               onChangeText={setInputText}
               placeholder="Type your message..."
               placeholderTextColor="#94a3b8"
-              className="flex-1 text-slate-700 text-sm h-10"
+              style={styles.textInput}
               multiline
             />
           </View>
           <TouchableOpacity 
             onPress={sendMessage}
             disabled={!inputText.trim()}
-            className={`ml-3 p-3 rounded-full shadow-sm ${inputText.trim() ? '-[#083281]' : 'bg-slate-200'}`}
+            style={[
+              styles.sendBtn,
+              { backgroundColor: inputText.trim() ? '#083281' : '#CBD5E1' }
+            ]}
           >
             <LucideIcon name="Send" size={16} color="#ffffff" />
           </TouchableOpacity>
@@ -179,5 +182,166 @@ export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
     </SafeAreaView>
   );
 };
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#F8FAFC'
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF'
+  },
+  backBtn: {
+    marginRight: 12,
+    padding: 4
+  },
+  headerInfo: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center'
+  },
+  avatarWrap: {
+    position: 'relative',
+    marginRight: 12
+  },
+  headerIconBg: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#083281',
+    justifyContent: 'center',
+    alignItems: 'center'
+  },
+  onlineBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#2CA01C',
+    borderWidth: 2,
+    borderColor: '#FFFFFF'
+  },
+  headerTitle: {
+    color: '#1E293B',
+    fontWeight: '800',
+    fontSize: 16
+  },
+  headerSub: {
+    color: '#94A3B8',
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase'
+  },
+  msgRow: {
+    flexDirection: 'row',
+    marginBottom: 14
+  },
+  msgRowMe: {
+    justifyContent: 'flex-end'
+  },
+  msgRowOther: {
+    justifyContent: 'flex-start'
+  },
+  avatarCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+    marginTop: 'auto'
+  },
+  bubble: {
+    maxWidth: '75%',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 18
+  },
+  bubbleMe: {
+    backgroundColor: '#083281',
+    borderBottomRightRadius: 4
+  },
+  bubbleOther: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderBottomLeftRadius: 4
+  },
+  bubbleTextMe: {
+    fontSize: 14,
+    color: '#FFFFFF'
+  },
+  bubbleTextOther: {
+    fontSize: 14,
+    color: '#334155'
+  },
+  timeTextMe: {
+    fontSize: 10,
+    marginTop: 4,
+    textAlign: 'right',
+    color: 'rgba(255, 255, 255, 0.7)'
+  },
+  timeTextOther: {
+    fontSize: 10,
+    marginTop: 4,
+    textAlign: 'right',
+    color: '#94A3B8'
+  },
+  loaderWrap: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center'
+  },
+  emptyWrap: {
+    alignItems: 'center',
+    marginTop: 40
+  },
+  emptyText: {
+    color: '#94A3B8',
+    fontSize: 14,
+    fontWeight: '500'
+  },
+  inputArea: {
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    flexDirection: 'row',
+    alignItems: 'center'
+  },
+  inputCard: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 24,
+    paddingHorizontal: 14,
+    paddingVertical: 2
+  },
+  textInput: {
+    flex: 1,
+    fontSize: 14,
+    color: '#334155',
+    maxHeight: 80
+  },
+  sendBtn: {
+    marginLeft: 10,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    justifyContent: 'center',
+    alignItems: 'center'
+  }
+});
 
 export default SupportChatScreen;

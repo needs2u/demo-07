@@ -12,7 +12,16 @@
       "backgroundColor": "#ffffff"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.tarakanadh253.Needs2UPartner",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Needs2U Partner requires microphone access for voice search and hands-free job queries.",
+        "NSSpeechRecognitionUsageDescription": "Needs2U Partner uses speech recognition to convert your spoken words into job searches.",
+        "NSLocationWhenInUseUsageDescription": "Needs2U Partner needs location access to receive nearby job alerts and navigation.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Needs2U Partner uses background location to update live tracking for active bookings.",
+        "NSCameraUsageDescription": "Needs2U Partner requires camera access to capture work completion photos.",
+        "NSPhotoLibraryUsageDescription": "Needs2U Partner requires photo library access to upload service verification images."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -20,11 +29,40 @@
         "backgroundColor": "#ffffff"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.tarakanadh253.Needs2UPartner"
+      "package": "com.tarakanadh253.Needs2UPartner",
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.CAMERA",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.VIBRATE",
+        "android.permission.WAKE_LOCK"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
+    "plugins": [
+      "expo-speech-recognition",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Needs2U Partner needs location access to receive nearby job alerts and navigation."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Needs2U Partner needs access to your photos to upload service verification images.",
+          "cameraPermission": "Needs2U Partner needs access to your camera to capture work photos."
+        }
+      ]
+    ],
     "extra": {
       "eas": {
         "projectId": "565132fa-ed1e-4230-af9e-66e96dcb2e05"

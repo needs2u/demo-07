@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { View, StyleSheet, TouchableOpacity, Text, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
-import { SOCKET_URL } from '../lib/socket';
+import { SOCKET_URL } from '../lib/api';
 import { useWorkerStore } from '../store/workerStore';
 import { ChevronLeftIcon } from '../components/CustomIcons';
 import { COLORS } from '../theme/colors';
@@ -15,11 +15,11 @@ type Props = {
 
 export const InAppCallScreen: React.FC<Props> = ({ targetId, bookingId, onBack }) => {
   const { worker } = useWorkerStore();
-  const webViewRef = useRef<WebView>(null);
+  const webViewRef = useRef<any>(null);
   const [callEnded, setCallEnded] = useState(false);
 
   // Identity logic: Use workerId if calling as worker
-  const identity = `worker_${worker?._id || worker?.id}`;
+  const identity = `worker_${(worker as any)?.id || (worker as any)?._id || ''}`;
   const target = targetId ? `user_${targetId}` : '';
 
   const webViewUrl = `${SOCKET_URL}/public/call.html?identity=${identity}&target=${target}&bookingId=${bookingId}&role=worker`;

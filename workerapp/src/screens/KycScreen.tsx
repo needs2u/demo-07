@@ -221,7 +221,7 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
           </View>
           <Badge 
             label={status} 
-            type={isVerified ? 'success' : (status === 'Not Submitted' ? 'muted' : 'warning')} 
+            type={isVerified ? 'success' : (status === 'Not Submitted' ? 'neutral' : 'warning')} 
           />
         </Card>
 
