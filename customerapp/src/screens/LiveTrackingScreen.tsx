@@ -332,8 +332,8 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               description="Service Partner"
             >
               <MapWorkerMarker
-                serviceName={booking?.subcategory?.name || (booking as any)?.serviceName}
-                categoryName={booking?.subcategory?.category?.name || (booking as any)?.category}
+                serviceName={(booking as any)?.subcategory?.name || (booking as any)?.serviceName || (booking as any)?.title}
+                categoryName={(booking as any)?.subcategory?.category?.name || (booking as any)?.category}
                 workerName={workerName}
               />
             </Marker>
