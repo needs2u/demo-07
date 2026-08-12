@@ -1,22 +1,28 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, Modal, TouchableOpacity, StyleSheet, Animated, Easing, TextInput, Platform } from 'react-native';
+import { View, Text, Modal, TouchableOpacity, StyleSheet, Animated, Easing, TextInput, Platform, NativeModules } from 'react-native';
 import { MicIcon, MicOffIcon, SearchIcon, SparklesIcon, XCircleIcon } from './CustomIcons';
 import { COLORS } from '../theme/colors';
 
-// Safely attempt to load native speech recognition module for standalone builds without crashing Expo Go
+// Safely check if native module exists in binary before requiring to prevent Expo Go runtime error
 let ExpoSpeechRecognitionModule: any = null;
 let useSpeechRecognitionEvent: any = (_event: string, _callback: Function) => {};
 
-try {
-  const SpeechRec = require('expo-speech-recognition');
-  if (SpeechRec) {
-    ExpoSpeechRecognitionModule = SpeechRec.ExpoSpeechRecognitionModule;
-    if (typeof SpeechRec.useSpeechRecognitionEvent === 'function') {
-      useSpeechRecognitionEvent = SpeechRec.useSpeechRecognitionEvent;
+const isNativeSpeechAvailable =
+  Platform.OS !== 'web' &&
+  Boolean(NativeModules?.ExpoSpeechRecognition || NativeModules?.ExpoSpeechRecognitionModule);
+
+if (isNativeSpeechAvailable) {
+  try {
+    const SpeechRec = require('expo-speech-recognition');
+    if (SpeechRec) {
+      ExpoSpeechRecognitionModule = SpeechRec.ExpoSpeechRecognitionModule;
+      if (typeof SpeechRec.useSpeechRecognitionEvent === 'function') {
+        useSpeechRecognitionEvent = SpeechRec.useSpeechRecognitionEvent;
+      }
     }
+  } catch (e) {
+    console.log('Native speech recognition module skipped in Expo Go.');
   }
-} catch (e) {
-  console.log('Native ExpoSpeechRecognition module not present in current runtime. Falling back to Web/Speech API.');
 }
 
 interface VoiceSearchModalProps {
