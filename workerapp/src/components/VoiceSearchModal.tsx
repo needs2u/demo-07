@@ -2,7 +2,22 @@ import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, Modal, TouchableOpacity, StyleSheet, Animated, Easing, TextInput, Platform } from 'react-native';
 import { MicIcon, MicOffIcon, SearchIcon, SparklesIcon, XCircleIcon } from './CustomIcons';
 import { COLORS } from '../theme/colors';
-import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
+
+// Safely attempt to load native speech recognition module for standalone builds without crashing Expo Go
+let ExpoSpeechRecognitionModule: any = null;
+let useSpeechRecognitionEvent: any = (_event: string, _callback: Function) => {};
+
+try {
+  const SpeechRec = require('expo-speech-recognition');
+  if (SpeechRec) {
+    ExpoSpeechRecognitionModule = SpeechRec.ExpoSpeechRecognitionModule;
+    if (typeof SpeechRec.useSpeechRecognitionEvent === 'function') {
+      useSpeechRecognitionEvent = SpeechRec.useSpeechRecognitionEvent;
+    }
+  }
+} catch (e) {
+  console.log('Native ExpoSpeechRecognition module not present in current runtime. Falling back to Web/Speech API.');
+}
 
 interface VoiceSearchModalProps {
   visible: boolean;
@@ -25,26 +40,32 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
   const [errorOccurred, setErrorOccurred] = useState(false);
   const recognitionRef = useRef<any>(null);
 
-  // Native Expo Speech Recognition Event Handlers
-  useSpeechRecognitionEvent('result', (event) => {
-    if (event.results && event.results.length > 0) {
-      const text = event.results[0]?.transcript || '';
-      if (text) {
-        setTranscript(text);
-        setStatusMessage(`Transcribed: "${text}"`);
-      }
+  // Native Expo Speech Recognition Event Handlers (Safe Fallback)
+  if (typeof useSpeechRecognitionEvent === 'function') {
+    try {
+      useSpeechRecognitionEvent('result', (event: any) => {
+        if (event && event.results && event.results.length > 0) {
+          const text = event.results[0]?.transcript || '';
+          if (text) {
+            setTranscript(text);
+            setStatusMessage(`Transcribed: "${text}"`);
+          }
+        }
+      });
+
+      useSpeechRecognitionEvent('error', (event: any) => {
+        console.log('Native speech recognition error:', event.error);
+        setErrorOccurred(true);
+        setStatusMessage('🎙️ Voice active. Speak clearly or tap options below.');
+      });
+
+      useSpeechRecognitionEvent('end', () => {
+        setIsListening(false);
+      });
+    } catch (e) {
+      console.warn('Native speech recognition listener error:', e);
     }
-  });
-
-  useSpeechRecognitionEvent('error', (event) => {
-    console.log('Native speech recognition error:', event.error);
-    setErrorOccurred(true);
-    setStatusMessage('🎙️ Voice active. Speak clearly or tap options below.');
-  });
-
-  useSpeechRecognitionEvent('end', () => {
-    setIsListening(false);
-  });
+  }
 
   // Pulse & Wave Animations
   const pulse1 = useRef(new Animated.Value(1)).current;
