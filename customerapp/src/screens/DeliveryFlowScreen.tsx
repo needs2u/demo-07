@@ -26,6 +26,8 @@ import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from 'react-native-maps';
 import { loadAddressesFromStorage, saveOrUpdateAddress, AddressItem } from '../utils/addressManager';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import { MapCustomerMarker } from '../components/MapCustomerMarker';
+import { MapWorkerMarker } from '../components/MapWorkerMarker';
 
 type DeliveryType = 'within-city' | 'out-of-station' | null;
 type VehicleType = 'bike' | 'auto' | 'tata-ace' | 'bolero-pickup' | 'eicher-14ft' | 'container-20ft' | null;
@@ -1077,16 +1079,18 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         coordinate={pickupCoords}
                         title="Pickup Location"
                         description={pickupAddress}
-                        pinColor="#2CA01C"
-                      />
+                      >
+                        <MapCustomerMarker label="Pickup Location" type="pickup" />
+                      </Marker>
                     )}
                     {dropoffCoords && (
                       <Marker
                         coordinate={dropoffCoords}
                         title="Dropoff Location"
                         description={dropAddress}
-                        pinColor="#EF4444"
-                      />
+                      >
+                        <MapCustomerMarker label="Dropoff Location" type="dropoff" />
+                      </Marker>
                     )}
                     {pickupCoords && dropoffCoords && (
                       <Polyline

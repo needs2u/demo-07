@@ -24,6 +24,8 @@ import MapViewDirections from 'react-native-maps-directions';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge, Input } from '../components/UI';
 import { API_URL } from '../lib/api';
+import { MapWorkerMarker } from '../components/MapWorkerMarker';
+import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { 
   MapPinIcon, 
   PhoneIcon, 
@@ -773,15 +775,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               }}
             >
               <Marker coordinate={workerLocation}>
-                <View>
-                  {getMarkerIcon(selectedJob.serviceType)}
-                </View>
+                <MapWorkerMarker
+                  serviceName={selectedJob.serviceType}
+                  categoryName={selectedJob.tag}
+                  workerName="My Location (Worker)"
+                />
               </Marker>
 
               <Marker coordinate={customerLocation}>
-                <View style={styles.markerCustomerMap}>
-                  <HomeIcon color="#fff" size={16} />
-                </View>
+                <MapCustomerMarker label="Customer Address" type="customer" />
               </Marker>
 
               {routeCoordinates.length > 0 ? (

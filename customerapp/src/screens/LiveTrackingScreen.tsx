@@ -15,6 +15,8 @@ import * as Location from 'expo-location';
 import CancelBookingModal from '../components/CancelBookingModal';
 import SupportTicketModal from '../components/SupportTicketModal';
 import { useResponsive } from '../lib/useResponsive';
+import { MapWorkerMarker } from '../components/MapWorkerMarker';
+import { MapCustomerMarker } from '../components/MapCustomerMarker';
 
 export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> = ({ route, navigation }) => {
   const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet } = useResponsive();
@@ -319,9 +321,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             title="My Location"
             description="Your service address"
           >
-            <View style={{ backgroundColor: '#083281', padding: 8, borderRadius: 20, borderWidth: 2, borderColor: '#ffffff', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 3.84, elevation: 5 }}>
-              <LucideIcon name="MapPin" size={16} color="#ffffff" />
-            </View>
+            <MapCustomerMarker label="Delivery Address" type="customer" />
           </Marker>
 
           {/* Worker Marker */}
@@ -331,9 +331,11 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               title={workerName}
               description="Service Partner"
             >
-              <View style={{ backgroundColor: '#2CA01C', padding: 8, borderRadius: 20, borderWidth: 2, borderColor: '#ffffff', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 3.84, elevation: 5 }}>
-                <LucideIcon name="User" size={16} color="#ffffff" />
-              </View>
+              <MapWorkerMarker
+                serviceName={booking?.subcategory?.name || (booking as any)?.serviceName}
+                categoryName={booking?.subcategory?.category?.name || (booking as any)?.category}
+                workerName={workerName}
+              />
             </Marker>
           )}
 
