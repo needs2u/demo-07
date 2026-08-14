@@ -71,8 +71,9 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "a4c6a9f1-3ae1-441e-92a5-93d0f9fcc597"
+        "projectId": "fa5e7a67-5240-48ff-9300-4e6403f21f06"
       }
-    }
+    },
+    "owner": "needs2u"
   }
 }
