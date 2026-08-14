@@ -33,6 +33,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     
     // Categories & Sections
     top_categories: 'Top Categories',
+    top_services: 'Top Services',
     all_categories: 'All Categories',
     select_sector: 'Select Service Sector',
     subcategories: 'Subcategories',
@@ -565,6 +566,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     
     // Categories & Sections
     top_categories: 'ముఖ్యమైన విభాగాలు',
+    top_services: 'ముఖ్యమైన సేవలు',
     all_categories: 'అన్ని విభాగాలు',
     select_sector: 'సేవా రంగాన్ని ఎంచుకోండి',
     subcategories: 'ఉప విభాగాలు',
@@ -1078,6 +1080,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     
     // Categories & Sections
     top_categories: 'मुख्य श्रेणियां',
+    top_services: 'मुख्य सेवाएं',
     all_categories: 'सभी श्रेणियां',
     select_sector: 'सेवा क्षेत्र का चयन करें',
     subcategories: 'उपश्रेणियाँ',
@@ -1591,6 +1594,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     
     // Categories & Sections
     top_categories: 'முக்கிய பிரிவுகள்',
+    top_services: 'முக்கிய சேவைகள்',
     all_categories: 'அனைத்து பிரிவுகள்',
     select_sector: 'சேவை துறையைத் தேர்ந்தெடுக்கவும்',
     subcategories: 'துணைப்பிரிவுகள்',
@@ -2104,6 +2108,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     
     // Categories & Sections
     top_categories: 'പ്രധാന വിഭാഗങ്ങൾ',
+    top_services: 'പ്രധാന സേവനങ്ങൾ',
     all_categories: 'എല്ലാ വിഭാഗങ്ങളും',
     select_sector: 'സേവന മേഖല തിരഞ്ഞെടുക്കുക',
     subcategories: 'ഉപവിഭാഗങ്ങൾ',
@@ -2617,6 +2622,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     
     // Categories & Sections
     top_categories: 'ಉನ್ನತ ವರ್ಗಗಳು',
+    top_services: 'ಉನ್ನತ ಸೇವೆಗಳು',
     all_categories: 'ಎಲ್ಲಾ ವರ್ಗಗಳು',
     select_sector: 'ಸೇವಾ ವಲಯವನ್ನು ಆಯ್ಕೆ ಮಾಡಿ',
     subcategories: 'ಉಪವರ್ಗಗಳು',

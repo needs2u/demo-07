@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   StyleSheet, 
   Text, 
@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS } from './src/theme/colors';
-import { loginWorker, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories } from './src/lib/api';
+import { loginWorker, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs } from './src/lib/api';
 import { socket } from './src/lib/socket';
 import { useWorkerStore } from './src/store/workerStore';
 import * as Notifications from 'expo-notifications';
@@ -102,6 +102,10 @@ async function registerForPushNotificationsAsync() {
   return token?.data;
 }
 
+// Module-level polling state (avoids React hook dependency for interval tracking)
+const _seenJobIds: Set<string> = new Set();
+let _pollingInterval: NodeJS.Timeout | null = null;
+
 export default function App() {
   // Navigation State
   const [activeScreen, setActiveScreen] = useState<
@@ -145,17 +149,37 @@ export default function App() {
       }
     });
 
+    const onConnect = () => {
+      console.log('[Socket] Connected. ID:', socket.id);
+      // Register this worker with the backend so it can route job events to us
+      if (worker?._id) {
+        socket.emit('worker_register', { workerId: worker._id });
+      }
+    };
+
+    const onDisconnect = (reason: string) => {
+      if (reason === 'io server disconnect') {
+        socket.connect();
+      }
+    };
+
+    // Silently suppress all connection errors to keep console clean
+    const onConnectError = (_error: any) => {};
+
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
+    socket.on('connect_error', onConnectError);
+
     socket.on('new_job_request', (data: any) => {
-      // Basic global listener so worker receives alert on any screen
-      const currentWorker = useWorkerStore.getState().worker;
-      const isCurrentlyOnline = useWorkerStore.getState().isOnline;
+      console.log('[Socket] Received new_job_request socket event:', data);
       
+      const isCurrentlyOnline = useWorkerStore.getState().isOnline;
       if (!isCurrentlyOnline) {
+        console.log('[Socket] Ignored new_job_request: worker is offline');
         return; // Ignore if offline
       }
 
-      const workerSubIds = currentWorker?.subcategories?.map((s: any) => s.id || s._id) || [];
-      if (!data.subcategoryId || workerSubIds.length === 0 || workerSubIds.includes(data.subcategoryId)) {
+      if (data) {
         refreshWorker();
         // Show the full-screen incoming job modal
         setIncomingJobData(data);
@@ -174,14 +198,84 @@ export default function App() {
         }
       }
     });
+
     return () => {
       notificationListener.remove();
       responseListener.remove();
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
+      socket.off('connect_error', onConnectError);
       socket.off('new_job_request');
     };
   }, [worker?._id, refreshWorker]);
 
-  // Global Location Tracking for Admin Ops
+  // ── Polling-based job notifier (socket fallback) ──────────────────────────
+  // Checks /available jobs every 8 s when online. If a new booking ID appears
+  // that wasn't in the previous poll, it triggers the IncomingJobModal popup
+  // exactly as the socket 'new_job_request' event would.
+
+  useEffect(() => {
+    if (!worker?._id || !isOnline) {
+      if (_pollingInterval) clearInterval(_pollingInterval);
+      return;
+    }
+
+    const checkForNewJobs = async () => {
+      // Don't show another popup if one is already visible
+      if (incomingJobData) return;
+      try {
+        const jobs = await getAvailableJobs(worker._id);
+        const jobList: any[] = Array.isArray(jobs) ? jobs : jobs?.bookings ?? jobs?.jobs ?? [];
+        jobList.forEach((job: any) => {
+          const id = job._id || job.id;
+          if (id && !_seenJobIds.has(id)) {
+            _seenJobIds.add(id);
+            // Only alert for jobs created in the last 2 minutes
+            const created = job.createdAt ? new Date(job.createdAt).getTime() : Date.now();
+            const ageMs = Date.now() - created;
+            if (ageMs < 2 * 60 * 1000) {
+              setIncomingJobData({
+                bookingId: id,
+                serviceName: job.subcategoryName || job.serviceName || job.service || 'Service Request',
+                address: job.address || job.location || 'Customer Location',
+                date: job.scheduledDate ? new Date(job.scheduledDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Today',
+                time: job.scheduledTime || 'ASAP',
+                totalAmount: job.totalAmount || job.totalPrice || job.amount || job.subcategory?.price || '...',
+                user: job.user || job.customer,
+                priorityFee: job.priorityFee || 0,
+                rawBooking: job,
+              });
+            }
+          }
+        });
+      } catch (_e) {
+        // Silently ignore polling errors
+      }
+    };
+
+    // Seed existing jobs so we don't alert on stale jobs at startup
+    const seedExisting = async () => {
+      try {
+        const jobs = await getAvailableJobs(worker._id);
+        const jobList: any[] = Array.isArray(jobs) ? jobs : jobs?.bookings ?? jobs?.jobs ?? [];
+        jobList.forEach((job: any) => {
+          const id = job._id || job.id;
+          if (id) _seenJobIds.add(id);
+        });
+      } catch (_e) {}
+    };
+
+    seedExisting().then(() => {
+      _pollingInterval = setInterval(checkForNewJobs, 8000);
+    });
+
+    return () => {
+      if (_pollingInterval) clearInterval(_pollingInterval);
+    };
+  }, [worker?._id, isOnline, incomingJobData]);
+  // ─────────────────────────────────────────────────────────────────────────
+
+
   useEffect(() => {
     let globalPoll: NodeJS.Timeout | null = null;
     
@@ -261,39 +355,44 @@ export default function App() {
   }, [activeScreen]);
 
   const handleAcceptIncomingJob = async (bookingId: string) => {
+    const jobSnapshot = incomingJobData; // capture before clearing
+
+    // 1. Dismiss modal immediately so sound cleanup fires and user sees feedback
+    setIncomingJobData(null);
+
     try {
-      if (worker?._id) {
+      if (worker?._id && jobSnapshot) {
+        // 2. Build the activeJob object first so JobScreens renders it immediately
+        const newActiveJob: Job = {
+          id: bookingId,
+          serviceType: jobSnapshot.serviceName || 'Service',
+          address: typeof jobSnapshot.address === 'object'
+            ? `${jobSnapshot.address.street || ''}, ${jobSnapshot.address.city || ''}`
+            : jobSnapshot.address || 'Customer Location',
+          amount: jobSnapshot.totalAmount || jobSnapshot.totalPrice || jobSnapshot.amount || jobSnapshot.subcategory?.price || 500,
+          eta: '10 min',
+          distance: '2.5 km',
+          tag: 'Assigned',
+          status: 'Accepted',
+          customerName: jobSnapshot.user?.name || 'Customer',
+          duration: '1 hr',
+          notes: 'Please head to the location.',
+          checklist: ['Verify customer name', 'Confirm service details'],
+          rawBooking: jobSnapshot,
+          priorityFee: jobSnapshot.priorityFee || 0,
+        };
+
+        // 3. Set active job & navigate so the Jobs tab opens with the job ready
+        setActiveJob(newActiveJob);
+        navigateTo('Jobs');
+
+        // 4. Call backend API (non-blocking for UX; errors shown as alert)
         await acceptJob(worker._id, bookingId);
         await refreshWorker();
-        
-        // Ensure the job immediately opens in JobScreens
-        if (incomingJobData) {
-          setActiveJob({
-            id: bookingId,
-            serviceType: incomingJobData.serviceName || 'Service',
-            address: typeof incomingJobData.address === 'object' ? `${incomingJobData.address.street || ''}, ${incomingJobData.address.city || ''}` : incomingJobData.address || 'Customer Location',
-            amount: incomingJobData.totalAmount || incomingJobData.totalPrice || incomingJobData.amount || incomingJobData.subcategory?.price || 500,
-            eta: '10 min',
-            distance: '2.5 km',
-            tag: 'Assigned',
-            status: 'Accepted',
-            customerName: incomingJobData.user?.name || 'Customer',
-            duration: '1 hr',
-            notes: 'Please head to the location.',
-            checklist: ['Verify customer name', 'Confirm service details'],
-            rawBooking: incomingJobData,
-            priorityFee: incomingJobData.priorityFee || 0
-          });
-        }
-
-        setIncomingJobData(null);
-        navigateTo('Jobs'); // Send them to jobs tab to see it
-        alert("Job Accepted successfully!");
       }
     } catch (e: any) {
       const errMsg = e.response?.data?.message || e.message || 'Unknown error';
       alert(`Error accepting job: ${errMsg}`);
-      setIncomingJobData(null);
     }
   };
 
@@ -682,9 +781,15 @@ export default function App() {
     return null;
   };
 
+  const AppContainerComponent = activeScreen === 'Dashboard' ? View : SafeAreaView;
+
   const appView = (
-    <SafeAreaView style={styles.appContainer}>
-      <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+    <AppContainerComponent style={styles.appContainer}>
+      <StatusBar 
+        barStyle={activeScreen === 'Dashboard' ? "light-content" : "dark-content"} 
+        backgroundColor={activeScreen === 'Dashboard' ? "transparent" : "#fff"}
+        translucent={activeScreen === 'Dashboard'}
+      />
       
       {/* Dynamic Screen Header */}
       {['Jobs', 'Wallet', 'Earnings', 'Notifications', 'Profile', 'Support', 'Vehicles'].includes(activeScreen) && (
@@ -713,7 +818,7 @@ export default function App() {
 
       {/* Bottom Tab Bar */}
       {renderBottomNavigation()}
-    </SafeAreaView>
+    </AppContainerComponent>
   );
 
   // If running on PC browser, wrap the app inside a gorgeous high-fidelity iPhone Frame Emulator
@@ -763,10 +868,10 @@ export default function App() {
             <View style={styles.phoneBtnRight} />
 
             {/* Simulated Mobile Status bar */}
-            <View style={styles.phoneStatusBar}>
-              <Text style={styles.phoneStatusTime}>4:20 PM</Text>
+            <View style={[styles.phoneStatusBar, activeScreen === 'Dashboard' && { backgroundColor: '#84a9e6ff' }]}>
+              <Text style={[styles.phoneStatusTime, activeScreen === 'Dashboard' && { color: '#ffffff' }]}>4:20 PM</Text>
               <View style={styles.phoneStatusIcons}>
-                <Text style={styles.phoneStatusText}>5G  100%</Text>
+                <Text style={[styles.phoneStatusText, activeScreen === 'Dashboard' && { color: '#ffffff' }]}>5G  100%</Text>
               </View>
             </View>
 

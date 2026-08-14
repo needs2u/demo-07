@@ -118,7 +118,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     if (!booking) return;
     const workerId = booking.workerId?._id || booking.workerId || 'mock-worker-123';
     // Connect to Socket.IO using the exact same API base URL
-    const socket = io(SOCKET_URL);
+    const socket = io(SOCKET_URL, { transports: ['polling', 'websocket'] });
     socketRef.current = socket;
     let locationSubscription: any = null;
     
@@ -236,6 +236,44 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   const workerAvatar = booking.workerId?.avatar || booking.worker?.avatar || 'https://via.placeholder.com/150';
   const workerProfession = booking.workerId?.profession || booking.worker?.profession || 'Service Professional';
 
+  const [showDetailsBreakdown, setShowDetailsBreakdown] = useState(false);
+
+  const serviceName = 
+    (booking as any)?.serviceName || 
+    (booking as any)?.subcategory?.name || 
+    (booking as any)?.title || 
+    (booking as any)?.subcategoryId?.name || 
+    (booking as any)?.requirements?.serviceName || 
+    'Home Service';
+
+  const subService = 
+    (booking as any)?.subServicePreference || 
+    (booking as any)?.subcategoryPreference || 
+    (booking as any)?.requirements?.subServicePreference || 
+    (booking as any)?.selectedOption;
+
+  const totalAmount = 
+    booking?.totalAmount ?? 
+    booking?.amount ?? 
+    (booking as any)?.estimatedPrice ?? 
+    (booking as any)?.baseAmount ?? 
+    0;
+
+  const baseAmount = 
+    booking?.baseAmount ?? 
+    totalAmount;
+
+  const paymentMethod = 
+    booking?.paymentMethod || 'Cash on Delivery';
+
+  const serviceAddress = 
+    booking?.address || 
+    (booking as any)?.addressDetails?.locality || 
+    (booking as any)?.pickupAddress || 
+    'Your Service Address';
+
+  const bookingDate = booking?.date || 'Today';
+  const bookingTime = booking?.time || (booking as any)?.timeSlot || 'Scheduled';
 
   const handleReloadWorker = () => { if (socketRef.current) socketRef.current.emit('request_worker_coordinate_refresh', { bookingId }); };
   const handleCallWorker = () => {
@@ -354,8 +392,9 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
         <TouchableOpacity className="absolute bottom-80 right-6 bg-white p-3 rounded-full shadow-md border border-slate-100 active:scale-90" onPress={() => { if (mapRef.current) mapRef.current.animateToRegion({ latitude: userLocation.latitude, longitude: userLocation.longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 1000); }}><LucideIcon name="LocateFixed" size={20} color="#475569" /></TouchableOpacity>
       </View>
 
+      {/* Top Floating Status Panel with Service Header */}
       <View 
-        className="absolute top-24 bg-white/95 rounded-[24px] px-6 py-5 border border-slate-100 shadow-lg flex-row items-center justify-between z-10" 
+        className="absolute top-24 bg-white/95 rounded-[24px] px-5 py-4 border border-slate-100 shadow-lg z-10" 
         style={[
           styles.floatingPanel, 
           { 
@@ -365,16 +404,26 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
           }
         ]}
       >
-        <View className="flex-1 pr-4">
-          <View className="flex-row items-center">
-            <View className="w-2.5 h-2.5 -[#083281] rounded-full mr-2" />
-            <Text className="text-slate-800 text-sm font-extrabold">{liveBookingStatus}</Text>
+        <View className="flex-row items-center justify-between">
+          <View className="flex-1 pr-3">
+            <View className="flex-row items-center">
+              <View className="w-2.5 h-2.5 bg-[#083281] rounded-full mr-2" />
+              <Text className="text-slate-900 text-[15px] font-black">{liveBookingStatus}</Text>
+            </View>
+            <Text className="text-slate-800 font-extrabold text-[13.5px] mt-0.5" numberOfLines={1}>
+              {serviceName}
+            </Text>
+            <Text className="text-slate-500 text-[11.5px] font-bold mt-0.5" numberOfLines={1}>
+              Booking ID: {booking.id}
+            </Text>
           </View>
-          <Text className="text-slate-400 text-[10px] font-bold mt-1">Booking ID: {booking.id}</Text>
+          <View className="bg-primary-50 px-3.5 py-2 rounded-xl border border-[#083281]/30">
+            <Text className="text-[#083281] text-[13px] font-extrabold">{booking.etaMinutes || 12} {t('mins')}</Text>
+          </View>
         </View>
-        <View className="bg-primary-50 px-3 py-1.5 rounded-xl border -[#083281]/50"><Text className="-[#083281] text-xs font-bold">{booking.etaMinutes} {t('mins')}</Text></View>
       </View>
 
+      {/* Bottom Floating Panel with Partner Status & Service / Payment Details */}
       <View 
         className="absolute bottom-6 bg-white rounded-[28px] p-5 border border-slate-100 shadow-xl z-10" 
         style={[
@@ -387,22 +436,28 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
         ]}
       >
         {liveBookingStatus === 'Pending' ? (
-          <View className="items-center py-4">
-            <View className="w-16 h-16 bg-primary-50 rounded-[22px] items-center justify-center mb-3 border-4 border-slate-50 shadow-inner"><LucideIcon name="Search" size={28} color="#083281" className="opacity-80" /></View>
-            <Text className="text-slate-800 font-extrabold text-lg text-center mb-1">Finding Partners...</Text>
-            <TouchableOpacity className="py-2 active:scale-95" onPress={() => setCancelModalVisible(true)}><Text className="text-red-500 font-bold text-sm">Cancel Request</Text></TouchableOpacity>
+          <View className="items-center py-2">
+            <View className="w-14 h-14 bg-primary-50 rounded-[20px] items-center justify-center mb-2 border-4 border-slate-50 shadow-inner">
+              <LucideIcon name="Search" size={26} color="#083281" className="opacity-80" />
+            </View>
+            <Text className="text-slate-900 font-black text-[18px] text-center mb-0.5">Finding Partners...</Text>
+            <TouchableOpacity className="py-1 active:scale-95" onPress={() => setCancelModalVisible(true)}>
+              <Text className="text-red-500 font-bold text-[13.5px]">Cancel Request</Text>
+            </TouchableOpacity>
           </View>
         ) : liveBookingStatus === 'InProgress' ? (
           <View className="items-center py-2">
-            <Text style={{ fontSize: 32, fontWeight: '800', color: '#083281' }}>{String(Math.floor(elapsedTime / 60)).padStart(2, '0')}:{String(elapsedTime % 60).padStart(2, '0')}</Text>
-            <TouchableOpacity className="mt-4 bg-red-50/50 py-3.5 px-4 w-full rounded-2xl items-center border border-red-100" onPress={() => setCancelModalVisible(true)}><Text className="text-red-500 font-bold">Cancel Service</Text></TouchableOpacity>
+            <Text style={{ fontSize: 34, fontWeight: '800', color: '#083281' }}>{String(Math.floor(elapsedTime / 60)).padStart(2, '0')}:{String(elapsedTime % 60).padStart(2, '0')}</Text>
+            <TouchableOpacity className="mt-3 bg-red-50/50 py-3 px-4 w-full rounded-2xl items-center border border-red-100" onPress={() => setCancelModalVisible(true)}>
+              <Text className="text-red-500 font-bold text-[13.5px]">Cancel Service</Text>
+            </TouchableOpacity>
           </View>
         ) : (
           <View>
             {(liveBookingStatus === 'Accepted' || liveBookingStatus === 'Enroute' || liveBookingStatus === 'Arrived') && booking.startOtp ? (
-              <View className="bg-primary-50 border -[#083281] rounded-2xl p-3 mb-4 items-center">
-                <Text className="text-slate-500 font-bold text-xs uppercase tracking-wider">Share OTP to Start Service</Text>
-                <Text className="text-[#083281] font-bold text-2xl mt-0.5 tracking-[4px]">{booking.startOtp}</Text>
+              <View className="bg-primary-50 border border-[#083281]/30 rounded-2xl p-2.5 mb-3 items-center">
+                <Text className="text-slate-600 font-bold text-[11px] uppercase tracking-wider">Share OTP to Start Service</Text>
+                <Text className="text-[#083281] font-black text-2xl mt-0.5 tracking-[4px]">{booking.startOtp}</Text>
               </View>
             ) : null}
 
@@ -415,15 +470,22 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
                     <Text style={{ fontSize: 22 }}>{workerAvatar || '👨‍🔧'}</Text>
                   </View>
                 )}
-                <View className="flex-1"><Text className="text-slate-800 font-extrabold text-base">{workerName}</Text></View>
+                <View className="flex-1">
+                  <Text className="text-slate-900 font-black text-[16px]">{workerName}</Text>
+                  <Text className="text-slate-500 font-semibold text-[12.5px]">{workerProfession}</Text>
+                </View>
               </View>
               <View className="flex-row items-center space-x-2">
-                <TouchableOpacity className="bg-slate-50 p-3 rounded-full border border-slate-200/80 active:scale-90" onPress={handleCallWorker}><LucideIcon name="Phone" size={18} color="#1e293b" /></TouchableOpacity>
-                <TouchableOpacity className="bg-slate-50 p-3 rounded-full border border-slate-200/80 relative active:scale-90" onPress={() => { setChatModalVisible(true); setUnreadMessages(0); }}><LucideIcon name="MessageSquare" size={18} color="#083281" /></TouchableOpacity>
+                <TouchableOpacity className="bg-slate-50 p-2.5 rounded-full border border-slate-200/80 active:scale-90" onPress={handleCallWorker}>
+                  <LucideIcon name="Phone" size={17} color="#1e293b" />
+                </TouchableOpacity>
+                <TouchableOpacity className="bg-slate-50 p-2.5 rounded-full border border-slate-200/80 relative active:scale-90" onPress={() => { setChatModalVisible(true); setUnreadMessages(0); }}>
+                  <LucideIcon name="MessageSquare" size={17} color="#083281" />
+                </TouchableOpacity>
               </View>
             </View>
             {(liveBookingStatus === 'Completed' || liveBookingStatus === 'Resolved') ? (
-              <TouchableOpacity className="mt-4 bg-[#083281] py-3.5 rounded-2xl items-center shadow-sm active:scale-[0.99]" onPress={() => { 
+              <TouchableOpacity className="mt-3 bg-[#083281] py-3.5 rounded-2xl items-center shadow-sm active:scale-[0.99]" onPress={() => { 
                 const subscription = import('react-native').then(({ DeviceEventEmitter }) => {
                   const sub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${bookingId}`, (paymentId: string) => {
                     setLiveBookingStatus('Completed'); Alert.alert('Success', 'Payment completed: ' + paymentId);
@@ -431,12 +493,109 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
                   });
                 });
                 navigation.navigate('RazorpayCheckout', { amount: (booking?.totalAmount || booking?.estimatedPrice || 150) * 100, bookingId }); 
-              }}><Text className="text-white font-bold text-sm">Pay through app</Text></TouchableOpacity>
+              }}><Text className="text-white font-bold text-[14px]">Pay through app</Text></TouchableOpacity>
             ) : (
-              <TouchableOpacity className="mt-4 bg-white py-3.5 rounded-2xl items-center border border-red-200 shadow-sm active:scale-[0.99] active:bg-slate-50" onPress={() => setCancelModalVisible(true)}><Text className="text-red-500 font-bold text-sm">Cancel Booking</Text></TouchableOpacity>
+              <TouchableOpacity className="mt-3 bg-white py-3 rounded-2xl items-center border border-red-200 shadow-sm active:scale-[0.99] active:bg-slate-50" onPress={() => setCancelModalVisible(true)}>
+                <Text className="text-red-500 font-bold text-[13.5px]">Cancel Booking</Text>
+              </TouchableOpacity>
             )}
           </View>
         )}
+
+        {/* Booked Service & Payment Details Card */}
+        <View className="mt-3 pt-3 border-t border-slate-100 w-full">
+          {/* Service Header Row */}
+          <View className="flex-row items-center justify-between">
+            <View className="flex-row items-center flex-1 mr-2">
+              <View className="flex-1">
+                <Text className="text-slate-900 font-black text-[15.5px]" numberOfLines={1}>
+                  {serviceName}
+                </Text>
+                {subService ? (
+                  <Text className="text-slate-500 text-[12px] font-semibold mt-0.5" numberOfLines={1}>
+                    {subService}
+                  </Text>
+                ) : (
+                  <Text className="text-slate-400 text-[12px] font-medium mt-0.5">
+                    {bookingDate} • {bookingTime}
+                  </Text>
+                )}
+              </View>
+            </View>
+
+            {/* Payment Amount & Method */}
+            <View className="items-end">
+              <Text className="text-emerald-700 font-black text-[18px]">
+                ₹{totalAmount}
+              </Text>
+              <View className="flex-row items-center mt-0.5 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
+                <LucideIcon name="CreditCard" size={9} color="#059669" className="mr-1" />
+                <Text className="text-emerald-800 font-bold text-[10px] uppercase">
+                  {paymentMethod.includes('CASH') || paymentMethod.includes('COD') ? 'Cash' : paymentMethod}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Action Row with View Details Toggle */}
+          <View className="flex-row justify-end mt-2 pt-2 border-t border-slate-100">
+            <TouchableOpacity 
+              onPress={() => setShowDetailsBreakdown(prev => !prev)}
+              className="flex-row items-center"
+              activeOpacity={0.7}
+              hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}
+              style={{ paddingVertical: 4 }}
+            >
+              <Text className="text-[#083281] font-bold text-[11px] mr-1">
+                {showDetailsBreakdown ? 'Hide Details' : 'View Details'}
+              </Text>
+              <LucideIcon name={showDetailsBreakdown ? 'ChevronUp' : 'ChevronDown'} size={12} color="#083281" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Details Breakdown Block (Address, Schedule, and Pricing) */}
+          {showDetailsBreakdown && (
+            <View className="bg-slate-50/90 rounded-2xl p-3 mt-2.5 border border-slate-100">
+              {/* Address */}
+              <View className="flex-row items-center mb-2">
+                <LucideIcon name="MapPin" size={13} color="#64748B" className="mr-1.5" />
+                <Text className="text-slate-700 text-[12px] font-semibold flex-1 leading-4" numberOfLines={1}>
+                  {serviceAddress}
+                </Text>
+              </View>
+
+              {/* Schedule */}
+              <View className="flex-row items-center pb-2.5 mb-2.5 border-b border-slate-200/50">
+                <LucideIcon name="Calendar" size={12} color="#64748B" className="mr-1.5" />
+                <Text className="text-slate-600 text-[11px] font-semibold flex-1" numberOfLines={1}>{bookingDate} • {bookingTime}</Text>
+              </View>
+
+              {/* Pricing breakdown */}
+              <View className="space-y-1.5">
+                <View className="flex-row justify-between items-center py-0.5">
+                  <Text className="text-slate-600 text-[12px] font-medium">Base Rate</Text>
+                  <Text className="text-slate-800 font-bold text-[12px]">₹{baseAmount}</Text>
+                </View>
+                <View className="flex-row justify-between items-center py-0.5">
+                  <Text className="text-slate-600 text-[12px] font-medium">Convenience Fee</Text>
+                  <Text className="text-slate-800 font-bold text-[12px]">₹{(booking as any)?.convenienceFee || 0}</Text>
+                </View>
+                <View className="flex-row justify-between items-center py-0.5">
+                  <Text className="text-slate-600 text-[12px] font-medium">GST</Text>
+                  <Text className="text-slate-800 font-bold text-[12px]">₹{(booking as any)?.gstAmount || 0}</Text>
+                </View>
+                <View className="flex-row justify-between items-center py-0.5">
+                  <Text className="text-emerald-600 text-[12px] font-semibold">Discount</Text>
+                  <Text className="text-emerald-600 font-bold text-[12px]">-₹{(booking as any)?.discountAmount || 0}</Text>
+                </View>
+                <View className="flex-row justify-between items-center pt-2 mt-1.5 border-t border-slate-200/60">
+                  <Text className="text-slate-900 font-black text-[13px]">Total Amount</Text>
+                  <Text className="text-emerald-700 font-black text-[14px]">₹{totalAmount}</Text>
+                </View>
+              </View>
+            </View>
+          )}
+        </View>
       </View>
 
       <Modal visible={chatModalVisible} animationType="slide" transparent={true}>

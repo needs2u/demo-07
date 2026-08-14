@@ -60,6 +60,8 @@ import RentalsChatsScreen from '../screens/rentals/RentalsChatsScreen';
 import RentalsChatRoomScreen from '../screens/rentals/RentalsChatRoomScreen';
 import RentalsAmenitiesScreen from '../screens/rentals/RentalsAmenitiesScreen';
 import RentalsApplyScreen from '../screens/rentals/RentalsApplyScreen';
+import RentalsMyPropertiesScreen from '../screens/rentals/RentalsMyPropertiesScreen';
+import RentalsEditPropertyScreen from '../screens/rentals/RentalsEditPropertyScreen';
 
 // Import B2B Screens
 import { Ionicons } from '@expo/vector-icons';
@@ -439,6 +441,8 @@ export const AppNavigator = () => {
         <Stack.Screen name="RentalsListing" component={RentalsListingScreen} options={{ headerShown: false }} />
         <Stack.Screen name="RentalsPropertyDetail" component={RentalsPropertyDetailScreen} options={{ headerShown: false }} />
         <Stack.Screen name="RentalsPost" component={RentalsPostScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="RentalsMyProperties" component={RentalsMyPropertiesScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="RentalsEditProperty" component={RentalsEditPropertyScreen} options={{ headerShown: false }} />
         <Stack.Screen name="RentalsSchedule" component={RentalsScheduleScreen} options={{ headerShown: false }} />
         <Stack.Screen name="RentalsSaved" component={RentalsSavedScreen} options={{ headerShown: false }} />
         <Stack.Screen name="RentalsChats" component={RentalsChatsScreen} options={{ headerShown: false }} />

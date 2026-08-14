@@ -240,8 +240,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
           colors={['#2CA01C', '#059669']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          style={styles.heroCard}
-          className="p-5 rounded-[28px] mb-6 shadow-md shadow-emerald-200/50 relative overflow-hidden"
+          style={[styles.heroCard, { padding: 20, borderRadius: 28, marginBottom: 24 }]}
         >
           {/* Edit Profile floating button */}
           <TouchableOpacity
@@ -393,6 +392,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
           {renderProfileCard('Gift', 'My Rewards', 'View Milestones and Coins', 'bg-amber-50/50', '#d97706', () => navigation.navigate('Rewards'))}
           {renderProfileCard('MapPin', t('saved_address'), location.split(',')[0] || 'Configure delivery address', 'bg-cyan-50/50', '#0891b2', () => navigation.navigate('Address'))}
           {renderProfileCard('History', t('bookings_history'), 'Track active, resolved & past bookings', 'bg-primary-50/50', '#083281', () => navigation.navigate('Bookings'))}
+          {renderProfileCard('Home', 'My Rental Properties', 'Manage your posted properties & tenant leads', 'bg-blue-50/50', '#083281', () => navigation.navigate('RentalsMyProperties'))}
           {renderProfileCard('Repeat', 'Subscriptions', 'Manage active membership subscriptions', 'bg-violet-50/50', '#7c3aed', () => navigation.navigate('Subscriptions'))}
           {renderProfileCard('CreditCard', 'Payment Methods', 'Manage saved cards, wallets & UPI details', 'bg-rose-50/50', '#e11d48', () => Alert.alert('Payment Methods', 'Manage card & UPI preferences during checkout.'))}
         </View>

@@ -338,6 +338,24 @@ const ScaleButton: React.FC<{
 export const ServicesScreen: React.FC<any> = ({ navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+
+  // Rotating placeholders for search bar
+  const placeholders = [
+    'Search home services, kitchen, cleaning...',
+    'Search rentals, PG, hostels, commercial...',
+    'Search electricians, plumbers, carpenters...',
+    'Search daily helpers, loaders, farm staff...',
+    'Search delivery bike, auto, mini trolley...',
+    'Search maids, cooks, babysitters...'
+  ];
+  const [placeholderIndex, setPlaceholderIndex] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setPlaceholderIndex((prev) => (prev + 1) % placeholders.length);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, []);
   const {
     categories,
     subcategories,
@@ -350,7 +368,9 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     cart,
     addToCart,
     coupons,
-    loadCoupons
+    loadCoupons,
+    bookings,
+    loadBookings
   } = useStore();
 
   const { t } = useTranslation();
@@ -380,14 +400,16 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     'b2b'
   ];
 
-  const sortedCategories = [...categories].sort((a, b) => {
-    const idxA = categoryOrder.indexOf(a.id);
-    const idxB = categoryOrder.indexOf(b.id);
-    if (idxA === -1 && idxB === -1) return 0;
-    if (idxA === -1) return 1;
-    if (idxB === -1) return -1;
-    return idxA - idxB;
-  });
+  const sortedCategories = [...categories]
+    .filter(cat => ['house-workers', 'skilled-professionals', 'daily-workers', 'apartment-community', 'rentals', 'delivery-logistics', 'b2b'].includes(cat.id))
+    .sort((a, b) => {
+      const idxA = categoryOrder.indexOf(a.id);
+      const idxB = categoryOrder.indexOf(b.id);
+      if (idxA === -1 && idxB === -1) return 0;
+      if (idxA === -1) return 1;
+      if (idxB === -1) return -1;
+      return idxA - idxB;
+    });
 
   useEffect(() => {
     if (categories.length === 0) {
@@ -402,6 +424,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     if (coupons.length === 0) {
       loadCoupons();
     }
+    loadBookings();
   }, []);
 
   // Auto-sliding Carousel State
@@ -437,12 +460,13 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
   };
 
   const handleSubcategoryBook = (subcat: any) => {
+    const isApartmentWorker = subcat.categoryId === 'apartment-community' && 
+      !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcat.id);
+
     if (
       subcat.categoryId === 'house-workers' || 
       subcat.categoryId === 'daily-workers' ||
-      subcat.id === 'apt-maid' ||
-      subcat.id === 'apt-housekeeping' ||
-      subcat.id === 'apt-care'
+      isApartmentWorker
     ) {
       navigation.navigate('HouseWorkerDetails', { subcategoryId: subcat.id });
     } else {
@@ -623,36 +647,23 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       </View>
 
       {/* FLOATING SEARCH BAR */}
-      <View style={{ alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : '100%', paddingHorizontal: spacing.lg }} className="pt-3.5 pb-2">
-        {/* <Text
-          style={{
-            fontSize: 13,
-            fontStyle: 'italic',
-            color: '#1E3A8A',
-            textAlign: 'center',
-            marginBottom: 8,
-            fontWeight: '600'
-          }}
-          className="tracking-wider"
-        >
-          Bringing professionals to your doorsteps
-        </Text> */}
-        <View className="bg-white flex-row items-center px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
-          <LucideIcon name="Search" size={18} color="#94a3b8" className="mr-2.5" />
+      <View style={{ alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : '100%', paddingHorizontal: spacing.lg + 10 }} className="pt-3 pb-1.5">
+        <View className="bg-white flex-row items-center px-3.5 py-1.5 rounded-[20px] border border-[#083281]/25 shadow-md shadow-slate-900/8">
+          <LucideIcon name="Search" size={15} color="#94a3b8" className="mr-2" />
           <TextInput
-            placeholder="Search home services, rentals, repairs..."
+            placeholder={placeholders[placeholderIndex]}
             placeholderTextColor="#94a3b8"
-            className="flex-1 text-slate-800 font-extrabold text-xs p-0 h-8"
+            className="flex-1 text-slate-800 font-bold text-[11px] p-0 h-7"
             value={searchQuery}
             onChangeText={setSearchQuery}
           />
           {searchQuery.length > 0 ? (
             <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1">
-              <LucideIcon name="X" size={15} color="#94a3b8" />
+              <LucideIcon name="X" size={14} color="#94a3b8" />
             </TouchableOpacity>
           ) : (
             <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 active:scale-90">
-              <LucideIcon name="Mic" size={16} color="#10B981" />
+              <LucideIcon name="Mic" size={14} color="#10B981" />
             </TouchableOpacity>
           )}
         </View>
@@ -823,7 +834,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
 
             {/* TOP CATEGORIES - GRADIENT BANNER CARDS */}
             <View style={{ paddingHorizontal: spacing.lg }} className="mt-6">
-              <Text style={{ fontSize: typography.title2 }} className="text-slate-800 font-bold mb-3.5 px-1">Top Categories</Text>
+              <Text style={{ fontSize: typography.title2 }} className="text-slate-800 font-bold mb-3.5 px-1">{t('top_services') || 'Top Services'}</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
                 {sortedCategories.map((category, index) => {
                   const bento = BENTO_CONFIG[category.id] || BENTO_CONFIG['house-workers'];
@@ -863,12 +874,12 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                           resizeMode="cover"
                         />
 
-                        {/* Rich Colored Overlay Gradient */}
+                        {/* Rich Dark Overlay Gradient for Text Contrast */}
                         <LinearGradient
-                          colors={getGradientColors(bento.iconColor)}
+                          colors={['rgba(0, 0, 0, 0.05)', 'rgba(0, 0, 0, 0.45)', 'rgba(0, 0, 0, 0.88)']}
                           start={{ x: 0, y: 0 }}
                           end={{ x: 0, y: 1 }}
-                          style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '60%' }}
+                          style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '100%' }}
                         />
 
                         {/* Content Overlay */}
@@ -948,7 +959,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                         colors={gradient as any}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 1 }}
-                        className="p-4 h-full justify-between"
+                        style={{ padding: 16, height: '100%', justifyContent: 'space-between' }}
                       >
                         <View>
                           <Text className="text-white font-bold text-sm">{title}</Text>
@@ -1058,30 +1069,124 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
             </View>
 
             {/* RECENT BOOKINGS */}
-            <View className="px-5 mt-7">
-              <Text className="text-slate-800 text-[16px] font-bold mb-3 px-1">Recent Booking</Text>
-              <ScaleButton
-                onPress={() => {
-                  const matched = subcategories.find(s => s.id === RECENT_BOOKING.subcategoryId);
-                  if (matched) handleSubcategoryBook(matched);
-                }}
-                className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 p-4 flex-row items-center justify-between"
-              >
-                <View className="flex-row items-center">
-                  <View className="bg-emerald-50 p-2.5 rounded-2xl mr-3 border border-emerald-100/20">
-                    <LucideIcon name="Clock" size={16} color="#10B981" />
-                  </View>
-                  <View>
-                    <Text className="text-slate-900 font-bold text-xs">{RECENT_BOOKING.serviceName}</Text>
-                    <Text className="text-slate-400 font-bold text-[9px] mt-0.5">{RECENT_BOOKING.date} • {RECENT_BOOKING.workerName}</Text>
-                  </View>
-                </View>
+            {(() => {
+              const MOCK_RECENT_BOOKINGS = [
+                {
+                  id: 'mock-b-1',
+                  serviceName: 'Sofa Cleaning & Vacuuming',
+                  date: 'Completed on June 28, 2026',
+                  subcategoryId: 'sofa-cleaning'
+                },
+                {
+                  id: 'mock-b-2',
+                  serviceName: 'Kitchen Cleaning',
+                  date: 'Completed on July 10, 2026',
+                  subcategoryId: 'kitchen-cleaning'
+                },
+                {
+                  id: 'mock-b-3',
+                  serviceName: 'Ceiling Fan Repair',
+                  date: 'Completed on July 15, 2026',
+                  subcategoryId: 'ceiling-fan'
+                },
+                {
+                  id: 'mock-b-4',
+                  serviceName: 'AC General Service',
+                  date: 'Completed on July 20, 2026',
+                  subcategoryId: 'ac-cooling'
+                },
+                {
+                  id: 'mock-b-5',
+                  serviceName: 'Tap Repair & Plumbing',
+                  date: 'Completed on August 05, 2026',
+                  subcategoryId: 'plumber'
+                }
+              ];
 
-                <View className="bg-[#10B981] px-3.5 py-2 rounded-xl">
-                  <Text className="text-white text-[10px] font-bold">Book Again</Text>
+              const displayBookings: any[] = [...(bookings || [])];
+              if (displayBookings.length < 5) {
+                const needed = 5 - displayBookings.length;
+                displayBookings.push(...MOCK_RECENT_BOOKINGS.slice(0, needed));
+              }
+              const limitedBookings = displayBookings.slice(0, 10);
+
+              if (limitedBookings.length === 0) return null;
+
+              return (
+                <View className="mt-7">
+                  <View className="flex-row justify-between items-center mb-3.5 px-6">
+                    <Text className="text-slate-800 text-[16px] font-bold">Recent Booking</Text>
+                    <TouchableOpacity onPress={() => navigation.navigate('Bookings')}>
+                      <Text className="text-[#10B981] text-[11px] font-bold uppercase tracking-wider">View All</Text>
+                    </TouchableOpacity>
+                  </View>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ paddingHorizontal: 20 }}
+                  >
+                    {limitedBookings.map((booking: any, idx: number) => {
+                      const subcatId = typeof booking.subcategoryId === 'object' && booking.subcategoryId 
+                        ? (booking.subcategoryId.id || booking.subcategoryId._id || '') 
+                        : (booking.subcategoryId || '');
+                      
+                      const dateText = booking.status && !booking.date.startsWith('Completed')
+                        ? `${booking.status} on ${booking.date}` 
+                        : booking.date;
+
+                      // Map the subcatId to the actual image from SERVICE_IMAGES
+                      let serviceImg = SERVICE_IMAGES[subcatId];
+                      if (!serviceImg) {
+                        // Try mapping camelCase/snake_case variations
+                        const snakeId = subcatId.replace(/-/g, '_');
+                        serviceImg = SERVICE_IMAGES[snakeId];
+                      }
+                      // Fallback image if not found in mapping
+                      if (!serviceImg) {
+                        serviceImg = require('../../assets/withnobg/householdhelper.png');
+                      }
+
+                      return (
+                        <ScaleButton
+                          key={booking.id || `rec-b-${idx}`}
+                          onPress={() => {
+                            const matched = subcategories.find(s => s.id === subcatId);
+                            if (matched) handleSubcategoryBook(matched);
+                          }}
+                          style={{ width: 150, marginRight: 10 }}
+                          className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 p-2.5 overflow-hidden"
+                        >
+                          <Image 
+                            source={typeof serviceImg === 'string' || (serviceImg && serviceImg.uri) ? (typeof serviceImg === 'string' ? { uri: serviceImg } : serviceImg) : serviceImg} 
+                            style={{ width: '100%', height: 95, borderRadius: 16 }} 
+                            resizeMode="contain" 
+                          />
+                          
+                          <View className="pt-2">
+                            <Text className="text-slate-800 font-extrabold text-[11px]" numberOfLines={1}>
+                              {booking.serviceName}
+                            </Text>
+                            <Text className="text-slate-400 font-bold text-[8.5px] mt-0.5" numberOfLines={1}>
+                              {dateText}
+                            </Text>
+                          </View>
+
+                          <TouchableOpacity 
+                            onPress={() => {
+                              const matched = subcategories.find(s => s.id === subcatId);
+                              if (matched) handleSubcategoryBook(matched);
+                            }}
+                            className="bg-[#10B981] py-1.5 rounded-lg mt-2 items-center justify-center"
+                          >
+                            <Text className="text-white text-[9.5px] font-bold">Book Again</Text>
+                          </TouchableOpacity>
+                        </ScaleButton>
+                      );
+                    })}
+                  </ScrollView>
                 </View>
-              </ScaleButton>
-            </View>
+              );
+            })()}
 
             {/* RECOMMENDED SERVICES */}
             <View className="px-5 mt-7">

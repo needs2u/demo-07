@@ -255,9 +255,18 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   const [gender, setGender] = useState('');
   const [profilePic, setProfilePic] = useState<string | null>(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [selDay, setSelDay] = useState('15');
-  const [selMonth, setSelMonth] = useState('08');
-  const [selYear, setSelYear] = useState('1995');
+  const [selDay, setSelDay] = useState(() => {
+    const today = new Date();
+    return String(today.getDate()).padStart(2, '0');
+  });
+  const [selMonth, setSelMonth] = useState(() => {
+    const today = new Date();
+    return String(today.getMonth() + 1).padStart(2, '0');
+  });
+  const [selYear, setSelYear] = useState(() => {
+    // Default to a reasonable birth year (today minus 25 years)
+    return String(new Date().getFullYear() - 25);
+  });
 
   // Step 2: Work
   const [selectedCatIds, setSelectedCatIds] = useState<string[]>([]);

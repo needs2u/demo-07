@@ -11,8 +11,16 @@ export default function ListingScreen({ navigation, route }) {
   const [sortBy, setSortBy] = useState('newest');
 
   const selectedType = route.params?.selectedType;
+  const matchesCategory = (propertyType, catName) => {
+    if (!catName) return true;
+    if (propertyType === catName) return true;
+    if ((catName === 'Villa' || catName === 'Villas') && (propertyType === 'Villa' || propertyType === 'Villas')) return true;
+    if ((catName === 'PG / Hostel' || catName === 'PG/Hostel') && (propertyType === 'PG/Hostel' || propertyType === 'PG / Hostel')) return true;
+    if ((catName === 'Commercial' || catName === 'Commercial Space') && (propertyType === 'Commercial' || propertyType === 'Commercial Space')) return true;
+    return false;
+  };
   const filteredProperties = selectedType
-    ? properties.filter(p => p.type === selectedType)
+    ? properties.filter(p => matchesCategory(p.type, selectedType))
     : properties;
 
   const toggleFavorite = (id) => {
@@ -79,13 +87,13 @@ export default function ListingScreen({ navigation, route }) {
         data={filteredProperties}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingTop: 4, paddingBottom: 20 }}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item) => String(item.id || item._id || Math.random())}
         renderItem={({ item }) => (
           <PropertyListCard
             property={item}
-            isFavorited={favorites.includes(item.id)}
-            onFavorite={() => toggleFavorite(item.id)}
-            onPress={() => navigation.navigate('RentalsPropertyDetail', { id: item.id })}
+            isFavorited={favorites.includes(item.id || item._id)}
+            onFavorite={() => toggleFavorite(item.id || item._id)}
+            onPress={() => navigation.navigate('RentalsPropertyDetail', { id: item.id || item._id, property: item })}
           />
         )}
       />

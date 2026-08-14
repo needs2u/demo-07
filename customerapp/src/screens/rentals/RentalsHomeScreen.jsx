@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { View, Text, ScrollView, FlatList } from 'react-native';
+import React, { useState, useCallback } from 'react';
+import { View, Text, ScrollView, FlatList, TouchableOpacity, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import Header from './components/Header';
 import SearchBar from './components/SearchBar';
 import PromoBanner from './components/PromoBanner';
@@ -12,8 +13,19 @@ import { categories as mockCategories } from '../../constants/rentalsMockData';
 import { useFocusEffect } from '@react-navigation/native';
 
 export default function HomeScreen({ navigation, route }) {
-  const { subcategories, properties, loadProperties, loadAllSubcategories } = useStore();
-  
+  const { location, subcategories, properties, loadProperties, loadAllSubcategories } = useStore();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await loadProperties();
+      if (loadAllSubcategories) await loadAllSubcategories();
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
   useFocusEffect(
     React.useCallback(() => {
       loadProperties();
@@ -120,8 +132,8 @@ export default function HomeScreen({ navigation, route }) {
       color: '#083281'
     }));
     
-  const finalDbCategories = dbCategories.length > 0
-    ? dbCategories
+  let baseCategories = dbCategories.length > 0
+    ? [...dbCategories]
     : mockCategories
         .filter(c => c.name !== 'Add Property')
         .map(c => ({
@@ -131,8 +143,20 @@ export default function HomeScreen({ navigation, route }) {
           color: c.color || '#083281'
         }));
 
+  // Ensure 'Villa' is always included in the categories list
+  if (!baseCategories.some(c => c.name === 'Villa' || c.name === 'Villas')) {
+    const insertIdx = baseCategories.findIndex(c => c.name === 'PG/Hostel' || c.name === 'PG / Hostel') + 1;
+    const targetIdx = insertIdx > 0 ? insertIdx : 2;
+    baseCategories.splice(targetIdx, 0, {
+      id: 'villa-cat',
+      name: 'Villa',
+      icon: 'home',
+      color: '#EA580C'
+    });
+  }
+
   const categories = [
-    ...finalDbCategories,
+    ...baseCategories,
     { id: 'add-property', name: 'Add Property', icon: 'add-circle', color: '#2CA01C' }
   ];
 
@@ -155,19 +179,42 @@ export default function HomeScreen({ navigation, route }) {
     ? categories.find(c => c.id === activeCategory)?.name
     : null;
 
+  const matchesCategory = (propertyType, catName) => {
+    if (!catName) return true;
+    if (propertyType === catName) return true;
+    if ((catName === 'Villa' || catName === 'Villas') && (propertyType === 'Villa' || propertyType === 'Villas')) return true;
+    if ((catName === 'PG / Hostel' || catName === 'PG/Hostel') && (propertyType === 'PG/Hostel' || propertyType === 'PG / Hostel')) return true;
+    if ((catName === 'Commercial' || catName === 'Commercial Space') && (propertyType === 'Commercial' || propertyType === 'Commercial Space')) return true;
+    return false;
+  };
+
   const filteredFeatured = activeCategoryName
-    ? properties.filter(p => p.type === activeCategoryName)
+    ? properties.filter(p => matchesCategory(p.type, activeCategoryName))
     : properties;
 
   const filteredRecommended = activeCategoryName
-    ? [...properties].reverse().filter(p => p.type === activeCategoryName)
-    : [...properties].reverse().slice(0, 4);
+    ? [...properties].reverse().filter(p => matchesCategory(p.type, activeCategoryName))
+    : [...properties].reverse().slice(0, 6);
 
   return (
     <SafeAreaView style={{ flex: 1 }} className="bg-bg">
-      <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={{ flex: 1 }}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={['#083281']}
+            tintColor="#083281"
+          />
+        }
+      >
         <Header
-          location="Bangalore, India"
+          location={location || 'Select Location'}
+          onLocationPress={() => navigation.navigate('Address')}
+          onMyPropertiesPress={() => navigation.navigate('RentalsMyProperties')}
+          onChatsPress={() => navigation.navigate('RentalsChats')}
           onSavedPress={() => navigation.navigate('RentalsSaved')}
           onBackPress={() => navigation.navigate('HomeTab')}
         />
@@ -177,6 +224,29 @@ export default function HomeScreen({ navigation, route }) {
           onFilterPress={() => navigation.navigate('RentalsSearch', { openFilters: 'true' })}
           editable={false}
         />
+
+        {/* Landlord Quick Access Hub */}
+        <View className="px-5 mb-3">
+          <TouchableOpacity
+            onPress={() => navigation.navigate('RentalsMyProperties')}
+            className="bg-[#083281] rounded-2xl p-3.5 flex-row items-center justify-between shadow-sm"
+            activeOpacity={0.85}
+          >
+            <View className="flex-row items-center flex-1 mr-2">
+              <View className="w-10 h-10 rounded-xl bg-white/15 items-center justify-center mr-3">
+                <Ionicons name="key" size={20} color="#FFFFFF" />
+              </View>
+              <View className="flex-1">
+                <Text className="text-white font-black text-sm">Landlord & Owner Hub</Text>
+                <Text className="text-blue-100 text-xs font-medium">Manage your properties & leads</Text>
+              </View>
+            </View>
+            <View className="bg-white/20 px-3 py-1.5 rounded-full flex-row items-center">
+              <Text className="text-white text-xs font-bold mr-1">My Properties</Text>
+              <Ionicons name="chevron-forward" size={12} color="#FFFFFF" />
+            </View>
+          </TouchableOpacity>
+        </View>
 
         <PromoBanner onExplore={() => navigation.navigate('RentalsListing')} />
 
@@ -241,13 +311,13 @@ export default function HomeScreen({ navigation, route }) {
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={filteredFeatured.length === 0 ? { paddingHorizontal: 0 } : { paddingHorizontal: 20 }}
-            keyExtractor={(item) => item.id}
+            keyExtractor={(item) => String(item.id || item._id || Math.random())}
             renderItem={({ item }) => (
               <PropertyCard
                 property={item}
-                isFavorited={favorites.includes(item.id)}
-                onFavorite={() => toggleFavorite(item.id)}
-                onPress={() => navigation.navigate('RentalsPropertyDetail', { id: item.id })}
+                isFavorited={favorites.includes(item.id || item._id)}
+                onFavorite={() => toggleFavorite(item.id || item._id)}
+                onPress={() => navigation.navigate('RentalsPropertyDetail', { id: item.id || item._id, property: item })}
               />
             )}
             ListEmptyComponent={
@@ -264,20 +334,20 @@ export default function HomeScreen({ navigation, route }) {
         <View className="mb-8">
           <View className="flex-row items-center justify-between px-5 mb-3">
             <Text className="text-lg font-bold text-text-primary">Recommended Near You</Text>
-            <Text className="text-sm font-semibold text-primary">See All</Text>
+            <Text className="text-sm font-semibold text-primary" onPress={() => navigation.navigate('RentalsListing')}>See All</Text>
           </View>
           <FlatList
             data={filteredRecommended}
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={filteredRecommended.length === 0 ? { paddingHorizontal: 0 } : { paddingHorizontal: 20 }}
-            keyExtractor={(item) => `rec-${item.id}`}
+            keyExtractor={(item) => `rec-${item.id || item._id || Math.random()}`}
             renderItem={({ item }) => (
               <PropertyCard
                 property={item}
-                isFavorited={favorites.includes(item.id)}
-                onFavorite={() => toggleFavorite(item.id)}
-                onPress={() => navigation.navigate('RentalsPropertyDetail', { id: item.id })}
+                isFavorited={favorites.includes(item.id || item._id)}
+                onFavorite={() => toggleFavorite(item.id || item._id)}
+                onPress={() => navigation.navigate('RentalsPropertyDetail', { id: item.id || item._id, property: item })}
               />
             )}
             ListEmptyComponent={

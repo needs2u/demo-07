@@ -932,7 +932,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                                   colors={gradient as any}
                                   start={{ x: 0, y: 0 }}
                                   end={{ x: 1, y: 1 }}
-                                  className="rounded-[16px] p-3 h-full justify-between shadow-sm"
+                                  style={{ borderRadius: 16, padding: 12, height: '100%', justifyContent: 'space-between' }}
                                 >
                                   <View>
                                     <Text className="text-white font-bold text-sm">{title}</Text>

@@ -53,7 +53,7 @@ const VEHICLES = [
     basePrice: 249,
     time: '20–30 mins',
     icon: 'Car',
-    image: require('../../assets/services/vehicle_three_wheeler.png')
+    image: require('../../assets/n2pics/autocargo.png')
   },
   {
     id: 'tata-ace' as const,
@@ -75,7 +75,7 @@ const VEHICLES = [
     basePrice: 999,
     time: '45–60 mins',
     icon: 'Truck',
-    image: require('../../assets/services/vehicle_bolero_pickup.png')
+    image: require('../../assets/n2pics/10open.png')
   },
   {
     id: 'eicher-14ft' as const,
@@ -86,7 +86,7 @@ const VEHICLES = [
     basePrice: 1450,
     time: '50–70 mins',
     icon: 'Truck',
-    image: require('../../assets/services/vehicle_eicher_14ft.png')
+    image: require('../../assets/n2pics/14ftopen.png')
   },
   {
     id: 'container-20ft' as const,
@@ -97,7 +97,7 @@ const VEHICLES = [
     basePrice: 2450,
     time: '60–90 mins',
     icon: 'Truck',
-    image: require('../../assets/services/vehicle_container_20ft.png')
+    image: require('../../assets/n2pics/14ftclosed.png')
   }
 ];
 
@@ -625,8 +625,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
           colors={banner.gradient as any}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          className="p-5 flex-row justify-between items-center relative"
-          style={{ height: 155 }}
+          style={{ padding: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', position: 'relative', height: 155 }}
         >
           <View className="z-10 flex-1 pr-4">
             <View className="bg-white/20 px-2 py-0.5 rounded-full self-start mb-2">
@@ -757,7 +756,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 </View>
 
                 {/* Vehicle Cards Grid */}
-                <View className="space-y-4 mb-6">
+                <View className="mb-4" style={{ gap: 6 }}>
                   {displayedVehicles.map((vehicle) => {
                     const isSelected = selectedVehicle === vehicle.id;
                     return (
@@ -775,52 +774,61 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                           }
                         }}
                         style={{
-                          transform: [{ scale: isSelected ? 1.015 : 1.0 }],
+                          transform: [{ scale: isSelected ? 1.012 : 1.0 }],
                           shadowColor: isSelected ? '#2CA01C' : '#000',
-                          shadowOffset: { width: 0, height: 4 },
+                          shadowOffset: { width: 0, height: 2 },
                           shadowOpacity: isSelected ? 0.08 : 0.02,
-                          shadowRadius: 8,
-                          elevation: isSelected ? 4 : 1,
+                          shadowRadius: 6,
+                          elevation: isSelected ? 3 : 1,
                         }}
-                        className={`rounded-[24px] border p-4 flex-row items-center justify-between ${isSelected ? 'border-[#2CA01C] border-2 bg-white' : 'border-slate-100 bg-white'
+                        className={`rounded-[24px] border p-3.5 flex-row items-center justify-between ${isSelected ? 'border-[#2CA01C] border-2 bg-white' : 'border-slate-100 bg-white'
                           }`}
                       >
-                        <View className="flex-row items-center flex-1 mr-2">
-                          <Image
-                            source={vehicle.image}
-                            style={{ width: 72, height: 50, marginRight: 16 }}
-                            resizeMode="contain"
-                          />
-                          <View className="flex-1">
-                            <View className="flex-row items-center mb-1">
-                              <Text className="text-slate-800 font-bold pr-2" style={{ fontSize: 16, fontWeight: '700' }}>
-                                {vehicle.name}
-                              </Text>
-                              <View className="bg-[#eaf5e8] border -[#2CA01C] px-2 py-0.5 rounded-full">
-                                <Text className="text-[#2CA01C] text-[9px] font-bold">
-                                  {vehicle.capacity}
-                                </Text>
-                              </View>
-                            </View>
-                            <Text className="text-slate-400 text-xs font-medium leading-4">
-                              {vehicle.subtitle}
+                        {/* Left Side: Larger Vehicle Image */}
+                        <Image
+                          source={vehicle.image}
+                          style={{ width: 88, height: 60, marginRight: 12 }}
+                          resizeMode="contain"
+                        />
+
+                        {/* Center Column: Vehicle Information */}
+                        <View className="flex-1 pr-2 justify-center">
+                          {/* Title & Badge */}
+                          <View className="flex-row flex-wrap items-center gap-1.5 mb-0.5">
+                            <Text className="text-slate-800 font-extrabold text-[15px] leading-5">
+                              {vehicle.name}
                             </Text>
-                            <View className="flex-row items-center mt-2.5 bg-slate-50 border border-slate-100/50 self-start px-2 py-0.5 rounded-md">
-                              <LucideIcon name="Clock" size={10} color="#64748B" className="mr-1" />
-                              <Text className="text-slate-500 text-[9px] font-bold">ETA: {vehicle.time}</Text>
+                            <View className="bg-[#eaf5e8] border border-[#2CA01C]/30 px-1.5 py-0.5 rounded-full">
+                              <Text className="text-[#2CA01C] text-[8.5px] font-bold">
+                                {vehicle.capacity}
+                              </Text>
                             </View>
+                          </View>
+
+                          {/* Subtitle */}
+                          <Text className="text-slate-400 text-[11px] font-medium leading-4" numberOfLines={2}>
+                            {vehicle.subtitle}
+                          </Text>
+
+                          {/* ETA Badge */}
+                          <View className="flex-row items-center mt-2 bg-slate-50 border border-slate-100 self-start px-2 py-0.5 rounded-md">
+                            <LucideIcon name="Clock" size={10} color="#64748B" className="mr-1" />
+                            <Text className="text-slate-500 text-[9px] font-bold">ETA: {vehicle.time}</Text>
                           </View>
                         </View>
 
-                        <View className="items-end justify-center pl-2">
-                          <Text className="text-[#2CA01C] font-extrabold" style={{ fontSize: 18, fontWeight: '800' }}>
-                            ₹{vehicle.basePrice}
-                          </Text>
-                          <Text className="text-slate-400 text-[8px] font-bold uppercase tracking-wider mt-0.5">Starting</Text>
+                        {/* Right Column: Pricing & Radio Button */}
+                        <View className="items-end justify-between self-stretch py-0.5 pl-1 min-w-[65px]">
+                          <View className="items-end">
+                            <Text className="text-[#2CA01C] font-black text-[17px] leading-5">
+                              ₹{vehicle.basePrice}
+                            </Text>
+                            <Text className="text-slate-400 text-[10px] font-bold tracking-wider mt-0.5">Starting</Text>
+                          </View>
 
                           {/* Radio Button Custom Selector */}
                           <View
-                            className={`w-5 h-5 rounded-full border items-center justify-center mt-3.5 ${isSelected ? 'border-[#2CA01C] bg-[#2CA01C]' : 'border-slate-300 bg-white'
+                            className={`w-5 h-5 rounded-full border items-center justify-center mt-2 ${isSelected ? 'border-[#2CA01C] bg-[#2CA01C]' : 'border-slate-300 bg-white'
                               }`}
                           >
                             {isSelected && (
@@ -942,41 +950,138 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                   Choose the delivery coverage distance option
                 </Text>
 
-                <View className="flex-row space-x-3 mb-6">
+                <View className="flex-row mb-6" style={{ gap: 12 }}>
                   {/* Within City Card */}
                   <TouchableOpacity
-                    activeOpacity={0.95}
+                    activeOpacity={0.88}
                     onPress={() => setDeliveryType('within-city')}
-                    className={`flex-1 bg-white p-5 rounded-[24px] border items-center text-center shadow-sm ${deliveryType === 'within-city' ? 'border-[#2CA01C] border-2 bg-[#eaf5e8]/5' : 'border-slate-100'
-                      }`}
+                    style={{
+                      shadowColor: deliveryType === 'within-city' ? '#2CA01C' : '#000',
+                      shadowOffset: { width: 0, height: deliveryType === 'within-city' ? 4 : 1 },
+                      shadowOpacity: deliveryType === 'within-city' ? 0.12 : 0.03,
+                      shadowRadius: deliveryType === 'within-city' ? 8 : 4,
+                      elevation: deliveryType === 'within-city' ? 4 : 1,
+                    }}
+                    className={`flex-1 p-4 pt-5 pb-4 rounded-[24px] items-center relative overflow-hidden transition-all ${
+                      deliveryType === 'within-city'
+                        ? 'border-2 border-[#2CA01C] bg-emerald-50/70'
+                        : 'border-2 border-slate-200/90 bg-white'
+                    }`}
                   >
-                    <View className={`p-3 rounded-full mb-3 ${deliveryType === 'within-city' ? '-[#2CA01C]' : 'bg-slate-50'}`}>
-                      <LucideIcon name="Building2" size={24} color={deliveryType === 'within-city' ? '#2CA01C' : '#64748B'} />
+                    {/* Left Side Accent Color Bar */}
+                    <View
+                      className={`absolute left-0 top-0 bottom-0 w-2 ${
+                        deliveryType === 'within-city' ? 'bg-[#2CA01C]' : 'bg-emerald-400'
+                      }`}
+                    />
+
+                    {/* Icon Circle */}
+                    <View
+                      className={`w-12 h-12 rounded-2xl items-center justify-center mb-3 ${
+                        deliveryType === 'within-city'
+                          ? 'bg-[#2CA01C] shadow-md shadow-emerald-600/30'
+                          : 'bg-emerald-50 border border-emerald-100'
+                      }`}
+                    >
+                      <LucideIcon
+                        name="Building2"
+                        size={22}
+                        color={deliveryType === 'within-city' ? '#ffffff' : '#059669'}
+                      />
                     </View>
-                    <Text className="text-slate-800 font-bold text-sm text-center">
+
+                    {/* Title */}
+                    <Text
+                      className={`text-center font-extrabold text-[15px] ${
+                        deliveryType === 'within-city' ? 'text-slate-900' : 'text-slate-700'
+                      }`}
+                    >
                       Within City
                     </Text>
-                    <Text className="text-slate-400 text-[10px] text-center mt-1 leading-4">
+
+                    {/* Description */}
+                    <Text
+                      className={`text-[10.5px] text-center mt-1 font-medium leading-4 ${
+                        deliveryType === 'within-city' ? 'text-slate-600' : 'text-slate-400'
+                      }`}
+                    >
                       Same-day local courier deliveries
                     </Text>
                   </TouchableOpacity>
 
                   {/* Out of Station Card */}
                   <TouchableOpacity
-                    activeOpacity={0.95}
+                    activeOpacity={0.88}
                     onPress={() => setDeliveryType('out-of-station')}
-                    className={`flex-1 bg-white p-5 rounded-[24px] border items-center text-center shadow-sm ${deliveryType === 'out-of-station' ? 'border-[#2CA01C] border-2 bg-[#eaf5e8]/5' : 'border-slate-100'
-                      }`}
+                    style={{
+                      shadowColor: deliveryType === 'out-of-station' ? '#2CA01C' : '#000',
+                      shadowOffset: { width: 0, height: deliveryType === 'out-of-station' ? 4 : 1 },
+                      shadowOpacity: deliveryType === 'out-of-station' ? 0.12 : 0.03,
+                      shadowRadius: deliveryType === 'out-of-station' ? 8 : 4,
+                      elevation: deliveryType === 'out-of-station' ? 4 : 1,
+                    }}
+                    className={`flex-1 p-4 pt-5 pb-4 rounded-[24px] items-center relative overflow-hidden transition-all ${
+                      deliveryType === 'out-of-station'
+                        ? 'border-2 border-[#2CA01C] bg-emerald-50/70'
+                        : 'border-2 border-slate-200/90 bg-white'
+                    }`}
                   >
-                    <View className={`p-3 rounded-full mb-3 ${deliveryType === 'out-of-station' ? '-[#2CA01C]' : 'bg-slate-50'}`}>
-                      <LucideIcon name="Compass" size={24} color={deliveryType === 'out-of-station' ? '#2CA01C' : '#64748B'} />
+                    {/* Left Side Accent Color Bar */}
+                    <View
+                      className={`absolute left-0 top-0 bottom-0 w-2 ${
+                        deliveryType === 'out-of-station' ? 'bg-[#2CA01C]' : 'bg-emerald-400'
+                      }`}
+                    />
+
+                    {/* Icon Circle */}
+                    <View
+                      className={`w-12 h-12 rounded-2xl items-center justify-center mb-3 ${
+                        deliveryType === 'out-of-station'
+                          ? 'bg-[#2CA01C] shadow-md shadow-emerald-600/30'
+                          : 'bg-emerald-50 border border-emerald-100'
+                      }`}
+                    >
+                      <LucideIcon
+                        name="Compass"
+                        size={22}
+                        color={deliveryType === 'out-of-station' ? '#ffffff' : '#059669'}
+                      />
                     </View>
-                    <Text className="text-slate-800 font-bold text-sm text-center">
+
+                    {/* Title */}
+                    <Text
+                      className={`text-center font-extrabold text-[15px] ${
+                        deliveryType === 'out-of-station' ? 'text-slate-900' : 'text-slate-700'
+                      }`}
+                    >
                       Out of Station
                     </Text>
-                    <Text className="text-slate-400 text-[10px] text-center mt-1 leading-4">
-                      Long-distance cargo shipping (+₹300)
+
+                    {/* Description */}
+                    <Text
+                      className={`text-[10.5px] text-center mt-1 font-medium leading-4 ${
+                        deliveryType === 'out-of-station' ? 'text-slate-600' : 'text-slate-400'
+                      }`}
+                    >
+                      Long-distance cargo shipping
                     </Text>
+
+                    {/* Price Badge */}
+                    <View
+                      className={`mt-1.5 px-2 py-0.5 rounded-full border ${
+                        deliveryType === 'out-of-station'
+                          ? 'bg-emerald-100 border-emerald-300'
+                          : 'bg-slate-100 border-slate-200'
+                      }`}
+                    >
+                      <Text
+                        className={`text-[9px] font-bold ${
+                          deliveryType === 'out-of-station' ? 'text-emerald-800' : 'text-slate-500'
+                        }`}
+                      >
+                        +₹300
+                      </Text>
+                    </View>
                   </TouchableOpacity>
                 </View>
 
@@ -1491,10 +1596,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
                 {/* Estimate Amount Container */}
                 <View className="bg-[#2CA01C] rounded-[24px] p-5 mb-5 shadow-sm shadow-emerald-100 relative overflow-hidden">
-                  <Text className="text-emerald-50 text-xs font-bold uppercase tracking-wider">ESTIMATED TOTAL AMOUNT</Text>
+                  <Text className="text-emerald-50 text-xs font-bold tracking-wider">TOTAL AMOUNT</Text>
                   <View className="flex-row items-baseline mt-1">
                     <Text className="text-white font-bold text-3xl">₹{calculatePrice()}</Text>
-                    <Text className="-[#2CA01C] text-xs font-semibold ml-2">All Inclusive</Text>
+                    <Text className="-[#2CA01C] text-s font-semibold ml-2">All Inclusive</Text>
                   </View>
                   <View className="h-[1px] -[#2CA01C]/40 my-3.5" />
                   <View className="flex-row items-center">

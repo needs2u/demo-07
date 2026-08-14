@@ -1,11 +1,24 @@
 import React, { useRef, useState } from 'react';
-import { View, Image, Dimensions, FlatList } from 'react-native';
+import { View, Dimensions, FlatList } from 'react-native';
+import { Image } from 'expo-image';
+import { resolveImageUrl } from '../../../api/client';
+import { DEFAULT_RENTAL_IMAGES } from '../utils/imageUtils';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export default function PropertyCarousel({ images }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const flatListRef = useRef(null);
+
+  const imageList =
+    Array.isArray(images) && images.length > 0
+      ? images
+          .map((img) => (typeof img === 'object' && img?.uri ? img.uri : img))
+          .map((u) => (typeof u === 'string' ? (resolveImageUrl(u) || u) : null))
+          .filter(Boolean)
+      : [DEFAULT_RENTAL_IMAGES.default];
+
+  const finalImages = imageList.length > 0 ? imageList : [DEFAULT_RENTAL_IMAGES.default];
 
   const onViewableItemsChanged = useRef(({ viewableItems }) => {
     if (viewableItems.length > 0) {
@@ -18,10 +31,10 @@ export default function PropertyCarousel({ images }) {
   }).current;
 
   return (
-    <View className="relative">
+    <View className="relative bg-slate-100">
       <FlatList
         ref={flatListRef}
-        data={images}
+        data={finalImages}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
@@ -32,12 +45,13 @@ export default function PropertyCarousel({ images }) {
           <Image
             source={{ uri: item }}
             style={{ width: SCREEN_WIDTH, height: 280 }}
-            resizeMode="cover"
+            contentFit="cover"
+            transition={200}
           />
         )}
       />
       <View className="absolute bottom-4 left-0 right-0 flex-row justify-center gap-1.5">
-        {images.map((_, index) => (
+        {finalImages.map((_, index) => (
           <View
             key={index}
             className={`h-2 rounded-full ${

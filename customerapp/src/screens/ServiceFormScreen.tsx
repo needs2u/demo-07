@@ -1581,10 +1581,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
           </TouchableOpacity>
           <View className="flex-1">
             <Text className="text-slate-800 font-extrabold text-lg">
-              {t(subcat?.id || '') || subcat?.name || t('service_details')}
-            </Text>
-            <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mt-0.5">
-              {t('service_details')}
+              {t(subcat?.id || '') || subcat?.name || 'Service'}
             </Text>
           </View>
         </View>

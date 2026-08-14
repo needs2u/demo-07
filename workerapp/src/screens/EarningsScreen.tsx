@@ -65,10 +65,10 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
   }, [refreshWorker, worker?._id]);
 
   const earningsPeriod = [
-    { label: "Today's Payout", val: `₹${totalEarnings}`, jobs: `${completedBookings.length} Jobs`, bg: COLORS.primaryLight, border: COLORS.primary },
-    { label: "This Week", val: `₹${totalEarnings}`, jobs: `${completedBookings.length} Jobs`, bg: '#EFF6FF', border: '#083281' },
-    { label: "This Month", val: `₹${totalEarnings}`, jobs: `${completedBookings.length} Jobs`, bg: '#FEF3C7', border: '#F59E0B' },
-    { label: "Lifetime Earnings", val: `₹${totalEarnings}`, jobs: `${completedBookings.length} Jobs`, bg: '#F5F5F7', border: COLORS.textMuted },
+    { label: "Today's Payout", val: `₹${totalEarnings}`, jobs: `${completedBookings.length} Jobs`, bg: COLORS.primaryLight, border: COLORS.primary, accent: COLORS.primary },
+    { label: "This Week", val: `₹${totalEarnings}`, jobs: `${completedBookings.length} Jobs`, bg: '#EFF6FF', border: '#083281', accent: '#083281' },
+    { label: "This Month", val: `₹${totalEarnings}`, jobs: `${completedBookings.length} Jobs`, bg: '#FEF3C7', border: '#F59E0B', accent: '#D97706' },
+    { label: "Lifetime Earnings", val: `₹${totalEarnings}`, jobs: `${completedBookings.length} Jobs`, bg: '#F5F5F7', border: COLORS.textMuted, accent: COLORS.textSecondary },
   ];
 
   const handleWithdraw = () => {
@@ -122,20 +122,28 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           
           <View style={styles.metricsGrid}>
             {earningsPeriod.map((p, idx) => (
-              <Card key={idx} style={[styles.metricCard, { backgroundColor: p.bg, borderColor: p.border, borderWidth: 1 }]}>
-                <Text style={styles.metricLabel}>{p.label}</Text>
-                <Text style={styles.metricVal}>{p.val}</Text>
-                <Text style={styles.metricJobs}>{p.jobs}</Text>
-              </Card>
+              <View key={idx} style={[styles.metricCard, { backgroundColor: p.bg, borderColor: p.border }]}>
+                <View style={[styles.metricAccentBar, { backgroundColor: p.border }]} />
+                <Text style={[styles.metricLabel, { color: p.accent }]}>{p.label}</Text>
+                <Text style={[styles.metricVal, { color: p.accent }]}>{p.val}</Text>
+                <View style={styles.metricJobPill}>
+                  <Text style={[styles.metricJobs, { color: p.accent }]}>{p.jobs}</Text>
+                </View>
+              </View>
             ))}
           </View>
 
-          {/* Graphical Mockup Chart using flex boxes */}
+          {/* Bar Chart */}
           <Text style={styles.sectionTitle}>Weekly Earnings Analytics</Text>
-          <Card style={styles.chartCard}>
+          <View style={styles.chartCard}>
             <View style={styles.chartHeader}>
-              <Text style={styles.chartSub}>Weekly Payouts Distribution</Text>
-              <Text style={styles.chartHeaderTotal}>Avg. ₹0 / Day</Text>
+              <View>
+                <Text style={styles.chartSub}>Weekly Payouts Distribution</Text>
+                <Text style={styles.chartHeaderDesc}>Last 7 days breakdown</Text>
+              </View>
+              <View style={styles.chartTotalBadge}>
+                <Text style={styles.chartHeaderTotal}>Avg. ₹0 / Day</Text>
+              </View>
             </View>
             <View style={styles.barChartContainer}>
               {[
@@ -148,36 +156,36 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 { day: 'Sun', val: 10, amt: '₹0' }
               ].map((bar, idx) => (
                 <View key={idx} style={styles.barCol}>
-                  <Text style={styles.barAmtText}>{bar.amt}</Text>
+                  <Text style={[styles.barAmtText, bar.active && { color: COLORS.primary }]}>{bar.amt}</Text>
                   <View style={[
                     styles.barFill, 
                     { height: bar.val },
                     bar.active ? styles.barFillActive : null
                   ]} />
-                  <Text style={styles.barLabel}>{bar.day}</Text>
+                  <Text style={[styles.barLabel, bar.active && { color: COLORS.primary, fontWeight: '800' }]}>{bar.day}</Text>
                 </View>
               ))}
             </View>
-          </Card>
+          </View>
 
           {/* Job analytics list */}
           <Text style={styles.sectionTitle}>Job Performance Metrics</Text>
-          <Card style={styles.analyticsCard}>
+          <View style={styles.analyticsCard}>
             {[
-              { label: 'Platform Commission (0%)', val: '₹0', sub: 'Zero onboarding cost!' },
-              { label: 'Convenience Bonuses', val: '₹0', sub: 'Calculated this week' },
-              { label: 'Rain Hour Incentives', val: '₹0', sub: 'Added for active monsoon runs' },
-              { label: 'Job Acceptance Rate', val: '100%', sub: 'Target: >90%' }
+              { label: 'Platform Commission (0%)', val: '₹0', sub: 'Zero onboarding cost!', valColor: COLORS.success },
+              { label: 'Convenience Bonuses', val: '₹0', sub: 'Calculated this week', valColor: COLORS.textPrimary },
+              { label: 'Rain Hour Incentives', val: '₹0', sub: 'Added for active monsoon runs', valColor: COLORS.textPrimary },
+              { label: 'Job Acceptance Rate', val: '100%', sub: 'Target: >90%', valColor: COLORS.success }
             ].map((item, idx) => (
               <View key={idx} style={[styles.analyticsRow, idx < 3 ? styles.analyticsDivider : null]}>
-                <View>
+                <View style={{ flex: 1, marginRight: 12 }}>
                   <Text style={styles.analyticsLabelText}>{item.label}</Text>
                   <Text style={styles.analyticsSubText}>{item.sub}</Text>
                 </View>
-                <Text style={styles.analyticsValText}>{item.val}</Text>
+                <Text style={[styles.analyticsValText, { color: item.valColor }]}>{item.val}</Text>
               </View>
             ))}
-          </Card>
+          </View>
 
         </ScrollView>
       )}
@@ -193,41 +201,82 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
           }
         >
-          <Card style={styles.walletHeaderCard}>
-            <Text style={styles.walletLabel}>AVAILABLE WALLET BALANCE</Text>
+          {/* ── Balance Card ── */}
+          <View style={styles.walletHeaderCard}>
+            {/* Decorative background circles */}
+            <View style={styles.walletDeco1} />
+            <View style={styles.walletDeco2} />
+
+            <View style={styles.walletLabelRow}>
+              <View style={styles.walletLabelDot} />
+              <Text style={styles.walletLabel}>AVAILABLE WALLET BALANCE</Text>
+            </View>
+
             <Text style={styles.walletBalanceVal}>₹{walletBalance.toFixed(2)}</Text>
+            <Text style={styles.walletBalanceSub}>Ready for instant bank transfer</Text>
+
+            <View style={styles.walletDivider} />
+
             <View style={styles.walletGrid}>
-              <View>
+              <View style={styles.walletGridItem}>
                 <Text style={styles.walletGridLabel}>PENDING SETTLEMENTS</Text>
                 <Text style={styles.walletGridVal}>₹0.00</Text>
               </View>
-              <View style={{ alignItems: 'flex-end' }}>
+              <View style={styles.walletGridSep} />
+              <View style={[styles.walletGridItem, { alignItems: 'flex-end' }]}>
                 <Text style={styles.walletGridLabel}>CONNECTED BANK</Text>
                 <Text style={styles.walletGridVal}>SBI (***7291)</Text>
               </View>
             </View>
-          </Card>
+          </View>
 
-          {/* Withdrawal Interactive Simulator */}
-          <Card style={styles.withdrawCard}>
-            <Text style={styles.withdrawHeading}>Transfer to Bank Account</Text>
-            <Text style={styles.withdrawSub}>Funds are instantly transferred to your SBI account.</Text>
+          {/* ── Transfer Card ── */}
+          <View style={styles.withdrawCard}>
+            <View style={styles.withdrawHeadRow}>
+              <View style={styles.withdrawIconBox}>
+                <Text style={styles.withdrawIcon}>↗</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.withdrawHeading}>Transfer to Bank Account</Text>
+                <Text style={styles.withdrawSub}>Instantly transferred to your SBI account.</Text>
+              </View>
+            </View>
 
-            <View style={styles.withdrawInputRow}>
+            <Text style={styles.withdrawInputLabel}>Enter Transfer Amount</Text>
+            <View style={styles.withdrawInputContainer}>
               <Text style={styles.currencySymbol}>₹</Text>
               <TextInput
                 style={styles.withdrawInput}
                 keyboardType="number-pad"
                 value={withdrawAmount}
                 onChangeText={setWithdrawAmount}
-                placeholder="Enter amount"
+                placeholder="0"
                 placeholderTextColor={COLORS.textMuted}
               />
             </View>
 
+            {/* Quick-fill chips */}
+            <View style={styles.quickAmountRow}>
+              {['100', '500', '1000'].map(amt => (
+                <TouchableOpacity
+                  key={amt}
+                  style={[styles.quickChip, withdrawAmount === amt && styles.quickChipActive]}
+                  onPress={() => setWithdrawAmount(amt)}
+                >
+                  <Text style={[styles.quickChipText, withdrawAmount === amt && styles.quickChipTextActive]}>₹{amt}</Text>
+                </TouchableOpacity>
+              ))}
+              <TouchableOpacity
+                style={[styles.quickChip, withdrawAmount === String(walletBalance) && styles.quickChipActive]}
+                onPress={() => setWithdrawAmount(String(walletBalance))}
+              >
+                <Text style={[styles.quickChipText, withdrawAmount === String(walletBalance) && styles.quickChipTextActive]}>Max</Text>
+              </TouchableOpacity>
+            </View>
+
             {withdrawSuccess ? (
               <View style={styles.payoutSuccessBanner}>
-                <CheckCircleIcon color={COLORS.primaryDark} size={20} />
+                <CheckCircleIcon color={COLORS.success} size={20} />
                 <View style={{ width: 8 }} />
                 <Text style={styles.payoutSuccessText}>
                   Withdrawal Successful! ₹{withdrawAmount} sent to bank.
@@ -241,22 +290,31 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
               variant="primary"
               size="lg"
               loading={isWithdrawing}
-              style={{ width: '100%', marginTop: 14 }}
+              style={{ width: '100%', marginTop: 16 }}
             />
-          </Card>
+          </View>
 
-          <Card style={styles.summaryBox}>
-            <Text style={styles.summaryBoxLabel}>Completed Jobs</Text>
-            <Text style={styles.summaryBoxVal}>{completedBookings.length}</Text>
-          </Card>
+          {/* ── Completed Jobs stat ── */}
+          <View style={styles.summaryBox}>
+            <View>
+              <Text style={styles.summaryBoxLabel}>Completed Jobs</Text>
+              <Text style={styles.summaryBoxSub}>All time</Text>
+            </View>
+            <View style={styles.summaryBoxValContainer}>
+              <Text style={styles.summaryBoxVal}>{completedBookings.length}</Text>
+            </View>
+          </View>
 
-          <Card style={styles.walletSafetyCard}>
-            <ShieldIcon color={COLORS.textSecondary} size={24} />
-            <View style={{ width: 10 }} />
+          {/* ── Safety card ── */}
+          <View style={styles.walletSafetyCard}>
+            <View style={styles.walletSafetyIconBox}>
+              <ShieldIcon color={COLORS.primary} size={20} />
+            </View>
+            <View style={{ width: 12 }} />
             <Text style={styles.walletSafetyText}>
               Needs2U Partner Shield: 100% direct bank payout integration with bank authorization protocols.
             </Text>
-          </Card>
+          </View>
         </ScrollView>
       )}
 
@@ -278,7 +336,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           {transactions.length > 0 ? transactions.map((tx) => (
             <Card key={tx.id} style={styles.txCard}>
               <View style={styles.txHeader}>
-                <View>
+                <View style={{ flex: 1, marginRight: 12 }}>
                   <Text style={styles.txDesc}>{tx.description}</Text>
                   <Text style={styles.txDate}>{tx.date}</Text>
                 </View>
@@ -297,7 +355,11 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
               </View>
             </Card>
           )) : (
-            <Text style={{ padding: 20, textAlign: 'center', color: COLORS.textMuted }}>No earnings yet.</Text>
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyStateIcon}>📋</Text>
+              <Text style={styles.emptyStateTitle}>No transactions yet</Text>
+              <Text style={styles.emptyStateSub}>Your earnings and withdrawals will appear here.</Text>
+            </View>
           )}
           </View>
         </ScrollView>
@@ -310,14 +372,14 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#F0F4FB',
   },
   scroll: {
     flex: 1,
   },
   scrollContent: {
     padding: 16,
-    paddingBottom: 40,
+    paddingBottom: 48,
   },
   screenHeading: {
     fontSize: 20,
@@ -331,25 +393,21 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   sectionTitle: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '800',
     color: COLORS.textPrimary,
-    marginTop: 18,
-    marginBottom: 8,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: COLORS.borderLight,
-    marginVertical: 12,
+    marginTop: 20,
+    marginBottom: 10,
+    letterSpacing: 0.2,
   },
 
-  // Tab Header Styles
+  // ── Tab Header ──
   tabHeader: {
     flexDirection: 'row',
-    backgroundColor: COLORS.surface,
+    backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderColor: COLORS.borderLight,
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
   },
   tabBtn: {
     flex: 1,
@@ -359,74 +417,117 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   tabBtnActive: {
-    borderColor: COLORS.primary,
+    borderColor: COLORS.accent,
   },
   tabText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
     color: COLORS.textSecondary,
   },
   tabTextActive: {
-    color: COLORS.primaryDark,
+    color: COLORS.accent,
     fontWeight: '800',
   },
 
-  // Tab 1: Overview Styles
+  // ── Overview: Metric Cards ──
   metricsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
+    gap: 8,
   },
   metricCard: {
     width: '48%',
     padding: 14,
-    borderRadius: 14,
-    marginVertical: 4,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    position: 'relative',
+    marginBottom: 2,
+    elevation: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+  },
+  metricAccentBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 4,
+    bottom: 0,
+    borderTopLeftRadius: 16,
+    borderBottomLeftRadius: 16,
   },
   metricLabel: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
-    color: COLORS.textSecondary,
+    marginLeft: 6,
   },
   metricVal: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '900',
-    color: COLORS.textPrimary,
+    marginTop: 8,
+    marginLeft: 6,
+  },
+  metricJobPill: {
     marginTop: 6,
+    marginLeft: 6,
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(0,0,0,0.06)',
+    borderRadius: 20,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
   },
   metricJobs: {
     fontSize: 10,
-    color: COLORS.textSecondary,
-    marginTop: 4,
     fontWeight: '600',
   },
 
-  // Chart Styling (Pure Views)
+  // ── Chart ──
   chartCard: {
-    padding: 16,
-    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    padding: 18,
+    borderRadius: 18,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
   },
   chartHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'flex-start',
     marginBottom: 20,
   },
   chartSub: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '800',
     color: COLORS.textPrimary,
   },
+  chartHeaderDesc: {
+    fontSize: 11,
+    color: COLORS.textMuted,
+    marginTop: 2,
+  },
+  chartTotalBadge: {
+    backgroundColor: COLORS.primaryLight,
+    borderRadius: 20,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
   chartHeaderTotal: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
-    color: COLORS.primaryDark,
+    color: COLORS.primary,
   },
   barChartContainer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-end',
-    height: 160,
-    paddingBottom: 10,
+    height: 140,
+    paddingBottom: 8,
   },
   barCol: {
     alignItems: 'center',
@@ -439,12 +540,15 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   barFill: {
-    width: 14,
-    backgroundColor: COLORS.border,
-    borderRadius: 4,
+    width: 16,
+    backgroundColor: COLORS.borderLight,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   barFillActive: {
     backgroundColor: COLORS.primary,
+    borderColor: COLORS.primaryDark,
   },
   barLabel: {
     fontSize: 9,
@@ -453,16 +557,22 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
 
-  // Analytics List
+  // ── Analytics List ──
   analyticsCard: {
-    padding: 14,
-    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    padding: 16,
+    borderRadius: 18,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
   },
   analyticsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
   analyticsDivider: {
     borderBottomWidth: 1,
@@ -481,52 +591,132 @@ const styles = StyleSheet.create({
   analyticsValText: {
     fontSize: 14,
     fontWeight: '800',
-    color: COLORS.textPrimary,
   },
 
-  // Tab 2: Wallet Styles
+  // ── Wallet Balance Card ──
   walletHeaderCard: {
-    padding: 20,
     backgroundColor: COLORS.secondary,
-    borderRadius: 18,
+    borderRadius: 22,
+    padding: 22,
+    overflow: 'hidden',
+    position: 'relative',
+    elevation: 6,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.3,
+    shadowRadius: 16,
+  },
+  walletDeco1: {
+    position: 'absolute',
+    width: 160,
+    height: 160,
+    borderRadius: 80,
+    backgroundColor: 'rgba(46, 99, 231, 0.12)',
+    top: -50,
+    right: -40,
+  },
+  walletDeco2: {
+    position: 'absolute',
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: 'rgba(46, 99, 231, 0.08)',
+    bottom: -20,
+    left: 20,
+  },
+  walletLabelRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    marginBottom: 8,
+  },
+  walletLabelDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COLORS.accent,
+    marginRight: 7,
   },
   walletLabel: {
     fontSize: 10,
     fontWeight: '800',
-    color: COLORS.primary,
-    letterSpacing: 1,
+    color: 'rgba(255,255,255,0.55)',
+    letterSpacing: 1.2,
   },
   walletBalanceVal: {
-    fontSize: 34,
+    fontSize: 40,
     fontWeight: '900',
-    color: COLORS.textOnPrimary,
-    marginTop: 6,
+    color: '#FFFFFF',
+    letterSpacing: -1,
+    marginBottom: 4,
+  },
+  walletBalanceSub: {
+    fontSize: 11,
+    color: 'rgba(255,255,255,0.45)',
+    fontWeight: '500',
+    marginBottom: 18,
+  },
+  walletDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    marginBottom: 16,
   },
   walletGrid: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    width: '100%',
-    borderTopWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    paddingTop: 14,
-    marginTop: 16,
+    alignItems: 'center',
+  },
+  walletGridItem: {
+    flex: 1,
+  },
+  walletGridSep: {
+    width: 1,
+    height: 32,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    marginHorizontal: 16,
   },
   walletGridLabel: {
-    fontSize: 8,
+    fontSize: 9,
     fontWeight: '800',
-    color: COLORS.textMuted,
+    color: 'rgba(255,255,255,0.4)',
+    letterSpacing: 0.8,
   },
   walletGridVal: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
-    color: COLORS.textOnPrimary,
-    marginTop: 2,
+    color: '#FFFFFF',
+    marginTop: 4,
   },
+
+  // ── Transfer Card ──
   withdrawCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
     padding: 20,
-    borderRadius: 16,
-    marginVertical: 12,
+    marginTop: 16,
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.07,
+    shadowRadius: 10,
+  },
+  withdrawHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 18,
+    gap: 12,
+  },
+  withdrawIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: COLORS.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  withdrawIcon: {
+    fontSize: 20,
+    color: COLORS.primary,
+    fontWeight: '900',
   },
   withdrawHeading: {
     fontSize: 15,
@@ -537,20 +727,26 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: COLORS.textSecondary,
     marginTop: 2,
-    marginBottom: 14,
   },
-  withdrawInputRow: {
+  withdrawInputLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    marginBottom: 8,
+    letterSpacing: 0.3,
+  },
+  withdrawInputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderBottomWidth: 2,
+    backgroundColor: '#F4F7FC',
+    borderRadius: 14,
+    borderWidth: 2,
     borderColor: COLORS.primary,
-    paddingBottom: 6,
-    width: '80%',
-    alignSelf: 'center',
-    marginVertical: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
   currencySymbol: {
-    fontSize: 28,
+    fontSize: 26,
     fontWeight: '800',
     color: COLORS.textPrimary,
     marginRight: 6,
@@ -562,42 +758,138 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     padding: 0,
   },
+
+  // Quick-fill chips
+  quickAmountRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+    flexWrap: 'wrap',
+  },
+  quickChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 20,
+    backgroundColor: '#F0F4FB',
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+  },
+  quickChipActive: {
+    backgroundColor: COLORS.primaryLight,
+    borderColor: COLORS.primary,
+  },
+  quickChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  quickChipTextActive: {
+    color: COLORS.primary,
+  },
+
   payoutSuccessBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.primaryLight,
-    padding: 10,
-    borderRadius: 8,
-    marginVertical: 10,
-    width: '100%',
+    backgroundColor: '#D1FAE5',
+    padding: 12,
+    borderRadius: 12,
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: '#6EE7B7',
   },
   payoutSuccessText: {
-    color: COLORS.primaryDark,
+    color: '#065F46',
     fontSize: 12,
     fontWeight: '600',
     flex: 1,
   },
+
+  // ── Completed Jobs stat ──
+  summaryBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.primaryLight,
+    borderRadius: 18,
+    padding: 18,
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: '#B8CBE5',
+    elevation: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+  },
+  summaryBoxLabel: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  summaryBoxSub: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  summaryBoxValContainer: {
+    backgroundColor: COLORS.primary,
+    width: 52,
+    height: 52,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  summaryBoxVal: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: '#FFFFFF',
+  },
+
+  // ── Safety card ──
   walletSafetyCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
-    backgroundColor: COLORS.surface,
-    borderRadius: 14,
-    marginBottom: 20,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 14,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    elevation: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+  },
+  walletSafetyIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: COLORS.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   walletSafetyText: {
     fontSize: 11,
     color: COLORS.textSecondary,
     fontWeight: '500',
     flex: 1,
-    lineHeight: 16,
+    lineHeight: 17,
   },
 
-  // Tab 3: Transaction List
+  // ── Transaction List ──
+  txListContainer: {
+    marginTop: 4,
+  },
   txCard: {
     padding: 14,
-    borderRadius: 14,
-    marginVertical: 6,
+    borderRadius: 16,
+    marginBottom: 10,
+    elevation: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
   },
   txHeader: {
     flexDirection: 'row',
@@ -619,40 +911,27 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     marginBottom: 4,
   },
-  txCreditColor: {
-    color: COLORS.primaryDark,
-  },
-  txDebitColor: {
-    color: COLORS.danger,
-  },
-  txBookingMeta: {
-    fontSize: 10,
-    color: COLORS.textMuted,
-    borderTopWidth: 1,
-    borderColor: COLORS.borderLight,
-    paddingTop: 8,
-    marginTop: 8,
-  },
-  summaryBox: {
-    padding: 16,
-    borderRadius: 16,
-    backgroundColor: COLORS.primaryLight,
-    marginBottom: 16,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+
+  // ── Empty State ──
+  emptyState: {
     alignItems: 'center',
+    paddingVertical: 48,
+    paddingHorizontal: 24,
   },
-  summaryBoxLabel: {
-    fontSize: 14,
-    fontWeight: '700',
+  emptyStateIcon: {
+    fontSize: 48,
+    marginBottom: 12,
+  },
+  emptyStateTitle: {
+    fontSize: 16,
+    fontWeight: '800',
     color: COLORS.textPrimary,
+    marginBottom: 6,
   },
-  summaryBoxVal: {
-    fontSize: 24,
-    fontWeight: '900',
-    color: COLORS.primaryDark,
-  },
-  txListContainer: {
-    marginTop: 10,
+  emptyStateSub: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
   },
 });

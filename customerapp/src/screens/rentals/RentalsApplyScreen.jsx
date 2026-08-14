@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert, Image } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../store/useStore';
+import { getPropertyImage } from './utils/imageUtils';
 
 export default function ApplyInterestScreen({ navigation, route }) {
   const { id } = route.params || {};
 
-  // Find property by ID, or fallback to first  const { properties } = useStore();
-  const property = properties.find((p) => p.id === id) || properties[0];
+  const { properties } = useStore();
+  const property = properties.find((p) => p.id === id || p._id === id) || properties[0];
 
   const [moveInDate, setMoveInDate] = useState('25 May 2024');
   const [tenancyType, setTenancyType] = useState('Family');
@@ -47,9 +49,9 @@ export default function ApplyInterestScreen({ navigation, route }) {
         {/* Property Summary Card */}
         <View className="bg-gray-50 rounded-2xl p-3 flex-row mb-6 border border-gray-100">
           <Image
-            source={{ uri: property.images[0] }}
+            source={{ uri: getPropertyImage(property) }}
             style={{ width: 80, height: 80, borderRadius: 12 }}
-            resizeMode="cover"
+            contentFit="cover"
           />
           <View className="flex-1 ml-3.5 justify-center">
             <Text className="text-sm font-bold text-text-primary" numberOfLines={1}>

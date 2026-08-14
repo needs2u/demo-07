@@ -12,9 +12,17 @@ import {
   Alert,
   Linking
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Line, Polyline } from 'react-native-svg';
 import { COLORS } from '../theme/colors';
+
+const ArrowUpRightIcon: React.FC<{ color?: string; size?: number }> = ({ color = '#94a3b8', size = 16 }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
+    <Line x1="7" y1="17" x2="17" y2="7" />
+    <Polyline points="7 7 17 7 17 17" />
+  </Svg>
+);
 import { Card, Badge, OfflineToggle } from '../components/UI';
 import { 
   BriefcaseIcon, 
@@ -45,6 +53,7 @@ interface DashboardScreenProps {
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onNavigateTo
 }) => {
+  const insets = useSafeAreaInsets();
   const { worker, isOnline, setOnlineStatus, bookings, refreshWorker } = useWorkerStore();
 
   useEffect(() => {
@@ -143,9 +152,47 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     }
   };
 
+  const completedBookings = bookings.filter(b => b.status === 'Completed');
+  const totalEarnings = completedBookings.reduce((sum, b) => sum + (b.totalAmount || 0), 0);
+  const activeBookingsCount = bookings.filter(b => ['Accepted', 'Enroute', 'Arrived', 'InProgress'].includes(b.status)).length;
+
   const stats = [
-    { label: "Jobs Completed", value: `${worker?.completedJobs || 0} Jobs`, icon: <CheckCircleIcon color={COLORS.primaryDark} size={18} />, color: COLORS.primaryDark },
-    { label: "Rating", value: `${worker?.rating?.toFixed(1) || 0}`, icon: <StarIcon color={COLORS.warning} size={18} />, color: COLORS.warning },
+    { 
+      label: "Jobs Done", 
+      value: `${worker?.completedJobs || 0}`, 
+      icon: <CheckCircleIcon color="#083281" size={18} />, 
+      accentColor: "#083281", 
+      bg: "#e0f2fe", 
+      // growth: `+${worker?.completedJobs || 0} total`,
+      screen: "JobHistory"
+    },
+    { 
+      label: "Rating", 
+      value: `${worker?.rating?.toFixed(1) || "0.0"}`, 
+      icon: <StarIcon color="#ea580c" size={18} />, 
+      accentColor: "#ea580c", 
+      bg: "#ffedd5", 
+      growth: `${worker?.reviews || 0} reviews`,
+      screen: "Profile"
+    },
+    { 
+      label: "Earnings", 
+      value: `₹${totalEarnings}`, 
+      icon: <WalletIcon color="#16a34a" size={18} />, 
+      accentColor: "#16a34a", 
+      bg: "#dcfce7", 
+      // growth: "Total earned",
+      screen: "Wallet"
+    },
+    { 
+      label: "Active Jobs", 
+      value: `${activeBookingsCount}`, 
+      icon: <BriefcaseIcon color="#7c3aed" size={18} />, 
+      accentColor: "#7c3aed", 
+      bg: "#f3e8ff", 
+      // growth: activeBookingsCount > 0 ? `${activeBookingsCount} active` : "None active",
+      screen: "Jobs"
+    },
   ];
 
   return (
@@ -159,10 +206,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       
       {/* BEGIN: Header */}
       <LinearGradient
-        colors={['#3b82f6', '#06b6d4']}
+        colors={['#84a9e6ff', '#06b6d4']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={styles.gradientHeader}
+        style={[styles.gradientHeader, { paddingTop: insets.top + 10 }]}
       >
         <View style={styles.headerSafeArea}>
           <View style={styles.headerRow}>
@@ -306,42 +353,56 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       <Text style={styles.sectionTitle}>Performance Overview</Text>
       <View style={styles.statsGrid}>
         {stats.map((s, idx) => (
-          <Card key={idx} style={styles.statCard}>
-            <View style={styles.statHeader}>
-              {s.icon}
-              <Text style={styles.statLabel} numberOfLines={1}>{s.label}</Text>
+          <TouchableOpacity 
+            key={idx} 
+            style={[styles.statCard, { borderLeftColor: s.accentColor }]}
+            activeOpacity={0.8}
+            onPress={() => {
+              if (s.screen) onNavigateTo(s.screen);
+            }}
+          >
+            <View style={styles.statCardHeader}>
+              <View style={[styles.statIconContainer, { backgroundColor: s.bg }]}>
+                {s.icon}
+              </View>
+              <ArrowUpRightIcon color="#94a3b8" size={16} />
             </View>
-            <Text style={styles.statValue}>{s.value}</Text>
-          </Card>
+            <Text style={styles.statCardValue}>{s.value}</Text>
+            <Text style={styles.statCardLabel}>{s.label}</Text>
+            <Text style={styles.statCardGrowth}>{s.growth}</Text>
+          </TouchableOpacity>
         ))}
       </View>
 
-      {/* 4. QUICK ACTIONS GRID */}
-      <Text style={styles.sectionTitle}>Quick Actions</Text>
-      <View style={styles.quickActionRow}>
-        {[
-          { label: 'My QR Code', screen: 'QRCode', icon: <QrCodeIcon color={COLORS.primary} size={22} />, bg: COLORS.primaryLight },
-          { label: 'My Wallet', screen: 'Wallet', icon: <WalletIcon color="#083281" size={22} />, bg: '#EFF6FF' },
-          { label: 'Earnings Details', screen: 'Earnings', icon: <BarChartIcon color="#EF4444" size={22} />, bg: '#FEE2E2' },
-          { label: 'Manage Profile', screen: 'Profile', icon: <UserIcon color="#F59E0B" size={22} />, bg: '#FEF3C7' }
-        ].map((act, idx) => (
-          <TouchableOpacity 
-            key={idx} 
-            style={styles.quickActionBtn}
-            onPress={() => {
-              if (act.screen === 'QRCode') {
-                handleQrCodePress();
-              } else {
-                onNavigateTo(act.screen);
-              }
-            }}
-          >
-            <View style={[styles.quickActionIconWrapper, { backgroundColor: act.bg }]}>
-              {act.icon}
-            </View>
-            <Text style={styles.quickActionLabel}>{act.label}</Text>
-          </TouchableOpacity>
-        ))}
+      {/* 4. QUICK ACTIONS CARD */}
+      <View style={styles.quickActionsCard}>
+        <Text style={styles.quickActionsTitle}>Quick Actions</Text>
+        <View style={styles.quickActionRow}>
+          {[
+            { label: 'My QR Code', screen: 'QRCode', icon: <QrCodeIcon color="#083281" size={22} />, bg: '#e2eaf4', textColor: '#083281' },
+            { label: 'My Wallet', screen: 'Wallet', icon: <WalletIcon color="#083281" size={22} />, bg: '#eef2ff', textColor: '#083281' },
+            { label: 'Earnings', screen: 'Earnings', icon: <BarChartIcon color="#ef4444" size={22} />, bg: '#ffe4e6', textColor: '#ef4444' },
+            { label: 'Profile', screen: 'Profile', icon: <UserIcon color="#d97706" size={22} />, bg: '#fef3c7', textColor: '#d97706' }
+          ].map((act, idx) => (
+            <TouchableOpacity 
+              key={idx} 
+              style={[styles.quickActionBtn, { backgroundColor: act.bg }]}
+              activeOpacity={0.8}
+              onPress={() => {
+                if (act.screen === 'QRCode') {
+                  handleQrCodePress();
+                } else {
+                  onNavigateTo(act.screen);
+                }
+              }}
+            >
+              <View style={styles.quickActionIconWrapper}>
+                {act.icon}
+              </View>
+              <Text style={[styles.quickActionLabel, { color: act.textColor }]}>{act.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
       </View>
 
       {/* 5. ACTIVE / UPCOMING JOB SCHEDULED */}
@@ -420,9 +481,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         {recentJobs.length > 0 ? recentJobs.map((job, idx) => (
           <View key={job._id} style={[styles.activityRow, idx < recentJobs.length - 1 ? styles.activityDivider : null]}>
             <View style={styles.activityLeft}>
-              <View style={styles.activityIconCircle}>
-                <WrenchIcon color={COLORS.textSecondary} size={20} />
-              </View>
               <View style={styles.activityDetails}>
                 <Text style={styles.activityTitle}>{job.subcategory?.name || 'Service'}</Text>
                 <Text style={styles.activityTime}>{job.date}</Text>
@@ -664,62 +722,98 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    marginBottom: 12,
   },
   statCard: {
     width: '48%',
-    padding: 12,
-    borderRadius: 14,
-    marginVertical: 4,
+    backgroundColor: '#ffffff',
+    borderRadius: 20,
+    padding: 16,
+    marginVertical: 6,
+    borderLeftWidth: 4,
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.03,
+    shadowRadius: 10,
+    elevation: 2,
   },
-  statHeader: {
+  statCardHeader: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 12,
   },
-  statEmoji: {
-    fontSize: 18,
-    marginRight: 6,
+  statIconContainer: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  statLabel: {
+  statCardValue: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: '#0f172a',
+  },
+  statCardLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#64748b',
+    marginTop: 4,
+  },
+  statCardGrowth: {
     fontSize: 11,
     fontWeight: '600',
-    color: COLORS.textSecondary,
-    flex: 1,
-  },
-  statValue: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
+    color: '#94a3b8',
+    marginTop: 2,
   },
 
-  // Quick Actions
+  // Quick Actions Card Wrapper
+  quickActionsCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 24,
+    padding: 16,
+    marginBottom: 20,
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.03,
+    shadowRadius: 10,
+    elevation: 2,
+    borderWidth: 1,
+    borderColor: '#f1f5f9',
+  },
+  quickActionsTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0f172a',
+    marginBottom: 14,
+  },
   quickActionRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 15,
+    alignItems: 'center',
   },
   quickActionBtn: {
     width: '23%',
-    alignItems: 'center',
-  },
-  quickActionIconWrapper: {
-    width: 50,
-    height: 50,
-    borderRadius: 14,
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 4,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 6,
-    shadowColor: COLORS.textPrimary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
+  },
+  quickActionIconWrapper: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
   },
   quickActionLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
+    fontSize: 10.5,
+    fontWeight: '800',
     textAlign: 'center',
+    marginTop: 4,
+    lineHeight: 13,
   },
 
   // Job Cards
@@ -852,7 +946,7 @@ const styles = StyleSheet.create({
   activityAmount: {
     fontSize: 14,
     fontWeight: '700',
-    color: COLORS.primaryDark,
+    color: '#16a34a',
   },
   activityStatus: {
     fontSize: 9,

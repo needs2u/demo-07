@@ -3,6 +3,9 @@ module.exports = {
   content: ["./App.{js,jsx,ts,tsx}", "./src/**/*.{js,jsx,ts,tsx}"],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['ProximaNova', 'Helvetica', 'Arial', 'sans-serif'],
+      },
       colors: {
         primary: {
           DEFAULT: '#063970', // Brand Navy Blue

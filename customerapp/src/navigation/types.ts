@@ -62,10 +62,12 @@ export type RootStackParamList = {
   RentalsListing: undefined;
   RentalsPropertyDetail: { id?: string } | undefined;
   RentalsPost: undefined;
+  RentalsMyProperties: undefined;
+  RentalsEditProperty: { property: any } | { id: string } | undefined;
   RentalsSchedule: { id?: string } | undefined;
   RentalsSaved: undefined;
   RentalsChats: undefined;
-  RentalsChatRoom: { roomId?: string } | undefined;
+  RentalsChatRoom: { chatId: string; property?: any; otherUser?: any } | undefined;
   RentalsAmenities: { id?: string } | undefined;
   RentalsApply: { id?: string } | undefined;
 

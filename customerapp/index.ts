@@ -1,5 +1,13 @@
 /// <reference path="./nativewind-env.d.ts" />
 import { registerRootComponent } from 'expo';
+import { LogBox } from 'react-native';
+
+LogBox.ignoreLogs([
+  'ProgressBarAndroid has been extracted',
+  'SafeAreaView has been deprecated',
+  'Clipboard has been extracted',
+  'PushNotificationIOS has been extracted',
+]);
 
 import App from './App';
 

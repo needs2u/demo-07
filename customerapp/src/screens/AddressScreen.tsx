@@ -306,8 +306,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
               colors={['#2CA01C', '#059669']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
-              style={{ borderRadius: 30 }}
-              className="p-6 mb-6 shadow-md shadow-emerald-100 relative overflow-hidden"
+              style={{ borderRadius: 30, padding: 24, marginBottom: 24, position: 'relative', overflow: 'hidden' }}
             >
               {/* Vector/Decorative Background Shapes */}
               <View className="absolute -right-8 -bottom-8 opacity-20 pointer-events-none">

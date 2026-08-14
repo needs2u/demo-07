@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, Image } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 export default function CategoryCard({ 
@@ -38,9 +39,10 @@ export default function CategoryCard({
       >
         {image ? (
           <Image
-            source={typeof image === 'string' ? { uri: image } : image}
+            source={typeof image === 'string' ? { uri: image } : (image.uri ? image : image)}
             style={{ width: 44, height: 44, borderRadius: 22 }}
-            resizeMode="cover"
+            contentFit="cover"
+            transition={200}
           />
         ) : (
           <IconComponent

@@ -1,9 +1,14 @@
-import React from 'react';
-import { View, Text, TouchableOpacity, Image } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, TouchableOpacity } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import Badge from './Badge';
+import { getPropertyImage, DEFAULT_RENTAL_IMAGES } from '../utils/imageUtils';
 
 export default function PropertyListCard({ property, onPress, onFavorite, isFavorited = false }) {
+  const [imgError, setImgError] = useState(false);
+  const imageUrl = imgError ? DEFAULT_RENTAL_IMAGES.default : getPropertyImage(property);
+
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -17,11 +22,13 @@ export default function PropertyListCard({ property, onPress, onFavorite, isFavo
         elevation: 3,
       }}
     >
-      <View style={{ width: 120, height: 140 }} className="relative">
+      <View style={{ width: 120, height: 140 }} className="relative bg-slate-100">
         <Image
-          source={{ uri: property.images[0] }}
+          source={{ uri: imageUrl }}
           style={{ width: '100%', height: '100%' }}
-          resizeMode="cover"
+          contentFit="cover"
+          transition={200}
+          onError={() => setImgError(true)}
         />
         {property.verified && (
           <View className="absolute top-2 left-2">

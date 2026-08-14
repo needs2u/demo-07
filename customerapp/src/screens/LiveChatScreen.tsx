@@ -40,7 +40,7 @@ export const LiveChatScreen: React.FC<RootStackScreenProps<'LiveChat'>> = ({ nav
     });
 
     // Initialize Socket
-    socketRef.current = io(SOCKET_URL);
+    socketRef.current = io(SOCKET_URL, { transports: ['polling', 'websocket'] });
     socketRef.current.emit('join_support_room', { userId: user.id });
 
     socketRef.current.on('receive_support_message', (newMessage: Message) => {

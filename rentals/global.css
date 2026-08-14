@@ -4,6 +4,7 @@
 @import "nativewind/theme";
 
 @theme {
+  --font-sans: ProximaNova, Helvetica, Arial, sans-serif;
   --color-primary: #5B3DF5;
   --color-primary-light: #F3F0FF;
   --color-primary-dark: #4A2FD4;

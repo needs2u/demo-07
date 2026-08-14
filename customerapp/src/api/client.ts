@@ -12,10 +12,18 @@ const BASE_URL = `${SOCKET_URL}/api`;
 
 export const resolveImageUrl = (url?: string | null) => {
   if (!url) return null;
-  let resolved = url;
-  if (url.includes('localhost')) {
-    const host = SOCKET_URL.replace('http://', '').split(':')[0];
-    resolved = url.replace('localhost', host);
+  let resolved = url.trim().replace(/\\/g, '/');
+  if (resolved.startsWith('data:') || resolved.startsWith('file:') || resolved.startsWith('content:')) {
+    return resolved;
+  }
+  if (resolved.startsWith('/')) {
+    resolved = `${SOCKET_URL}${resolved}`;
+  } else if (!resolved.startsWith('http://') && !resolved.startsWith('https://')) {
+    resolved = `${SOCKET_URL}/${resolved}`;
+  }
+  if (resolved.includes('localhost')) {
+    const host = SOCKET_URL.replace('http://', '').replace('https://', '').split(':')[0];
+    resolved = resolved.replace('localhost', host);
   }
   if (SOCKET_URL.startsWith('https://') && resolved.startsWith('http://')) {
     resolved = resolved.replace('http://', 'https://');

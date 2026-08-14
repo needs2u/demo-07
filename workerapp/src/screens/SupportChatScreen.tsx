@@ -42,7 +42,7 @@ export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
       setIsLoading(false);
     });
 
-    socketRef.current = io(SOCKET_URL);
+    socketRef.current = io(SOCKET_URL, { transports: ['polling', 'websocket'] });
     socketRef.current.emit('join_support_room', { workerId: (worker as any).id || (worker as any)._id });
 
     socketRef.current.on('receive_support_message', (newMessage: Message) => {

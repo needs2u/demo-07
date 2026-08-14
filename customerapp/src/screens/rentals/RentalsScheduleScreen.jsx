@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert, Image } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../store/useStore';
+import { getPropertyImage } from './utils/imageUtils';
 
 // 27 slots = 9:00 AM to 10:00 PM in 30-min intervals
 const TIME_SLOTS = Array.from({ length: 27 }, (_, i) => {
@@ -153,9 +155,9 @@ export default function ScheduleVisitScreen({ navigation, route }) {
         {/* Property Summary Card */}
         <View className="bg-gray-50 rounded-2xl p-3 flex-row mb-6 border border-gray-100">
           <Image
-            source={{ uri: property.images[0] }}
+            source={{ uri: getPropertyImage(property) }}
             style={{ width: 80, height: 80, borderRadius: 12 }}
-            resizeMode="cover"
+            contentFit="cover"
           />
           <View className="flex-1 ml-3.5 justify-center">
             <Text className="text-sm font-bold text-text-primary" numberOfLines={1}>

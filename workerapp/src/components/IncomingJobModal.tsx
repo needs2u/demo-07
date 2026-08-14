@@ -43,22 +43,30 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
     const playSound = async () => {
       if (!preferences.alarmSound) return;
       try {
+        await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
         const { sound: audioSound } = await Audio.Sound.createAsync(
-          require('../../assets/ringtone.mp3'), // Replace with a softer chime file in assets!
+          require('../../assets/ringtone.mp3'),
           { shouldPlay: true, isLooping: false }
         );
         sound.current = audioSound;
       } catch (error) {
-        console.warn('Could not play sound:', error);
+        // Sound failed – silently ignore; don't block the job flow
       }
     };
     playSound();
 
     return () => {
-      if (sound.current) {
-        sound.current.stopAsync();
-        sound.current.unloadAsync();
-      }
+      (async () => {
+        try {
+          if (sound.current) {
+            await sound.current.stopAsync();
+            await sound.current.unloadAsync();
+            sound.current = null;
+          }
+        } catch {
+          // Ignore cleanup errors
+        }
+      })();
     };
   }, [jobData]);
 

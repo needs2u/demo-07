@@ -10,7 +10,7 @@ export default function PromoBanner({ onExplore }) {
         colors={['#083281', '#8B5CF6', '#A78BFA']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        className="p-5 flex-row"
+        style={{ padding: 20, flexDirection: 'row' }}
       >
         <View className="flex-1" style={{ marginRight: 115 }}>
           <Text className="text-white text-lg font-bold mb-3">

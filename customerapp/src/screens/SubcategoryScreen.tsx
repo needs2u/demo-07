@@ -186,10 +186,6 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
         className="flex-1 px-5 pt-4"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#4f46e5" />}
       >
-        {/* Helper text */}
-        <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mb-4 px-1">
-          {t('select_sub_service')}
-        </Text>
  
         {/* Subcategory List View */}
         <View style={isTablet ? { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' } : {}} className="mb-6">

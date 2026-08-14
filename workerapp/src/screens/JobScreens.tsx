@@ -217,7 +217,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   useEffect(() => {
     if (jobFlowStep !== 'navigation' || !selectedJob) return;
 
-    socketRef.current = io(API_URL);
+    socketRef.current = io(API_URL, { transports: ['polling', 'websocket'] });
     const socket = socketRef.current;
 
     let pollInterval: NodeJS.Timeout | null = null;

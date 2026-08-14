@@ -9,7 +9,7 @@ import {
   Platform
 } from 'react-native';
 import { Image } from 'expo-image';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../store/useStore';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
@@ -162,7 +162,18 @@ const getCategoryImage = (categoryId: string) => {
 };
 
 export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
+  const insets = useSafeAreaInsets();
   const { width: screenWidth, spacing, layout, isTablet } = useResponsive();
+
+  // ==========================================
+  // --- MANUAL COLOR CONFIGURATION ---
+  // Change these hex codes to adjust text/background colors
+  const headerBgColor = '#57df6dff';       // Header background color
+  const activeTextColor = '#479237';     // Text color of the active chip (on white background)
+  const inactiveTextColor = '#1e1c1cff';   // Text color of inactive chips
+  const micIconColor = '#479237';        // Color of the search Mic icon
+  const exploreTextColor = '#479237';    // Color of the "Explore" link text
+  // ==========================================
   const {
     categories,
     subcategories,
@@ -188,14 +199,16 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     'b2b'
   ];
 
-  const sortedCategories = [...categories].sort((a, b) => {
-    const idxA = categoryOrder.indexOf(a.id);
-    const idxB = categoryOrder.indexOf(b.id);
-    if (idxA === -1 && idxB === -1) return 0;
-    if (idxA === -1) return 1;
-    if (idxB === -1) return -1;
-    return idxA - idxB;
-  });
+  const sortedCategories = [...categories]
+    .filter(cat => ['house-workers', 'skilled-professionals', 'daily-workers', 'apartment-community', 'rentals', 'delivery-logistics', 'b2b'].includes(cat.id))
+    .sort((a, b) => {
+      const idxA = categoryOrder.indexOf(a.id);
+      const idxB = categoryOrder.indexOf(b.id);
+      if (idxA === -1 && idxB === -1) return 0;
+      if (idxA === -1) return 1;
+      if (idxB === -1) return -1;
+      return idxA - idxB;
+    });
 
   const filterOptions = [
     { id: 'all', title: 'All' },
@@ -243,16 +256,28 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
       return;
     }
 
-    if (subcat.categoryId === 'house-workers' || subcat.categoryId === 'skilled-professionals') {
+    const isApartmentWorker = subcat.categoryId === 'apartment-community' && 
+      !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcat.id);
+
+    if (
+      subcat.categoryId === 'house-workers' || 
+      subcat.categoryId === 'daily-workers' ||
+      isApartmentWorker
+    ) {
       navigation.navigate('HouseWorkerDetails', { subcategoryId: subcat.id });
       return;
     }
 
-    const needsForm = subcat.categoryId === 'delivery-logistics' ||
+    const needsForm = subcat.categoryId === 'skilled-professionals' ||
+      subcat.categoryId === 'delivery-logistics' ||
       subcat.categoryId === 'apartment-community';
 
     if (needsForm) {
-      navigation.navigate('ServiceForm', { subcategoryId: subcat.id });
+      if (subcat.categoryId === 'delivery-logistics') {
+        navigation.navigate('DeliveryFlow');
+      } else {
+        navigation.navigate('ServiceForm', { subcategoryId: subcat.id });
+      }
     } else {
       setSelectedSubcategory(subcat);
       navigation.navigate('Booking', { workerId: 'broadcast' });
@@ -276,13 +301,13 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const itemWidth = (screenWidth - 40 - 24) / 3;
 
   return (
-    <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
+    <SafeAreaView className="flex-1 bg-white" edges={['left', 'right']}>
       <StatusBar style="light" />
 
       {/* HEADER SECTION - Solid Green Theme */}
-      <View style={{ backgroundColor: '#2ea01b' }} className="px-5 pb-4 pt-3 z-10">
+      <View style={{ backgroundColor: headerBgColor, paddingTop: insets.top + 8 }} className="px-5 pb-4 z-10">
         <View className="flex-row items-center justify-between mb-4">
-          <View className="bg-white flex-row items-center flex-1 px-4 py-3 mr-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
+          <View className="bg-white flex-row items-center flex-1 px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
             <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
             <TextInput
               placeholder="Search for services..."
@@ -297,7 +322,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
               </TouchableOpacity>
             ) : (
               <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 ml-1">
-                <LucideIcon name="Mic" size={16} color="#2ea01b" />
+                <LucideIcon name="Mic" size={16} color={micIconColor} />
               </TouchableOpacity>
             )}
           </View>
@@ -306,13 +331,6 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
             onClose={() => setVoiceModalOpen(false)}
             onSpeechResult={(result) => setSearchQuery(result)}
           />
-          
-          <TouchableOpacity 
-            className="w-10 h-10 bg-white/20 rounded-full items-center justify-center border border-white/30"
-            onPress={() => Alert.alert('Menu', 'Opened menu options')}
-          >
-            <LucideIcon name="Menu" size={18} color="#ffffff" />
-          </TouchableOpacity>
         </View>
 
         {/* Filter Chips */}
@@ -328,7 +346,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
               onPress={() => setActiveFilter(chip.id)}
               className={`mr-3 px-5 py-2 rounded-full border ${activeFilter === chip.id ? 'bg-white border-white' : 'bg-transparent border-white/40'}`}
             >
-              <Text className="text-[11px] font-extrabold" style={activeFilter === chip.id ? { color: '#2ea01b' } : { color: '#ffffff' }}>
+              <Text className="text-[11px] font-bold" style={activeFilter === chip.id ? { color: activeTextColor } : { color: inactiveTextColor }}>
                 {chip.title}
               </Text>
             </TouchableOpacity>
@@ -350,7 +368,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                   {language === 'en' ? cat.title : (t(cat.id) === cat.id ? cat.title : t(cat.id))}
                 </Text>
                 <TouchableOpacity onPress={() => handleCategoryNavigation(cat)}>
-                  <Text style={{ color: '#2ea01b' }} className="text-[11px] font-bold uppercase tracking-wider">
+                  <Text style={{ color: exploreTextColor }} className="text-[11px] font-bold uppercase tracking-wider">
                     Explore
                   </Text>
                 </TouchableOpacity>
@@ -389,7 +407,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                         }}
                       >
                         <View style={{ width: '100%', height: 86, overflow: 'hidden', padding: 0 }}>
-                          <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%' }} contentFit="contain" />
+                          <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%', marginTop: -6 }} contentFit="contain" />
                         </View>
                         <View className="flex-1 justify-center items-center px-1.5 w-full">
                           <Text 

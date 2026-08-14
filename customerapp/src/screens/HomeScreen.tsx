@@ -556,22 +556,32 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
         return;
       }
 
-      let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-      if (!loc) loc = await Location.getLastKnownPositionAsync({});
-      if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      let loc: any = null;
+      try {
+        loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+        if (!loc) loc = await Location.getLastKnownPositionAsync({});
+        if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      } catch (posErr) {
+        console.warn('Could not read current position directly:', posErr);
+      }
 
       if (!loc) {
-        Alert.alert('Error', 'Could not detect GPS signal. Please check your device location settings or enter manually.');
+        Alert.alert('Location Unavailable', 'Please enable Location / GPS services on your device or select an address manually.');
         return;
       }
 
-      let geocode = await Location.reverseGeocodeAsync({
-        latitude: loc.coords.latitude,
-        longitude: loc.coords.longitude
-      });
+      let geocode: any = [];
+      try {
+        geocode = await Location.reverseGeocodeAsync({
+          latitude: loc.coords.latitude,
+          longitude: loc.coords.longitude
+        });
+      } catch (geoErr) {
+        console.warn('Reverse geocode failed:', geoErr);
+      }
 
-      const currentCity = geocode[0]?.city || geocode[0]?.district || geocode[0]?.region || 'Unknown Location';
-      const fullAddress = `${geocode[0]?.street || ''} ${geocode[0]?.name || ''}, ${currentCity}, ${geocode[0]?.postalCode || ''}`.trim();
+      const currentCity = geocode[0]?.city || geocode[0]?.district || geocode[0]?.region || 'Bangalore';
+      const fullAddress = geocode[0] ? `${geocode[0]?.street || ''} ${geocode[0]?.name || ''}, ${currentCity}, ${geocode[0]?.postalCode || ''}`.trim() : currentCity;
 
       const gpsAddress = {
         id: 'gps-' + Date.now().toString(),
@@ -587,9 +597,9 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
       setSelectedFullAddress(fullAddress);
       setUserCoordinates({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
       setAddressModalVisible(false);
-    } catch (error) {
-      console.error("GPS Grant Error: ", error);
-      Alert.alert('Error', 'Failed to get location. Please try entering it manually.');
+    } catch (error: any) {
+      console.warn("GPS Grant Error: ", error?.message || error);
+      Alert.alert('Location Services', 'Current location is unavailable. Please ensure GPS is turned on or pick your location manually.');
     }
   };
 
@@ -669,15 +679,28 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
     if (item.catId === 'delivery-logistics') {
       navigation.navigate('DeliveryFlow');
-    } else {
+    } else if (
+      item.catId === 'house-workers' ||
+      item.catId === 'daily-workers' ||
+      (item.catId === 'apartment-community' && 
+       !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(item.subcatId))
+    ) {
+      navigation.navigate('HouseWorkerDetails', { subcategoryId: item.subcatId });
+    } else if (
+      item.catId === 'skilled-professionals' ||
+      (item.catId === 'apartment-community' && 
+       ['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(item.subcatId))
+    ) {
       navigation.navigate('ServiceForm', { subcategoryId: item.subcatId });
+    } else {
+      navigation.navigate('Booking', { workerId: 'broadcast' });
     }
   };
 
   return (
     <View className="flex-1 bg-slate-50">
       <StatusBar style="dark" translucent backgroundColor="transparent" />
-      <View style={{ height: insets.top, backgroundColor: '#FFFFFF' }} />
+      <View style={{ height: insets.top, backgroundColor: '#BAE6FD' }} />
 
       <ReanimatedAnimated.ScrollView
         showsVerticalScrollIndicator={false}
@@ -694,8 +717,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
           colors={['#BAE6FD', '#E0F2FE', '#FFFFFF']}
           start={{ x: 0, y: 0 }}
           end={{ x: 0, y: 1 }}
-          style={{ paddingTop: 10 }}
-          className="px-5 pb-1.5"
+          style={{ paddingTop: 10, paddingHorizontal: 20, paddingBottom: 6 }}
         >
           {/* Location Picker and Cart Header Row */}
           <View className="flex-row justify-between items-center pb-1">
@@ -823,7 +845,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
           {/* Top Categories Section (Premium Horizontal Carousel) */}
           <View className="mb-6">
             <View className="flex-row justify-between items-center mb-4 px-1">
-              <Text className="text-slate-900 text-xl font-extrabold flex-1 mr-4">{t.explore_categories || 'Top Categories'}</Text>
+              <Text className="text-slate-900 text-xl font-extrabold flex-1 mr-4">{t.top_services || 'Top Services'}</Text>
               <TouchableOpacity onPress={() => navigation.navigate('Categories')} className="active:opacity-75 flex-shrink-0">
                 <Text className="text-[#2563EB] text-xs font-bold uppercase tracking-wider" numberOfLines={1}>
                   VIEW ALL &gt;
@@ -951,9 +973,11 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                   paddingLeft: isTablet ? spacing.xl : 28, 
                   paddingRight: isTablet ? spacing.lg : 20, 
                   paddingTop: isTablet ? spacing.lg : 22, 
-                  paddingBottom: isTablet ? spacing.lg : 22 
+                  paddingBottom: isTablet ? spacing.lg : 22,
+                  flexDirection: 'row',
+                  flex: 1,
+                  position: 'relative',
                 }}
-                className="flex-row flex-1 relative"
               >
                 <View className="flex-1 justify-between pr-2 z-10">
                   <View>
@@ -1129,8 +1153,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                 colors={['#10B981', '#059669']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
-                style={{ borderRadius: 30 }}
-                className="px-6 py-5 flex-row items-center justify-between mx-5 mt-1 border border-emerald-500/20 shadow-md shadow-emerald-100/30"
+                style={{ borderRadius: 30, paddingHorizontal: 24, paddingVertical: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: 20, marginTop: 4, borderWidth: 1, borderColor: 'rgba(16,185,129,0.2)' }}
               >
                 <View className="flex-1 pr-4">
                   <View className="flex-row items-center">
