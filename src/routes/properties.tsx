@@ -158,9 +158,13 @@ function Properties() {
         <div className="space-y-1.5">
           <Label>Property Type</Label>
           <select className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm" value={state.type} onChange={e => setState({...state, type: e.target.value})}>
-            <option>Apartment</option>
             <option>House</option>
+            <option>Apartment</option>
             <option>PG/Hostel</option>
+            <option>Villa</option>
+            <option>Commercial Space</option>
+            <option>Warehouse</option>
+            <option>Coworking</option>
             <option>Office</option>
             <option>Shop</option>
           </select>

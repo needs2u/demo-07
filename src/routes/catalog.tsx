@@ -216,7 +216,7 @@ function Catalog() {
     if (!editingSrv.categoryId) return toast.error("Category is required");
     
     try {
-      const payload = {
+      const payload: any = {
         name: editingSrv.name, 
         description: editingSrv.description || "",
         icon: editingSrv.icon || "Tools",
