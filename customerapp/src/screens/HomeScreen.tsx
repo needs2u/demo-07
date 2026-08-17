@@ -411,27 +411,46 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     const loadAddresses = async () => {
       try {
         const saved = await AsyncStorage.getItem('saved_addresses');
-        if (saved) {
+        if (saved && JSON.parse(saved).length > 0) {
           setAddresses(JSON.parse(saved));
         } else {
-          const defaults = [
-            {
-              id: '1',
-              title: 'Home',
-              subtitle: 'Flat No. 302, Green Residency, Madhapur, Hyderabad',
-              type: 'home',
-              isDefault: true
-            },
-            {
-              id: '2',
-              title: 'Office',
-              subtitle: 'Building 14, Mindspace IT Park, Hitech City, Hyderabad',
-              type: 'work',
-              isDefault: false
+          // Auto-fetch live GPS location on app start
+          try {
+            const { status } = await Location.requestForegroundPermissionsAsync();
+            if (status === 'granted') {
+              const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+              const coords = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
+              setUserCoordinates(coords);
+              const geocode = await Location.reverseGeocodeAsync(coords);
+              if (geocode && geocode.length > 0) {
+                const item = geocode[0];
+                const streetPart = [item.name, item.street, item.subregion || item.district].filter(Boolean).join(', ');
+                const cityPart = [item.city, item.postalCode].filter(Boolean).join(' - ');
+                const fullAddr = [streetPart, cityPart].filter(Boolean).join(', ');
+
+                if (fullAddr && fullAddr.trim().length > 0) {
+                  setLocation(fullAddr);
+                  setSelectedFullAddress(fullAddr);
+                  await AsyncStorage.setItem('selected_full_address', fullAddr);
+                  const gpsAddrList = [
+                    {
+                      id: 'current-gps',
+                      title: 'Current Location',
+                      subtitle: fullAddr,
+                      type: 'home',
+                      isDefault: true,
+                    }
+                  ];
+                  setAddresses(gpsAddrList);
+                  await AsyncStorage.setItem('saved_addresses', JSON.stringify(gpsAddrList));
+                  return;
+                }
+              }
             }
-          ];
-          setAddresses(defaults);
-          await AsyncStorage.setItem('saved_addresses', JSON.stringify(defaults));
+          } catch (locErr) {
+            console.log('Error auto-fetching GPS address in HomeScreen:', locErr);
+          }
+          setAddresses([]);
         }
       } catch (e) {
         console.log('Failed to load saved addresses in HomeScreen: ', e);
@@ -539,14 +558,6 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   useEffect(() => {
     setAddressModalVisible(true);
   }, []);
-
-  const handleGPSLocate = () => {
-    setFlatNo('Flat 405, Block B');
-    setLocality('Hitech City, Hyderabad');
-    setLandmark('Near Cyber Towers');
-    setPinCode('500081');
-    setUserCoordinates({ latitude: 17.4400, longitude: 78.3800 });
-  };
 
   const handleGPSGrant = async () => {
     try {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, ActivityIndicator, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -8,6 +8,7 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Location from 'expo-location';
 import { loadAddressesFromStorage } from '../utils/addressManager';
 import { SERVICE_IMAGES } from '../constants/mockData';
 
@@ -53,7 +54,7 @@ const getInitialTimeStr = () => {
 export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route, navigation }) => {
   const params = (route.params || {}) as any;
   const { workerId, formRequirements } = params;
-  const { user, selectedWorker, addBooking, deductWalletFunds, walletBalance, rewardCoins, location, userCoordinates, selectedSubcategory, cart, coupons, loadCoupons, validateCoupon } = useStore();
+  const { user, selectedWorker, addBooking, deductWalletFunds, walletBalance, rewardCoins, location, userCoordinates, setUserCoordinates, selectedSubcategory, cart, coupons, loadCoupons, validateCoupon } = useStore();
   const { t } = useTranslation();
 
   const worker = workerId === 'broadcast' ? null : selectedWorker;
@@ -106,7 +107,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     }
     return getInitialTimeStr();
   });
-  const [address, setAddress] = useState(location || 'Madhapur, Hyderabad, Telangana');
+  const [address, setAddress] = useState(location || '');
   const initialDuration = formRequirements?.durationValue 
     ? `${formRequirements.durationValue} ${t(formRequirements.durationType || 'days') || formRequirements.durationType}`
     : '8 Hours';
@@ -175,23 +176,80 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [paymentStep, setPaymentStep] = useState<'init' | 'processing' | 'success'>('init');
 
+  // The booking's lat/lng (what the worker sees pinned on their map) must match
+  // whichever address text ends up being shown here — otherwise the worker can
+  // get a marker at the customer's last unrelated GPS fix while the text says
+  // a completely different area (e.g. address reads "Kukatpally" but the pin
+  // sits wherever userCoordinates was last set, such as a stale/default fix).
+  const resolveCoordsForAddress = async (addr: string) => {
+    try {
+      const results = await Location.geocodeAsync(addr);
+      if (results && results.length > 0) {
+        setUserCoordinates({ latitude: results[0].latitude, longitude: results[0].longitude });
+      }
+    } catch (e) {
+      console.log('Error geocoding selected address in BookingScreen: ', e);
+    }
+  };
+
+  const addressEditTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleAddressChange = (text: string) => {
+    setAddress(text);
+    if (addressEditTimeoutRef.current) clearTimeout(addressEditTimeoutRef.current);
+    // Skip tiny/partial input — avoid geocoding on every keystroke of a short edit.
+    if (!text || text.trim().length < 8) return;
+    addressEditTimeoutRef.current = setTimeout(() => resolveCoordsForAddress(text), 800);
+  };
+
   useEffect(() => {
     const loadFullAddress = async () => {
       try {
+        const saved = await loadAddressesFromStorage();
         const fullAddr = await AsyncStorage.getItem('selected_full_address');
-        if (fullAddr) {
+
+        if (fullAddr && fullAddr.trim().length > 0) {
           setAddress(fullAddr);
-        } else {
-          const saved = await loadAddressesFromStorage();
-          if (saved.length > 0) {
-            const def = saved.find(a => a.isDefault) || saved[0];
-            if (def && def.subtitle) {
-              setAddress(def.subtitle);
+          const match = saved.find(a => a.subtitle === fullAddr);
+          if (match?.lat != null && match?.lng != null) {
+            setUserCoordinates({ latitude: match.lat, longitude: match.lng });
+          } else {
+            await resolveCoordsForAddress(fullAddr);
+          }
+          return;
+        }
+
+        if (saved.length > 0) {
+          const def = saved.find(a => a.isDefault) || saved[0];
+          if (def && def.subtitle) {
+            setAddress(def.subtitle);
+            if (def.lat != null && def.lng != null) {
+              setUserCoordinates({ latitude: def.lat, longitude: def.lng });
+            } else {
+              await resolveCoordsForAddress(def.subtitle);
+            }
+            return;
+          }
+        }
+
+        // Live GPS Auto-fetch
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status === 'granted') {
+          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          setUserCoordinates({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+          const geocode = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+          if (geocode && geocode.length > 0) {
+            const item = geocode[0];
+            const streetPart = [item.name, item.street, item.subregion || item.district].filter(Boolean).join(', ');
+            const cityPart = [item.city, item.postalCode].filter(Boolean).join(' - ');
+            const liveAddr = [streetPart, cityPart].filter(Boolean).join(', ');
+            if (liveAddr) {
+              setAddress(liveAddr);
+              return;
             }
           }
         }
       } catch (e) {
-        console.log('Error loading full address: ', e);
+        console.log('Error loading full address in BookingScreen: ', e);
       }
     };
     loadFullAddress();
@@ -570,9 +628,9 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
               <Text className="text-slate-600 text-s font-bold tracking-wide mb-2">{t('Address')}</Text>
               <View className="bg-transparent rounded-2xl px-4 py-3.5 flex-row items-start">
                 <LucideIcon name="MapPin" size={16} color="#083281" className="mr-3 mt-0.5" />
-                <TextInput 
-                  value={address} 
-                  onChangeText={setAddress} 
+                <TextInput
+                  value={address}
+                  onChangeText={handleAddressChange}
                   multiline
                   numberOfLines={2}
                   className="flex-1 text-slate-700 font-bold text-sm p-0 leading-5"

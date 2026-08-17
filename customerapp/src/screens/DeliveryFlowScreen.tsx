@@ -28,6 +28,24 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
+import apiClient from '../api/client';
+
+function calculateDistanceKm(
+  lat1?: number, lon1?: number,
+  lat2?: number, lon2?: number
+): number {
+  if (!lat1 || !lon1 || !lat2 || !lon2) return 5;
+  const R = 6371; // Earth radius in KM
+  const dLat = (lat2 - lat1) * (Math.PI / 180);
+  const dLon = (lon2 - lon1) * (Math.PI / 180);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const distance = R * c;
+  return Math.max(1, Math.round(distance * 10) / 10);
+}
 
 type DeliveryType = 'within-city' | 'out-of-station' | null;
 type VehicleType = 'bike' | 'auto' | 'tata-ace' | 'bolero-pickup' | 'eicher-14ft' | 'container-20ft' | null;
@@ -149,7 +167,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const { cart, user, location: storeLocation, userCoordinates, addBooking } = useStore();
+  const { cart, user, location: storeLocation, userCoordinates, addBooking, walletBalance } = useStore();
 
   // 6 Steps: 1. Vehicle, 2. Address, 3. Date & Time, 4. Details, 5. Review, 6. Payment
   const [step, setStep] = useState<number>(1);
@@ -221,44 +239,83 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const [pickupCoords, setPickupCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const [dropoffCoords, setDropoffCoords] = useState<{ latitude: number; longitude: number } | null>(null);
 
-  // Prefill address on mount
+  // Auto-fetch Live GPS Location & Prefill Address on mount
   useEffect(() => {
-    const initializeAddresses = async () => {
+    let isMounted = true;
+
+    const initializePickupLocation = async () => {
       try {
-        const list = await loadAddressesFromStorage();
-        setSavedAddressesList(list);
-        if (list.length > 0) {
-          const defaultAddr = list.find(a => a.isDefault) || list[0];
-          if (defaultAddr && defaultAddr.subtitle) {
-            setPickupAddress(defaultAddr.subtitle);
-            if (userCoordinates) {
-              setPickupCoords(userCoordinates);
+        setIsLocating(true);
+        // 1. Check if location permission is granted & fetch live GPS location
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status === 'granted') {
+          const loc = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          if (isMounted && loc?.coords) {
+            const currentCoords = {
+              latitude: loc.coords.latitude,
+              longitude: loc.coords.longitude,
+            };
+            setPickupCoords(currentCoords);
+
+            // Reverse geocode to get current live street address
+            const geocode = await Location.reverseGeocodeAsync(currentCoords);
+            if (isMounted && geocode && geocode.length > 0) {
+              const item = geocode[0];
+              const streetPart = [item.name, item.street, item.subregion || item.district]
+                .filter(Boolean)
+                .join(', ');
+              const cityPart = [item.city, item.postalCode].filter(Boolean).join(' - ');
+              const fullAddr = [streetPart, cityPart].filter(Boolean).join(', ');
+
+              if (fullAddr && fullAddr.trim().length > 0) {
+                setPickupAddress(fullAddr);
+                setIsLocating(false);
+                return;
+              }
             }
-            return;
           }
         }
       } catch (e) {
-        console.log('Error reading saved addresses on mount:', e);
+        console.log('Error fetching live GPS location on mount:', e);
       }
-      // Fallback to store location
-      if (storeLocation && storeLocation.trim().length > 0) {
-        setPickupAddress(storeLocation);
-        if (userCoordinates) {
-          setPickupCoords(userCoordinates);
+
+      // 2. Fallback to saved addresses or store location if GPS is unavailable/denied
+      try {
+        const list = await loadAddressesFromStorage();
+        if (isMounted) setSavedAddressesList(list);
+        if (list.length > 0) {
+          const defaultAddr = list.find(a => a.isDefault) || list[0];
+          if (defaultAddr && defaultAddr.subtitle && isMounted) {
+            setPickupAddress(defaultAddr.subtitle);
+            if (userCoordinates) setPickupCoords(userCoordinates);
+            setIsLocating(false);
+            return;
+          }
         }
+      } catch (err) {
+        console.log('Error loading saved addresses fallback:', err);
       }
+
+      if (storeLocation && storeLocation.trim().length > 0 && isMounted) {
+        setPickupAddress(storeLocation);
+        if (userCoordinates) setPickupCoords(userCoordinates);
+      }
+      if (isMounted) setIsLocating(false);
     };
-    initializeAddresses();
-  }, [storeLocation, userCoordinates]);
+
+    initializePickupLocation();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (pickupAddress && pickupAddress.trim().length > 0) {
-      if (!pickupCoords) {
-        if (userCoordinates) {
-          setPickupCoords(userCoordinates);
-        } else {
-          setPickupCoords({ latitude: 17.4483, longitude: 78.3915 });
-        }
+      if (!pickupCoords && userCoordinates) {
+        setPickupCoords(userCoordinates);
       }
     } else {
       setPickupCoords(null);
@@ -320,13 +377,549 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     }
   };
 
+  // Interface for location search suggestions
+  interface LocationSuggestion {
+    id: string;
+    placeId?: string;
+    title: string;
+    subtitle: string;
+    latitude: number;
+    longitude: number;
+    type: 'saved' | 'popular' | 'search';
+    isGooglePlace?: boolean;
+  }
+
+  // State for Dropoff Address Instant Search
+  const [dropSuggestions, setDropSuggestions] = useState<LocationSuggestion[]>([]);
+  const [isSearchingDrop, setIsSearchingDrop] = useState<boolean>(false);
+  const [showDropDropdown, setShowDropDropdown] = useState<boolean>(false);
+  const dropSearchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // State for Pickup Address Instant Search
+  const [pickupSuggestions, setPickupSuggestions] = useState<LocationSuggestion[]>([]);
+  const [isSearchingPickup, setIsSearchingPickup] = useState<boolean>(false);
+  const [showPickupDropdown, setShowPickupDropdown] = useState<boolean>(false);
+  const pickupSearchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Interactive Map Pin Picker state
+  const [isMapPickerOpen, setIsMapPickerOpen] = useState<boolean>(false);
+  const [mapPickerTarget, setMapPickerTarget] = useState<'dropoff' | 'pickup'>('dropoff');
+  const [pickerRegion, setPickerRegion] = useState<{ latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number }>({
+    latitude: 17.4483,
+    longitude: 78.3915,
+    latitudeDelta: 0.008,
+    longitudeDelta: 0.008,
+  });
+  const [pickerAddressText, setPickerAddressText] = useState<string>('');
+  const [isGeocodingPin, setIsGeocodingPin] = useState<boolean>(false);
+  const pinGeocodeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Session Token ref for Google Places billing optimization
+  const googleSessionTokenRef = useRef<string>(Math.random().toString(36).substring(2, 15));
+
+  const refreshGoogleSessionToken = () => {
+    googleSessionTokenRef.current = Math.random().toString(36).substring(2, 15);
+  };
+
+  // Preview Map Ref & Auto-Fit
+  const previewMapRef = useRef<MapView | null>(null);
+
   useEffect(() => {
-    if (dropAddress && dropAddress.trim().length > 0) {
-      setDropoffCoords({ latitude: 17.4583, longitude: 78.4015 });
-    } else {
-      setDropoffCoords(null);
+    if (previewMapRef.current && (pickupCoords || dropoffCoords)) {
+      const points = [pickupCoords, dropoffCoords].filter(Boolean) as { latitude: number; longitude: number }[];
+      if (points.length > 0) {
+        setTimeout(() => {
+          previewMapRef.current?.fitToCoordinates(points, {
+            edgePadding: { top: 65, right: 65, bottom: 65, left: 65 },
+            animated: true,
+          });
+        }, 300);
+      }
     }
-  }, [dropAddress]);
+  }, [pickupCoords, dropoffCoords]);
+
+  // Distance Pricing Settings (Fetched from Admin DB)
+  const [pricingSettings, setPricingSettings] = useState({
+    baseKm: 2,
+    bikeBase: 40,
+    bikePerKm: 12,
+    autoBase: 90,
+    autoPerKm: 22,
+    trolleyBase: 250,
+    trolleyPerKm: 40,
+    truckBase: 500,
+    truckPerKm: 70,
+    outStationSurcharge: 300,
+  });
+
+  useEffect(() => {
+    apiClient.get('/settings').then(res => {
+      if (Array.isArray(res.data)) {
+        const mapped: Record<string, string> = {};
+        res.data.forEach((s: any) => mapped[s.key] = s.value);
+        setPricingSettings(prev => ({
+          ...prev,
+          baseKm: mapped.DELIVERY_BASE_KM ? Number(mapped.DELIVERY_BASE_KM) : prev.baseKm,
+          bikeBase: mapped.DELIVERY_BIKE_BASE_PRICE ? Number(mapped.DELIVERY_BIKE_BASE_PRICE) : prev.bikeBase,
+          bikePerKm: mapped.DELIVERY_BIKE_PER_KM ? Number(mapped.DELIVERY_BIKE_PER_KM) : prev.bikePerKm,
+          autoBase: mapped.DELIVERY_AUTO_BASE_PRICE ? Number(mapped.DELIVERY_AUTO_BASE_PRICE) : prev.autoBase,
+          autoPerKm: mapped.DELIVERY_AUTO_PER_KM ? Number(mapped.DELIVERY_AUTO_PER_KM) : prev.autoPerKm,
+          trolleyBase: mapped.DELIVERY_TROLLEY_BASE_PRICE ? Number(mapped.DELIVERY_TROLLEY_BASE_PRICE) : prev.trolleyBase,
+          trolleyPerKm: mapped.DELIVERY_TROLLEY_PER_KM ? Number(mapped.DELIVERY_TROLLEY_PER_KM) : prev.trolleyPerKm,
+          truckBase: mapped.DELIVERY_TRUCK_BASE_PRICE ? Number(mapped.DELIVERY_TRUCK_BASE_PRICE) : prev.truckBase,
+          truckPerKm: mapped.DELIVERY_TRUCK_PER_KM ? Number(mapped.DELIVERY_TRUCK_PER_KM) : prev.truckPerKm,
+          outStationSurcharge: mapped.DELIVERY_OUT_STATION_SURCHARGE ? Number(mapped.DELIVERY_OUT_STATION_SURCHARGE) : prev.outStationSurcharge,
+        }));
+      }
+    }).catch(err => {
+      console.log("Loaded default delivery pricing rules");
+    });
+  }, []);
+
+  // Real trip distance in kilometers calculated from pickup and dropoff coordinates
+  const calculatedDistance = calculateDistanceKm(
+    pickupCoords?.latitude,
+    pickupCoords?.longitude,
+    dropoffCoords?.latitude,
+    dropoffCoords?.longitude
+  );
+
+  const getVehiclePrice = (vehicleId: VehicleType, distanceKm: number = calculatedDistance) => {
+    if (!vehicleId) return 0;
+    
+    let basePrice = pricingSettings.bikeBase;
+    let perKmRate = pricingSettings.bikePerKm;
+
+    if (vehicleId === 'auto') {
+      basePrice = pricingSettings.autoBase;
+      perKmRate = pricingSettings.autoPerKm;
+    } else if (vehicleId === 'tata-ace') {
+      basePrice = pricingSettings.trolleyBase;
+      perKmRate = pricingSettings.trolleyPerKm;
+    } else if (vehicleId === 'bolero-pickup' || vehicleId === 'eicher-14ft' || vehicleId === 'container-20ft') {
+      basePrice = pricingSettings.truckBase;
+      perKmRate = pricingSettings.truckPerKm;
+    }
+
+    const extraKm = Math.max(0, distanceKm - pricingSettings.baseKm);
+    const distanceCharge = Math.round(extraKm * perKmRate);
+    const rangeSurcharge = deliveryType === 'out-of-station' ? pricingSettings.outStationSurcharge : 0;
+    const workerSurcharge = isPackersAndMovers ? numWorkers * 500 : 0;
+
+    return Math.round(basePrice + distanceCharge + rangeSurcharge + workerSurcharge);
+  };
+
+  // Open Map Pin Picker Modal
+  const openMapPicker = (target: 'dropoff' | 'pickup') => {
+    setMapPickerTarget(target);
+    const initialCoords = target === 'dropoff'
+      ? (dropoffCoords || pickupCoords || userCoordinates || { latitude: 17.4583, longitude: 78.4015 })
+      : (pickupCoords || userCoordinates || { latitude: 17.4483, longitude: 78.3915 });
+
+    setPickerRegion({
+      latitude: initialCoords.latitude,
+      longitude: initialCoords.longitude,
+      latitudeDelta: 0.008,
+      longitudeDelta: 0.008,
+    });
+
+    setPickerAddressText(target === 'dropoff' ? (dropAddress || 'Locating address...') : (pickupAddress || 'Locating address...'));
+    setIsMapPickerOpen(true);
+    reverseGeocodePickerCoords(initialCoords.latitude, initialCoords.longitude);
+  };
+
+  // Reverse geocode map pin coordinates as user drags map
+  const reverseGeocodePickerCoords = (latitude: number, longitude: number) => {
+    if (pinGeocodeTimeoutRef.current) clearTimeout(pinGeocodeTimeoutRef.current);
+    setIsGeocodingPin(true);
+
+    pinGeocodeTimeoutRef.current = setTimeout(async () => {
+      try {
+        const geocode = await Location.reverseGeocodeAsync({ latitude, longitude });
+        if (geocode && geocode.length > 0) {
+          const item = geocode[0];
+          const parts = [
+            item.name,
+            item.street,
+            item.subregion || item.city || item.district,
+            item.postalCode
+          ].filter(Boolean);
+          const formatted = parts.join(', ');
+          setPickerAddressText(formatted || `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`);
+        } else {
+          setPickerAddressText(`${latitude.toFixed(4)}, ${longitude.toFixed(4)}`);
+        }
+      } catch (err) {
+        console.log('Reverse geocoding error:', err);
+        setPickerAddressText(`${latitude.toFixed(4)}, ${longitude.toFixed(4)}`);
+      } finally {
+        setIsGeocodingPin(false);
+      }
+    }, 400);
+  };
+
+  // Confirm selected pin location
+  const handleConfirmPinLocation = () => {
+    const coords = { latitude: pickerRegion.latitude, longitude: pickerRegion.longitude };
+    if (mapPickerTarget === 'dropoff') {
+      setDropoffCoords(coords);
+      setDropAddress(pickerAddressText);
+    } else {
+      setPickupCoords(coords);
+      setPickupAddress(pickerAddressText);
+    }
+    setIsMapPickerOpen(false);
+  };
+
+  // Pre-configured popular hubs for instant 0ms matching
+  const POPULAR_HUBS: LocationSuggestion[] = [
+    { id: 'hub-1', title: 'Hitech City', subtitle: 'Cyber Towers, Hitech City, Hyderabad, Telangana', latitude: 17.4504, longitude: 78.3808, type: 'popular' },
+    { id: 'hub-2', title: 'Gachibowli', subtitle: 'Financial District, Gachibowli, Hyderabad, Telangana', latitude: 17.4401, longitude: 78.3489, type: 'popular' },
+    { id: 'hub-3', title: 'Madhapur', subtitle: 'Image Hospitals Rd, Madhapur, Hyderabad, Telangana', latitude: 17.4483, longitude: 78.3915, type: 'popular' },
+    { id: 'hub-4', title: 'Jubilee Hills', subtitle: 'Check Post, Jubilee Hills, Hyderabad, Telangana', latitude: 17.4319, longitude: 78.4073, type: 'popular' },
+    { id: 'hub-5', title: 'Banjara Hills', subtitle: 'Road No 12, Banjara Hills, Hyderabad, Telangana', latitude: 17.4156, longitude: 78.4347, type: 'popular' },
+    { id: 'hub-6', title: 'Kondapur', subtitle: 'RTA Office Rd, Kondapur, Hyderabad, Telangana', latitude: 17.4622, longitude: 78.3568, type: 'popular' },
+    { id: 'hub-7', title: 'Secunderabad', subtitle: 'Secunderabad Railway Station, Hyderabad, Telangana', latitude: 17.4399, longitude: 78.4983, type: 'popular' },
+    { id: 'hub-8', title: 'Kukatpally', subtitle: 'KPBH Phase 1, Kukatpally, Hyderabad, Telangana', latitude: 17.4947, longitude: 78.3996, type: 'popular' },
+    { id: 'hub-9', title: 'Ameerpet', subtitle: 'Metro Station, Ameerpet, Hyderabad, Telangana', latitude: 17.4375, longitude: 78.4482, type: 'popular' },
+    { id: 'hub-10', title: 'Begumpet Airport', subtitle: 'Old Airport Rd, Begumpet, Hyderabad, Telangana', latitude: 17.4452, longitude: 78.4682, type: 'popular' },
+    { id: 'hub-11', title: 'LB Nagar', subtitle: 'LB Nagar Ring Rd, Hyderabad, Telangana', latitude: 17.3457, longitude: 78.5522, type: 'popular' },
+    { id: 'hub-12', title: 'RGIA Airport', subtitle: 'Rajiv Gandhi International Airport, Shamshabad, Hyderabad', latitude: 17.2403, longitude: 78.4294, type: 'popular' },
+  ];
+
+  // Fetch Google Place Details (Lat/Lng) when user selects a Google suggestion
+  const fetchGooglePlaceDetails = async (placeId: string): Promise<{ latitude: number; longitude: number; formattedAddress?: string } | null> => {
+    const googleApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
+    if (!googleApiKey) return null;
+
+    try {
+      const response = await fetch(
+        `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=geometry,formatted_address,name&sessiontoken=${googleSessionTokenRef.current}&key=${googleApiKey}`
+      );
+      if (response.ok) {
+        const data = await response.json();
+        refreshGoogleSessionToken();
+        if (data.status === 'OK' && data.result?.geometry?.location) {
+          return {
+            latitude: data.result.geometry.location.lat,
+            longitude: data.result.geometry.location.lng,
+            formattedAddress: data.result.formatted_address || data.result.name,
+          };
+        }
+      }
+    } catch (err) {
+      console.log('Error fetching Google Place Details:', err);
+    }
+    return null;
+  };
+
+  // Multi-Provider Online Search Helper (Google Places API -> LocationIQ -> OpenStreetMap)
+  const fetchOnlineAddressSuggestions = async (text: string): Promise<LocationSuggestion[]> => {
+    const googleApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
+    // Bias (not restrict) results toward the user's current city — without
+    // this, "components=country:in" alone ranks matches across all of India
+    // with no sense of distance, so a search like "mall" surfaces malls from
+    // any state. Falls back to the same Hyderabad default used elsewhere in
+    // this screen if GPS hasn't resolved yet.
+    const biasLat = userCoordinates?.latitude || 17.4483;
+    const biasLng = userCoordinates?.longitude || 78.3915;
+    const biasRadiusMeters = 50000; // 50km — soft preference, not a hard filter
+
+    // 1. Google Places Autocomplete API — primary provider.
+    if (googleApiKey && googleApiKey.trim().length > 5) {
+      try {
+        const response = await fetch(
+          `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(text)}&components=country:in&location=${biasLat},${biasLng}&radius=${biasRadiusMeters}&sessiontoken=${googleSessionTokenRef.current}&key=${googleApiKey}`
+        );
+        if (response.ok) {
+          const data = await response.json();
+          if (data.status === 'OK' && Array.isArray(data.predictions) && data.predictions.length > 0) {
+            return data.predictions.map((p: any) => ({
+              id: `gplace-${p.place_id}`,
+              placeId: p.place_id,
+              title: p.structured_formatting?.main_text || p.description.split(',')[0],
+              subtitle: p.description,
+              latitude: 17.4483,
+              longitude: 78.3915,
+              type: 'search' as const,
+              isGooglePlace: true
+            }));
+          }
+          if (data.status !== 'ZERO_RESULTS') {
+            // Surfaced so a misconfigured key (REQUEST_DENIED, INVALID_REQUEST,
+            // OVER_QUERY_LIMIT, ...) is visible instead of silently falling
+            // through to the next provider with no trace of why.
+            console.warn(`Google Places Autocomplete returned "${data.status}": ${data.error_message || 'no details'}`);
+          }
+        } else {
+          console.warn('Google Places Autocomplete HTTP error:', response.status);
+        }
+      } catch (err) {
+        console.warn('Google Places Autocomplete request failed, trying LocationIQ:', err);
+      }
+    } else {
+      console.warn('EXPO_PUBLIC_GOOGLE_MAPS_API_KEY / EXPO_PUBLIC_GOOGLE_PLACES_API_KEY is not set — skipping Google Places, trying LocationIQ.');
+    }
+
+    // 2. LocationIQ Autocomplete API — secondary provider, only if configured.
+    // (No hardcoded fallback key: a shared key baked into the app bundle is a
+    // security/quota liability and was part of why results were unreliable.)
+    const locationIqKey = process.env.EXPO_PUBLIC_LOCATIONIQ_API_KEY;
+    if (locationIqKey && locationIqKey.trim().length > 5) {
+      try {
+        // ~0.5 degrees (~55km) box around the same bias point used for Google,
+        // without &bounded=1 so it's a soft preference, not a hard filter.
+        const viewbox = `${biasLng - 0.5},${biasLat + 0.5},${biasLng + 0.5},${biasLat - 0.5}`;
+        const response = await fetch(
+          `https://api.locationiq.com/v1/autocomplete?key=${locationIqKey}&q=${encodeURIComponent(text)}&countrycodes=in&viewbox=${viewbox}&limit=6`,
+          { headers: { 'Accept-Language': 'en' } }
+        );
+        if (response.ok) {
+          const data = await response.json();
+          if (Array.isArray(data) && data.length > 0) {
+            return data.map((item: any) => {
+              const mainTitle = item.display_place || item.address?.name || item.address?.building || item.address?.road || item.display_name.split(',')[0];
+              return {
+                id: `liq-${item.place_id || Math.random()}`,
+                title: mainTitle || 'Location',
+                subtitle: item.display_name,
+                latitude: parseFloat(item.lat),
+                longitude: parseFloat(item.lon),
+                type: 'search' as const
+              };
+            });
+          }
+        } else {
+          console.warn('LocationIQ HTTP error:', response.status);
+        }
+      } catch (err) {
+        console.warn('LocationIQ fetch error, using OSM fallback:', err);
+      }
+    }
+
+    // 3. OpenStreetMap Nominatim Fallback
+    try {
+      const response = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(text)}&countrycodes=in&limit=6`,
+        { headers: { 'User-Agent': 'Needs2uCustomerApp/1.0', 'Accept-Language': 'en' } }
+      );
+      if (response.ok) {
+        const data = await response.json();
+        if (Array.isArray(data) && data.length > 0) {
+          return data.map((item: any) => ({
+            id: `osm-${item.place_id}`,
+            title: item.display_name.split(',')[0] || item.display_name,
+            subtitle: item.display_name,
+            latitude: parseFloat(item.lat),
+            longitude: parseFloat(item.lon),
+            type: 'search' as const
+          }));
+        }
+      }
+    } catch (err) {
+      console.log('Nominatim fallback fetch error:', err);
+    }
+
+    return [];
+  };
+
+  // Handler for Dropoff Address TextInput Change
+  const handleDropAddressChange = (text: string) => {
+    setDropAddress(text);
+
+    if (dropSearchTimeoutRef.current) {
+      clearTimeout(dropSearchTimeoutRef.current);
+    }
+
+    if (!text || text.trim().length < 2) {
+      setDropSuggestions([]);
+      setShowDropDropdown(false);
+      return;
+    }
+
+    const query = text.toLowerCase().trim();
+
+    // 1. Instant local matching (0ms)
+    const savedMatches: LocationSuggestion[] = savedAddressesList
+      .filter(addr =>
+        (addr.title && addr.title.toLowerCase().includes(query)) ||
+        (addr.subtitle && addr.subtitle.toLowerCase().includes(query))
+      )
+      .map((addr, idx) => ({
+        id: `saved-drop-${idx}`,
+        title: addr.title || 'Saved Address',
+        subtitle: addr.subtitle,
+        latitude: addr.lat || 17.4583,
+        longitude: addr.lng || 78.4015,
+        type: 'saved' as const
+      }));
+
+    const hubMatches: LocationSuggestion[] = POPULAR_HUBS.filter(hub =>
+      hub.title.toLowerCase().includes(query) ||
+      hub.subtitle.toLowerCase().includes(query)
+    );
+
+    const instantResults = [...savedMatches, ...hubMatches];
+    setDropSuggestions(instantResults);
+    setShowDropDropdown(true);
+
+    // 2. Debounced Online API search (300ms)
+    dropSearchTimeoutRef.current = setTimeout(async () => {
+      setIsSearchingDrop(true);
+      try {
+        const apiResults = await fetchOnlineAddressSuggestions(text);
+        if (apiResults.length > 0) {
+          setDropSuggestions(prev => {
+            const combined = [...prev];
+            apiResults.forEach(res => {
+              if (!combined.some(c => c.subtitle.toLowerCase() === res.subtitle.toLowerCase())) {
+                combined.push(res);
+              }
+            });
+            return combined;
+          });
+        }
+      } finally {
+        setIsSearchingDrop(false);
+      }
+    }, 300);
+  };
+
+  const handleSelectDropSuggestion = async (item: LocationSuggestion) => {
+    setDropAddress(item.subtitle);
+    setShowDropDropdown(false);
+    setDropSuggestions([]);
+
+    if (item.isGooglePlace && item.placeId) {
+      setIsSearchingDrop(true);
+      const details = await fetchGooglePlaceDetails(item.placeId);
+      setIsSearchingDrop(false);
+      if (details) {
+        setDropoffCoords({ latitude: details.latitude, longitude: details.longitude });
+        if (details.formattedAddress) {
+          setDropAddress(details.formattedAddress);
+        }
+        return;
+      }
+    }
+
+    setDropoffCoords({ latitude: item.latitude, longitude: item.longitude });
+  };
+
+  // Handler for Pickup Address TextInput Change
+  const handlePickupAddressChange = (text: string) => {
+    setPickupAddress(text);
+
+    if (pickupSearchTimeoutRef.current) {
+      clearTimeout(pickupSearchTimeoutRef.current);
+    }
+
+    if (!text || text.trim().length < 2) {
+      setPickupSuggestions([]);
+      setShowPickupDropdown(false);
+      return;
+    }
+
+    const query = text.toLowerCase().trim();
+
+    // 1. Instant local matching (0ms)
+    const savedMatches: LocationSuggestion[] = savedAddressesList
+      .filter(addr =>
+        (addr.title && addr.title.toLowerCase().includes(query)) ||
+        (addr.subtitle && addr.subtitle.toLowerCase().includes(query))
+      )
+      .map((addr, idx) => ({
+        id: `saved-pick-${idx}`,
+        title: addr.title || 'Saved Address',
+        subtitle: addr.subtitle,
+        latitude: addr.lat || 17.4483,
+        longitude: addr.lng || 78.3915,
+        type: 'saved' as const
+      }));
+
+    const hubMatches: LocationSuggestion[] = POPULAR_HUBS.filter(hub =>
+      hub.title.toLowerCase().includes(query) ||
+      hub.subtitle.toLowerCase().includes(query)
+    );
+
+    const instantResults = [...savedMatches, ...hubMatches];
+    setPickupSuggestions(instantResults);
+    setShowPickupDropdown(true);
+
+    // 2. Debounced Online API search (300ms)
+    pickupSearchTimeoutRef.current = setTimeout(async () => {
+      setIsSearchingPickup(true);
+      try {
+        const apiResults = await fetchOnlineAddressSuggestions(text);
+        if (apiResults.length > 0) {
+          setPickupSuggestions(prev => {
+            const combined = [...prev];
+            apiResults.forEach(res => {
+              if (!combined.some(c => c.subtitle.toLowerCase() === res.subtitle.toLowerCase())) {
+                combined.push(res);
+              }
+            });
+            return combined;
+          });
+        }
+      } finally {
+        setIsSearchingPickup(false);
+      }
+    }, 300);
+  };
+
+  const handleSelectPickupSuggestion = async (item: LocationSuggestion) => {
+    setPickupAddress(item.subtitle);
+    setShowPickupDropdown(false);
+    setPickupSuggestions([]);
+
+    if (item.isGooglePlace && item.placeId) {
+      setIsSearchingPickup(true);
+      const details = await fetchGooglePlaceDetails(item.placeId);
+      setIsSearchingPickup(false);
+      if (details) {
+        setPickupCoords({ latitude: details.latitude, longitude: details.longitude });
+        if (details.formattedAddress) {
+          setPickupAddress(details.formattedAddress);
+        }
+        return;
+      }
+    }
+
+    setPickupCoords({ latitude: item.latitude, longitude: item.longitude });
+  };
+
+  useEffect(() => {
+    if (!dropAddress || dropAddress.trim().length === 0) {
+      setDropoffCoords(null);
+      return;
+    }
+    // Coords already resolved (either the user tapped a suggestion, which sets
+    // address + coords together, or "Pin on Map"). Nothing to do.
+    if (dropoffCoords) return;
+
+    // User typed a full address by hand without picking a suggestion — geocode
+    // what they actually typed instead of leaving/using a fixed placeholder pin.
+    const timeout = setTimeout(async () => {
+      try {
+        const results = await fetchOnlineAddressSuggestions(dropAddress);
+        if (results.length === 0) return;
+        const top = results[0];
+        if (top.isGooglePlace && top.placeId) {
+          const details = await fetchGooglePlaceDetails(top.placeId);
+          if (details) {
+            setDropoffCoords({ latitude: details.latitude, longitude: details.longitude });
+            return;
+          }
+        }
+        setDropoffCoords({ latitude: top.latitude, longitude: top.longitude });
+      } catch (err) {
+        console.log('Error geocoding typed dropoff address:', err);
+      }
+    }, 600);
+
+    return () => clearTimeout(timeout);
+  }, [dropAddress, dropoffCoords]);
 
   // Animation values
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -383,14 +976,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     return found ? found.time : '';
   };
 
-  // Calculate pricing dynamically
+  // Calculate pricing dynamically based on real trip distance and admin rates
   const calculatePrice = () => {
     if (!selectedVehicle) return 0;
-    const found = VEHICLES.find(v => v.id === selectedVehicle);
-    const base = found ? found.basePrice : 0;
-    const rangeSurcharge = deliveryType === 'out-of-station' ? 300 : 0;
-    const workerSurcharge = isPackersAndMovers ? numWorkers * 500 : 0;
-    return base + rangeSurcharge + workerSurcharge;
+    return getVehiclePrice(selectedVehicle);
   };
 
   const handleNextStep = () => {
@@ -477,41 +1066,80 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   };
 
   const handleFinalizeBooking = async () => {
+    // Wallet balance must be checked client-side too: the backend only rejects
+    // insufficient balance when paymentMethod is exactly 'Wallet' (see mapping below).
+    if (paymentMethod === 'wallet' && walletBalance < calculatePrice()) {
+      Alert.alert(
+        'Insufficient Wallet Balance',
+        `Your wallet balance (₹${walletBalance}) is less than the booking amount (₹${calculatePrice()}). Please add funds or choose another payment method.`
+      );
+      return;
+    }
+
     setIsProcessingPayment(true);
     setPaymentStep('init');
 
     // Create the booking in backend
     let createdId = '';
+    let bookingCreationFailed = false;
     try {
       const vehicleSubcatId = selectedVehicle === 'bike' ? 'delivery-bike' : selectedVehicle === 'auto' ? 'delivery-auto' : 'delivery-trolley';
+      // Backend only special-cases the exact string 'Wallet' for balance validation/deduction
+      // (see backend/src/routes/bookings.ts). Any other casing silently skips payment.
+      const backendPaymentMethod =
+        paymentMethod === 'wallet' ? 'Wallet' : paymentMethod.toUpperCase();
+      // GST + convenience fee are a flat ₹25/₹25 split of the total. Clamp their
+      // combined amount to the total so baseAmount never goes negative on cheap,
+      // short-distance trips (e.g. default bike base fare of ₹40).
+      const totalPrice = calculatePrice();
+      const feeTotal = Math.min(50, totalPrice);
+      const gstAmount = Math.round(feeTotal / 2);
+      const convenienceFee = feeTotal - gstAmount;
       const newBooking = {
         subcategoryId: vehicleSubcatId,
         workerId: null, // Let the system assign one or show assignment loader
         date: deliveryDate,
         time: deliveryTimeSlot,
         address: pickupAddress,
-        totalAmount: calculatePrice(),
-        baseAmount: calculatePrice() - 50,
-        gstAmount: 25,
-        convenienceFee: 25,
+        totalAmount: totalPrice,
+        baseAmount: totalPrice - gstAmount - convenienceFee,
+        gstAmount,
+        convenienceFee,
         insuranceFee: 0,
         chargesType: 'Inclusive',
         priorityFee: 0,
         lat: pickupCoords?.latitude || userCoordinates?.latitude || 17.4483,
         lng: pickupCoords?.longitude || userCoordinates?.longitude || 78.3915,
-        paymentMethod: paymentMethod.toUpperCase(),
+        paymentMethod: backendPaymentMethod,
       };
-      
+
       const created = await addBooking(newBooking);
       if (created) {
         createdId = created.id;
+      } else {
+        bookingCreationFailed = true;
       }
-    } catch (e) {
+    } catch (e: any) {
       console.log('Error creating logistics booking:', e);
+      bookingCreationFailed = true;
+      setIsProcessingPayment(false);
+      setPaymentStep('');
+      Alert.alert(
+        'Booking Failed',
+        e?.response?.data?.message || 'We could not create your booking. Please check your details and try again.'
+      );
+      return;
     }
 
-    const finalId = createdId || ('DL' + Math.floor(100000 + Math.random() * 900000));
-    
+    if (bookingCreationFailed || !createdId) {
+      setIsProcessingPayment(false);
+      setPaymentStep('');
+      Alert.alert('Booking Failed', 'We could not create your booking. Please try again.');
+      return;
+    }
+
+    const finalId = createdId;
+
     if (paymentMethod === 'upi' || paymentMethod === 'card') {
       const subscription = import('react-native').then(({ DeviceEventEmitter }) => {
         const sub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${finalId}`, (paymentId: string) => {
@@ -740,6 +1368,29 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 {renderHeroBanner()}
 
                 {/* Popular Vehicles Section */}
+                {pickupCoords && dropoffCoords && (
+                  <View className="bg-[#eaf5e8] border border-[#2CA01C]/30 rounded-2xl p-3.5 mb-4 flex-row items-center justify-between shadow-sm">
+                    <View className="flex-row items-center flex-1 pr-2">
+                      <View className="w-8 h-8 rounded-full bg-[#2CA01C]/15 items-center justify-center mr-2.5">
+                        <LucideIcon name="Navigation" size={16} color="#2CA01C" />
+                      </View>
+                      <View className="flex-1">
+                        <Text className="text-slate-800 font-extrabold text-xs">
+                          Calculated Distance: <Text className="text-[#2CA01C]">{calculatedDistance} km</Text>
+                        </Text>
+                        <Text className="text-slate-500 text-[10px] font-medium">
+                          First {pricingSettings.baseKm} km included in base fare
+                        </Text>
+                      </View>
+                    </View>
+                    <View className="bg-white px-2.5 py-1 rounded-full border border-slate-200">
+                      <Text className="text-slate-700 font-bold text-[10px]">
+                        Admin Rates
+                      </Text>
+                    </View>
+                  </View>
+                )}
+
                 <View className="flex-row justify-between items-center mb-4">
                   <Text className="text-slate-800 font-bold" style={{ fontSize: 18, fontWeight: '700' }}>
                     Popular Vehicles
@@ -759,6 +1410,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 <View className="mb-4" style={{ gap: 6 }}>
                   {displayedVehicles.map((vehicle) => {
                     const isSelected = selectedVehicle === vehicle.id;
+                    const calculatedFare = getVehiclePrice(vehicle.id);
                     return (
                       <TouchableOpacity
                         key={vehicle.id}
@@ -821,9 +1473,11 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         <View className="items-end justify-between self-stretch py-0.5 pl-1 min-w-[65px]">
                           <View className="items-end">
                             <Text className="text-[#2CA01C] font-black text-[17px] leading-5">
-                              ₹{vehicle.basePrice}
+                              ₹{calculatedFare}
                             </Text>
-                            <Text className="text-slate-400 text-[10px] font-bold tracking-wider mt-0.5">Starting</Text>
+                            <Text className="text-slate-400 text-[10px] font-bold tracking-wider mt-0.5">
+                              {pickupCoords && dropoffCoords ? `${calculatedDistance} km` : 'Distance Price'}
+                            </Text>
                           </View>
 
                           {/* Radio Button Custom Selector */}
@@ -1118,9 +1772,9 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 )}
 
                 {/* Pickup & Dropoff unified container */}
-                <View className="bg-white rounded-[24px] p-5 mb-6 border border-slate-100 shadow-sm">
+                <View className="bg-white rounded-[24px] p-5 mb-6 border border-slate-100 shadow-sm" style={{ zIndex: 100 }}>
                   {/* Pickup Address Field */}
-                  <View>
+                  <View className="relative" style={{ zIndex: 60 }}>
                     <Text className="text-slate-700 font-bold text-xs mb-3">
                       PICKUP ADDRESS
                     </Text>
@@ -1128,29 +1782,98 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       <LucideIcon name="MapPin" size={18} color="#2CA01C" className="mr-3" />
                       <TextInput
                         value={pickupAddress}
-                        onChangeText={setPickupAddress}
+                        onChangeText={handlePickupAddressChange}
+                        onFocus={() => pickupAddress.length >= 2 && setShowPickupDropdown(true)}
                         placeholder="Search or enter pickup location"
                         placeholderTextColor="#94A3B8"
                         className="flex-1 text-slate-800 text-xs py-2 font-bold"
                       />
+                      {isSearchingPickup && (
+                        <ActivityIndicator size="small" color="#083281" className="ml-2" />
+                      )}
+                      {pickupAddress.length > 0 && (
+                        <TouchableOpacity
+                          onPress={() => {
+                            setPickupAddress('');
+                            setPickupCoords(null);
+                            setShowPickupDropdown(false);
+                          }}
+                          className="ml-2 p-1"
+                        >
+                          <LucideIcon name="X" size={14} color="#94A3B8" />
+                        </TouchableOpacity>
+                      )}
                     </View>
-                    <TouchableOpacity
-                      onPress={handleUseCurrentLocation}
-                      disabled={isLocating}
-                      className="flex-row items-center self-start"
-                    >
-                      <LucideIcon name="Navigation" size={12} color="#2CA01C" className="mr-1.5" />
-                      <Text className="text-[#2CA01C] text-xs font-bold">
-                        {isLocating ? 'Locating...' : 'Use Current Location'}
-                      </Text>
-                    </TouchableOpacity>
+
+                    {/* Instant Pickup Address Dropdown */}
+                    {showPickupDropdown && pickupSuggestions.length > 0 && (
+                      <View className="bg-white rounded-2xl border border-slate-200 shadow-2xl mb-4 max-h-[220px] overflow-hidden">
+                        <ScrollView keyboardShouldPersistTaps="handled">
+                          {pickupSuggestions.map((item) => (
+                            <TouchableOpacity
+                              key={item.id}
+                              onPress={() => handleSelectPickupSuggestion(item)}
+                              className="flex-row items-center px-4 py-3 border-b border-slate-100 active:bg-slate-50"
+                            >
+                              <View className={`w-8 h-8 rounded-full items-center justify-center mr-3 ${
+                                item.type === 'saved' ? 'bg-[#083281]/10' : item.type === 'popular' ? 'bg-amber-50' : 'bg-emerald-50'
+                              }`}>
+                                <LucideIcon
+                                  name={item.type === 'saved' ? 'Bookmark' : item.type === 'popular' ? 'Sparkles' : 'MapPin'}
+                                  size={15}
+                                  color={item.type === 'saved' ? '#083281' : item.type === 'popular' ? '#D97706' : '#10B981'}
+                                />
+                              </View>
+                              <View className="flex-1 pr-2">
+                                <Text className="text-slate-800 font-bold text-xs" numberOfLines={1}>
+                                  {item.title}
+                                </Text>
+                                <Text className="text-slate-500 text-[11px]" numberOfLines={1}>
+                                  {item.subtitle}
+                                </Text>
+                              </View>
+                              <Text className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                item.type === 'saved' ? 'bg-[#083281]/10 text-[#083281]' : item.type === 'popular' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+                              }`}>
+                                {item.type === 'saved' ? 'SAVED' : item.type === 'popular' ? 'POPULAR' : 'LOCATION'}
+                              </Text>
+                            </TouchableOpacity>
+                          ))}
+                        </ScrollView>
+                      </View>
+                    )}
+
+                    <View className="flex-row items-center space-x-4 mt-2">
+                      <TouchableOpacity
+                        onPress={handleUseCurrentLocation}
+                        disabled={isLocating}
+                        className="flex-row items-center"
+                      >
+                        <LucideIcon name="Navigation" size={12} color="#2CA01C" className="mr-1.5" />
+                        <Text className="text-[#2CA01C] text-xs font-bold">
+                          {isLocating ? 'Locating...' : 'Use Current Location'}
+                        </Text>
+                      </TouchableOpacity>
+
+                      <Text className="text-slate-300">|</Text>
+
+                      <TouchableOpacity
+                        onPress={() => openMapPicker('pickup')}
+                        className="flex-row items-center"
+                      >
+                        <LucideIcon name="MapPin" size={12} color="#083281" className="mr-1.5" />
+                        <Text className="text-[#083281] text-xs font-bold">
+                          Pin on Map
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
 
                   {/* Horizontal Divider Line */}
                   <View className="h-[1px] bg-slate-100 my-6" />
 
                   {/* Drop Address Field */}
-                  <View>
+                  <View className="relative" style={{ zIndex: 50 }}>
                     <Text className="text-slate-700 font-bold text-xs mb-3">
                       DROPOFF ADDRESS
                     </Text>
@@ -1158,23 +1881,89 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       <LucideIcon name="MapPin" size={18} color="#EF4444" className="mr-3" />
                       <TextInput
                         value={dropAddress}
-                        onChangeText={setDropAddress}
+                        onChangeText={handleDropAddressChange}
+                        onFocus={() => dropAddress.length >= 2 && setShowDropDropdown(true)}
                         placeholder="Search or enter dropoff destination"
                         placeholderTextColor="#94A3B8"
                         className="flex-1 text-slate-800 text-xs py-2 font-bold"
                       />
+                      {isSearchingDrop && (
+                        <ActivityIndicator size="small" color="#083281" className="ml-2" />
+                      )}
+                      {dropAddress.length > 0 && (
+                        <TouchableOpacity
+                          onPress={() => {
+                            setDropAddress('');
+                            setDropoffCoords(null);
+                            setShowDropDropdown(false);
+                          }}
+                          className="ml-2 p-1"
+                        >
+                          <LucideIcon name="X" size={14} color="#94A3B8" />
+                        </TouchableOpacity>
+                      )}
                     </View>
+
+                    {/* Instant Dropoff Address Dropdown */}
+                    {showDropDropdown && dropSuggestions.length > 0 && (
+                      <View className="bg-white rounded-2xl border border-slate-200 shadow-2xl mt-2 max-h-[220px] overflow-hidden">
+                        <ScrollView keyboardShouldPersistTaps="handled">
+                          {dropSuggestions.map((item) => (
+                            <TouchableOpacity
+                              key={item.id}
+                              onPress={() => handleSelectDropSuggestion(item)}
+                              className="flex-row items-center px-4 py-3 border-b border-slate-100 active:bg-slate-50"
+                            >
+                              <View className={`w-8 h-8 rounded-full items-center justify-center mr-3 ${
+                                item.type === 'saved' ? 'bg-[#083281]/10' : item.type === 'popular' ? 'bg-amber-50' : 'bg-red-50'
+                              }`}>
+                                <LucideIcon
+                                  name={item.type === 'saved' ? 'Bookmark' : item.type === 'popular' ? 'Sparkles' : 'MapPin'}
+                                  size={15}
+                                  color={item.type === 'saved' ? '#083281' : item.type === 'popular' ? '#D97706' : '#EF4444'}
+                                />
+                              </View>
+                              <View className="flex-1 pr-2">
+                                <Text className="text-slate-800 font-bold text-xs" numberOfLines={1}>
+                                  {item.title}
+                                </Text>
+                                <Text className="text-slate-500 text-[11px]" numberOfLines={1}>
+                                  {item.subtitle}
+                                </Text>
+                              </View>
+                              <Text className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                item.type === 'saved' ? 'bg-[#083281]/10 text-[#083281]' : item.type === 'popular' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+                              }`}>
+                                {item.type === 'saved' ? 'SAVED' : item.type === 'popular' ? 'POPULAR' : 'LOCATION'}
+                              </Text>
+                            </TouchableOpacity>
+                          ))}
+                        </ScrollView>
+                      </View>
+                    )}
+
+                    <TouchableOpacity
+                      onPress={() => openMapPicker('dropoff')}
+                      className="flex-row items-center mt-2.5 self-start"
+                    >
+                      <LucideIcon name="MapPin" size={13} color="#EF4444" className="mr-1.5" />
+                      <Text className="text-[#EF4444] text-xs font-bold">
+                        Pin Dropoff Location on Map
+                      </Text>
+                    </TouchableOpacity>
                   </View>
                 </View>
 
                 {/* Map View Section */}
-                <View className="bg-white border border-slate-100 shadow-sm rounded-[24px] overflow-hidden mb-6" style={{ height: 220 }}>
+                <View className="bg-white border border-slate-100 shadow-sm rounded-[24px] overflow-hidden mb-6 relative" style={{ height: 260 }}>
                   <MapView
+                    ref={previewMapRef}
                     provider={PROVIDER_DEFAULT}
                     style={StyleSheet.absoluteFill}
+                    mapPadding={{ top: 0, right: 0, bottom: 0, left: 0 }}
                     initialRegion={{
-                      latitude: 17.4483,
-                      longitude: 78.3915,
+                      latitude: pickupCoords?.latitude || dropoffCoords?.latitude || 17.4483,
+                      longitude: pickupCoords?.longitude || dropoffCoords?.longitude || 78.3915,
                       latitudeDelta: 0.04,
                       longitudeDelta: 0.04,
                     }}
@@ -1184,9 +1973,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         coordinate={pickupCoords}
                         title="Pickup Location"
                         description={pickupAddress}
+                        anchor={{ x: 0.5, y: 1.0 }}
                         tracksViewChanges={true}
                       >
-                        <MapCustomerMarker label="Pickup Location" type="pickup" />
+                        <MapCustomerMarker label="Pickup" type="pickup" />
                       </Marker>
                     )}
                     {dropoffCoords && (
@@ -1194,9 +1984,14 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         coordinate={dropoffCoords}
                         title="Dropoff Location"
                         description={dropAddress}
+                        anchor={{ x: 0.5, y: 1.0 }}
                         tracksViewChanges={true}
                       >
-                        <MapCustomerMarker label="Dropoff Location" type="dropoff" />
+                        <MapWorkerMarker
+                          serviceName={selectedVehicle ? (VEHICLES.find(v => v.id === selectedVehicle)?.name || 'Bike Delivery') : 'Bike Delivery'}
+                          categoryName="Delivery & Logistics"
+                          vehicleType={selectedVehicle || 'bike'}
+                        />
                       </Marker>
                     )}
                     {pickupCoords && dropoffCoords && (
@@ -1207,6 +2002,15 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       />
                     )}
                   </MapView>
+
+                  {/* Overlay Pin Button on Map */}
+                  <TouchableOpacity
+                    onPress={() => openMapPicker('dropoff')}
+                    className="absolute bottom-3 right-3 bg-white/95 px-3.5 py-2 rounded-full border border-slate-200 flex-row items-center shadow-md z-10 active:scale-95"
+                  >
+                    <LucideIcon name="MapPin" size={14} color="#EF4444" className="mr-1.5" />
+                    <Text className="text-slate-800 font-bold text-xs">Pin on Map</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
             )}
@@ -1690,7 +2494,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                   </View>
 
                   {numWorkers > 0 && (
-                    <>
+                    <View className="space-y-3">
                       <View className="h-[1px] bg-slate-100/70" />
                       <View className="flex-row items-start">
                         <View className="bg-slate-50 p-2.5 rounded-xl mr-3.5 mt-0.5 border border-slate-100">
@@ -1703,7 +2507,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                           </Text>
                         </View>
                       </View>
-                    </>
+                    </View>
                   )}
                 </View>
               </View>
@@ -1889,6 +2693,102 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             )}
           </View>
         </View>
+      </Modal>
+
+      {/* Full-Screen Interactive Map Pin Picker Modal */}
+      <Modal
+        visible={isMapPickerOpen}
+        animationType="slide"
+        transparent={false}
+        onRequestClose={() => setIsMapPickerOpen(false)}
+      >
+        <SafeAreaView className="flex-1 bg-slate-900">
+          <View className="flex-1 relative">
+            {/* Interactive Map View */}
+            <MapView
+              provider={PROVIDER_DEFAULT}
+              style={StyleSheet.absoluteFill}
+              region={pickerRegion}
+              onRegionChangeComplete={(region) => {
+                setPickerRegion(region);
+                reverseGeocodePickerCoords(region.latitude, region.longitude);
+              }}
+            />
+
+            {/* Fixed Center Pin Marker (Stays locked at center while map pans) */}
+            <View className="absolute top-1/2 left-1/2 -mt-10 -ml-12 items-center justify-center z-30" style={{ pointerEvents: 'none' }}>
+              <View className="items-center">
+                <View className={`px-3 py-1 rounded-full shadow-lg mb-1 ${
+                  mapPickerTarget === 'dropoff' ? 'bg-[#EF4444]' : 'bg-[#2CA01C]'
+                }`}>
+                  <Text className="text-white text-[10px] font-extrabold uppercase">
+                    {mapPickerTarget === 'dropoff' ? 'Drop Location' : 'Pickup Location'}
+                  </Text>
+                </View>
+                <LucideIcon
+                  name="MapPin"
+                  size={38}
+                  color={mapPickerTarget === 'dropoff' ? '#EF4444' : '#2CA01C'}
+                />
+                <View className="w-2.5 h-1 bg-slate-900/40 rounded-full mt-0.5" />
+              </View>
+            </View>
+
+            {/* Header Bar Overlay */}
+            <View className="absolute top-4 left-4 right-4 flex-row items-center justify-between z-40">
+              <TouchableOpacity
+                onPress={() => setIsMapPickerOpen(false)}
+                className="w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg border border-slate-200"
+              >
+                <LucideIcon name="X" size={20} color="#0F172A" />
+              </TouchableOpacity>
+
+              <View className="bg-white/95 px-4 py-2 rounded-full border border-slate-200 shadow-md">
+                <Text className="text-slate-800 font-bold text-xs">
+                  Drag map to place pin
+                </Text>
+              </View>
+            </View>
+
+            {/* Bottom Address Confirmation Card */}
+            <View className="absolute bottom-6 left-4 right-4 bg-white rounded-[24px] p-5 shadow-2xl border border-slate-100 z-40">
+              <View className="flex-row items-center mb-3.5">
+                <View className={`w-9 h-9 rounded-full items-center justify-center mr-3 ${
+                  mapPickerTarget === 'dropoff' ? 'bg-red-50' : 'bg-emerald-50'
+                }`}>
+                  <LucideIcon
+                    name="MapPin"
+                    size={20}
+                    color={mapPickerTarget === 'dropoff' ? '#EF4444' : '#2CA01C'}
+                  />
+                </View>
+                <View className="flex-1 pr-2">
+                  <Text className="text-slate-400 font-bold text-[10px] uppercase">
+                    SELECTED {mapPickerTarget === 'dropoff' ? 'DROPOFF' : 'PICKUP'} LOCATION
+                  </Text>
+                  {isGeocodingPin ? (
+                    <ActivityIndicator size="small" color="#083281" className="self-start mt-1" />
+                  ) : (
+                    <Text className="text-slate-800 font-extrabold text-xs mt-0.5" numberOfLines={2}>
+                      {pickerAddressText}
+                    </Text>
+                  )}
+                </View>
+              </View>
+
+              <TouchableOpacity
+                onPress={handleConfirmPinLocation}
+                className={`w-full py-4 rounded-2xl items-center justify-center shadow-lg active:scale-95 ${
+                  mapPickerTarget === 'dropoff' ? 'bg-[#EF4444]' : 'bg-[#2CA01C]'
+                }`}
+              >
+                <Text className="text-white font-extrabold text-sm uppercase tracking-wider">
+                  Confirm {mapPickerTarget === 'dropoff' ? 'Dropoff' : 'Pickup'} Location
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </SafeAreaView>
       </Modal>
     </SafeAreaView>
   );
