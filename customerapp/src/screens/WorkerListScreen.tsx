@@ -9,7 +9,7 @@ import { useTranslation } from '../constants/translations';
 
 export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({ route, navigation }) => {
   const { subcategoryId, formRequirements } = route.params;
-  const { subcategories, setSelectedWorker, loadWorkers, isLoading, cart } = useStore();
+  const { subcategories, setSelectedWorker, setSelectedSubcategory, loadWorkers, isLoading, cart } = useStore();
   const { t } = useTranslation();
 
   const currentSubcat = subcategories.find((s) => s.id === subcategoryId);
@@ -158,6 +158,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
           style={styles.broadcastCard}
           onPress={() => {
             setSelectedWorker(null);
+            if (currentSubcat) setSelectedSubcategory(currentSubcat);
             navigation.navigate('Booking', { workerId: 'broadcast', formRequirements });
           }}
         >

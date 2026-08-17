@@ -167,7 +167,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const { cart, user, location: storeLocation, userCoordinates, addBooking, walletBalance } = useStore();
+  const { cart, user, location: storeLocation, userCoordinates, addBooking, walletBalance, subcategories } = useStore();
 
   // 6 Steps: 1. Vehicle, 2. Address, 3. Date & Time, 4. Details, 5. Review, 6. Payment
   const [step, setStep] = useState<number>(1);
@@ -1076,6 +1076,19 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       return;
     }
 
+    // 'delivery-bike'/'delivery-auto'/'delivery-trolley' are the legacy seed
+    // slugs, not guaranteed DB ids — subcategories created/edited via the admin
+    // panel get real UUIDs, so match against the live-loaded list (by imageKey,
+    // which mirrors the slug, falling back to id) instead of sending the slug
+    // straight to the backend and risking a P2025 nested-connect failure.
+    const vehicleImageKey = selectedVehicle === 'bike' ? 'delivery_bike' : selectedVehicle === 'auto' ? 'delivery_auto' : 'delivery_trolley';
+    const vehicleSlugId = selectedVehicle === 'bike' ? 'delivery-bike' : selectedVehicle === 'auto' ? 'delivery-auto' : 'delivery-trolley';
+    const resolvedVehicleSubcat = subcategories.find((s: any) => s.imageKey === vehicleImageKey || s.id === vehicleSlugId);
+    if (!resolvedVehicleSubcat) {
+      Alert.alert('Error', 'This delivery service is currently unavailable. Please try again later.');
+      return;
+    }
+
     setIsProcessingPayment(true);
     setPaymentStep('init');
 
@@ -1083,7 +1096,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     let createdId = '';
     let bookingCreationFailed = false;
     try {
-      const vehicleSubcatId = selectedVehicle === 'bike' ? 'delivery-bike' : selectedVehicle === 'auto' ? 'delivery-auto' : 'delivery-trolley';
+      const vehicleSubcatId = resolvedVehicleSubcat.id;
       // Backend only special-cases the exact string 'Wallet' for balance validation/deduction
       // (see backend/src/routes/bookings.ts). Any other casing silently skips payment.
       const backendPaymentMethod =

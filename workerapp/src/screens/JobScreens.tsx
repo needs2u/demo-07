@@ -372,6 +372,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       setChatMessages(prev => [...prev, message]);
     });
 
+    socket.on(`booking_status_updated_${selectedJob.id}`, (data: { status: string }) => {
+      if (data.status !== 'Cancelled') return;
+      setBookings(bookings.filter(b => b._id !== selectedJob.id));
+      setActiveJob(null);
+      setSelectedJob(null);
+      setJobFlowStep('list');
+      Alert.alert('Booking Cancelled', 'The customer has cancelled this booking.');
+    });
+
     return () => {
       if (pollInterval) clearInterval(pollInterval);
       socket.disconnect();
