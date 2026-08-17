@@ -138,7 +138,7 @@ const capturePhotoMobile = async (callback: (uri: string) => void) => {
 };
 
 import { Card, Button, Input, ProgressBar, Badge } from '../components/UI';
-import { getCategories, getSubcategories } from '../lib/api';
+import { getCategories, getSubcategories, resolveImageUrl } from '../lib/api';
 interface ServiceCategory {
   id: string;
   name: string;
@@ -170,6 +170,32 @@ const WORKER_CATEGORIES: ServiceCategory[] = [
   { id: '4', name: 'Carpenter', icon: 'hammer', subcategories: [], services: [] },
   { id: '5', name: 'Cleaning', icon: 'brush', subcategories: [], services: [] }
 ];
+
+// "Apartment & Community" duplicates several House Workers / Skilled Professionals
+// services under apartment-specific names (e.g. "Babysitter" -> "Babysitter & Elder Care").
+// When a worker selects one of these source services, auto-select its apartment
+// equivalent too, so they don't have to separately re-pick a service they already offer.
+const APARTMENT_CATEGORY_ID = 'apartment-community';
+const APARTMENT_SERVICE_SYNC_MAP: { sourceCategoryId: string; sourceName: string; targetName: string }[] = [
+  { sourceCategoryId: 'house-workers', sourceName: 'General Service', targetName: 'Maid Services' },
+  { sourceCategoryId: 'house-workers', sourceName: 'Sweeping & Mopping', targetName: 'Housekeeping Staff' },
+  { sourceCategoryId: 'house-workers', sourceName: 'Dusting & Wiping', targetName: 'Housekeeping Staff' },
+  { sourceCategoryId: 'house-workers', sourceName: 'Laundry', targetName: 'Laundry Pickup & Delivery' },
+  { sourceCategoryId: 'house-workers', sourceName: 'Car Surface Cleaning', targetName: 'Car Wash Services' },
+  { sourceCategoryId: 'house-workers', sourceName: 'Babysitter', targetName: 'Babysitter & Elder Care' },
+  { sourceCategoryId: 'house-workers', sourceName: 'Adult Care', targetName: 'Babysitter & Elder Care' },
+  { sourceCategoryId: 'skilled-professionals', sourceName: 'Plumbing Services', targetName: 'Plumbing Services' },
+  { sourceCategoryId: 'skilled-professionals', sourceName: 'Electrician Services', targetName: 'Electrician Services' },
+  { sourceCategoryId: 'skilled-professionals', sourceName: 'AC & Cooling Services', targetName: 'AC Repair' },
+];
+
+const getSyncedApartmentNames = (categoryId: string, subName: string): string[] =>
+  APARTMENT_SERVICE_SYNC_MAP
+    .filter(p => p.sourceCategoryId === categoryId && p.sourceName === subName)
+    .map(p => p.targetName);
+
+const isApartmentNameStillSourced = (targetName: string, remainingSubs: string[]): boolean =>
+  APARTMENT_SERVICE_SYNC_MAP.some(p => p.targetName === targetName && remainingSubs.includes(p.sourceName));
 import { 
   CheckCircleIcon, 
   ChevronRightIcon, 
@@ -582,7 +608,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                   onPress={() => handleUploadDoc('profilePhoto')}
                 >
                   {profilePic ? (
-                    <Image source={{ uri: profilePic }} style={{ width: 80, height: 80, borderRadius: 40 }} />
+                    <Image source={{ uri: resolveImageUrl(profilePic) || profilePic }} style={{ width: 80, height: 80, borderRadius: 40 }} />
                   ) : (
                     <View style={{ alignItems: 'center' }}>
                       <CameraIcon color={COLORS.textMuted} size={24} />
@@ -743,10 +769,25 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                         style={[styles.subCard, isSelected ? styles.subCardActive : null]}
                         onPress={() => {
                           if (isSelected) {
-                            setSelectedSubs(selectedSubs.filter(s => s !== sub));
+                            let nextSubs = selectedSubs.filter(s => s !== sub);
+                            // Drop any auto-synced apartment service that no longer has a source selected
+                            getSyncedApartmentNames(cat.id, sub).forEach(targetName => {
+                              if (!isApartmentNameStillSourced(targetName, nextSubs)) {
+                                nextSubs = nextSubs.filter(s => s !== targetName);
+                              }
+                            });
+                            setSelectedSubs(nextSubs);
                             setSelectedServices([]);
                           } else {
-                            setSelectedSubs([...selectedSubs, sub]);
+                            const syncedNames = getSyncedApartmentNames(cat.id, sub);
+                            const nextSubs = [...selectedSubs, sub];
+                            syncedNames.forEach(targetName => {
+                              if (!nextSubs.includes(targetName)) nextSubs.push(targetName);
+                            });
+                            if (syncedNames.length > 0 && !selectedCatIds.includes(APARTMENT_CATEGORY_ID)) {
+                              setSelectedCatIds([...selectedCatIds, APARTMENT_CATEGORY_ID]);
+                            }
+                            setSelectedSubs(nextSubs);
                           }
                         }}
                       >
@@ -1041,7 +1082,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 {selfieCaptured ? (
                   <View style={styles.selfieResult}>
                     {profilePic ? (
-                      <Image source={{ uri: profilePic }} style={{ width: 120, height: 120, borderRadius: 60 }} />
+                      <Image source={{ uri: resolveImageUrl(profilePic) || profilePic }} style={{ width: 120, height: 120, borderRadius: 60 }} />
                     ) : (
                       <UserIcon color={COLORS.primary} size={60} />
                     )}
