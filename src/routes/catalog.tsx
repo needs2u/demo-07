@@ -98,13 +98,55 @@ function Catalog() {
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const [deliveryDistanceSettings, setDeliveryDistanceSettings] = useState({
+    baseKm: 2,
+    bikeBase: 40,
+    bikePerKm: 12,
+    autoBase: 90,
+    autoPerKm: 22,
+    trolleyBase: 250,
+    trolleyPerKm: 40,
+    truckBase: 500,
+    truckPerKm: 70,
+  });
+
+  const getDeliveryPricingForService = (serviceName: string) => {
+    const nameLower = (serviceName || '').toLowerCase();
+    if (nameLower.includes('bike')) {
+      return { basePrice: deliveryDistanceSettings.bikeBase, perKm: deliveryDistanceSettings.bikePerKm, baseKm: deliveryDistanceSettings.baseKm, keyPrefix: 'BIKE' };
+    } else if (nameLower.includes('auto')) {
+      return { basePrice: deliveryDistanceSettings.autoBase, perKm: deliveryDistanceSettings.autoPerKm, baseKm: deliveryDistanceSettings.baseKm, keyPrefix: 'AUTO' };
+    } else if (nameLower.includes('truck') || nameLower.includes('heavy') || nameLower.includes('eicher')) {
+      return { basePrice: deliveryDistanceSettings.truckBase, perKm: deliveryDistanceSettings.truckPerKm, baseKm: deliveryDistanceSettings.baseKm, keyPrefix: 'TRUCK' };
+    }
+    return { basePrice: deliveryDistanceSettings.trolleyBase, perKm: deliveryDistanceSettings.trolleyPerKm, baseKm: deliveryDistanceSettings.baseKm, keyPrefix: 'TROLLEY' };
+  };
+
   const loadData = async () => {
     try {
       setLoading(true);
-      const [cats, subs] = await Promise.all([
+      const [cats, subs, settingsData] = await Promise.all([
         api.getCategories(),
-        api.getAllSubcategories()
+        api.getAllSubcategories(),
+        api.getSettings().catch(() => [])
       ]);
+
+      if (Array.isArray(settingsData)) {
+        const mapped: Record<string, string> = {};
+        settingsData.forEach((s: any) => mapped[s.key] = s.value);
+        setDeliveryDistanceSettings(prev => ({
+          ...prev,
+          baseKm: mapped.DELIVERY_BASE_KM ? Number(mapped.DELIVERY_BASE_KM) : prev.baseKm,
+          bikeBase: mapped.DELIVERY_BIKE_BASE_PRICE ? Number(mapped.DELIVERY_BIKE_BASE_PRICE) : prev.bikeBase,
+          bikePerKm: mapped.DELIVERY_BIKE_PER_KM ? Number(mapped.DELIVERY_BIKE_PER_KM) : prev.bikePerKm,
+          autoBase: mapped.DELIVERY_AUTO_BASE_PRICE ? Number(mapped.DELIVERY_AUTO_BASE_PRICE) : prev.autoBase,
+          autoPerKm: mapped.DELIVERY_AUTO_PER_KM ? Number(mapped.DELIVERY_AUTO_PER_KM) : prev.autoPerKm,
+          trolleyBase: mapped.DELIVERY_TROLLEY_BASE_PRICE ? Number(mapped.DELIVERY_TROLLEY_BASE_PRICE) : prev.trolleyBase,
+          trolleyPerKm: mapped.DELIVERY_TROLLEY_PER_KM ? Number(mapped.DELIVERY_TROLLEY_PER_KM) : prev.trolleyPerKm,
+          truckBase: mapped.DELIVERY_TRUCK_BASE_PRICE ? Number(mapped.DELIVERY_TRUCK_BASE_PRICE) : prev.truckBase,
+          truckPerKm: mapped.DELIVERY_TRUCK_PER_KM ? Number(mapped.DELIVERY_TRUCK_PER_KM) : prev.truckPerKm,
+        }));
+      }
       
       const MAIN_CATEGORY_IDS = [
         'house-workers',
@@ -137,8 +179,8 @@ function Catalog() {
         icon: s.icon || "Tools",
         imageKey: s.imageKey || "",
         price: s.price || 500,
-        gstRate: s.gstRate || 18,
-        convenienceRate: s.convenienceRate || 10,
+        gstRate: s.gstRate !== undefined ? Number(s.gstRate) : 0,
+        convenienceRate: s.convenienceRate !== undefined ? Number(s.convenienceRate) : 0,
         insuranceFee: s.insuranceFee || 0,
         insuranceType: s.insuranceType || "flat",
         chargesType: s.chargesType || "Inclusive",
@@ -224,8 +266,8 @@ function Catalog() {
         price: Number(editingSrv.price) || 0,
         discount: Number(editingSrv.discount) || 0,
         discountType: editingSrv.discountType || "percent",
-        gstRate: Number(editingSrv.gstRate) || 18,
-        convenienceRate: Number(editingSrv.convenienceRate) || 10,
+        gstRate: editingSrv.gstRate !== undefined ? Number(editingSrv.gstRate) : 0,
+        convenienceRate: editingSrv.convenienceRate !== undefined ? Number(editingSrv.convenienceRate) : 0,
         insuranceFee: Number(editingSrv.insuranceFee) || 0,
         insuranceType: editingSrv.insuranceType || "flat",
         chargesType: editingSrv.chargesType || "Inclusive",
@@ -239,6 +281,40 @@ function Catalog() {
         payload.whatsNotIncluded = (editingSrv.whatsNotIncludedStr || '').split('\n').map(s => s.trim()).filter(Boolean);
         payload.whyChooseUs = (editingSrv.whyChooseUsStr || '').split('\n').map(s => s.trim()).filter(Boolean);
         payload.trustSafety = (editingSrv.trustSafetyStr || '').split('\n').map(s => s.trim()).filter(Boolean);
+      }
+
+      const targetCat = categories.find(c => c.id === editingSrv.categoryId);
+      const targetCatTitle = (targetCat?.title || '').toLowerCase();
+      const targetCatId = (targetCat?.id || '').toLowerCase();
+      const isTargetDelivery = targetCatTitle.includes('delivery') || targetCatId.includes('delivery');
+
+      if (isTargetDelivery) {
+        const srvNameLower = (editingSrv.name || '').toLowerCase();
+        let baseKey = 'DELIVERY_TROLLEY_BASE_PRICE';
+        let perKmKey = 'DELIVERY_TROLLEY_PER_KM';
+
+        if (srvNameLower.includes('bike')) {
+          baseKey = 'DELIVERY_BIKE_BASE_PRICE';
+          perKmKey = 'DELIVERY_BIKE_PER_KM';
+        } else if (srvNameLower.includes('auto')) {
+          baseKey = 'DELIVERY_AUTO_BASE_PRICE';
+          perKmKey = 'DELIVERY_AUTO_PER_KM';
+        } else if (srvNameLower.includes('truck') || srvNameLower.includes('heavy') || srvNameLower.includes('eicher')) {
+          baseKey = 'DELIVERY_TRUCK_BASE_PRICE';
+          perKmKey = 'DELIVERY_TRUCK_PER_KM';
+        }
+
+        const baseVal = editingSrv.deliveryBasePrice !== undefined ? Number(editingSrv.deliveryBasePrice) : (Number(editingSrv.price) || 40);
+        const perKmVal = editingSrv.deliveryPerKmRate !== undefined ? Number(editingSrv.deliveryPerKmRate) : 12;
+        const baseKmVal = editingSrv.deliveryBaseKm !== undefined ? Number(editingSrv.deliveryBaseKm) : 2;
+
+        payload.price = baseVal;
+
+        await api.updateSettings([
+          { key: baseKey, value: baseVal.toString() },
+          { key: perKmKey, value: perKmVal.toString() },
+          { key: 'DELIVERY_BASE_KM', value: baseKmVal.toString() }
+        ]).catch(() => {});
       }
 
       if (editingSrv.id) {
@@ -303,8 +379,12 @@ function Catalog() {
   };
 
   const openEditService = (srv: Service) => { 
+    const pricing = getDeliveryPricingForService(srv.name);
     setEditingSrv({
       ...srv,
+      deliveryBasePrice: pricing.basePrice,
+      deliveryPerKmRate: pricing.perKm,
+      deliveryBaseKm: pricing.baseKm,
       whatsIncludedStr: (srv.whatsIncluded && srv.whatsIncluded.length > 0 ? srv.whatsIncluded : DEFAULT_WHATS_INCLUDED).join('\n'),
       whatsNotIncludedStr: (srv.whatsNotIncluded && srv.whatsNotIncluded.length > 0 ? srv.whatsNotIncluded : DEFAULT_WHATS_NOT_INCLUDED).join('\n'),
       whyChooseUsStr: (srv.whyChooseUs && srv.whyChooseUs.length > 0 ? srv.whyChooseUs : DEFAULT_WHY_CHOOSE_US).join('\n'),
@@ -315,9 +395,11 @@ function Catalog() {
 
   const activeCategory = categories.find(c => c.id === editingSrv.categoryId);
   const activeCategoryTitle = activeCategory?.title?.toLowerCase() || '';
+  const activeCategoryId = activeCategory?.id?.toLowerCase() || '';
   const isB2BCategory = activeCategoryTitle.includes('b2b');
   const isRentalsCategory = activeCategoryTitle.includes('rental');
-  const isStandardService = !isB2BCategory && !isRentalsCategory;
+  const isDeliveryCategory = activeCategoryTitle.includes('delivery') || activeCategoryId.includes('delivery');
+  const isStandardService = !isB2BCategory && !isRentalsCategory && !isDeliveryCategory;
 
   const isFourCategory = (catId?: string) => {
     if (!catId) return false;
@@ -431,7 +513,32 @@ function Catalog() {
                                 }} />
                               </div>
                               <div className="text-[11px] text-muted-foreground line-clamp-1 mt-1" title={srv.description}>{srv.description}</div>
-                              {isStandard && (
+                              {cat.title.toLowerCase().includes('delivery') || cat.id.toLowerCase().includes('delivery') ? (
+                                (() => {
+                                  const dPricing = getDeliveryPricingForService(srv.name);
+                                  return (
+                                    <div className="mt-2.5 rounded-lg border border-emerald-500/20 bg-emerald-50/60 p-2 space-y-1 text-[11px]">
+                                      <div className="flex items-center justify-between">
+                                        <span className="font-semibold text-slate-500">Pricing Model:</span>
+                                        <span className="font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded text-[9.5px]">
+                                          📍 Distance (KM)
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center justify-between text-slate-800 font-bold">
+                                        <span>Base Fare:</span>
+                                        <span className="text-emerald-700">₹{dPricing.basePrice} <span className="text-[9.5px] text-slate-500 font-normal">(First {dPricing.baseKm} km)</span></span>
+                                      </div>
+                                      <div className="flex items-center justify-between text-slate-800 font-bold">
+                                        <span>Distance Rate:</span>
+                                        <span className="text-emerald-700">₹{dPricing.perKm} / km</span>
+                                      </div>
+                                      <div className="text-[10px] text-slate-500 pt-0.5">
+                                        Est. Time: {srv.estimatedTime || '15-20 mins'}
+                                      </div>
+                                    </div>
+                                  );
+                                })()
+                              ) : isStandard ? (
                                 <>
                                   <div className="mt-2 text-[11px] flex items-center gap-1.5 text-muted-foreground">
                                     <IndianRupee className="h-3 w-3" /> Base: ₹{srv.price}
@@ -445,7 +552,7 @@ function Catalog() {
                                     <span>Est. Time: {srv.estimatedTime}</span>
                                   </div>
                                 </>
-                              )}
+                              ) : null}
                               {isRentals && srv.freeVisitsPerUser !== undefined && srv.freeVisitsPerUser > 0 && (
                                 <div className="mt-2 text-[11px] flex items-center gap-1.5 text-muted-foreground">
                                   <span>Free Visits/User: <span className="font-medium text-foreground">{srv.freeVisitsPerUser}</span></span>
@@ -528,6 +635,54 @@ function Catalog() {
               <Input value={editingSrv.description || ""} onChange={e => setEditingSrv(s => ({...s, description: e.target.value}))} placeholder="Short description" />
             </div>
             
+            {isDeliveryCategory && (
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-50/60 p-4 space-y-3">
+                <div className="text-xs font-bold text-emerald-800 flex items-center justify-between">
+                  <span>📍 Distance-Based Delivery Rates (KM Pricing)</span>
+                  <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Distance Rule</span>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Base Fare (₹)</Label>
+                    <Input
+                      type="number"
+                      value={editingSrv.deliveryBasePrice ?? editingSrv.price ?? 40}
+                      onChange={e => setEditingSrv(s => ({ ...s, deliveryBasePrice: Number(e.target.value) }))}
+                      placeholder="e.g. 40"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Included Base Distance (KM)</Label>
+                    <Input
+                      type="number"
+                      value={editingSrv.deliveryBaseKm ?? deliveryDistanceSettings.baseKm}
+                      onChange={e => setEditingSrv(s => ({ ...s, deliveryBaseKm: Number(e.target.value) }))}
+                      placeholder="e.g. 2"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Rate per KM (₹/km)</Label>
+                    <Input
+                      type="number"
+                      value={editingSrv.deliveryPerKmRate ?? 12}
+                      onChange={e => setEditingSrv(s => ({ ...s, deliveryPerKmRate: Number(e.target.value) }))}
+                      placeholder="e.g. 12"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Est. Delivery SLA</Label>
+                    <Input
+                      value={editingSrv.estimatedTime || "15-20 mins"}
+                      onChange={e => setEditingSrv(s => ({ ...s, estimatedTime: e.target.value }))}
+                      placeholder="e.g. 15-20 mins"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
             {isStandardService && (
               <>
                 <div className="grid grid-cols-2 gap-4">
@@ -556,11 +711,11 @@ function Catalog() {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <Label>GST Tax Rate (%)</Label>
-                    <Input type="number" value={editingSrv.gstRate ?? 18} onChange={e => setEditingSrv(s => ({...s, gstRate: Number(e.target.value)}))} placeholder="e.g. 18" />
+                    <Input type="number" value={editingSrv.gstRate ?? 0} onChange={e => setEditingSrv(s => ({...s, gstRate: Number(e.target.value)}))} placeholder="e.g. 0" />
                   </div>
                   <div className="space-y-1.5">
                     <Label>Convenience Fee Rate (%)</Label>
-                    <Input type="number" value={editingSrv.convenienceRate ?? 10} onChange={e => setEditingSrv(s => ({...s, convenienceRate: Number(e.target.value)}))} placeholder="e.g. 10" />
+                    <Input type="number" value={editingSrv.convenienceRate ?? 0} onChange={e => setEditingSrv(s => ({...s, convenienceRate: Number(e.target.value)}))} placeholder="e.g. 0" />
                   </div>
                 </div>
               </>
