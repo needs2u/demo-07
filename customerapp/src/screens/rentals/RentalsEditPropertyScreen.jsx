@@ -17,7 +17,7 @@ import FilterChip from './components/FilterChip';
 import PrimaryButton from './components/PrimaryButton';
 import { amenitiesList } from './data/mockData';
 import * as ImagePicker from 'expo-image-picker';
-import apiClient, { uploadImage } from '../../api/client';
+import apiClient, { uploadImage, resolveImageUrl } from '../../api/client';
 import { useStore } from '../../store/useStore';
 
 export default function RentalsEditPropertyScreen({ navigation, route }) {
@@ -49,7 +49,12 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
     isRented: !!property.isRented,
   });
 
-  const [photos, setPhotos] = useState(property.images || []);
+  // Existing photos can be stored as relative paths — resolve to absolute URLs
+  // up front so they both display correctly here and are correctly recognized
+  // as "already uploaded" (vs. a fresh local picker uri) when saving below.
+  const [photos, setPhotos] = useState(
+    (property.images || []).map((uri) => resolveImageUrl(uri)).filter(Boolean)
+  );
   const [selectedAmenities, setSelectedAmenities] = useState(property.amenities || []);
 
   const updateForm = (key, value) => setForm({ ...form, [key]: value });
@@ -262,7 +267,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
               <Text className="text-sm font-black text-slate-900 mb-3">Configuration & Furnishing</Text>
 
               {!isPGHostel && (
-                <>
+                <View>
                   <Text className="text-xs font-bold text-slate-600 mb-2">Bedrooms</Text>
                   <View className="flex-row flex-wrap mb-3">
                     {bedroomOptions.map((opt) => (
@@ -286,7 +291,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
                       />
                     ))}
                   </View>
-                </>
+                </View>
               )}
 
               <Text className="text-xs font-bold text-slate-600 mb-2">Furnishing Status</Text>
