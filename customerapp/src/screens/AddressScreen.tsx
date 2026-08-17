@@ -31,7 +31,7 @@ type AddressItem = {
 
 export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navigation, route }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
-  const { setLocation, setUserCoordinates, userCoordinates } = useStore();
+  const { location, setLocation, setUserCoordinates, userCoordinates } = useStore();
   const { t } = useTranslation();
 
   // Screen View States: 'overview' | 'form' | 'map' | 'search'
@@ -52,22 +52,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   // Saved Addresses State
-  const [addresses, setAddresses] = useState<AddressItem[]>([
-    {
-      id: '1',
-      title: 'Home',
-      subtitle: 'Flat No. 302, Green Residency, Madhapur, Hyderabad',
-      type: 'home',
-      isDefault: true
-    },
-    {
-      id: '2',
-      title: 'Office',
-      subtitle: 'Building 14, Mindspace IT Park, Hitech City, Hyderabad',
-      type: 'work',
-      isDefault: false
-    }
-  ]);
+  const [addresses, setAddresses] = useState<AddressItem[]>([]);
 
   // Map Region State
   const [mapRegion, setMapRegion] = useState({
@@ -76,7 +61,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     latitudeDelta: 0.005,
     longitudeDelta: 0.005,
   });
-  const [mapAddress, setMapAddress] = useState('Flat No. 302, Green Residency, Madhapur, Hyderabad, Telangana 500081');
+  const [mapAddress, setMapAddress] = useState(location || '');
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
 
   // Search autocomplete state
@@ -143,11 +128,11 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
         setLocality(item.city || item.district || '');
         setPinCode(item.postalCode || '');
       } else {
-        setMapAddress('Madhapur, Hyderabad, Telangana 500081');
+        setMapAddress(location || 'Current Location');
       }
     } catch (e) {
       console.log('GPS locator error: ', e);
-      setMapAddress('Madhapur, Hyderabad, Telangana 500081');
+      setMapAddress(location || 'Current Location');
     } finally {
       setIsReverseGeocoding(false);
     }
@@ -167,10 +152,10 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
         const formatted = `${item.name || ''} ${item.street || ''}, ${item.city || item.district || ''}, ${item.postalCode || ''}`.trim();
         setMapAddress(formatted);
       } else {
-        setMapAddress('Madhapur, Hyderabad, Telangana 500081');
+        setMapAddress(location || 'Current Location');
       }
     } catch (e) {
-      setMapAddress('Madhapur, Hyderabad, Telangana 500081');
+      setMapAddress(location || 'Current Location');
     } finally {
       setIsReverseGeocoding(false);
     }

@@ -507,10 +507,10 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
               {isSubmitting ? (
                 <ActivityIndicator color="#ffffff" />
               ) : (
-                <>
+                <View className="flex-row items-center justify-center">
                   <LucideIcon name="Send" size={16} color="#ffffff" className="mr-2" />
                   <Text className="text-white font-extrabold text-sm">{t('submit_ticket')}</Text>
-                </>
+                </View>
               )}
             </TouchableOpacity>
           </View>

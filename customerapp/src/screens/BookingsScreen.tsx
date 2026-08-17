@@ -356,7 +356,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
                 </TouchableOpacity>
               )}
               {item.status === 'Completed' && (
-                <>
+                <View className="flex-1 flex-row">
                   {!item.rating && (
                     <TouchableOpacity 
                       className="bg-amber-550 py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-amber-600 active:scale-95 mr-2"
@@ -372,10 +372,10 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
                   >
                     <Text className="text-white font-extrabold text-xs">Invoice (PDF)</Text>
                   </TouchableOpacity>
-                </>
+                </View>
               )}
               {item.status === 'Pending' && (
-                <>
+                <View className="flex-1 flex-row">
                   <TouchableOpacity 
                     className="bg-[#083281] py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-[#083281] active:scale-95 mr-2"
                     style={styles.actionBtn}
@@ -389,7 +389,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
                   >
                     <Text className="text-red-600 font-bold text-xs">{t('cancel') || 'Cancel'}</Text>
                   </TouchableOpacity>
-                </>
+                </View>
               )}
               {item.workerId ? (
                 <TouchableOpacity 

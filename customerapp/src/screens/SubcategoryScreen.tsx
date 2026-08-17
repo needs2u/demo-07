@@ -2,10 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Image, RefreshControl, Alert, TextInput, ImageBackground } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
+import { Subcategory } from '../types';
 import { useStore } from '../store/useStore';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
-import { SERVICE_IMAGES, SUB_SERVICES_METADATA } from '../constants/mockData';
+import { SERVICE_IMAGES } from '../constants/mockData';
 import { useTranslation } from '../constants/translations';
 import { resolveImageUrl } from '../api/client';
 import { useResponsive } from '../lib/useResponsive';
@@ -93,11 +94,19 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
   };
 
   const currentCategory = categories.find((c) => c.id === categoryId);
+  // t() returns the key itself when no translation exists, so it's never
+  // falsy — `t(s.id) || s.name` would always keep the (possibly untranslated,
+  // raw-id) result and never actually reach s.name. Only fall through to the
+  // translation when it's genuinely different from the key.
+  const resolvedName = (s: Subcategory) => {
+    const translated = t(s.id);
+    return translated === s.id ? s.name : translated;
+  };
   const filteredSubcategories = subcategories
     .filter((s) => s.categoryId === categoryId)
     .filter((s) => s.id !== 'appliance-repair' && s.id !== 'roadside-helper')
     .filter((s) => {
-      const name = (t(s.id) || s.name || '').toLowerCase();
+      const name = resolvedName(s).toLowerCase();
       const sub = s.id.includes('electrician')
         ? 'installation repair maintenance'
         : s.id.includes('plumber')
@@ -115,9 +124,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
       const isBFirst = b.id === 'hourly-bookings' || b.id.includes('advisor');
       if (isAFirst && !isBFirst) return -1;
       if (!isAFirst && isBFirst) return 1;
-      const nameA = (t(a.id) || a.name || '').toLowerCase();
-      const nameB = (t(b.id) || b.name || '').toLowerCase();
-      return nameA.localeCompare(nameB);
+      return resolvedName(a).toLowerCase().localeCompare(resolvedName(b).toLowerCase());
     });
 
 
@@ -201,10 +208,10 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
 
             const finalImage = getServiceImage(subcat);
 
-            const metadata = SUB_SERVICES_METADATA[subcat.id] || {
+            const metadata = {
               rating: '4.8',
               reviews: '1.2K',
-              duration: '1 - 2 Hours',
+              duration: subcat.estimatedTime || '1 - 2 Hours',
               price: `₹${subcat.price || 299}`,
               image: finalImage,
               iconName: 'Grid',
@@ -301,7 +308,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                   <View>
                     {/* Title */}
                     <Text className="text-slate-800 font-extrabold leading-5" style={{ fontSize: typography.headline + 1 }} numberOfLines={1}>
-                      {t(subcat.id) || subcat.name}
+                      {t(subcat.id) === subcat.id ? subcat.name : t(subcat.id)}
                     </Text>
 
                     {/* Subtitle */}

@@ -184,8 +184,8 @@ export default function ScheduleVisitScreen({ navigation, route }) {
           activeOpacity={0.7}
         >
           <View className="flex-row items-center">
-            <Ionicons name="calendar-outline" size={20} color="#083281" style={{ marginRight: 12 }} />
-            <Text className="text-base text-text-primary font-semibold">
+            <Ionicons name="calendar-outline" size={20} color="#083281" />
+            <Text className="text-base text-text-primary font-semibold ml-3">
               {selectedDate.toDateString() === new Date().toDateString()
                 ? "Today, "
                 : selectedDate.toDateString() === new Date(Date.now() + 86400000).toDateString()

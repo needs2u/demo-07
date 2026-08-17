@@ -34,75 +34,6 @@ const COUPON_GRADIENTS = [
 ];
 
 
-const SUB_SERVICES_METADATA: Record<string, {
-  price: string;
-  image: any;
-  duration: string;
-}> = {
-  electrician: { price: '₹299', duration: '1.5 - 2 Hours', image: require('../../assets/n2pics/electrian.png') },
-  plumber: { price: '₹349', duration: '1 - 2 Hours', image: require('../../assets/n2pics/plumber.png') },
-  carpenter: { price: '₹399', duration: '2 - 3 Hours', image: require('../../assets/n2pics/carpenter.png') },
-  'ac-cooling': { price: '₹399', duration: '1 - 2 Hours', image: require('../../assets/n2pics/ac.png') },
-  'appliance-repair': { price: '₹249', duration: '1 - 2 Hours', image: require('../../assets/n2pics/homeappliances.png') },
-  painting: { price: '₹499', duration: '3 - 4 Hours', image: require('../../assets/n2pics/painter.png') },
-  'welding-fabrication': { price: '₹349', duration: '2 - 3 Hours', image: require('../../assets/n2pics/welding.png') },
-  'cctv-security': { price: '₹599', duration: '2 - 4 Hours', image: require('../../assets/n2pics/cc.png') },
-  'internet-network': { price: '₹199', duration: '1 - 2 Hours', image: require('../../assets/n2pics/internetrepair.png') },
-  'home-automation': { price: '₹799', duration: '2 - 3 Hours', image: require('../../assets/n2pics/homeappliances.png') },
-  'mobile-computer': { price: '₹299', duration: '1 - 3 Hours', image: require('../../assets/n2pics/mobilerepair.png') },
-  'mason-tile': { price: '₹699', duration: '4 - 8 Hours', image: require('../../assets/n2pics/construction.png') },
-  'false-ceiling': { price: '₹999', duration: '6 - 12 Hours', image: require('../../assets/n2pics/flasecealing.png') },
-  'glass-aluminium': { price: '₹499', duration: '3 - 5 Hours', image: require('../../assets/n2pics/glasswork.png') },
-
-  'hourly-bookings': { price: '₹149', duration: '1 Hour', image: require('../../assets/n2pics/householdhelper.png') },
-  'babysitter': { price: '₹499', duration: 'Per Shift', image: require('../../assets/withnobg/babycare.png') },
-  'adult-care': { price: '₹599', duration: 'Per Shift', image: require('../../assets/withnobg/adultcare.png') },
-  'bathroom-cleaning': { price: '₹299', duration: '1.5 - 2 Hours', image: require('../../assets/n2pics/bathcleaning.png') },
-  'fridge-cleaning': { price: '₹199', duration: '1 Hour', image: require('../../assets/n2pics/fridgeclean.png') },
-  'packing-unpacking': { price: '₹499', duration: '2 - 4 Hours', image: require('../../assets/n2pics/packunpack.png') },
-  utensils: { price: '₹149', duration: '1 Hour', image: require('../../assets/n2pics/utensilscleaning.png') },
-  'kitchen-prep': { price: '₹199', duration: '1.5 Hours', image: require('../../assets/n2pics/cook.png') },
-  'dusting-wiping': { price: '₹179', duration: '1 - 2 Hours', image: require('../../assets/n2pics/dustingwipping.png') },
-  'sweeping-mopping': { price: '₹149', duration: '1 Hour', image: require('../../assets/n2pics/mopping.png') },
-  'pre-party-clean': { price: '₹349', duration: '2 Hours', image: require('../../assets/n2pics/pre-partyclean.png') },
-  'wardrobe-cleaning': { price: '₹249', duration: '1.5 - 2.5 Hours', image: require('../../assets/n2pics/wardore.png') },
-  'after-party-clean': { price: '₹399', duration: '2 Hours', image: require('../../assets/n2pics/afterpartyclean.png') },
-  'ironing-folding': { price: '₹99', duration: '1 Hour', image: require('../../assets/n2pics/ironing.png') },
-  'window-cleaning': { price: '₹199', duration: '1.5 Hours', image: require('../../assets/n2pics/windowclean.png') },
-  laundry: { price: '₹149', duration: '1 - 2 Hours', image: require('../../assets/n2pics/laundary.png') },
-  'kitchen-cleaning': { price: '₹399', duration: '2 - 3 Hours', image: require('../../assets/n2pics/kitclean.png') },
-  'balcony-cleaning': { price: '₹149', duration: '1 Hour', image: require('../../assets/n2pics/balconyclean.png') },
-  'fan-cleaning': { price: '₹129', duration: '1 Hour', image: require('../../assets/n2pics/fanclean.png') },
-  'cabinet-cleaning': { price: '₹299', duration: '2 Hours', image: require('../../assets/n2pics/kitcabnitclean.png') },
-  'plant-care': { price: '₹149', duration: '1 - 2 Hours', image: require('../../assets/n2pics/plantcare.png') },
-  'car-cleaning': { price: '₹199', duration: '1 Hour', image: require('../../assets/n2pics/carwash.png') },
-
-  coolie: { price: '₹500', duration: 'Per Day / Hour', image: require('../../assets/n2pics/loadunload.png') },
-  'construction-labor': { price: '₹600', duration: 'Per Day', image: require('../../assets/n2pics/constructionhelper.png') },
-  'loading-unloading': { price: '₹400', duration: 'Per Shifting', image: require('../../assets/n2pics/loadunload.png') },
-  'warehouse-worker': { price: '₹550', duration: 'Per Shift', image: require('../../assets/n2pics/warehousehelper.png') },
-  'factory-helper': { price: '₹500', duration: 'Per Shift', image: require('../../assets/n2pics/workers.png') },
-  'farm-worker': { price: '₹450', duration: 'Per Day', image: require('../../assets/n2pics/farmhelper.png') },
-  'event-setup': { price: '₹600', duration: 'Per Event', image: require('../../assets/n2pics/eventhelper.png') },
-  'roadside-helper': { price: '₹300', duration: 'Per Task', image: require('../../assets/n2pics/scooty.png') },
-  'packers-helper': { price: '₹500', duration: 'Per Job', image: require('../../assets/n2pics/loadunload.png') },
-
-  'delivery-bike': { price: '₹49', duration: 'Within 30 mins', image: require('../../assets/n2pics/bike.png') },
-  'delivery-auto': { price: '₹199', duration: 'Within 45 mins', image: require('../../assets/n2pics/auto.png') },
-  'delivery-trolley': { price: '₹799', duration: 'Within 1 hour', image: require('../../assets/n2pics/8ft.png') },
-
-  'apt-maid': { price: '₹299', duration: 'Daily Shift', image: require('../../assets/n2pics/householdhelper.png') },
-  'apt-housekeeping': { price: '₹349', duration: 'Daily Shift', image: require('../../assets/n2pics/mopping.png') },
-  'apt-security': { price: '₹599', duration: '12 Hours Shift', image: require('../../assets/picsn/apt_security.png') },
-  'apt-plumbing': { price: '₹249', duration: 'Within 2 Hours', image: require('../../assets/n2pics/plumber.png') },
-  'apt-electrician': { price: '₹249', duration: 'Within 2 Hours', image: require('../../assets/n2pics/electrian.png') },
-  'apt-ac': { price: '₹399', duration: 'Within 2 Hours', image: require('../../assets/n2pics/ac.png') },
-  'apt-pest-control': { price: '₹499', duration: '2 - 3 Hours', image: require('../../assets/picsn/apt_pest_control.png') },
-  'apt-laundry': { price: '₹199', duration: '24 Hours Delivery', image: require('../../assets/n2pics/laundary.png') },
-  'apt-car-wash': { price: '₹149', duration: '1 Hour', image: require('../../assets/n2pics/carwash.png') },
-  'apt-care': { price: '₹499', duration: 'Per Shift', image: require('../../assets/picsn/apt_care.png') },
-  'apt-lift': { price: '₹999', duration: 'Monthly Maintenance', image: require('../../assets/picsn/apt_lift.png') }
-};
 
 // Generates time slots from 7:00 AM to 10:00 PM with 30-min intervals
 const MORNING_SLOTS = [
@@ -157,11 +88,7 @@ const CartItemCard: React.FC<CardProps> = ({ item, onRemove, onUpdateQty }) => {
     || SERVICE_IMAGES[item.id.replace(/-/g, '_')]
     || require('../../assets/n2pics/help.png');
 
-  const metadata = SUB_SERVICES_METADATA[item.id] || {
-    price: '₹299',
-    duration: '1 - 2 Hours',
-    image: fallbackImage
-  };
+  const metadata = { image: fallbackImage };
 
   return (
     <View
@@ -241,29 +168,9 @@ const CartItemCard: React.FC<CardProps> = ({ item, onRemove, onUpdateQty }) => {
   );
 };
 
-const MOCK_SUBCAT_IDS = [
-  'babysitter', 'adult-care', 'laundry', 'hob-gas-stove', 'delivery-trolley', 'utensils',
-  'kitchen-prep', 'dusting-wiping', 'sweeping-mopping', 'pre-party-clean', 'wardrobe-cleaning',
-  'after-party-clean', 'ironing-folding', 'window-cleaning', 'coolie', 'construction-labor',
-  'loading-unloading', 'warehouse-worker', 'factory-helper', 'farm-worker', 'event-setup',
-  'roadside-helper', 'packers-helper', 'hourly-bookings', 'bathroom-cleaning', 'fridge-cleaning',
-  'packing-unpacking', 'kitchen-cleaning', 'balcony-cleaning', 'fan-cleaning', 'cabinet-cleaning',
-  'plant-care', 'car-cleaning', 'electrician', 'plumber', 'carpenter', 'ac-cooling',
-  'appliance-repair', 'chimney-repair', 'painting', 'welding-fabrication', 'cctv-security',
-  'internet-network', 'home-automation', 'mobile-computer', 'mason-tile', 'false-ceiling',
-  'glass-aluminium', 'refrigerator', 'washing-machine', 'television', 'microwave-oven',
-  'water-purifier', 'geyser', 'kitchen-chimney', 'dishwasher', 'ceiling-fan', 'air-cooler',
-  'inverter-ups', 'vacuum-cleaner', 'mixer-grinder', 'induction-cooktop', 'coffee-machine',
-  'generator', 'solar-system', 'delivery-bike', 'delivery-auto', 'apt-maid', 'apt-housekeeping',
-  'apt-security', 'apt-plumbing', 'apt-electrician', 'apt-ac', 'apt-pest-control',
-  'apt-laundry', 'apt-car-wash', 'apt-care', 'apt-lift', 'rental-house', 'rental-apartment',
-  'rental-pg', 'rental-commercial', 'rental-warehouse', 'rental-coworking'
-];
-
 const getOriginalSubcategoryId = (itemId: string, loadedSubcategories: any[]) => {
   const dbIds = (loadedSubcategories || []).map(s => s.id || s._id).filter(Boolean);
-  const allIds = Array.from(new Set([...dbIds, ...MOCK_SUBCAT_IDS]));
-  const sortedIds = allIds.sort((a, b) => b.length - a.length);
+  const sortedIds = [...dbIds].sort((a, b) => b.length - a.length);
   for (const id of sortedIds) {
     if (itemId === id || itemId.startsWith(id + '-')) {
       return id;
@@ -425,20 +332,42 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       for (const item of cart) {
         const slot = selectedSlots[item.id];
         const resolvedSubcategoryId = getOriginalSubcategoryId(item.id, subcategories);
-        
+        const resolvedSubcat = subcategories.find((s: any) => (s.id || s._id) === resolvedSubcategoryId);
+
+        // Each cart item becomes its own Booking row, so it needs its own share
+        // of the cart-level totals (gst/platform fee/discount/coins are computed
+        // once for the whole cart) — otherwise every booking gets created with
+        // totalAmount/baseAmount left undefined, which the backend defaults to 0,
+        // so the record (and the invoice PDF) shows ₹0 regardless of what was
+        // actually charged, and a Wallet checkout never triggers the real
+        // server-side balance deduction since that's gated on amount > 0.
+        const itemBase = (item.price || 299) * (item.quantity || 1);
+        const itemShare = totalAmount > 0 ? itemBase / totalAmount : 1 / cart.length;
+        const itemGst = Math.round(itemBase * 0.05);
+        const itemConvenienceFee = Math.round(platformFee * itemShare);
+        const itemDiscount = Math.round(discountAmount * itemShare);
+        const itemCoinsUsed = Math.round((useCoins ? coinsUsed : 0) * itemShare);
+        const itemTotal = Math.max(0, itemBase + itemGst + itemConvenienceFee - itemDiscount - itemCoinsUsed);
+
         const bookingData = {
           subcategoryId: resolvedSubcategoryId,
           workerId: null, // Broadcast assignment
           date: slot?.formattedDate || slot?.date || 'Tomorrow',
           time: slot?.time || '9:00 AM - 11:00 AM',
-          address: location || 'Madhapur, Hyderabad, Telangana',
-          duration: SUB_SERVICES_METADATA[resolvedSubcategoryId]?.duration || '1 - 2 Hours',
+          address: location || 'Current Location',
+          lat: userCoordinates?.latitude,
+          lng: userCoordinates?.longitude,
+          duration: resolvedSubcat?.estimatedTime || item.estimatedTime || '1 - 2 Hours',
           paymentMethod: method,
+          totalAmount: itemTotal,
+          finalAmount: itemTotal,
+          baseAmount: itemBase,
+          gstAmount: itemGst,
+          convenienceFee: itemConvenienceFee,
           priorityFee: 0,
-          customFee: 0,
           couponCode: appliedCoupon?.code,
-          discountAmount: appliedCoupon?.discountAmount,
-          coinsUsed: useCoins ? coinsUsed : 0,
+          discountAmount: itemDiscount,
+          coinsUsed: itemCoinsUsed,
           flatType: undefined,
           rooms: undefined,
           bathrooms: undefined,
@@ -729,7 +658,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                                 {item.name}
                               </Text>
                               <Text className="text-slate-400 font-semibold text-xxs mt-0.5">
-                                Duration: {SUB_SERVICES_METADATA[item.id]?.duration || '1 - 2 Hours'}
+                                Duration: {item.estimatedTime || '1 - 2 Hours'}
                               </Text>
                             </View>
                           </View>

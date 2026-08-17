@@ -20,7 +20,7 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { Subcategory } from '../types';
-import { SERVICE_IMAGES, SUB_SERVICES_METADATA } from '../constants/mockData';
+import { SERVICE_IMAGES } from '../constants/mockData';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
@@ -493,10 +493,10 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       || SERVICE_IMAGES[subcat.id.replace(/-/g, '_')]
       || require('../../assets/n2pics/help.png');
 
-    const metadata = SUB_SERVICES_METADATA[subcat.id] || {
+    const metadata = {
       rating: '4.8',
       reviews: '1.2K',
-      duration: '1 - 2 Hours',
+      duration: subcat.estimatedTime || '1 - 2 Hours',
       price: `₹${subcat.price || 299}`,
       image: fallbackImage,
       iconName: 'Grid',
@@ -534,7 +534,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
         <View className="flex-1 justify-between p-3.5 pr-4">
           <View>
             <Text className="text-slate-800 font-extrabold leading-5" style={{ fontSize: typography.headline + 1 }} numberOfLines={1}>
-              {t(subcat.id) || subcat.name}
+              {t(subcat.id) === subcat.id ? subcat.name : t(subcat.id)}
             </Text>
             <Text className="text-slate-400 font-semibold mt-0.5" style={{ fontSize: typography.caption }} numberOfLines={1}>
               {subcatSub}
@@ -600,7 +600,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
 
   const searchResults = searchQuery.trim().length > 0
     ? subcategories.filter((subcat) => {
-      const displayName = t(subcat.id) || subcat.name;
+      const displayName = t(subcat.id) === subcat.id ? subcat.name : t(subcat.id);
       return (
         displayName.toLowerCase().includes(searchQuery.toLowerCase()) ||
         subcat.name.toLowerCase().includes(searchQuery.toLowerCase())
@@ -1070,45 +1070,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
 
             {/* RECENT BOOKINGS */}
             {(() => {
-              const MOCK_RECENT_BOOKINGS = [
-                {
-                  id: 'mock-b-1',
-                  serviceName: 'Sofa Cleaning & Vacuuming',
-                  date: 'Completed on June 28, 2026',
-                  subcategoryId: 'sofa-cleaning'
-                },
-                {
-                  id: 'mock-b-2',
-                  serviceName: 'Kitchen Cleaning',
-                  date: 'Completed on July 10, 2026',
-                  subcategoryId: 'kitchen-cleaning'
-                },
-                {
-                  id: 'mock-b-3',
-                  serviceName: 'Ceiling Fan Repair',
-                  date: 'Completed on July 15, 2026',
-                  subcategoryId: 'ceiling-fan'
-                },
-                {
-                  id: 'mock-b-4',
-                  serviceName: 'AC General Service',
-                  date: 'Completed on July 20, 2026',
-                  subcategoryId: 'ac-cooling'
-                },
-                {
-                  id: 'mock-b-5',
-                  serviceName: 'Tap Repair & Plumbing',
-                  date: 'Completed on August 05, 2026',
-                  subcategoryId: 'plumber'
-                }
-              ];
-
-              const displayBookings: any[] = [...(bookings || [])];
-              if (displayBookings.length < 5) {
-                const needed = 5 - displayBookings.length;
-                displayBookings.push(...MOCK_RECENT_BOOKINGS.slice(0, needed));
-              }
-              const limitedBookings = displayBookings.slice(0, 10);
+              const limitedBookings: any[] = (bookings || []).slice(0, 10);
 
               if (limitedBookings.length === 0) return null;
 

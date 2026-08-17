@@ -4,6 +4,29 @@ import { Language } from '../constants/translations';
 import apiClient, { setAuthToken } from '../api/client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+// Real haversine distance between the customer and a worker, used instead of
+// a hardcoded placeholder. Returns a generic label when either coordinate is
+// unavailable (e.g. worker hasn't shared a location yet).
+const formatWorkerDistance = (
+  myCoords: { latitude: number; longitude: number } | null,
+  workerLat?: number | null,
+  workerLng?: number | null
+): string => {
+  if (!myCoords || workerLat == null || workerLng == null) {
+    return 'Distance unavailable';
+  }
+  const R = 6371;
+  const dLat = (workerLat - myCoords.latitude) * (Math.PI / 180);
+  const dLon = (workerLng - myCoords.longitude) * (Math.PI / 180);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(myCoords.latitude * (Math.PI / 180)) * Math.cos(workerLat * (Math.PI / 180)) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const km = R * c;
+  return `${km < 1 ? Math.max(0.1, Math.round(km * 10) / 10) : Math.round(km * 10) / 10} km away`;
+};
+
 const mapBookingBackendToFrontend = (b: any): Booking => {
   const workerObj = b.worker || b.workerId;
   const subcategoryObj = b.subcategory || b.subcategoryId;
@@ -75,6 +98,7 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
     review: b.review,
     cancelReason: b.cancelReason,
     startOtp: b.startOtp,
+    startedAt: b.startedAt || b.inProgressAt || b.started_at || b.rawBooking?.startedAt || b.updatedAt,
     beforeImage: b.beforeImage,
     afterImage: b.afterImage,
     lat: b.lat,
@@ -116,12 +140,13 @@ interface AppState {
   setSelectedSubcategory: (subcat: Subcategory | null) => void;
   setSelectedWorker: (worker: Worker | null) => void;
 
-  // Cart
+  // Cart — persisted server-side (backend/src/routes/cart.ts), not local-only
   cart: Subcategory[];
-  addToCart: (item: Subcategory) => void;
-  removeFromCart: (itemId: string) => void;
-  updateCartQuantity: (itemId: string, quantity: number) => void;
-  clearCart: () => void;
+  loadCart: () => Promise<void>;
+  addToCart: (item: Subcategory) => Promise<void>;
+  removeFromCart: (itemId: string) => Promise<void>;
+  updateCartQuantity: (itemId: string, quantity: number) => Promise<void>;
+  clearCart: () => Promise<void>;
 
   // API Loading States
   isLoading: boolean;
@@ -218,38 +243,25 @@ export const useStore = create<AppState>((set, get) => ({
       }
       
       const parsedUser = userStr ? JSON.parse(userStr) : null;
-      set({ 
-        isAuthenticated: auth === 'true', 
+      set({
+        isAuthenticated: auth === 'true',
         user: parsedUser,
         isAuthLoading: false,
         walletBalance: parsedUser?.walletBalance || 0,
         rewardCoins: parsedUser?.rewardCoins || 0
       });
+      if (token && auth === 'true') {
+        get().loadCart();
+      }
     } catch (e) {
       setAuthToken(null);
       set({ isAuthenticated: false, user: null, isAuthLoading: false, walletBalance: 0, rewardCoins: 0 });
     }
   },
-  login: async (data?: any) => {
-    // If no data is provided, use mock login for development
-    if (!data) {
-      const mockUser = {
-        id: '1',
-        name: 'John Doe',
-        email: 'john@example.com',
-        phone: '1234567890',
-        role: 'customer',
-        walletBalance: 1250,
-      };
-      await AsyncStorage.setItem('userLoggedIn', 'true');
-      await AsyncStorage.setItem('user', JSON.stringify(mockUser));
-      set({ isAuthenticated: true, user: mockUser, walletBalance: 1250 });
-      return;
-    }
-
+  login: async (data: any) => {
     const endpoint = data.otp ? '/auth/verify-otp' : '/auth/login';
     const res = await apiClient.post(endpoint, data);
-    
+
     if (res.data && res.data.exists === false) {
       return res.data;
     }
@@ -259,6 +271,7 @@ export const useStore = create<AppState>((set, get) => ({
     await AsyncStorage.setItem('user', JSON.stringify(res.data.user));
     setAuthToken(res.data.token);
     set({ isAuthenticated: true, user: res.data.user, walletBalance: res.data.user.walletBalance || 0, rewardCoins: res.data.user.rewardCoins || 0 });
+    get().loadCart();
     return res.data;
   },
   register: async (data: any) => {
@@ -268,6 +281,7 @@ export const useStore = create<AppState>((set, get) => ({
     await AsyncStorage.setItem('user', JSON.stringify(res.data.user));
     setAuthToken(res.data.token);
     set({ isAuthenticated: true, user: res.data.user, walletBalance: res.data.user.walletBalance || 0, rewardCoins: res.data.user.rewardCoins || 0 });
+    get().loadCart();
   },
   updateUser: async (data: { name?: string; email?: string; phone?: string }) => {
     try {
@@ -284,7 +298,9 @@ export const useStore = create<AppState>((set, get) => ({
     await AsyncStorage.removeItem('user');
     await AsyncStorage.removeItem('token');
     setAuthToken(null);
-    set({ isAuthenticated: false, user: null, walletBalance: 0, rewardCoins: 0 });
+    // Clear the on-screen cart (it stays saved server-side for this user;
+    // the next signed-in user on this device must not see it).
+    set({ isAuthenticated: false, user: null, walletBalance: 0, rewardCoins: 0, cart: [] });
   },
 
   // Language initial state
@@ -324,39 +340,73 @@ export const useStore = create<AppState>((set, get) => ({
   setSelectedSubcategory: (selectedSubcategory) => set({ selectedSubcategory }),
   setSelectedWorker: (selectedWorker) => set({ selectedWorker }),
 
-  // Cart implementation
+  // Cart implementation — synced with the backend (CartItem table) so it
+  // survives app restarts and stays consistent across devices. Updates apply
+  // optimistically for a responsive UI; on failure we re-pull the server's
+  // copy rather than leaving the local state silently out of sync.
   cart: [],
-  addToCart: (item) => {
-    set((state) => {
-      const existing = state.cart.find((x) => x.id === item.id);
-      if (existing) {
-        return {
-          cart: state.cart.map((x) =>
-            x.id === item.id ? { ...x, quantity: (x.quantity || 1) + 1 } : x
-          )
-        };
-      }
-      return { cart: [...state.cart, { ...item, quantity: 1 }] };
+  loadCart: async () => {
+    try {
+      const res = await apiClient.get('/cart');
+      set({ cart: res.data });
+    } catch (err: any) {
+      console.warn('Failed to load cart:', err.message);
+    }
+  },
+  addToCart: async (item) => {
+    const state = get();
+    const existing = state.cart.find((x) => x.id === item.id);
+    set({
+      cart: existing
+        ? state.cart.map((x) => (x.id === item.id ? { ...x, quantity: (x.quantity || 1) + 1 } : x))
+        : [...state.cart, { ...item, quantity: 1 }]
     });
+    try {
+      await apiClient.post('/cart', item);
+    } catch (err: any) {
+      console.warn('Failed to sync cart add, reloading from server:', err.message);
+      await get().loadCart();
+    }
   },
-  removeFromCart: (itemId) => {
-    set((state) => ({
-      cart: state.cart.filter((x) => x.id !== itemId)
-    }));
+  removeFromCart: async (itemId) => {
+    const previous = get().cart;
+    set({ cart: previous.filter((x) => x.id !== itemId) });
+    try {
+      await apiClient.delete(`/cart/${encodeURIComponent(itemId)}`);
+    } catch (err: any) {
+      console.warn('Failed to sync cart removal, reloading from server:', err.message);
+      await get().loadCart();
+    }
   },
-  updateCartQuantity: (itemId, quantity) => {
-    set((state) => {
-      if (quantity <= 0) {
-        return { cart: state.cart.filter((x) => x.id !== itemId) };
+  updateCartQuantity: async (itemId, quantity) => {
+    const previous = get().cart;
+    if (quantity <= 0) {
+      set({ cart: previous.filter((x) => x.id !== itemId) });
+      try {
+        await apiClient.delete(`/cart/${encodeURIComponent(itemId)}`);
+      } catch (err: any) {
+        console.warn('Failed to sync cart removal, reloading from server:', err.message);
+        await get().loadCart();
       }
-      return {
-        cart: state.cart.map((x) =>
-          x.id === itemId ? { ...x, quantity } : x
-        )
-      };
-    });
+      return;
+    }
+    set({ cart: previous.map((x) => (x.id === itemId ? { ...x, quantity } : x)) });
+    try {
+      await apiClient.patch(`/cart/${encodeURIComponent(itemId)}`, { quantity });
+    } catch (err: any) {
+      console.warn('Failed to sync cart quantity, reloading from server:', err.message);
+      await get().loadCart();
+    }
   },
-  clearCart: () => set({ cart: [] }),
+  clearCart: async () => {
+    set({ cart: [] });
+    try {
+      await apiClient.delete('/cart');
+    } catch (err: any) {
+      console.warn('Failed to sync cart clear, reloading from server:', err.message);
+      await get().loadCart();
+    }
+  },
 
   // Async API Actions
   loadCategories: async () => {
@@ -367,9 +417,8 @@ export const useStore = create<AppState>((set, get) => ({
       const mapped = res.data.map((item: any) => ({ ...item, id: item._id }));
       set({ categories: mapped, isLoading: false });
     } catch (err: any) {
-      console.warn('Backend categories failed, using fallback:', err.message);
-      const { MOCK_CATEGORIES } = require('../constants/mockData');
-      set({ categories: MOCK_CATEGORIES, isLoading: false, error: err.message });
+      console.warn('Backend categories failed:', err.message);
+      set({ categories: [], isLoading: false, error: err.message });
     }
   },
 
@@ -378,25 +427,16 @@ export const useStore = create<AppState>((set, get) => ({
     try {
       const res = await apiClient.get(`/categories/${categoryId}/subcategories`);
       const mapped = res.data.map((item: any) => ({ ...item, id: item._id }));
-      set((state) => ({ 
+      set((state) => ({
         subcategories: [
           ...state.subcategories.filter(s => s.categoryId !== categoryId),
           ...mapped
-        ], 
-        isLoading: false 
+        ],
+        isLoading: false
       }));
     } catch (err: any) {
-      console.warn('Backend subcategories failed, using fallback:', err.message);
-      const { MOCK_SUBCATEGORIES } = require('../constants/mockData');
-      const filtered = MOCK_SUBCATEGORIES.filter((s: any) => s.categoryId === categoryId);
-      set((state) => ({ 
-        subcategories: [
-          ...state.subcategories.filter(s => s.categoryId !== categoryId),
-          ...filtered
-        ], 
-        isLoading: false, 
-        error: err.message 
-      }));
+      console.warn('Backend subcategories failed:', err.message);
+      set({ isLoading: false, error: err.message });
     }
   },
 
@@ -407,9 +447,8 @@ export const useStore = create<AppState>((set, get) => ({
       const mapped = res.data.map((item: any) => ({ ...item, id: item._id }));
       set({ subcategories: mapped, isLoading: false });
     } catch (err: any) {
-      console.warn('Backend all subcategories failed, using fallback:', err.message);
-      const { MOCK_SUBCATEGORIES } = require('../constants/mockData');
-      set({ subcategories: MOCK_SUBCATEGORIES, isLoading: false, error: err.message });
+      console.warn('Backend all subcategories failed:', err.message);
+      set({ subcategories: [], isLoading: false, error: err.message });
     }
   },
 
@@ -429,6 +468,7 @@ export const useStore = create<AppState>((set, get) => ({
     try {
       const url = subcategoryId ? `/workers?subcategoryId=${subcategoryId}` : '/workers';
       const res = await apiClient.get(url);
+      const myCoords = get().userCoordinates;
       const mapped = res.data.map((item: any) => {
         const subPrice = item.subcategories?.[0]?.price || 1000;
         const subName = item.subcategories?.[0]?.name || 'Expert';
@@ -438,10 +478,10 @@ export const useStore = create<AppState>((set, get) => ({
           pricePerDay: item.pricePerDay || subPrice,
           pricePerHour: item.pricePerHour || Math.round(subPrice / 8),
           reviewsCount: item.reviews || 0,
-          distance: '2.1 km away', // mock fallback
-          experienceYears: 3,
+          distance: formatWorkerDistance(myCoords, item.lat, item.lng),
+          experienceYears: item.experienceYears || 3,
           jobsCompleted: item.completedJobs || 0,
-          memberSince: '2023',
+          memberSince: item.createdAt ? new Date(item.createdAt).getFullYear().toString() : '2023',
           about: item.about || 'Professional worker.',
           profession: item.profession || subName,
           skills: item.skills || [],
@@ -450,14 +490,9 @@ export const useStore = create<AppState>((set, get) => ({
       set({ isLoading: false });
       return mapped;
     } catch (err: any) {
-      console.warn('Backend workers failed, using fallback:', err.message);
-      const { MOCK_WORKERS } = require('../constants/mockData');
+      console.warn('Backend workers failed:', err.message);
       set({ error: err.message, isLoading: false });
-      if (subcategoryId) {
-        return MOCK_WORKERS[subcategoryId] || [];
-      } else {
-        return Object.values(MOCK_WORKERS).flat();
-      }
+      return [];
     }
   },
 

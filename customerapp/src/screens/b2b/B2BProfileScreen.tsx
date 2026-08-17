@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, Image, StyleSheet, TouchableOpacity, Modal, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, Alert, Linking, FlatList } from 'react-native';
 import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
-import apiClient from '../../api/client';
+import apiClient, { resolveImageUrl } from '../../api/client';
 
 export default function B2BProfileScreen({ route, navigation }: any) {
   const { business } = route.params || {};
@@ -79,6 +79,17 @@ export default function B2BProfileScreen({ route, navigation }: any) {
     }
   };
 
+  const handleOpenBrochure = () => {
+    const url = resolveImageUrl(b.brochure);
+    if (!url) {
+      Alert.alert('No Brochure', 'This business has not uploaded a brochure yet.');
+      return;
+    }
+    Linking.openURL(url).catch(() => {
+      Alert.alert('Error', 'Failed to open brochure.');
+    });
+  };
+
   const handleWhatsApp = () => {
     if (!b.phone) {
       Alert.alert('No Phone Number', 'This business has not provided a phone number.');
@@ -150,20 +161,22 @@ export default function B2BProfileScreen({ route, navigation }: any) {
           <View style={styles.section}>
             <Text style={globalStyles.heading2}>About Us</Text>
             <Text style={globalStyles.textMuted}>
-              We are a leading provider of custom industrial parts and heavy machinery components. With over 20 years of experience, we deliver high-quality, precision-engineered products.
+              {b.description || 'This business has not added a description yet.'}
             </Text>
           </View>
 
-          <View style={styles.section}>
-            <Text style={globalStyles.heading2}>Downloadables</Text>
-            <TouchableOpacity style={styles.downloadItem}>
-              <LucideIcon name="FileText" size={24} color={colors.primary} />
-              <Text style={styles.downloadText}>Product Catalog 2026.pdf</Text>
-              <View style={{ marginLeft: 'auto' }}>
-                <LucideIcon name="Download" size={20} color={colors.textMain} />
-              </View>
-            </TouchableOpacity>
-          </View>
+          {b.brochure && (
+            <View style={styles.section}>
+              <Text style={globalStyles.heading2}>Downloadables</Text>
+              <TouchableOpacity style={styles.downloadItem} onPress={handleOpenBrochure}>
+                <LucideIcon name="FileText" size={24} color={colors.primary} />
+                <Text style={styles.downloadText}>Business Brochure</Text>
+                <View style={{ marginLeft: 'auto' }}>
+                  <LucideIcon name="Download" size={20} color={colors.textMain} />
+                </View>
+              </TouchableOpacity>
+            </View>
+          )}
 
           <View style={{ height: 40 }} />
         </View>

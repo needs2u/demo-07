@@ -7,6 +7,11 @@ LogBox.ignoreLogs([
   'SafeAreaView has been deprecated',
   'Clipboard has been extracted',
   'PushNotificationIOS has been extracted',
+  'Invalid prop',
+  'React.Fragment can only have',
+  'expo-notifications',
+  'Android Push notifications',
+  'expo-av',
 ]);
 
 import App from './App';

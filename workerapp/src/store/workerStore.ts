@@ -20,6 +20,8 @@ export interface Worker {
   about?: string;
   skills?: string[];
   qrCode?: string;
+  lat?: number;
+  lng?: number;
 }
 
 export interface Booking {
@@ -79,14 +81,17 @@ export const useWorkerStore = create<WorkerState>()(
       })),
       refreshWorker: async () => {
         const { worker, setWorker, setBookings } = get();
-        if (worker?._id) {
+        const wId = worker?._id || (worker as any)?.id;
+        if (wId) {
           try {
-            const data = await getWorkerProfile(worker._id);
-            if (data) setWorker(data);
+            const data = await getWorkerProfile(wId);
+            if (data && (data._id || data.id || data.name)) {
+              setWorker(data);
+            }
             
             const [assignedBookings, availableBookings] = await Promise.all([
-              getWorkerBookings(worker._id).catch(() => []),
-              getAvailableJobs(worker._id).catch(() => [])
+              getWorkerBookings(wId).catch(() => []),
+              getAvailableJobs(wId).catch(() => [])
             ]);
 
             const allBookings = [...(assignedBookings || []), ...(availableBookings || [])];
@@ -94,8 +99,8 @@ export const useWorkerStore = create<WorkerState>()(
             // Deduplicate by ID
             const uniqueBookingsMap = new Map();
             allBookings.forEach(b => {
-              if (b && b._id) {
-                uniqueBookingsMap.set(b._id, b);
+              if (b && (b._id || b.id)) {
+                uniqueBookingsMap.set(b._id || b.id, b);
               }
             });
 
@@ -104,7 +109,6 @@ export const useWorkerStore = create<WorkerState>()(
           } catch (e: any) {
             console.error('Failed to refresh worker', e);
             if (e.response?.status === 401 || e.response?.status === 403 || e.response?.status === 404) {
-              // Worker doesn't exist on backend anymore or token invalid, log them out
               get().logout();
             }
           }

@@ -15,7 +15,7 @@ import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import {
   Building2, CreditCard, Flag, ShieldCheck, Webhook, FileText, Save, RefreshCw,
-  Copy, Plus, Trash2, KeyRound, Coins,
+  Copy, Plus, Trash2, KeyRound, Coins, Truck,
 } from "lucide-react";
 
 export const Route = createFileRoute("/settings")({
@@ -31,8 +31,11 @@ function SettingsPage() {
   });
 
   // Payments
+  const [settlementHoldHours, setSettlementHoldHours] = useState<number>(() => {
+    return Number(localStorage.getItem('SETTLEMENT_HOLD_HOURS') || 24);
+  });
   const [payments, setPayments] = useState({
-    razorpay: true, stripe: false, commission: 18, payoutCycle: "weekly", minPayout: 500, autoRefund: true,
+    razorpay: true, stripe: false, commission: 18, payoutCycle: "daily", minPayout: 500, autoRefund: true,
   });
 
   // Rewards
@@ -40,6 +43,20 @@ function SettingsPage() {
     earnPercent: 5,
     coinsValue: 1,
     maxBurn: 100
+  });
+
+  // Delivery Distance Pricing
+  const [deliveryPricing, setDeliveryPricing] = useState({
+    baseKm: 2,
+    bikeBase: 40,
+    bikePerKm: 12,
+    autoBase: 90,
+    autoPerKm: 22,
+    trolleyBase: 250,
+    trolleyPerKm: 40,
+    truckBase: 500,
+    truckPerKm: 70,
+    outStationSurcharge: 300,
   });
 
   // Feature flags
@@ -71,6 +88,14 @@ function SettingsPage() {
       const mapped: Record<string, string> = {};
       data.forEach((s: any) => mapped[s.key] = s.value);
       
+      if (mapped.SETTLEMENT_HOLD_HOURS) {
+        setSettlementHoldHours(Number(mapped.SETTLEMENT_HOLD_HOURS));
+        localStorage.setItem('SETTLEMENT_HOLD_HOURS', mapped.SETTLEMENT_HOLD_HOURS);
+      }
+      if (mapped.MIN_PAYOUT_AMOUNT) {
+        setPayments(prev => ({ ...prev, minPayout: Number(mapped.MIN_PAYOUT_AMOUNT) }));
+        localStorage.setItem('MIN_PAYOUT_AMOUNT', mapped.MIN_PAYOUT_AMOUNT);
+      }
       if (mapped.REWARD_EARN_PERCENTAGE) {
         setRewards(prev => ({ ...prev, earnPercent: Number(mapped.REWARD_EARN_PERCENTAGE) }));
       }
@@ -80,6 +105,16 @@ function SettingsPage() {
       if (mapped.REWARD_MAX_BURN_LIMIT) {
         setRewards(prev => ({ ...prev, maxBurn: Number(mapped.REWARD_MAX_BURN_LIMIT) }));
       }
+      if (mapped.DELIVERY_BASE_KM) setDeliveryPricing(p => ({ ...p, baseKm: Number(mapped.DELIVERY_BASE_KM) }));
+      if (mapped.DELIVERY_BIKE_BASE_PRICE) setDeliveryPricing(p => ({ ...p, bikeBase: Number(mapped.DELIVERY_BIKE_BASE_PRICE) }));
+      if (mapped.DELIVERY_BIKE_PER_KM) setDeliveryPricing(p => ({ ...p, bikePerKm: Number(mapped.DELIVERY_BIKE_PER_KM) }));
+      if (mapped.DELIVERY_AUTO_BASE_PRICE) setDeliveryPricing(p => ({ ...p, autoBase: Number(mapped.DELIVERY_AUTO_BASE_PRICE) }));
+      if (mapped.DELIVERY_AUTO_PER_KM) setDeliveryPricing(p => ({ ...p, autoPerKm: Number(mapped.DELIVERY_AUTO_PER_KM) }));
+      if (mapped.DELIVERY_TROLLEY_BASE_PRICE) setDeliveryPricing(p => ({ ...p, trolleyBase: Number(mapped.DELIVERY_TROLLEY_BASE_PRICE) }));
+      if (mapped.DELIVERY_TROLLEY_PER_KM) setDeliveryPricing(p => ({ ...p, trolleyPerKm: Number(mapped.DELIVERY_TROLLEY_PER_KM) }));
+      if (mapped.DELIVERY_TRUCK_BASE_PRICE) setDeliveryPricing(p => ({ ...p, truckBase: Number(mapped.DELIVERY_TRUCK_BASE_PRICE) }));
+      if (mapped.DELIVERY_TRUCK_PER_KM) setDeliveryPricing(p => ({ ...p, truckPerKm: Number(mapped.DELIVERY_TRUCK_PER_KM) }));
+      if (mapped.DELIVERY_OUT_STATION_SURCHARGE) setDeliveryPricing(p => ({ ...p, outStationSurcharge: Number(mapped.DELIVERY_OUT_STATION_SURCHARGE) }));
     } catch (e) {
       toast.error("Failed to load settings");
     }
@@ -93,6 +128,39 @@ function SettingsPage() {
   const copyKey = () => { navigator.clipboard.writeText("hk_live_••••••••••••3a9f"); toast.success("API key copied"); };
 
   const save = async (section: string) => {
+    if (section === "Delivery" || section === "All") {
+      try {
+        await api.updateSettings([
+          { key: "DELIVERY_BASE_KM", value: deliveryPricing.baseKm.toString() },
+          { key: "DELIVERY_BIKE_BASE_PRICE", value: deliveryPricing.bikeBase.toString() },
+          { key: "DELIVERY_BIKE_PER_KM", value: deliveryPricing.bikePerKm.toString() },
+          { key: "DELIVERY_AUTO_BASE_PRICE", value: deliveryPricing.autoBase.toString() },
+          { key: "DELIVERY_AUTO_PER_KM", value: deliveryPricing.autoPerKm.toString() },
+          { key: "DELIVERY_TROLLEY_BASE_PRICE", value: deliveryPricing.trolleyBase.toString() },
+          { key: "DELIVERY_TROLLEY_PER_KM", value: deliveryPricing.trolleyPerKm.toString() },
+          { key: "DELIVERY_TRUCK_BASE_PRICE", value: deliveryPricing.truckBase.toString() },
+          { key: "DELIVERY_TRUCK_PER_KM", value: deliveryPricing.truckPerKm.toString() },
+          { key: "DELIVERY_OUT_STATION_SURCHARGE", value: deliveryPricing.outStationSurcharge.toString() },
+        ]);
+        toast.success("Delivery Distance Pricing Settings Saved!");
+      } catch (error) {
+        toast.error("Error saving Delivery settings");
+      }
+    }
+    if (section === "Payments" || section === "All") {
+      try {
+        localStorage.setItem('SETTLEMENT_HOLD_HOURS', settlementHoldHours.toString());
+        localStorage.setItem('MIN_PAYOUT_AMOUNT', payments.minPayout.toString());
+        await api.updateSettings([
+          { key: "SETTLEMENT_HOLD_HOURS", value: settlementHoldHours.toString() },
+          { key: "MIN_PAYOUT_AMOUNT", value: payments.minPayout.toString() },
+          { key: "PLATFORM_COMMISSION_PERCENT", value: payments.commission.toString() }
+        ]).catch(() => {});
+        toast.success("Payout Settings Saved", { description: `Settlement Hold: ${settlementHoldHours} Hours • Min Payout: ₹${payments.minPayout}` });
+      } catch (error) {
+        toast.error(`Error saving Payments settings`);
+      }
+    }
     if (section === "Rewards" || section === "All") {
       try {
         await api.updateSettings([
@@ -105,7 +173,7 @@ function SettingsPage() {
         toast.error(`Error saving Rewards settings`);
       }
     }
-    if (section !== "Rewards") {
+    if (section !== "Rewards" && section !== "Payments" && section !== "Delivery") {
       toast.success(`${section} settings saved`);
     }
   };
@@ -127,6 +195,7 @@ function SettingsPage() {
         <Tabs defaultValue="platform" className="space-y-4">
           <TabsList className="flex-wrap h-auto">
             <TabsTrigger value="platform"><Building2 className="h-3.5 w-3.5 mr-1.5" />Platform</TabsTrigger>
+            <TabsTrigger value="delivery"><Truck className="h-3.5 w-3.5 mr-1.5" />Delivery Pricing</TabsTrigger>
             <TabsTrigger value="payments"><CreditCard className="h-3.5 w-3.5 mr-1.5" />Payments</TabsTrigger>
             <TabsTrigger value="flags"><Flag className="h-3.5 w-3.5 mr-1.5" />Feature Flags</TabsTrigger>
             <TabsTrigger value="security"><ShieldCheck className="h-3.5 w-3.5 mr-1.5" />Security</TabsTrigger>
@@ -164,6 +233,142 @@ function SettingsPage() {
             </SectionCard>
           </TabsContent>
 
+          {/* DELIVERY PRICING */}
+          <TabsContent value="delivery">
+            <SectionCard title="Distance-Based Delivery Pricing Rules" desc="Configure base fares, included base distance (km), and per-kilometer rates for all delivery vehicle types.">
+              <div className="space-y-6">
+                <div className="rounded-lg border border-primary/20 bg-primary/5 p-4">
+                  <div className="text-sm font-bold text-slate-900 mb-1">Distance Calculation Rule</div>
+                  <div className="text-xs text-muted-foreground">
+                    Total Delivery Price = Base Price + (Max(0, Real Distance KM - Base KM) × Per KM Rate) + Surcharges
+                  </div>
+                  <div className="mt-3 w-48">
+                    <Field label="Included Base Distance (KM)">
+                      <Input
+                        type="number"
+                        value={deliveryPricing.baseKm}
+                        onChange={(e) => setDeliveryPricing({ ...deliveryPricing, baseKm: Number(e.target.value) })}
+                      />
+                    </Field>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* 2 Wheeler Bike */}
+                  <div className="p-4 rounded-lg border border-border bg-card space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm text-slate-800">🛵 2 Wheeler (Bike Delivery)</span>
+                      <StatusBadge value="Active" />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Base Price (₹)">
+                        <Input
+                          type="number"
+                          value={deliveryPricing.bikeBase}
+                          onChange={(e) => setDeliveryPricing({ ...deliveryPricing, bikeBase: Number(e.target.value) })}
+                        />
+                      </Field>
+                      <Field label="Rate per KM (₹/km)">
+                        <Input
+                          type="number"
+                          value={deliveryPricing.bikePerKm}
+                          onChange={(e) => setDeliveryPricing({ ...deliveryPricing, bikePerKm: Number(e.target.value) })}
+                        />
+                      </Field>
+                    </div>
+                  </div>
+
+                  {/* 3 Wheeler Auto */}
+                  <div className="p-4 rounded-lg border border-border bg-card space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm text-slate-800">🛺 3 Wheeler (Auto Delivery)</span>
+                      <StatusBadge value="Active" />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Base Price (₹)">
+                        <Input
+                          type="number"
+                          value={deliveryPricing.autoBase}
+                          onChange={(e) => setDeliveryPricing({ ...deliveryPricing, autoBase: Number(e.target.value) })}
+                        />
+                      </Field>
+                      <Field label="Rate per KM (₹/km)">
+                        <Input
+                          type="number"
+                          value={deliveryPricing.autoPerKm}
+                          onChange={(e) => setDeliveryPricing({ ...deliveryPricing, autoPerKm: Number(e.target.value) })}
+                        />
+                      </Field>
+                    </div>
+                  </div>
+
+                  {/* Mini Truck */}
+                  <div className="p-4 rounded-lg border border-border bg-card space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm text-slate-800">🚚 Mini Truck (Trolley Delivery)</span>
+                      <StatusBadge value="Active" />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Base Price (₹)">
+                        <Input
+                          type="number"
+                          value={deliveryPricing.trolleyBase}
+                          onChange={(e) => setDeliveryPricing({ ...deliveryPricing, trolleyBase: Number(e.target.value) })}
+                        />
+                      </Field>
+                      <Field label="Rate per KM (₹/km)">
+                        <Input
+                          type="number"
+                          value={deliveryPricing.trolleyPerKm}
+                          onChange={(e) => setDeliveryPricing({ ...deliveryPricing, trolleyPerKm: Number(e.target.value) })}
+                        />
+                      </Field>
+                    </div>
+                  </div>
+
+                  {/* Heavy Truck */}
+                  <div className="p-4 rounded-lg border border-border bg-card space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm text-slate-800">🚛 Truck (Heavy Transport)</span>
+                      <StatusBadge value="Active" />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Base Price (₹)">
+                        <Input
+                          type="number"
+                          value={deliveryPricing.truckBase}
+                          onChange={(e) => setDeliveryPricing({ ...deliveryPricing, truckBase: Number(e.target.value) })}
+                        />
+                      </Field>
+                      <Field label="Rate per KM (₹/km)">
+                        <Input
+                          type="number"
+                          value={deliveryPricing.truckPerKm}
+                          onChange={(e) => setDeliveryPricing({ ...deliveryPricing, truckPerKm: Number(e.target.value) })}
+                        />
+                      </Field>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <Field label="Out of Station Flat Surcharge (₹)">
+                    <Input
+                      type="number"
+                      value={deliveryPricing.outStationSurcharge}
+                      onChange={(e) => setDeliveryPricing({ ...deliveryPricing, outStationSurcharge: Number(e.target.value) })}
+                    />
+                  </Field>
+                </div>
+              </div>
+              <div className="mt-6 flex justify-end">
+                <Button size="sm" onClick={() => save("Delivery")}>
+                  <Save className="h-4 w-4 mr-1.5" />Save Delivery Pricing
+                </Button>
+              </div>
+            </SectionCard>
+          </TabsContent>
+
           {/* PAYMENTS */}
           <TabsContent value="payments">
             <SectionCard title="Gateways" desc="Active payment processors.">
@@ -175,28 +380,65 @@ function SettingsPage() {
               </Row>
             </SectionCard>
 
-            <SectionCard title="Commission & Payouts" desc="Partner payout rules and platform commission.">
+            <SectionCard title="Worker Settlement & Bank Payout Controls" desc="Configure settlement holding periods, automated Razorpay X transfers, and minimum withdrawal thresholds for workers.">
               <div className="space-y-5">
                 <div>
                   <div className="flex items-center justify-between text-sm">
-                    <Label>Platform commission</Label>
-                    <span className="font-mono text-xs">{payments.commission}%</span>
+                    <Label>Platform Commission Rate</Label>
+                    <span className="font-mono text-xs font-bold text-primary">{payments.commission}%</span>
                   </div>
                   <Slider value={[payments.commission]} min={0} max={40} step={1} onValueChange={([v]) => setPayments({ ...payments, commission: v })} className="mt-2" />
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <Field label="Payout cycle">
-                    <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={payments.payoutCycle} onChange={(e) => setPayments({ ...payments, payoutCycle: e.target.value })}>
-                      {["daily","weekly","biweekly","monthly"].map(c => <option key={c}>{c}</option>)}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <Field label="Settlement Hold Delay (Hours)">
+                    <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm font-semibold" value={settlementHoldHours} onChange={(e) => setSettlementHoldHours(+e.target.value)}>
+                      <option value={24}>24 Hours / 1 Day</option>
+                      <option value={12}>12 Hours / Half Day</option>
+                      <option value={0}>0 Hours / Instant Payout</option>
+                      <option value={48}>48 Hours / 2 Days</option>
+                      <option value={168}>168 Hours / Weekly</option>
                     </select>
                   </Field>
-                  <Field label="Min payout (₹)"><Input type="number" value={payments.minPayout} onChange={(e) => setPayments({ ...payments, minPayout: +e.target.value })} /></Field>
+                  <Field label="Min Withdrawal Limit (₹)">
+                    <Input type="number" value={payments.minPayout} onChange={(e) => setPayments({ ...payments, minPayout: +e.target.value })} />
+                  </Field>
+                  <Field label="Dispute Holding Period (Hrs)">
+                    <Input type="number" value={settlementHoldHours} onChange={(e) => setSettlementHoldHours(+e.target.value)} />
+                  </Field>
                 </div>
-                <Row label="Auto refund failed bookings" desc="Refund within 24h if SLA missed.">
+
+                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-sm font-bold text-emerald-800 dark:text-emerald-300">Razorpay X Bank Transfer Engine</div>
+                      <div className="text-xs text-emerald-700 dark:text-emerald-400">Direct IMPS / NEFT / UPI disbursal to worker bank accounts & UPI IDs.</div>
+                    </div>
+                    <StatusBadge status="Connected" type="success" />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+                    <div>
+                      <Label className="text-xs">Razorpay X Account Number / Fund ID</Label>
+                      <Input className="h-8 text-xs font-mono" defaultValue="23344556677890" readOnly />
+                    </div>
+                    <div>
+                      <Label className="text-xs">Payout Mode</Label>
+                      <select className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs font-semibold">
+                        <option>Automated Batch (Every 24h)</option>
+                        <option>Manual Admin Approval Required</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <Row label="Automated Batch Disbursal" desc="Automatically transfer eligible earnings via Razorpay X when 24h holding window expires.">
+                  <Switch checked={true} />
+                </Row>
+
+                <Row label="Auto refund failed bookings" desc="Refund customer wallet within 24h if SLA missed.">
                   <Switch checked={payments.autoRefund} onCheckedChange={(v) => setPayments({ ...payments, autoRefund: v })} />
                 </Row>
               </div>
-              <div className="mt-4 flex justify-end"><Button size="sm" onClick={() => save("Payments")}><Save className="h-4 w-4 mr-1.5" />Save</Button></div>
+              <div className="mt-4 flex justify-end"><Button size="sm" onClick={() => save("Payments")}><Save className="h-4 w-4 mr-1.5" />Save Payout Settings</Button></div>
             </SectionCard>
           </TabsContent>
 

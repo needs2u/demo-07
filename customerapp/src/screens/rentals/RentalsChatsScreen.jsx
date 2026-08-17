@@ -56,7 +56,7 @@ export default function RentalsChatsScreen({ navigation }) {
       <TouchableOpacity
         onPress={() =>
           navigation.navigate('RentalsChatRoom', {
-            chatId: item.id,
+            chatId: item.id || item._id,
             property: item.property,
             otherUser,
           })
@@ -107,7 +107,9 @@ export default function RentalsChatsScreen({ navigation }) {
           </Text>
         </View>
 
-        <Ionicons name="chevron-forward" size={16} color="#CBD5E1" style={{ marginLeft: 8 }} />
+        <View style={{ marginLeft: 8 }}>
+          <Ionicons name="chevron-forward" size={16} color="#CBD5E1" />
+        </View>
       </TouchableOpacity>
     );
   };
@@ -160,7 +162,7 @@ export default function RentalsChatsScreen({ navigation }) {
         <FlatList
           data={chats}
           showsVerticalScrollIndicator={false}
-          keyExtractor={(item) => item.id}
+          keyExtractor={(item, idx) => item.id || item._id || `chat-${idx}`}
           renderItem={renderChatItem}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#083281']} tintColor="#083281" />

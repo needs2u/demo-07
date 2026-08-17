@@ -65,10 +65,12 @@ export default function PropertyDetailScreen({ navigation, route }) {
         enquirerId: myId,
         ownerId,
       });
-      const chat = response.data;
-      if (!chat?.id) throw new Error('Invalid chat response');
+      const responseData = response.data;
+      const chatObj = responseData?.chat || responseData?.data || responseData;
+      const targetChatId = chatObj?.id || chatObj?._id || chatObj?.chatId || responseData?.chatId || responseData?.id || responseData?._id;
+      if (!targetChatId) throw new Error('Invalid chat response');
       navigation.navigate('RentalsChatRoom', {
-        chatId: chat.id,
+        chatId: targetChatId,
         property,
         otherUser: property.owner,
       });
@@ -239,7 +241,7 @@ export default function PropertyDetailScreen({ navigation, route }) {
         className="bg-white px-5 pt-3 pb-8 border-t border-gray-100 flex-row gap-3"
       >
         {isOwner ? (
-          <>
+          <View className="flex-1 flex-row gap-3">
             <TouchableOpacity
               onPress={() => navigation.navigate('RentalsEditProperty', { property })}
               activeOpacity={0.8}
@@ -259,9 +261,9 @@ export default function PropertyDetailScreen({ navigation, route }) {
               <Ionicons name="key-outline" size={18} color="#083281" />
               <Text className="text-[#083281] font-bold text-sm ml-1.5">My Listings</Text>
             </TouchableOpacity>
-          </>
+          </View>
         ) : (
-          <>
+          <View className="flex-1 flex-row gap-3">
             <TouchableOpacity
               onPress={() => Alert.alert('Calling Owner', `Connecting to ${property.owner?.name || 'Owner'} (${property.owner?.phone || '+91 98765 43210'})...`)}
               className="w-12 h-12 rounded-xl bg-gray-50 items-center justify-center border border-gray-100"
@@ -291,7 +293,7 @@ export default function PropertyDetailScreen({ navigation, route }) {
             >
               <Text className="text-white font-bold text-sm">Schedule Visit</Text>
             </TouchableOpacity>
-          </>
+          </View>
         )}
       </View>
     </View>

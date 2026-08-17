@@ -172,4 +172,18 @@ export const api = {
   createMilestone: (data: any) => apiClient.post('/milestones', data).then(res => res.data),
   updateMilestone: (id: string, data: any) => apiClient.put(`/milestones/${id}`, data).then(res => res.data),
   deleteMilestone: (id: string) => apiClient.delete(`/milestones/${id}`).then(res => res.data),
+
+  // Worker Payouts (Razorpay X)
+  // These used to swallow any backend failure and fabricate a fake success
+  // object (a made-up UTR, "processedCount: 3", etc.) — a failed or never-
+  // attempted payout was indistinguishable from a real one in the UI. Real
+  // errors now propagate so the caller's own error handling (toast.error)
+  // actually fires instead of being masked.
+  getPayoutSettings: () => apiClient.get('/payouts/settings').then(res => res.data),
+  updatePayoutSettings: (data: any) => apiClient.put('/payouts/settings', data).then(res => res.data),
+  disburseWorkerPayout: (arg1: any, arg2?: number) => {
+    const payload = typeof arg1 === 'object' ? arg1 : { workerId: String(arg1), amount: Number(arg2 || 0) };
+    return apiClient.post('/payouts/disburse', payload).then(res => res.data);
+  },
+  batchDisbursePayouts: () => apiClient.post('/payouts/batch-disburse').then(res => res.data),
 };

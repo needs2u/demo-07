@@ -39,7 +39,7 @@ import {
   QrCodeIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
-import { updateWorkerAvailability, updateWorkerProfile, uploadImage, resolveImageUrl } from '../lib/api';
+import { updateWorkerAvailability, updateWorkerProfile, uploadImage, resolveImageUrl, getNetWorkerPayout } from '../lib/api';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 const { width } = Dimensions.get('window');
@@ -68,17 +68,21 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       if (status !== 'granted') {
         Alert.alert(
           'Location Required',
-          'Please enable location services in your device settings so you can navigate to customer locations.',
-          [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Open Settings', onPress: () => Linking.openSettings() }
-          ]
+          'Needs2U requires location access to find jobs near you.',
+          [{ text: 'OK' }]
         );
+        return;
+      }
+      try {
+        let loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        if (loc?.coords && worker?._id) {
+          await updateWorkerAvailability(worker._id, isOnline, loc.coords.latitude, loc.coords.longitude);
+        }
+      } catch (e) {
+        console.log('Error getting initial location on dashboard:', e);
       }
     })();
-  }, []);
-
-  // Socket listener is now handled globally in App.tsx
+  }, [worker?._id]);
 
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = useCallback(async () => {
@@ -87,6 +91,39 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     setRefreshing(false);
   }, [refreshWorker]);
 
+  const [isUploadingQr, setIsUploadingQr] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+
+  const handlePickAndUploadQr = async () => {
+    if (!worker?._id) return;
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        alert('Permission to access gallery is required!');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setIsUploadingQr(true);
+        const uploadedUrl = await uploadImage(result.assets[0].uri);
+        await updateWorkerProfile(worker._id, { qrCode: uploadedUrl });
+        await refreshWorker();
+        alert('Payment QR Code uploaded successfully!');
+      }
+    } catch (error: any) {
+      console.error("Error uploading QR code. Message:", error?.message, "Stack:", error?.stack);
+      alert("Failed to upload QR code.");
+    } finally {
+      setIsUploadingQr(false);
+    }
+  };
+
   const handleToggleOnline = async () => {
     if (!worker) {
       alert("Worker profile not loaded yet.");
@@ -94,53 +131,22 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     }
     try {
       const newStatus = !isOnline;
-      await updateWorkerAvailability(worker._id, newStatus);
+      let lat: number | undefined;
+      let lng: number | undefined;
+      if (newStatus) {
+        try {
+          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          lat = loc.coords.latitude;
+          lng = loc.coords.longitude;
+        } catch (locErr) {
+          console.log('Could not get location while going online:', locErr);
+        }
+      }
+      await updateWorkerAvailability(worker._id, newStatus, lat, lng);
       setOnlineStatus(newStatus);
     } catch (error: any) {
       alert("Error toggling online status: " + (error?.response?.data?.message || error.message));
       console.error('Error toggling online status:', error);
-    }
-  };
-
-  // Filter bookings based on status
-  const upcomingJobs = bookings.filter(b => b.status === 'Pending' || b.status === 'Assigned' || b.status === 'Accepted').slice(0, 2);
-  const recentJobs = bookings.filter(b => b.status === 'Completed').slice(0, 3);
-  const activeJob = bookings.find(b => ['En Route', 'In Progress'].includes(b.status));
-
-  // QR Code State
-  const [showQrModal, setShowQrModal] = useState(false);
-  const [isUploadingQr, setIsUploadingQr] = useState(false);
-
-  const handlePickAndUploadQr = async () => {
-    try {
-      const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (permissionResult.granted === false) {
-        alert("Permission to access camera roll is required!");
-        return;
-      }
-
-      const pickerResult = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.8,
-      });
-
-      if (!pickerResult.canceled && pickerResult.assets && pickerResult.assets.length > 0) {
-        setIsUploadingQr(true);
-        const imageUri = pickerResult.assets[0].uri;
-        const uploadedUrl = await uploadImage(imageUri);
-        
-        if (worker?._id) {
-          await updateWorkerProfile(worker._id, { qrCode: uploadedUrl });
-          await refreshWorker();
-        }
-      }
-    } catch (error: any) {
-      console.error("Error uploading QR code. Message:", error?.message, "Stack:", error?.stack);
-      alert("Failed to upload QR code.");
-    } finally {
-      setIsUploadingQr(false);
     }
   };
 
@@ -153,8 +159,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   };
 
   const completedBookings = bookings.filter(b => b.status === 'Completed');
-  const totalEarnings = completedBookings.reduce((sum, b) => sum + (b.totalAmount || 0), 0);
-  const activeBookingsCount = bookings.filter(b => ['Accepted', 'Enroute', 'Arrived', 'InProgress'].includes(b.status)).length;
+  const totalEarnings = completedBookings.reduce((sum, b) => sum + getNetWorkerPayout(b), 0);
+  const activeJob = bookings.find(b => ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status));
+  const activeBookingsCount = bookings.filter(b => ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status)).length;
+  const upcomingJobs = bookings.filter(b => b.status === 'Pending' || b.status === 'Assigned' || b.status === 'Accepted').slice(0, 2);
+  const recentJobs = bookings.filter(b => b.status === 'Completed').slice(0, 3);
 
   const stats = [
     { 
@@ -244,7 +253,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         <View style={styles.profileCard}>
           <View style={styles.profileRow}>
             <TouchableOpacity onPress={() => onNavigateTo('Profile')} style={styles.avatarWrapper}>
-              {worker?.avatar && (worker.avatar.startsWith('http') || worker.avatar.startsWith('file') || worker.avatar.includes('/uploads/')) ? (
+              {worker?.avatar && (worker.avatar.startsWith('http') || worker.avatar.startsWith('file') || worker.avatar.startsWith('data:') || worker.avatar.includes('uploads') || worker.avatar.includes('.') || worker.avatar.length > 5) ? (
                 <Image 
                   source={{ uri: resolveImageUrl(worker.avatar) }} 
                   style={{ width: 64, height: 64, borderRadius: 32 }}
@@ -315,7 +324,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             const formattedJob = {
               id: activeJob._id,
               tag: 'Nearby',
-              amount: activeJob.totalAmount || activeJob.subcategory?.price || 500,
+              amount: getNetWorkerPayout(activeJob),
               priorityFee: activeJob.priorityFee || 0,
               serviceType: activeJob.subcategory?.name || activeJob.serviceName || 'General Service',
               address: activeJob.address,
@@ -419,7 +428,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             const formattedJob = {
               id: job._id,
               tag: 'Nearby',
-              amount: job.totalAmount || job.subcategory?.price || 500,
+              amount: getNetWorkerPayout(job),
               priorityFee: job.priorityFee || 0,
               serviceType: job.subcategory?.name || job.serviceName || 'General Service',
               address: job.address,
@@ -443,7 +452,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#B45309' }} numberOfLines={1}>⚡ +₹{job.priorityFee} Tip</Text>
                   </View>
                 ) : null}
-                <Text style={styles.jobAmount}>₹{job.totalAmount || job.subcategory?.price || 500}</Text>
+                <Text style={styles.jobAmount}>₹{getNetWorkerPayout(job)}</Text>
               </View>
             </View>
             <Text style={styles.jobServiceTitle} numberOfLines={1}>{job.subcategory?.name || 'Service'}</Text>

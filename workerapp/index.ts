@@ -6,6 +6,9 @@ LogBox.ignoreLogs([
   'SafeAreaView has been deprecated',
   'Clipboard has been extracted',
   'PushNotificationIOS has been extracted',
+  'expo-notifications',
+  'Android Push notifications',
+  'expo-av',
 ]);
 
 import App from './App';

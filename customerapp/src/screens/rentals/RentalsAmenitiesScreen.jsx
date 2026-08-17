@@ -7,8 +7,9 @@ import { useStore } from '../../store/useStore';
 
 export default function AmenitiesScreen({ navigation, route }) {
   const { id } = route.params || {};
+  const { properties } = useStore();
 
-  // Find property by ID, or fallback to first  const { properties } = useStore();
+  // Find property by ID, or fallback to first
   const property = properties.find((p) => p.id === id) || properties[0];
 
   // List of nearby places with icons and distances

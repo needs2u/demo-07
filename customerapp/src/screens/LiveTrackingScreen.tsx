@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet, Alert, Linking, Modal, FlatList, KeyboardAvoidingView, Platform, TextInput } from 'react-native';
+import { View, Text, TouchableOpacity, Image, StyleSheet, Alert, Linking, Modal, FlatList, KeyboardAvoidingView, Platform, TextInput, AppState } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -73,6 +73,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   // WIP and Payment States
   const [liveBookingStatus, setLiveBookingStatus] = useState<any>(booking?.status || 'Pending');
   const [elapsedTime, setElapsedTime] = useState(0);
+  const [showDetailsBreakdown, setShowDetailsBreakdown] = useState(false);
   const [paymentSheetVisible, setPaymentSheetVisible] = useState(booking?.status === 'PaymentPending');
   const [cashWaiting, setCashWaiting] = useState(false);
   
@@ -199,17 +200,34 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
       }
     });
 
-    let progressTimer: NodeJS.Timeout;
+    let progressTimer: any;
+    let appStateSub: any;
     if (liveBookingStatus === 'InProgress') {
       const currentBooking = useStore.getState().bookings.find(b => b.id === bookingId);
-      const startMs = currentBooking?.startedAt ? new Date(currentBooking.startedAt).getTime() : fallbackStartMs.current;
-      
+      const rawStart = currentBooking?.startedAt || (booking as any)?.startedAt || (booking as any)?.rawBooking?.startedAt || (booking as any)?.inProgressAt;
+      let startMs = fallbackStartMs.current;
+
+      if (rawStart) {
+        const parsed = new Date(rawStart).getTime();
+        if (!isNaN(parsed) && parsed > 0 && parsed <= Date.now() + 5000) {
+          startMs = Math.min(parsed, Date.now());
+          fallbackStartMs.current = startMs;
+        }
+      }
+
       const updateTimer = () => {
-        setElapsedTime(Math.floor((Date.now() - startMs) / 1000));
+        const diffSecs = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+        setElapsedTime(diffSecs);
       };
-      
+
       updateTimer();
       progressTimer = setInterval(updateTimer, 1000);
+
+      appStateSub = AppState.addEventListener('change', (nextState) => {
+        if (nextState === 'active') {
+          updateTimer();
+        }
+      });
     }
 
     const interval = setInterval(() => {
@@ -219,6 +237,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     return () => {
       clearInterval(interval);
       if (progressTimer) clearInterval(progressTimer);
+      if (appStateSub) appStateSub.remove();
       if (locationSubscription) locationSubscription.remove();
       socket.disconnect();
     };
@@ -235,8 +254,6 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   const workerName = booking.workerId?.name || booking.worker?.name || 'Service Partner';
   const workerAvatar = booking.workerId?.avatar || booking.worker?.avatar || 'https://via.placeholder.com/150';
   const workerProfession = booking.workerId?.profession || booking.worker?.profession || 'Service Professional';
-
-  const [showDetailsBreakdown, setShowDetailsBreakdown] = useState(false);
 
   const serviceName = 
     (booking as any)?.serviceName || 
@@ -277,9 +294,11 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
   const handleReloadWorker = () => { if (socketRef.current) socketRef.current.emit('request_worker_coordinate_refresh', { bookingId }); };
   const handleCallWorker = () => {
-    if (!booking.workerId && !booking.worker) { Alert.alert('Error', 'Worker details not available'); return; }
-    const targetId = (booking.workerId as any)?._id || (booking.workerId as any)?.id || (booking.worker as any)?.id || (booking.worker as any)?._id || '';
-    navigation.navigate('InAppCall', { targetId, bookingId });
+    if (!booking?.workerId && !booking?.worker) { Alert.alert('Error', 'Worker details not available'); return; }
+    const rawWorker = booking.workerId || booking.worker;
+    const targetId = typeof rawWorker === 'string' ? rawWorker : (rawWorker?._id || rawWorker?.id || '');
+    const targetPhone = typeof rawWorker === 'object' ? (rawWorker?.phone || rawWorker?.mobile || '') : '';
+    navigation.navigate('InAppCall', { targetId, bookingId, targetPhone });
   };
   const handleSendChatMessage = () => {
     if (!chatInput.trim() || !socketRef.current) return;
@@ -358,6 +377,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             coordinate={userLocation} 
             title="My Location"
             description="Your service address"
+            anchor={{ x: 0.5, y: 1.0 }}
             tracksViewChanges={true}
           >
             <MapCustomerMarker label="Delivery Address" type="customer" />
@@ -369,6 +389,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               coordinate={workerLocation} 
               title={workerName}
               description="Service Partner"
+              anchor={{ x: 0.5, y: 1.0 }}
               tracksViewChanges={true}
             >
               <MapWorkerMarker

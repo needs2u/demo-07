@@ -94,7 +94,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
         <View className="bg-primary-50/30 border-b -[#083281]/50 px-5 py-3.5 flex-row items-center justify-between">
           <View className="flex-1 pr-3 flex-row flex-wrap items-center">
             {formRequirements.numWorkers !== undefined ? (
-              <>
+              <View className="flex-row flex-wrap items-center">
                 <View className="bg-primary-50 border -[#083281] px-2.5 py-1 rounded-full mr-2 mb-1 flex-row items-center">
                   <LucideIcon name="Users" size={11} color="#083281" className="mr-1" />
                   <Text className="-[#083281] text-xxs font-bold">
@@ -107,9 +107,9 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
                     {formRequirements.durationValue} {t(formRequirements.durationType || 'days')}
                   </Text>
                 </View>
-              </>
+              </View>
             ) : (
-              <>
+              <View className="flex-row flex-wrap items-center">
                 {formRequirements.flatType ? (
                   <View className="bg-primary-50 border -[#083281] px-2.5 py-1 rounded-full mr-2 mb-1 flex-row items-center">
                     <LucideIcon name="Home" size={11} color="#083281" className="mr-1" />
@@ -132,7 +132,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
                   <LucideIcon name="Heart" size={11} color="#083281" className="mr-1" />
                   <Text className="-[#083281] text-xxs font-bold">{t('pets')}: {formRequirements.pets ? (t(formRequirements.pets) || formRequirements.pets) : ''}</Text>
                 </View>
-              </>
+              </View>
             )}
           </View>
           <TouchableOpacity 
@@ -187,10 +187,10 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
             {isLoading ? (
               <Text className="text-slate-400 font-bold">{t('loading') || 'Loading helpers...'}</Text>
             ) : (
-              <>
+              <View className="items-center">
                 <LucideIcon name="Users" size={48} color="#94a3b8" className="mb-4" />
                 <Text className="text-slate-400 font-bold">{t('no_helpers_nearby')}</Text>
-              </>
+              </View>
             )}
           </View>
         }

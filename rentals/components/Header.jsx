@@ -17,7 +17,9 @@ export default function Header({ location = 'Bangalore, India', onLocationPress,
           <Text className="text-xs text-text-secondary">Current Location</Text>
           <View className="flex-row items-center">
             <Text className="text-base font-bold text-text-primary">{location}</Text>
-            <Ionicons name="chevron-down" size={16} color="#111827" style={{ marginLeft: 4 }} />
+            <View style={{ marginLeft: 4 }}>
+              <Ionicons name="chevron-down" size={16} color="#111827" />
+            </View>
           </View>
         </View>
       </TouchableOpacity>

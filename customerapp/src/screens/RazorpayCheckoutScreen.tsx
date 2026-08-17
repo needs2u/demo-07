@@ -14,11 +14,19 @@ export const RazorpayCheckoutScreen = () => {
   const webViewRef = useRef<WebView>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  // In real app, amount should be passed down, here we assume it's in paise (e.g. 15000 = Rs 150)
-  const paymentAmount = amount || 15000; 
-  const key_id = process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_live_TO3EluKLEiEPVb';
-  
-  const webViewUrl = `${SOCKET_URL}/public/checkout.html?amount=${paymentAmount}&bookingId=${bookingId || 'booking_123'}&key_id=${key_id}`;
+  const key_id = process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID;
+  // A missing amount/bookingId/key must not silently fall back to placeholder
+  // values — that would open a real Razorpay checkout for the wrong amount,
+  // or one that can never be tied back to the booking it was meant to pay for.
+  const configError = !key_id
+    ? 'Payment is not configured (missing Razorpay key). Please contact support.'
+    : !amount || amount <= 0
+    ? 'Invalid payment amount. Please go back and try again.'
+    : !bookingId
+    ? 'This checkout is not linked to a booking. Please go back and try again.'
+    : null;
+
+  const webViewUrl = `${SOCKET_URL}/public/checkout.html?amount=${amount}&bookingId=${bookingId}&key_id=${key_id}`;
 
   const onMessage = (event: any) => {
     try {
@@ -52,27 +60,36 @@ export const RazorpayCheckoutScreen = () => {
         <Text style={styles.title}>Secure Checkout</Text>
       </View>
       
-      <WebView
-        ref={webViewRef}
-        source={{ uri: webViewUrl }}
-        style={styles.webview}
-        onMessage={onMessage}
-        javaScriptEnabled={true}
-        domStorageEnabled={true}
-        originWhitelist={['*']}
-        onShouldStartLoadWithRequest={(request) => {
-          const url = request.url;
-          if (url.startsWith('upi://') || url.startsWith('paytmmp://') || url.startsWith('tez://') || url.startsWith('phonepe://') || url.startsWith('intent://')) {
-            Linking.openURL(url).catch(() => {
-              Alert.alert('Error', 'Could not open the payment app. Please make sure it is installed.');
-            });
-            return false;
-          }
-          return true;
-        }}
-        startInLoadingState={true}
-        renderLoading={() => <ActivityIndicator size="large" color="#3b82f6" style={styles.loader} />}
-      />
+      {configError ? (
+        <View style={styles.errorContainer}>
+          <Text style={styles.errorText}>{configError}</Text>
+          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.errorBackBtn}>
+            <Text style={styles.errorBackBtnText}>Go Back</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <WebView
+          ref={webViewRef}
+          source={{ uri: webViewUrl }}
+          style={styles.webview}
+          onMessage={onMessage}
+          javaScriptEnabled={true}
+          domStorageEnabled={true}
+          originWhitelist={['*']}
+          onShouldStartLoadWithRequest={(request) => {
+            const url = request.url;
+            if (url.startsWith('upi://') || url.startsWith('paytmmp://') || url.startsWith('tez://') || url.startsWith('phonepe://') || url.startsWith('intent://')) {
+              Linking.openURL(url).catch(() => {
+                Alert.alert('Error', 'Could not open the payment app. Please make sure it is installed.');
+              });
+              return false;
+            }
+            return true;
+          }}
+          startInLoadingState={true}
+          renderLoading={() => <ActivityIndicator size="large" color="#3b82f6" style={styles.loader} />}
+        />
+      )}
     </SafeAreaView>
   );
 };
@@ -91,6 +108,10 @@ const styles = StyleSheet.create({
   title: { color: '#1e293b', fontSize: 18, fontWeight: 'bold' },
   webview: { flex: 1, backgroundColor: '#f8fafc' },
   loader: { position: 'absolute', top: '50%', left: '50%', marginLeft: -18, marginTop: -18 },
+  errorContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  errorText: { color: '#dc2626', fontSize: 15, fontWeight: '600', textAlign: 'center', marginBottom: 20 },
+  errorBackBtn: { backgroundColor: '#083281', paddingHorizontal: 24, paddingVertical: 12, borderRadius: 12 },
+  errorBackBtnText: { color: '#ffffff', fontSize: 14, fontWeight: '700' },
 });
 
 export default RazorpayCheckoutScreen;

@@ -12,22 +12,31 @@ const BASE_URL = `${SOCKET_URL}/api`;
 
 export const resolveImageUrl = (url?: string | null) => {
   if (!url) return null;
-  let resolved = url.trim().replace(/\\/g, '/');
+  let resolved = String(url).trim().replace(/\\/g, '/');
+  if (!resolved || resolved === 'null' || resolved === 'undefined') return null;
+
   if (resolved.startsWith('data:') || resolved.startsWith('file:') || resolved.startsWith('content:')) {
     return resolved;
   }
-  if (resolved.startsWith('/')) {
-    resolved = `${SOCKET_URL}${resolved}`;
-  } else if (!resolved.startsWith('http://') && !resolved.startsWith('https://')) {
-    resolved = `${SOCKET_URL}/${resolved}`;
+
+  if (resolved.includes('uploads/')) {
+    const relativePath = resolved.substring(resolved.indexOf('uploads/'));
+    return `${SOCKET_URL}/${relativePath}`;
   }
-  if (resolved.includes('localhost')) {
-    const host = SOCKET_URL.replace('http://', '').replace('https://', '').split(':')[0];
-    resolved = resolved.replace('localhost', host);
+
+  if (!resolved.startsWith('http://') && !resolved.startsWith('https://')) {
+    const cleanPath = resolved.startsWith('/') ? resolved : `/${resolved}`;
+    return `${SOCKET_URL}${cleanPath}`;
   }
-  if (SOCKET_URL.startsWith('https://') && resolved.startsWith('http://')) {
+
+  if (resolved.includes('localhost') || resolved.includes('127.0.0.1') || resolved.includes('10.0.2.2')) {
+    resolved = resolved.replace(/http:\/\/[^/]+/g, SOCKET_URL);
+  }
+
+  if (SOCKET_URL.startsWith('https://') && resolved.startsWith('http://') && !resolved.includes('192.168.')) {
     resolved = resolved.replace('http://', 'https://');
   }
+
   return resolved;
 };
 

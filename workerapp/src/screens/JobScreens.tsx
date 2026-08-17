@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
-import { ActivityIndicator, Alert } from 'react-native';
+import { ActivityIndicator, Alert, AppState } from 'react-native';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import io from 'socket.io-client';
@@ -23,7 +23,7 @@ import MapView, { Marker, Polyline } from 'react-native-maps';
 import MapViewDirections from 'react-native-maps-directions';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge, Input } from '../components/UI';
-import { API_URL } from '../lib/api';
+import { API_URL, api } from '../lib/api';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { 
@@ -49,7 +49,7 @@ import {
 } from '../components/CustomIcons';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { useWorkerStore, Booking } from '../store/workerStore';
-import { updateBookingStatus, acceptJob, uploadImage, resolveImageUrl } from '../lib/api';
+import { updateBookingStatus, acceptJob, uploadImage, resolveImageUrl, getNetWorkerPayout } from '../lib/api';
 import SupportTicketModal from '../components/SupportTicketModal';
 import InAppCallScreen from './InAppCallScreen';
 
@@ -93,9 +93,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [activeFilter, setActiveFilter] = useState<'Nearby' | 'Urgent' | 'Highest Pay' | 'Latest'>('Nearby');
   
-  // Sync selectedJob with activeJob prop when JobScreens is opened directly to an active job
+  // Sync selectedJob with activeJob prop or persistent store when JobScreens mounts or updates
   useEffect(() => {
-    if (activeJob && activeJob.id !== selectedJob?.id) {
+    if (activeJob) {
       setSelectedJob(activeJob);
       if (activeJob.status === 'Accepted' || activeJob.status === 'Enroute') {
         setJobFlowStep('navigation');
@@ -103,11 +103,52 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         setJobFlowStep('start');
       } else if (activeJob.status === 'InProgress') {
         setJobFlowStep('wip');
+      } else if (activeJob.status === 'PaymentPending') {
+        setJobFlowStep('complete');
       } else {
         setJobFlowStep('details');
       }
+      return;
     }
-  }, [activeJob]);
+
+    // Auto-detect & restore active job from persistent store if app was closed & reopened
+    const activeBooking = bookings.find(b => 
+      ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status)
+    );
+
+    if (activeBooking) {
+      const restoredJob: Job = {
+        id: activeBooking._id || (activeBooking as any).id,
+        tag: 'Active Service',
+        amount: getNetWorkerPayout(activeBooking),
+        priorityFee: activeBooking.priorityFee || 0,
+        serviceType: activeBooking.subcategory?.name || activeBooking.serviceName || 'General Service',
+        address: typeof activeBooking.address === 'object' ? `${activeBooking.address.street || ''}, ${activeBooking.address.city || ''}` : (activeBooking.address || 'Customer Location'),
+        eta: '15 mins',
+        distance: '3.2 km',
+        customerName: activeBooking.user?.name || 'Customer',
+        customerPhone: activeBooking.user?.phone || activeBooking.user?.phoneNumber || '1234567890',
+        duration: activeBooking.subcategory?.estimatedTime || '1 hr',
+        notes: 'Active ongoing service',
+        checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
+        rawBooking: activeBooking,
+        status: activeBooking.status
+      };
+
+      setSelectedJob(restoredJob);
+      setActiveJob(restoredJob);
+
+      if (activeBooking.status === 'Accepted' || activeBooking.status === 'Enroute') {
+        setJobFlowStep('navigation');
+      } else if (activeBooking.status === 'Arrived') {
+        setJobFlowStep('start');
+      } else if (activeBooking.status === 'InProgress') {
+        setJobFlowStep('wip');
+      } else if (activeBooking.status === 'PaymentPending') {
+        setJobFlowStep('complete');
+      }
+    }
+  }, [activeJob, bookings]);
   
   // Interaction States
   const [customerRating, setCustomerRating] = useState(5);
@@ -120,12 +161,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [routeCoordinates, setRouteCoordinates] = useState<{latitude: number, longitude: number}[]>([]);
   const [routeDistance, setRouteDistance] = useState<number | null>(null);
   const [routeDuration, setRouteDuration] = useState<number | null>(null);
-
-  const isPhotoRequired = (serviceType: string | undefined) => {
-    if (!serviceType) return false;
-    const s = serviceType.toLowerCase();
-    return s.includes('repair') || s.includes('ac ') || s.includes('clean') || s.includes('plumb') || s.includes('electric') || s.includes('paint') || s.includes('delivery') || s.includes('logistic') || s.includes('courier') || s.includes('truck');
-  };
 
   const [beforePhoto, setBeforePhoto] = useState<string | null>(null);
   const [afterPhoto, setAfterPhoto] = useState<string | null>(null);
@@ -173,6 +208,11 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   
   const [elapsedTime, setElapsedTime] = useState(0);
   const [qrModalVisible, setQrModalVisible] = useState(false);
+  const [qrCodeData, setQrCodeData] = useState<{ id: string; image_url: string; amount: number } | null>(null);
+  const [isGeneratingQr, setIsGeneratingQr] = useState(false);
+  const [qrGenerationError, setQrGenerationError] = useState<string | null>(null);
+  const [isCheckingPayment, setIsCheckingPayment] = useState(false);
+  const [qrPaymentStatus, setQrPaymentStatus] = useState<{ isPaid: boolean; amountReceived: number } | null>(null);
   const [issueModalVisible, setIssueModalVisible] = useState(false);
   const [supportOptionsVisible, setSupportOptionsVisible] = useState(false);
   const [ticketModalVisible, setTicketModalVisible] = useState(false);
@@ -199,20 +239,41 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     }
   }, [selectedJob]);
 
+  const [isStartingService, setIsStartingService] = useState(false);
+
   useEffect(() => {
-    let timer: NodeJS.Timeout;
-    if (jobFlowStep === 'wip') {
-      const startMs = selectedJob?.rawBooking?.startedAt ? new Date(selectedJob.rawBooking.startedAt).getTime() : Date.now();
-      
+    let timer: any;
+    let appStateSub: any;
+    if (jobFlowStep === 'wip' && selectedJob) {
+      const rawStart = (selectedJob as any)?.startedAt || selectedJob?.rawBooking?.startedAt;
+      let startMs = Date.now();
+
+      if (rawStart) {
+        const parsed = new Date(rawStart).getTime();
+        if (!isNaN(parsed) && parsed > 0 && parsed <= Date.now() + 5000) {
+          startMs = Math.min(parsed, Date.now());
+        }
+      }
+
       const updateTimer = () => {
-        setElapsedTime(Math.floor((Date.now() - startMs) / 1000));
+        const diffSecs = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+        setElapsedTime(diffSecs);
       };
-      
-      updateTimer(); // Initial call
+
+      updateTimer();
       timer = setInterval(updateTimer, 1000);
+
+      appStateSub = AppState.addEventListener('change', (nextState) => {
+        if (nextState === 'active') {
+          updateTimer();
+        }
+      });
     }
-    return () => clearInterval(timer);
-  }, [jobFlowStep, selectedJob?.rawBooking?.startedAt]);
+    return () => {
+      if (timer) clearInterval(timer);
+      if (appStateSub) appStateSub.remove();
+    };
+  }, [jobFlowStep, (selectedJob as any)?.startedAt, selectedJob?.rawBooking?.startedAt]);
 
   useEffect(() => {
     if (jobFlowStep !== 'navigation' || !selectedJob) return;
@@ -383,7 +444,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const dynamicJobs: Job[] = bookings.filter(b => b.status === 'Pending').map(b => ({
     id: b._id,
     tag: 'Nearby', // Mocked tag
-    amount: b.totalAmount || b.subcategory?.price || 500,
+    amount: getNetWorkerPayout(b),
     priorityFee: b.priorityFee || 0,
     serviceType: b.subcategory?.name || b.serviceName || 'General Service',
     address: b.address,
@@ -467,6 +528,53 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     // We will verify on backend during Start Service Now
   };
 
+  // Opens the cash-collection QR modal and generates a real, single-use
+  // Razorpay UPI QR code for this booking's exact amount (replaces a previous
+  // placeholder that faked a UPI link and rendered it via an unrelated
+  // third-party QR image service).
+  const handleOpenQrModal = async () => {
+    setQrModalVisible(true);
+    setQrCodeData(null);
+    setQrPaymentStatus(null);
+    setQrGenerationError(null);
+    setIsGeneratingQr(true);
+    try {
+      const amount = Number(selectedJob?.amount || selectedJob?.rawBooking?.totalAmount || 0);
+      if (!amount || amount <= 0) {
+        setQrGenerationError('This booking has no valid amount to collect.');
+        return;
+      }
+      const res = await api.post('/api/razorpay/create-qr', {
+        amount,
+        bookingId: selectedJob?.id,
+        description: `Needs2U - ${selectedJob?.serviceType || 'Service'}`,
+      });
+      setQrCodeData(res.data);
+    } catch (e: any) {
+      console.error('Failed to create Razorpay QR code:', e);
+      setQrGenerationError('Could not generate a payment QR right now. Please try again or collect cash directly.');
+    } finally {
+      setIsGeneratingQr(false);
+    }
+  };
+
+  const handleCheckQrPayment = async () => {
+    if (!qrCodeData?.id) return;
+    setIsCheckingPayment(true);
+    try {
+      const res = await api.get(`/api/razorpay/qr-status/${qrCodeData.id}`);
+      setQrPaymentStatus({ isPaid: res.data.isPaid, amountReceived: res.data.amountReceived });
+      if (!res.data.isPaid) {
+        Alert.alert('Not Received Yet', 'Razorpay has not confirmed this payment yet. Ask the customer to complete the scan, then check again.');
+      }
+    } catch (e) {
+      console.error('Failed to check QR payment status:', e);
+      Alert.alert('Error', 'Could not check payment status. Please try again.');
+    } finally {
+      setIsCheckingPayment(false);
+    }
+  };
+
   const handleSendChatMessage = () => {
     if (!chatInput.trim() || !selectedJob || !worker) return;
     
@@ -507,10 +615,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   };
 
   if (isCalling && selectedJob) {
+    const rawB = selectedJob.rawBooking || {};
+    const userObj = rawB.user || selectedJob.user || {};
+    const targetUserId = rawB.userId || userObj._id || userObj.id || '';
+    const targetCustomerPhone = rawB.phone || rawB.customerPhone || userObj.phone || '';
     return (
       <InAppCallScreen
-        targetId={selectedJob.rawBooking?.userId || selectedJob.rawBooking?.user?.id || ''}
+        targetId={targetUserId}
         bookingId={selectedJob.id}
+        targetPhone={targetCustomerPhone}
         onBack={() => setIsCalling(false)}
       />
     );
@@ -560,6 +673,70 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             placeholderHint="Say service or area e.g. Cleaning"
             sampleSuggestions={['Cleaning', 'Electrician', 'Plumber', 'AC Service', 'Madhapur']}
           />
+
+          {/* Active Ongoing Job Card */}
+          {(() => {
+            const activeB = bookings.find(b => ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status));
+            if (!activeB) return null;
+            const statusLabel = activeB.status === 'Arrived' 
+              ? 'Arrived at Location' 
+              : activeB.status === 'InProgress' 
+                ? 'Service In-Progress' 
+                : activeB.status === 'PaymentPending' 
+                  ? 'Payment Pending / Take Payment' 
+                  : 'Enroute to Location';
+
+            const buttonLabel = activeB.status === 'PaymentPending' ? 'Collect Payment & Complete' : 'Resume Active Service Screen';
+            return (
+              <Card style={{ backgroundColor: '#0f172a', borderRadius: 16, padding: 16, marginBottom: 16, borderLeftWidth: 4, borderLeftColor: activeB.status === 'PaymentPending' ? '#f59e0b' : '#10b981' }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: activeB.status === 'PaymentPending' ? '#f59e0b' : '#10b981', marginRight: 6 }} />
+                    <Text style={{ color: activeB.status === 'PaymentPending' ? '#f59e0b' : '#10b981', fontSize: 11, fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase' }}>
+                      {statusLabel}
+                    </Text>
+                  </View>
+                  <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800' }}>₹{getNetWorkerPayout(activeB)}</Text>
+                </View>
+                <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800', marginBottom: 4 }}>
+                  {activeB.subcategory?.name || activeB.serviceName || 'General Service'}
+                </Text>
+                <Text style={{ color: '#94a3b8', fontSize: 12, marginBottom: 12 }} numberOfLines={1}>
+                  Customer: {activeB.user?.name || 'Customer'} • {typeof activeB.address === 'object' ? `${activeB.address.street || ''}, ${activeB.address.city || ''}` : (activeB.address || 'Customer Location')}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    const restoredJob: Job = {
+                      id: activeB._id || (activeB as any).id,
+                      tag: 'Active Service',
+                      amount: getNetWorkerPayout(activeB),
+                      priorityFee: activeB.priorityFee || 0,
+                      serviceType: activeB.subcategory?.name || activeB.serviceName || 'General Service',
+                      address: typeof activeB.address === 'object' ? `${activeB.address.street || ''}, ${activeB.address.city || ''}` : (activeB.address || 'Customer Location'),
+                      eta: '15 mins',
+                      distance: '3.2 km',
+                      customerName: activeB.user?.name || 'Customer',
+                      customerPhone: activeB.user?.phone || activeB.user?.phoneNumber || '1234567890',
+                      duration: activeB.subcategory?.estimatedTime || '1 hr',
+                      notes: 'Active ongoing service',
+                      checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
+                      rawBooking: activeB,
+                      status: activeB.status
+                    };
+                    setSelectedJob(restoredJob);
+                    setActiveJob(restoredJob);
+                    if (activeB.status === 'Arrived') setJobFlowStep('start');
+                    else if (activeB.status === 'InProgress') setJobFlowStep('wip');
+                    else if (activeB.status === 'PaymentPending') setJobFlowStep('complete');
+                    else setJobFlowStep('navigation');
+                  }}
+                  style={{ backgroundColor: activeB.status === 'PaymentPending' ? '#d97706' : '#2563eb', paddingVertical: 10, borderRadius: 10, alignItems: 'center' }}
+                >
+                  <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '800' }}>{buttonLabel}</Text>
+                </TouchableOpacity>
+              </Card>
+            );
+          })()}
 
           {/* Filter Pills */}
           <View style={styles.filterContainer}>
@@ -662,11 +839,36 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <Text style={styles.detailAddressText}>{selectedJob.address}</Text>
             </View>
 
-            {/* Map Preview Simulator */}
+            {/* Service Location Map Preview — real map centered on the
+                customer's actual coordinates, widened to include the
+                worker's last-known position when available. */}
             <View style={styles.mockMapContainer}>
-              <View style={styles.mapPinMock1} />
-              <View style={styles.mapLineMock} />
-              <View style={styles.mapPinMock2} />
+              <MapView
+                style={{ flex: 1 }}
+                scrollEnabled={false}
+                zoomEnabled={false}
+                rotateEnabled={false}
+                pitchEnabled={false}
+                initialRegion={{
+                  latitude: customerLocation.latitude,
+                  longitude: customerLocation.longitude,
+                  latitudeDelta: worker?.lat != null && worker?.lng != null
+                    ? Math.max(0.02, Math.abs(customerLocation.latitude - worker.lat) * 2.5)
+                    : 0.02,
+                  longitudeDelta: worker?.lat != null && worker?.lng != null
+                    ? Math.max(0.02, Math.abs(customerLocation.longitude - worker.lng) * 2.5)
+                    : 0.02,
+                }}
+              >
+                <Marker coordinate={customerLocation} anchor={{ x: 0.5, y: 1.0 }}>
+                  <MapCustomerMarker label="Service Location" type="customer" size={20} />
+                </Marker>
+                {worker?.lat != null && worker?.lng != null && (
+                  <Marker coordinate={{ latitude: worker.lat, longitude: worker.lng }} anchor={{ x: 0.5, y: 1.0 }}>
+                    <MapWorkerMarker serviceName={selectedJob.serviceType} categoryName={selectedJob.tag} size={32} />
+                  </Marker>
+                )}
+              </MapView>
               <Text style={styles.mapEtaBadge}>{selectedJob.eta} Travel Time</Text>
             </View>
 
@@ -774,7 +976,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 longitudeDelta: 0.02,
               }}
             >
-              <Marker coordinate={workerLocation} tracksViewChanges={true}>
+              <Marker coordinate={workerLocation} anchor={{ x: 0.5, y: 1.0 }} tracksViewChanges={true}>
                 <MapWorkerMarker
                   serviceName={selectedJob.serviceType}
                   categoryName={selectedJob.tag}
@@ -782,7 +984,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 />
               </Marker>
 
-              <Marker coordinate={customerLocation} tracksViewChanges={true}>
+              <Marker coordinate={customerLocation} anchor={{ x: 0.5, y: 1.0 }} tracksViewChanges={true}>
                 <MapCustomerMarker label="Customer Address" type="customer" />
               </Marker>
 
@@ -961,55 +1163,75 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             </View>
             {otpError ? <Text style={styles.otpErrorMsg}>{otpError}</Text> : null}
 
-            {isPhotoRequired(selectedJob.serviceType) && (
-              <>
-                {/* Pre work photos */}
-                <Text style={[styles.inputSectionHeader, { marginTop: 18 }]}>2. Before-Work Photo</Text>
-                <Text style={styles.inputSectionSub}>Capture a photo of the worksite/item before beginning.</Text>
-                
-                <TouchableOpacity 
-                  style={[styles.cameraCaptureCard, beforePhoto ? styles.cameraCaptureCardActive : null]}
-                  onPress={() => handleCapturePhoto('before')}
-                  disabled={isUploadingPhoto}
-                >
-                  {isUploadingPhoto && !beforePhoto ? (
-                    <ActivityIndicator color={COLORS.primary} />
-                  ) : beforePhoto ? (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-                      <CheckCircleIcon color="#2CA01C" size={16} />
-                      <Text style={[styles.cameraCaptureTextActive, { marginLeft: 6 }]}>Pre-Work Photo Saved</Text>
-                    </View>
-                  ) : (
-                    <View style={{ alignItems: 'center' }}>
-                      <UploadCloudIcon color={COLORS.primary} size={26} />
-                      <Text style={styles.cameraCaptureText}>Click to open camera & capture photo</Text>
-                    </View>
-                  )}
-                </TouchableOpacity>
-              </>
-            )}
+            {/* Pre work photos */}
+            <Text style={[styles.inputSectionHeader, { marginTop: 18 }]}>2. Before-Work Photo</Text>
+            <Text style={styles.inputSectionSub}>Capture a photo of the worksite/item before beginning.</Text>
 
-            <Button 
-              title="Start Service Now" 
+            <TouchableOpacity
+              style={[styles.cameraCaptureCard, beforePhoto ? styles.cameraCaptureCardActive : null]}
+              onPress={() => handleCapturePhoto('before')}
+              disabled={isUploadingPhoto}
+            >
+              {isUploadingPhoto && !beforePhoto ? (
+                <ActivityIndicator color={COLORS.primary} />
+              ) : beforePhoto ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+                  <CheckCircleIcon color="#2CA01C" size={16} />
+                  <Text style={[styles.cameraCaptureTextActive, { marginLeft: 6 }]}>Pre-Work Photo Saved</Text>
+                </View>
+              ) : (
+                <View style={{ alignItems: 'center' }}>
+                  <UploadCloudIcon color={COLORS.primary} size={26} />
+                  <Text style={styles.cameraCaptureText}>Click to open camera & capture photo</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+
+            <Button
+              title={isStartingService ? "Starting Service..." : "Start Service Now"}
+              loading={isStartingService}
+              disabled={isStartingService}
               onPress={async () => {
-                if (isPhotoRequired(selectedJob.serviceType) && !beforePhoto) {
+                if (!beforePhoto) {
                   setOtpError('Please snap a Before-Work photo first!');
                   return;
                 }
                 
                 if (worker && selectedJob) {
-                  try {
-                    setOtpError('');
-                    await updateBookingStatus(worker._id, selectedJob.id, 'InProgress', otpValue, new Date().toISOString(), beforePhoto || undefined);
-                    if (socketRef.current) {
-                      socketRef.current.emit('update_booking_status', { bookingId: selectedJob.id, status: 'InProgress', startedAt: new Date().toISOString() });
+                  setOtpError('');
+                  setIsStartingService(true);
+                  const nowIso = new Date().toISOString();
+
+                  // 1. Instant Optimistic UI Update (0ms delay)
+                  setSelectedJob((prev: any) => prev ? {
+                    ...prev,
+                    status: 'InProgress',
+                    startedAt: nowIso,
+                    rawBooking: {
+                      ...(prev.rawBooking || {}),
+                      status: 'InProgress',
+                      startedAt: nowIso,
                     }
-                    const updatedBookings = bookings.map(b => b._id === selectedJob.id ? { ...b, status: 'InProgress', startedAt: new Date().toISOString() } : b);
-                    setBookings(updatedBookings);
-                    setJobFlowStep('wip');
+                  } : null);
+
+                  const updatedBookings = bookings.map(b => 
+                    (b._id === selectedJob.id || b.id === selectedJob.id) 
+                      ? { ...b, status: 'InProgress', startedAt: nowIso } 
+                      : b
+                  );
+                  setBookings(updatedBookings);
+                  setJobFlowStep('wip');
+
+                  // 2. Background Server & Socket Sync
+                  try {
+                    await updateBookingStatus(worker._id, selectedJob.id, 'InProgress', otpValue, nowIso, beforePhoto || undefined);
+                    if (socketRef.current) {
+                      socketRef.current.emit('update_booking_status', { bookingId: selectedJob.id, status: 'InProgress', startedAt: nowIso });
+                    }
                   } catch (e: any) {
-                    console.error('Failed to start service', e);
-                    setOtpError(e?.response?.data?.message || 'Invalid OTP or server error.');
+                    console.error('Background start service sync failed', e);
+                  } finally {
+                    setIsStartingService(false);
                   }
                 } else {
                   setJobFlowStep('wip');
@@ -1029,14 +1251,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       {jobFlowStep === 'wip' && selectedJob && (
         <View style={styles.stepContainer}>
           <Card style={styles.flowCard}>
-            {/* Live Progress Ring replica */}
-            <View style={styles.progressRingWrapper}>
-              <View style={styles.progressRingCircle}>
-                <Text style={styles.progressRingText}>
-                  {String(Math.floor(elapsedTime / 60)).padStart(2, '0')}:{String(elapsedTime % 60).padStart(2, '0')}
-                </Text>
-                <Text style={styles.progressRingSub}>ELAPSED TIME</Text>
-              </View>
+            {/* Clean Timer Display without Ring */}
+            <View style={{ alignItems: 'center', marginVertical: 12 }}>
+              <Text style={{ fontSize: 32, fontWeight: '900', color: COLORS.textPrimary, letterSpacing: 1 }}>
+                {String(Math.floor(elapsedTime / 60)).padStart(2, '0')}:{String(elapsedTime % 60).padStart(2, '0')}
+              </Text>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.textMuted, marginTop: 2, letterSpacing: 1 }}>
+                ELAPSED TIME
+              </Text>
             </View>
 
             <Text style={styles.flowCardTitle}>Service is In-Progress</Text>
@@ -1048,29 +1270,27 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <Text style={styles.innerJobStatsSub}>Customer: {selectedJob.customerName}</Text>
             </Card>
 
-            {isPhotoRequired(selectedJob.serviceType) && (
-              <View style={styles.wipPhotoUploadRow}>
-                <TouchableOpacity 
-                  style={[styles.wipPhotoBtn, afterPhoto ? styles.wipPhotoBtnActive : null]}
-                  onPress={() => handleCapturePhoto('after')}
-                  disabled={isUploadingPhoto}
-                >
-                  {isUploadingPhoto && !afterPhoto ? (
-                    <ActivityIndicator color={COLORS.primary} />
-                  ) : afterPhoto ? (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-                      <CheckCircleIcon color="#2CA01C" size={16} />
-                      <Text style={[styles.wipPhotoTextActive, { marginLeft: 6 }]}>Post-Work Photo Uploaded</Text>
-                    </View>
-                  ) : (
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <CameraIcon color={COLORS.textSecondary} size={16} />
-                      <Text style={[styles.wipPhotoText, { marginLeft: 6 }]}>Upload After-Work Photo</Text>
-                    </View>
-                  )}
-                </TouchableOpacity>
-              </View>
-            )}
+            <View style={styles.wipPhotoUploadRow}>
+              <TouchableOpacity
+                style={[styles.wipPhotoBtn, afterPhoto ? styles.wipPhotoBtnActive : null]}
+                onPress={() => handleCapturePhoto('after')}
+                disabled={isUploadingPhoto}
+              >
+                {isUploadingPhoto && !afterPhoto ? (
+                  <ActivityIndicator color={COLORS.primary} />
+                ) : afterPhoto ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+                    <CheckCircleIcon color="#2CA01C" size={16} />
+                    <Text style={[styles.wipPhotoTextActive, { marginLeft: 6 }]}>Post-Work Photo Uploaded</Text>
+                  </View>
+                ) : (
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <CameraIcon color={COLORS.textSecondary} size={16} />
+                    <Text style={[styles.wipPhotoText, { marginLeft: 6 }]}>Upload After-Work Photo</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            </View>
 
             <TextInput
               style={styles.notesWipInput}
@@ -1090,7 +1310,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             <Button 
               title="End Service" 
               onPress={async () => {
-                if (isPhotoRequired(selectedJob.serviceType) && !afterPhoto) {
+                if (!afterPhoto) {
                   Alert.alert('Required', 'Please snap an After-Work photo before ending the service.');
                   return;
                 }
@@ -1134,26 +1354,44 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <Text style={styles.invoiceVal}>₹{selectedJob.amount}</Text>
             </View>
 
-            { (selectedJob.rawBooking?.gstAmount !== undefined ? selectedJob.rawBooking.gstAmount : ((selectedJob.amount + (parseInt(addCharges) || 0)) * ((selectedJob.rawBooking?.subcategory?.gstRate ?? 18) / 100))) > 0 && (
-              <View style={styles.invoiceRow}>
-                <Text style={styles.invoiceLabel}>Platform Tax & GST ({selectedJob.rawBooking?.subcategory?.gstRate ?? 18}%)</Text>
-                <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{selectedJob.rawBooking?.gstAmount !== undefined ? selectedJob.rawBooking.gstAmount.toFixed(2) : ((selectedJob.amount + (parseInt(addCharges) || 0)) * ((selectedJob.rawBooking?.subcategory?.gstRate ?? 18) / 100)).toFixed(2)}</Text>
-              </View>
-            )}
+            {(() => {
+              const bookingObj = selectedJob?.rawBooking || {};
+              const subcatObj = bookingObj.subcategory || {};
 
-            { (selectedJob.rawBooking?.convenienceFee !== undefined ? selectedJob.rawBooking.convenienceFee : ((selectedJob.amount + (parseInt(addCharges) || 0)) * ((selectedJob.rawBooking?.subcategory?.convenienceRate ?? 10) / 100))) > 0 && (
-              <View style={styles.invoiceRow}>
-                <Text style={styles.invoiceLabel}>Convenience Charges ({selectedJob.rawBooking?.subcategory?.convenienceRate ?? 10}%)</Text>
-                <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{selectedJob.rawBooking?.convenienceFee !== undefined ? selectedJob.rawBooking.convenienceFee.toFixed(2) : ((selectedJob.amount + (parseInt(addCharges) || 0)) * ((selectedJob.rawBooking?.subcategory?.convenienceRate ?? 10) / 100)).toFixed(2)}</Text>
-              </View>
-            )}
+              const gstRate = subcatObj.gstRate !== undefined ? Number(subcatObj.gstRate) : (bookingObj.gstRate !== undefined ? Number(bookingObj.gstRate) : 0);
+              const convenienceRate = subcatObj.convenienceRate !== undefined ? Number(subcatObj.convenienceRate) : (bookingObj.convenienceRate !== undefined ? Number(bookingObj.convenienceRate) : 0);
 
-            {(selectedJob.rawBooking?.insuranceFee || 0) > 0 && (
-              <View style={styles.invoiceRow}>
-                <Text style={styles.invoiceLabel}>Insurance Fee Deduction</Text>
-                <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{selectedJob.rawBooking.insuranceFee.toFixed(2)}</Text>
-              </View>
-            )}
+              const baseAmt = Number(selectedJob?.amount || 0) + (parseInt(addCharges) || 0);
+
+              const gstAmount = bookingObj.gstAmount !== undefined ? Number(bookingObj.gstAmount) : (baseAmt * (gstRate / 100));
+              const convenienceAmount = bookingObj.convenienceFee !== undefined ? Number(bookingObj.convenienceFee) : (baseAmt * (convenienceRate / 100));
+              const insuranceAmount = Number(bookingObj.insuranceFee || 0);
+
+              return (
+                <>
+                  {gstAmount > 0 && (
+                    <View style={styles.invoiceRow}>
+                      <Text style={styles.invoiceLabel}>Platform Tax & GST ({gstRate}%)</Text>
+                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{gstAmount.toFixed(2)}</Text>
+                    </View>
+                  )}
+
+                  {convenienceAmount > 0 && (
+                    <View style={styles.invoiceRow}>
+                      <Text style={styles.invoiceLabel}>Convenience Charges ({convenienceRate}%)</Text>
+                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{convenienceAmount.toFixed(2)}</Text>
+                    </View>
+                  )}
+
+                  {insuranceAmount > 0 && (
+                    <View style={styles.invoiceRow}>
+                      <Text style={styles.invoiceLabel}>Insurance Fee Deduction</Text>
+                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{insuranceAmount.toFixed(2)}</Text>
+                    </View>
+                  )}
+                </>
+              );
+            })()}
 
             {/* Additional Payout fields */}
             <View style={styles.invoiceInputRow}>
@@ -1172,11 +1410,19 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <Text style={styles.invoiceTotalLabel}>Total Earnings Credited</Text>
               <Text style={styles.invoiceTotalVal}>
                 ₹{(() => {
-                  const amt = selectedJob.amount + (parseInt(addCharges) || 0);
-                  const gst = selectedJob.rawBooking?.gstAmount !== undefined ? selectedJob.rawBooking.gstAmount : amt * ((selectedJob.rawBooking?.subcategory?.gstRate ?? 18) / 100);
-                  const conv = selectedJob.rawBooking?.convenienceFee !== undefined ? selectedJob.rawBooking.convenienceFee : amt * ((selectedJob.rawBooking?.subcategory?.convenienceRate ?? 10) / 100);
-                  const ins = selectedJob.rawBooking?.insuranceFee || 0;
-                  return (amt - gst - conv - ins).toFixed(2);
+                  const bookingObj = selectedJob?.rawBooking || {};
+                  const subcatObj = bookingObj.subcategory || {};
+
+                  const gstRate = subcatObj.gstRate !== undefined ? Number(subcatObj.gstRate) : (bookingObj.gstRate !== undefined ? Number(bookingObj.gstRate) : 0);
+                  const convenienceRate = subcatObj.convenienceRate !== undefined ? Number(subcatObj.convenienceRate) : (bookingObj.convenienceRate !== undefined ? Number(bookingObj.convenienceRate) : 0);
+
+                  const baseAmt = Number(selectedJob?.amount || 0) + (parseInt(addCharges) || 0);
+
+                  const gst = bookingObj.gstAmount !== undefined ? Number(bookingObj.gstAmount) : (baseAmt * (gstRate / 100));
+                  const conv = bookingObj.convenienceFee !== undefined ? Number(bookingObj.convenienceFee) : (baseAmt * (convenienceRate / 100));
+                  const ins = Number(bookingObj.insuranceFee || 0);
+
+                  return Math.max(0, baseAmt - gst - conv - ins).toFixed(2);
                 })()}
               </Text>
             </View>
@@ -1189,13 +1435,40 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               </Text>
             </View>
 
-            <Button 
-              title="Show QR Code to Customer" 
-              onPress={() => setQrModalVisible(true)} 
-              variant="outline" 
-              size="lg" 
-              style={{ width: '100%', marginTop: 16, marginBottom: 12 }}
-            />
+            {(() => {
+              const bookingObj = selectedJob?.rawBooking || {};
+              const pStatus = String(bookingObj.paymentStatus || bookingObj.payment_status || '').toUpperCase();
+
+              // paymentStatus is the only field that reflects money actually
+              // collected. paymentMethod only records what the customer
+              // *selected* before ever reaching (or completing) checkout —
+              // trusting it alone let any UPI/Card booking skip cash/QR
+              // collection whether or not it was ever actually paid.
+              const isPaidOnline = pStatus === 'PAID' || pStatus === 'SUCCESS';
+
+              if (!isPaidOnline) {
+                return (
+                  <Button
+                    title="Show Razorpay QR Code to Customer"
+                    onPress={handleOpenQrModal}
+                    variant="outline"
+                    size="lg"
+                    style={{ width: '100%', marginTop: 16, marginBottom: 12 }}
+                  />
+                );
+              }
+
+              return (
+                <View style={{ backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#10B981', padding: 14, borderRadius: 12, alignItems: 'center', marginTop: 16, marginBottom: 12 }}>
+                  <Text style={{ color: '#047857', fontWeight: '800', fontSize: 14 }}>
+                    ✓ Paid Online via Razorpay / UPI
+                  </Text>
+                  <Text style={{ color: '#059669', fontSize: 12, marginTop: 2 }}>
+                    No cash collection required for this booking.
+                  </Text>
+                </View>
+              );
+            })()}
 
             <View style={{ marginTop: 20, marginBottom: 16, alignItems: 'center' }}>
               <Text style={{ fontSize: 16, fontWeight: '700', color: '#333', marginBottom: 10 }}>Rate Customer</Text>
@@ -1347,27 +1620,77 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* QR Code Modal for Cash Collection */}
+      {/* Razorpay Dynamic UPI QR Code Modal for Cash Collection */}
       <Modal visible={qrModalVisible} animationType="fade" transparent={true}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', alignItems: 'center' }}>
-          <View style={{ backgroundColor: COLORS.surface, padding: 24, borderRadius: 24, width: '80%', alignItems: 'center' }}>
-            <Text style={{ fontSize: 18, fontWeight: '800', color: COLORS.textPrimary, marginBottom: 8 }}>Accept UPI Payment</Text>
-            <Text style={{ fontSize: 13, color: COLORS.textMuted, textAlign: 'center', marginBottom: 20 }}>
-              Ask the customer to scan this QR code to transfer directly to your bank.
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', alignItems: 'center' }}>
+          <View style={{ backgroundColor: COLORS.surface, padding: 24, borderRadius: 24, width: '85%', maxWidth: 360, alignItems: 'center' }}>
+            <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.textPrimary, marginBottom: 4 }}>
+              Razorpay UPI QR Code
             </Text>
-            
-            <View style={{ padding: 16, backgroundColor: COLORS.surface, borderRadius: 16, shadowColor: COLORS.textPrimary, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 12, elevation: 10 }}>
-              <Image 
-                source={{ uri: worker?.qrCode ? resolveImageUrl(worker.qrCode) : 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=upi://pay?pa=worker@upi&pn=Needs2UWorker' }} 
-                style={{ width: 200, height: 200 }} 
-              />
+            <Text style={{ fontSize: 12, color: COLORS.textMuted, textAlign: 'center', marginBottom: 16 }}>
+              Ask customer to scan using GPay, PhonePe, Paytm, or BHIM to pay the exact booking amount.
+            </Text>
+
+            <View style={{ padding: 16, backgroundColor: '#ffffff', borderRadius: 20, borderWidth: 2, borderColor: COLORS.primaryLight, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 10, elevation: 8, alignItems: 'center', minHeight: 200, minWidth: 200, justifyContent: 'center' }}>
+              {isGeneratingQr ? (
+                <ActivityIndicator size="large" color={COLORS.primary} />
+              ) : qrGenerationError ? (
+                <Text style={{ color: COLORS.danger, fontSize: 12, textAlign: 'center', maxWidth: 200 }}>
+                  {qrGenerationError}
+                </Text>
+              ) : qrCodeData ? (
+                <Image
+                  source={{ uri: qrCodeData.image_url }}
+                  style={{ width: 200, height: 200, borderRadius: 8 }}
+                  resizeMode="contain"
+                />
+              ) : null}
             </View>
 
-            <Button 
-              title="Close QR Code" 
-              onPress={() => setQrModalVisible(false)} 
-              variant="outline" 
-              style={{ width: '100%', marginTop: 24 }}
+            {qrCodeData && (
+              <>
+                <View style={{ backgroundColor: '#EFF6FF', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, marginTop: 16, borderWidth: 1, borderColor: '#BFDBFE' }}>
+                  <Text style={{ fontSize: 14, fontWeight: '800', color: '#1E40AF', textAlign: 'center' }}>
+                    Amount: ₹{qrCodeData.amount}
+                  </Text>
+                </View>
+
+                <Text style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 8, fontWeight: '600' }}>
+                  Supports GPay • PhonePe • Paytm • BHIM • Cred
+                </Text>
+
+                {qrPaymentStatus?.isPaid ? (
+                  <View style={{ backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#10B981', padding: 10, borderRadius: 12, marginTop: 12, width: '100%', alignItems: 'center' }}>
+                    <Text style={{ color: '#047857', fontWeight: '800', fontSize: 13 }}>
+                      ✓ Payment confirmed by Razorpay (₹{qrPaymentStatus.amountReceived})
+                    </Text>
+                  </View>
+                ) : (
+                  <Button
+                    title={isCheckingPayment ? 'Checking...' : 'Check Payment Status'}
+                    onPress={handleCheckQrPayment}
+                    variant="outline"
+                    style={{ width: '100%', marginTop: 16 }}
+                    disabled={isCheckingPayment}
+                  />
+                )}
+              </>
+            )}
+
+            {qrGenerationError && (
+              <Button
+                title="Retry"
+                onPress={handleOpenQrModal}
+                variant="outline"
+                style={{ width: '100%', marginTop: 16 }}
+              />
+            )}
+
+            <Button
+              title="Close QR Code"
+              onPress={() => setQrModalVisible(false)}
+              variant="primary"
+              style={{ width: '100%', marginTop: 12 }}
             />
           </View>
         </View>
@@ -1675,40 +1998,6 @@ const styles = StyleSheet.create({
     marginVertical: 12,
     overflow: 'hidden',
     position: 'relative',
-  },
-  mapPinMock1: {
-    position: 'absolute',
-    left: '20%',
-    top: '30%',
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: COLORS.primary,
-    borderWidth: 2,
-    borderColor: COLORS.surface,
-  },
-  mapPinMock2: {
-    position: 'absolute',
-    right: '25%',
-    bottom: '25%',
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: COLORS.danger,
-    borderWidth: 2.5,
-    borderColor: COLORS.surface,
-  },
-  mapLineMock: {
-    position: 'absolute',
-    left: '23%',
-    top: '36%',
-    width: '55%',
-    height: 35,
-    borderBottomWidth: 3,
-    borderRightWidth: 3,
-    borderColor: COLORS.primaryDark,
-    borderRadius: 20,
-    borderStyle: 'dashed',
   },
   mapEtaBadge: {
     position: 'absolute',

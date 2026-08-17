@@ -13,7 +13,7 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.tarakanadh253.Needs2UPartner",
+      "bundleIdentifier": "com.needs2u.partner",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Needs2U Partner requires microphone access for voice search and hands-free job queries.",
         "NSSpeechRecognitionUsageDescription": "Needs2U Partner uses speech recognition to convert your spoken words into job searches.",
@@ -29,7 +29,7 @@
         "backgroundColor": "#ffffff"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.tarakanadh253.Needs2UPartner",
+      "package": "com.needs2u.partner",
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",

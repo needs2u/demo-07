@@ -30,6 +30,7 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
   const [upiId, setUpiId] = useState('');
   const [status, setStatus] = useState('Pending');
   
+  const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(true);
 
@@ -43,6 +44,10 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
             setIfscCode(data.ifscCode || '');
             setUpiId(data.upiId || '');
             setStatus(data.status || 'Pending');
+            // If no bank name is saved yet, open directly in edit mode
+            if (!data.bankName) {
+              setIsEditing(true);
+            }
           }
         })
         .catch(err => console.log('Error fetching Bank Info:', err))
@@ -73,11 +78,17 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
 
   const handleSave = async () => {
     if (!worker?._id) return;
+    if (!bankName.trim() || !accountNumber.trim() || !ifscCode.trim()) {
+      alert('Please fill in your Bank Name, Account Number, and IFSC Code.');
+      return;
+    }
     setLoading(true);
     try {
       await updateWorkerBankInfo(worker._id, { bankName, accountNumber, ifscCode, upiId });
       setStatus('Pending'); // Switch to pending validation after an update
-      alert('Bank Information submitted for verification!');
+      await refreshWorker();
+      setIsEditing(false);
+      alert('Bank Information saved and submitted for verification!');
     } catch (err) {
       alert('Failed to update Bank Information');
     } finally {
@@ -85,7 +96,7 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
     }
   };
 
-  const isVerified = status === 'Verified';
+  const isEditable = isEditing || !bankName || status !== 'Verified';
 
   return (
     <View style={styles.container}>
@@ -95,7 +106,14 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
           <Text style={{ fontSize: 24, color: COLORS.textPrimary }}>←</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Bank Settlement Info</Text>
-        <View style={{ width: 40 }} />
+        <TouchableOpacity 
+          onPress={() => setIsEditing(!isEditing)}
+          style={{ backgroundColor: COLORS.primaryLight, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
+        >
+          <Text style={{ color: COLORS.primary, fontWeight: '700', fontSize: 12 }}>
+            {isEditing ? 'Cancel' : 'Edit ✏️'}
+          </Text>
+        </TouchableOpacity>
       </View>
 
       <ScrollView 
@@ -139,14 +157,30 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
           <Text style={{ textAlign: 'center', marginTop: 20 }}>Loading details...</Text>
         ) : (
           <>
-            <Text style={styles.sectionHeading}>Bank Details</Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginVertical: 10 }}>
+              <Text style={styles.sectionHeading}>Bank Details</Text>
+              {!isEditing && (
+                <TouchableOpacity onPress={() => setIsEditing(true)}>
+                  <Text style={{ color: COLORS.primary, fontWeight: '700', fontSize: 13 }}>✏️ Edit Bank Details</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {isEditing && (
+              <View style={{ backgroundColor: '#FEF3C7', padding: 12, borderRadius: 10, marginBottom: 12, borderWidth: 1, borderColor: '#F59E0B' }}>
+                <Text style={{ color: '#92400E', fontSize: 12, fontWeight: '600' }}>
+                  ℹ️ Note: Saving changes will update your registered account for Razorpay X payouts.
+                </Text>
+              </View>
+            )}
+
             <Card style={styles.formCard}>
               <Input 
                 label="Bank Name" 
                 placeholder="e.g. State Bank of India" 
                 value={bankName} 
                 onChangeText={setBankName} 
-                editable={!isVerified}
+                editable={isEditable}
               />
               <Input 
                 label="Account Number" 
@@ -154,14 +188,14 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
                 value={accountNumber} 
                 onChangeText={setAccountNumber} 
                 keyboardType="number-pad" 
-                editable={!isVerified}
+                editable={isEditable}
               />
               <Input 
                 label="IFSC Code" 
                 placeholder="e.g. SBIN0001234" 
                 value={ifscCode} 
                 onChangeText={setIfscCode} 
-                editable={!isVerified}
+                editable={isEditable}
               />
             </Card>
 
@@ -175,7 +209,7 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
                     placeholder="name@upi" 
                     value={upiId} 
                     onChangeText={setUpiId} 
-                    editable={!isVerified}
+                    editable={isEditable}
                   />
                 </View>
               </View>
@@ -184,9 +218,9 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
               </Text>
             </Card>
 
-            {!isVerified && (
+            {isEditable && (
               <Button 
-                title={loading ? "Saving..." : "Save Bank Details"} 
+                title={loading ? "Saving..." : "Save & Verify Bank Details"} 
                 onPress={handleSave} 
                 variant="primary" 
                 size="lg" 

@@ -25,6 +25,7 @@ import {
   WrenchIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { getNetWorkerPayout } from '../lib/api';
 
 const { width } = Dimensions.get('window');
 
@@ -235,7 +236,10 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
                   </View>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={styles.amountText}>₹{job.totalAmount}</Text>
+                  <Text style={styles.amountText}>₹{getNetWorkerPayout(job)}</Text>
+                  <Text style={{ fontSize: 10, color: COLORS.textMuted, fontWeight: '600', marginBottom: 2 }}>
+                    Gross Total: ₹{job.totalAmount || job.amount || 0}
+                  </Text>
                   <Badge 
                     label={job.status} 
                     type={job.status === 'Completed' ? 'success' : 'danger'} 
