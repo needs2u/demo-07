@@ -6,7 +6,7 @@ import { useStore } from '../store/useStore';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
-import { SERVICE_IMAGES, SUB_SERVICES_METADATA } from '../constants/mockData';
+import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
 
 interface CustomFilterOption {
@@ -16,234 +16,189 @@ interface CustomFilterOption {
 }
 
 const SUB_SERVICE_FILTERS: Record<string, CustomFilterOption> = {
-  // House Workers subcategories
-  'bathroom-cleaning': {
-    title: 'Sanitization Level',
-    subtitle: 'Choose deep scrubbing or general wipe',
-    options: ['Standard Wipe', 'Deep Scrubbing & Sanitization (+₹50)']
-  },
-  'fridge-cleaning': {
-    title: 'Odor Treatment',
-    subtitle: 'Deep odor treatment with active charcoal',
-    options: ['Shelves clean only', 'Odor Removal & Sanitization']
-  },
-  'packing-unpacking': {
-    title: 'Fragile Handling',
-    subtitle: 'Specify if premium bubble wrapping is required',
-    options: ['General Items', 'Fragile & Glassware (+₹100)']
-  },
-  'utensils': {
-    title: 'Load Volume',
-    subtitle: 'Estimate quantity of utensils to wash',
-    options: ['Standard Daily Load', 'Heavy Party/Festival Load']
-  },
-  'kitchen-prep': {
-    title: 'Ingredient Selection',
-    subtitle: 'Specify kitchen preparation food choices',
-    options: ['Vegetarian Prep Only', 'Veg & Non-Veg Allowed']
-  },
-  'dusting-wiping': {
-    title: 'Surface Detail',
-    subtitle: 'Choose deep dusting or surface clean',
-    options: ['High Surface Wiping', 'Full House Deep Dusting']
-  },
-  'sweeping-mopping': {
-    title: 'Floor Treatment',
-    subtitle: 'Choose floor shining or dry vacuuming',
-    options: ['Standard Mopping', 'Disinfectant Floor Scrubbing']
-  },
-  'laundry': {
-    title: 'Fabric Separation',
-    subtitle: 'Specify special laundry treatment',
-    options: ['Daily Wear Only', 'Delicate Silks & Wool separator']
-  },
-  'ironing-folding': {
-    title: 'Crease Removal Style',
-    subtitle: 'Choose ironing press detail',
-    options: ['Standard Neat Fold', 'Steam Ironing Press (+₹30)']
-  },
-  'kitchen-cleaning': {
-    title: 'Degreasing Service',
-    subtitle: 'Specify chimney slab degreasing priority',
-    options: ['Platform Slab Polish', 'Heavy Chimney Degreasing']
-  },
-  'balcony-cleaning': {
-    title: 'Cleaning Focus',
-    subtitle: 'Select balcony area tasks or full cleaning options',
-    options: ['Floor scrubbing', 'Railing dusting & Plant area clean']
-  },
-  'hourly-bookings': {
-    title: 'Focus Task Area',
-    subtitle: 'Select main priority task for hourly booking',
-    options: ['General Cleaning', 'Errands & Outdoor Help']
-  },
-
-  // 34 Skilled Professionals categories & sub-services
+  // Skilled Professionals sub-services (source: docs/payment method.xlsx)
   'electrician': {
     title: 'Electrician Sub-Service',
-    subtitle: 'Select the specific electrical help required',
-    options: ['Book An Advisor', 'Fan Installation', 'Fan Uninstallation', 'Fan Capacitor Replacement', 'Fan Regulator Repair', 'Fan Speed Issue', 'Fan Noise Issue', 'Fan Balancing', 'Fan General Service', 'Switch Board Repair', 'Wiring Repair', 'Light', 'Inverter', 'UPS Repair', 'MCB/Fuse Repair', 'Door Bell Installation', 'Smart Home Setup']
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Fan Installation', 'Fan Repair', 'Exhaust Fan Installation', 'Exhaust Fan Repair', 'Switch Board Repair', 'Switch Replacement', 'Socket Installation', 'Socket Repair', 'Wiring Repair', 'New Wiring Installation', 'Concealed Wiring', 'Light Installation', 'LED Light Installation', 'Tube Light Installation', 'Chandelier Installation', 'Decorative Lighting Installation', 'Inverter Installation', 'Inverter Repair', 'UPS Repair', 'Battery Connection', 'MCB/Fuse Repair', 'Distribution Board (DB) Repair', 'Distribution Board Installation', 'Power Failure Check', 'Short Circuit Repair', 'Earthing Installation', 'Earthing Repair', 'Door Bell Installation', 'Meter Repair Support', 'EV Charger Installation', 'Electrical Safety Inspection', 'Emergency Electrician Visit']
   },
   'plumber': {
     title: 'Plumbing Sub-Service',
-    subtitle: 'Select the specific plumbing help required',
-    options: ['Book An Advisor', 'Tap Repair', 'Pipe Leakage Repair', 'Bathroom Plumbing', 'Kitchen Plumbing', 'Water Tank Cleaning', 'Toilet Installation', 'Wash Basin Installation', 'Shower Installation', 'Motor Repair', 'Water Heater Connection']
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Tap Repair', 'Tap Installation', 'Pipe Leakage Repair', 'Pipe Installation', 'Pipe Replacement', 'Bathroom Plumbing', 'Kitchen Plumbing', 'Kitchen Sink Installation', 'Kitchen Sink Repair', 'Water Tank Cleaning', 'Water Tank Installation', 'Drainage Cleaning', 'Sewage Block Removal', 'Toilet Installation', 'Flush Tank Installation', 'Flush Tank Repair', 'Wash Basin Installation', 'Shower Installation', 'Water Heater Plumbing', 'Motor Repair', 'Water Motor Installation', 'Water Motor Wiring', 'Water Pressure Fix', 'Borewell Plumbing', 'Rainwater Pipe Repair', 'Water Meter Connection', 'Commercial Plumbing Maintenance']
   },
   'carpenter': {
     title: 'Carpenter Sub-Service',
-    subtitle: 'Select the specific carpentry help required',
-    options: ['Book An Advisor', 'Furniture Assembly', 'Door Repair', 'Window Repair', 'Modular Furniture Setup', 'Wardrobe Installation', 'Bed Installation', 'Table Repair', 'Chair Repair', 'Wooden Partition', 'TV Unit Installation', 'Kitchen Cabinet Work', 'Office Furniture Setup', 'Shelf Installation', 'Wooden Polishing']
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Furniture Assembly', 'Bed Assembly', 'Sofa Assembly', 'Dining Table Assembly', 'Office Desk Assembly', 'TV Unit Assembly', 'Modular Furniture Setup', 'Office Furniture Setup', 'Furniture Modification', 'Furniture Repair', 'Sofa Repair', 'Bed Repair', 'Dining Table Repair', 'Chair Repair', 'Table Repair', 'Wooden Shelf Installation', 'Wall Shelf Installation', 'TV Unit Installation', 'Wardrobe Installation', 'Wardrobe Repair', 'Kitchen Cabinet Work', 'Kitchen Cabinet Repair', 'Wooden Partition', 'Plywood Partition', 'Door Repair', 'Door Installation', 'Door Replacement', 'Door Lock Installation', 'Door Lock Repair', 'Door Closer Installation', 'Window Repair', 'Window Installation', 'Curtain Rod Installation', 'Wooden Flooring Repair', 'Wooden Flooring Installation', 'Wooden Polishing', 'Furniture Polishing', 'Wooden Wall Panel Installation', 'Loft Installation', 'Staircase Wooden Repair', 'Custom Wooden Furniture', 'Wooden Cupboard Installation', 'Drawer Channel Replacement', 'Cabinet Hinge Replacement']
   },
   'ac-cooling': {
     title: 'AC & Cooling Sub-Service',
-    subtitle: 'Select the specific cooling service required',
-    options: ['Book An Advisor', 'Installation', 'Uninstallation', 'General Service', 'Deep Cleaning', 'Jet Service', 'Gas Refilling', 'Cooling Issue Repair', 'Water Leakage Repair', 'Compressor Repair', 'PCB Repair', 'Fan Motor Repair', 'Thermostat Repair', 'Remote Setup', 'Annual Maintenance (AMC)']
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'AC General Service', 'AC Deep Cleaning', 'Jet Service', 'Annual Maintenance (AMC)', 'AC Annual Inspection', 'AC Installation', 'Split AC Installation', 'Window AC Installation', 'Cassette AC Installation', 'AC Uninstallation', 'Split AC Uninstallation', 'Window AC Uninstallation', 'AC Shifting (Uninstall + Install)', 'AC Repair', 'Cooling Issue Repair', 'Compressor Repair', 'Fan Motor Repair', 'PCB Repair', 'Thermostat Repair', 'Capacitor Replacement', 'Sensor Repair', 'AC Gas Filling', 'Refrigerant Leak Detection', 'Refrigerant Leak Repair', 'Water Leakage Fix', 'Drain Pipe Replacement', 'Copper Pipe Replacement', 'Indoor Unit Cleaning', 'Outdoor Unit Cleaning', 'Evaporator Coil Cleaning', 'Condenser Coil Cleaning', 'Electrical Wiring Check', 'Voltage Protection Check', 'Stabilizer Installation', 'AC Remote Setup', 'AC Performance Check', 'Emergency AC Service', 'Central AC Service', 'Cassette AC Service']
+  },
+  'chimney-repair': {
+    title: 'Chimney Repair Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Chimney Installation', 'Chimney Uninstallation', 'Chimney General Service', 'Chimney Deep Cleaning', 'Filter Cleaning', 'Filter Replacement', 'Baffle Filter Cleaning', 'Mesh Filter Cleaning', 'Carbon Filter Replacement', 'Motor Repair', 'Motor Replacement Support', 'PCB Repair', 'Switch Repair', 'Push Button Repair', 'Touch Panel Repair', 'Suction Issue Repair', 'Noise Issue Repair', 'Oil Leakage Inspection', 'Duct Cleaning', 'Duct Replacement Support', 'Exhaust Pipe Cleaning', 'Electrical Wiring Check', 'Voltage Inspection', 'Performance Check', 'Emergency Repair Visit']
+  },
+  'painting': {
+    title: 'Painting Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Interior Painting', 'Exterior Painting', 'Interior Wall Painting', 'Exterior Wall Painting', 'Full Home Painting', 'Single Room Painting', 'Apartment Painting', 'Office Painting', 'Ceiling Painting', 'Wall Putty', 'Primer Coating', 'Crack Filling', 'Texture Painting', 'Texture Repair', 'Waterproof Painting', 'Waterproof Coating', 'Wood Painting', 'Metal Painting', 'Grill Painting', 'Fence Painting', 'Door Polishing', 'Window Polishing', 'Furniture Polishing', 'Repainting', 'Paint Touch-Up', 'Stencil Painting', 'Decorative Wall Design', 'Exterior Weather Protection', 'Commercial Building Painting']
+  },
+  'welding-fabrication': {
+    title: 'Welding & Fabrication Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Gate Welding', 'Gate Repair', 'Grill Installation', 'Window Grill Repair', 'Balcony Grill Fabrication', 'Balcony Railing Fabrication', 'Stair Railing Fabrication', 'Iron Fabrication', 'Steel Work', 'Steel Door Fabrication', 'Steel Window Fabrication', 'Staircase Fabrication', 'Roofing Structure', 'Shed Fabrication', 'Industrial Welding', 'Metal Cutting', 'Sheet Work', 'Rolling Shutter Repair', 'Rolling Shutter Installation', 'MS Gate Fabrication', 'SS Gate Fabrication', 'Compound Gate Installation', 'Handrail Installation', 'Welding Joint Repair', 'Structural Welding', 'Custom Metal Fabrication', 'Emergency Welding Service']
+  },
+  'cctv-security': {
+    title: 'CCTV & Security Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'CCTV Installation', 'CCTV Repair', 'CCTV Maintenance', 'CCTV Health Check', 'Camera Replacement', 'Camera Cleaning', 'Security Camera Wiring', 'DVR Setup', 'DVR Repair', 'NVR Installation', 'NVR Repair', 'IP Camera Setup', 'Analog Camera Setup', 'Remote Mobile Setup', 'Cloud Recording Setup', 'Storage Upgrade', 'Biometric Setup', 'Biometric Repair', 'Smart Lock Installation', 'Smart Lock Repair', 'Video Door Phone Setup', 'Video Door Phone Repair', 'Office Surveillance Setup', 'Apartment Security Setup', 'Home Security Setup', 'Intercom Installation', 'Motion Sensor Installation', 'Alarm System Installation', 'Access Control System Setup', 'Network Configuration for CCTV', 'Emergency Security Service Visit']
+  },
+  'internet-network': {
+    title: 'Internet & Network Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Wi-Fi Installation', 'Router Setup', 'Router Configuration', 'Router Firmware Upgrade', 'LAN Cable Setup', 'Network Cable Repair', 'Office Network Setup', 'Office Network Audit', 'Home Network Setup', 'Internet Troubleshooting', 'Fiber Connection Support', 'Fiber Cable Testing', 'Network Maintenance', 'Smart Device Setup', 'Wi-Fi Troubleshooting', 'Wi-Fi Speed Optimization', 'Wi-Fi Extender Installation', 'Mesh Wi-Fi Setup', 'Internet Speed Test', 'Network Switch Installation', 'Access Point Installation', 'Access Point Configuration', 'Network Printer Setup', 'NAS Storage Setup', 'VPN Setup', 'Firewall Configuration', 'IoT Device Network Setup', 'Network Security Check', 'Cable Management', 'Emergency Network Support']
+  },
+  'home-automation': {
+    title: 'Home Automation Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Smart Light Setup', 'Smart Switch Installation', 'Alexa Setup', 'Google Home Setup', 'Smart Door Lock Setup', 'Smart Curtain Setup', 'Smart Camera Setup', 'Smart Sensor Installation', 'Smart Plug Installation', 'Complete Home Automation', 'Smart Thermostat Installation', 'Smart Door Bell Installation', 'Smart Garage Door Setup', 'Smart IR Blaster Setup', 'Smart Speaker Installation', 'Smart TV Integration', 'Home Automation Hub Setup', 'Scene & Automation Configuration', 'Voice Assistant Integration', 'Smart Appliance Integration', 'Wi-Fi Smart Device Configuration', 'Zigbee/Z-Wave Device Pairing', 'Smart Home Health Check', 'Home Automation Maintenance', 'Smart Device Troubleshooting', 'Home Automation Upgrade', 'Emergency Home Automation Support']
+  },
+  'mobile-computer': {
+    title: 'Mobile & Computer Repair Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Mobile Screen Repair', 'Laptop Repair', 'Desktop Repair', 'Software Installation', 'OS Installation', 'Driver Installation', 'Printer Setup', 'Printer Repair', 'PC Assembly', 'Virus Removal', 'Data Recovery', 'Hardware Upgrade', 'SSD Upgrade', 'RAM Upgrade', 'Laptop Cleaning', 'Keyboard Replacement', 'Mouse Setup', 'Monitor Installation', 'CCTV Computer Setup', 'Laptop Battery Replacement', 'Mobile Battery Replacement', 'Motherboard Repair', 'Charging Port Repair', 'Laptop Screen Replacement', 'Mobile Software Flashing', 'BIOS Update', 'Email Configuration', 'Wi-Fi Printer Configuration', 'Network PC Setup', 'System Performance Optimization', 'Annual Computer Maintenance (AMC)', 'Emergency Computer Support']
+  },
+  'mason-tile': {
+    title: 'Mason & Tile Work Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Tile Installation', 'Tile Repair', 'Tile Replacement', 'Marble Work', 'Granite Work', 'Brick Work', 'Cement Repair', 'Crack Repair', 'Wall Construction', 'Wall Demolition', 'Flooring Work', 'Tile Grouting', 'Bathroom Renovation', 'Kitchen Renovation', 'Kitchen Platform Installation', 'Granite Kitchen Counter', 'Marble Polishing', 'Granite Polishing', 'Tile Cutting', 'Waterproofing Work', 'Terrace Waterproofing', 'Staircase Tile Installation', 'Paver Block Installation', 'Compound Wall Construction', 'Plastering Work', 'PCC Work', 'RCC Minor Repair', 'Stone Cladding Installation', 'Mosaic Flooring', 'Floor Level Correction', 'Masonry Inspection', 'Emergency Mason Service']
+  },
+  'false-ceiling': {
+    title: 'False Ceiling & Interior Work Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'POP Ceiling', 'Gypsum Ceiling', 'Wooden False Ceiling', 'Metal False Ceiling', 'PVC Ceiling Installation', 'Grid Ceiling Installation', 'Ceiling Repair', 'Ceiling Modification', 'Wall Panels', 'Decorative Wall Panels', 'PVC Wall Panels', 'Interior Partition', 'Glass Partition', 'Aluminium Partition', 'Modular Interior Setup', 'Home Interior Setup', 'Office Interior Work', 'Reception Area Interior', 'TV Unit Interior Work', 'Bedroom Interior Setup', 'Kitchen Interior Setup', 'Living Room Interior Setup', 'Office Cabin Partition', 'Acoustic Ceiling Installation', 'Acoustic Wall Panels', 'Wooden Wall Cladding', 'Wallpaper Installation', 'Ceiling Lighting Integration', 'Interior Design Consultation', 'Site Measurement & Layout', 'Interior Renovation', 'Ceiling Maintenance', 'Emergency Ceiling Repair']
+  },
+  'glass-aluminium': {
+    title: 'Glass & Aluminium Work Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Glass Installation', 'Glass Door Repair', 'Aluminium Partition', 'Sliding Window Setup', 'Office Glass Work', 'Balcony Glass Setup', 'Glass Replacement', 'Mirror Installation', 'Bathroom Glass Partition', 'Shower Cubicle Installation', 'Aluminium Door Installation', 'Aluminium Window Installation', 'Aluminium Door Repair', 'Aluminium Window Repair', 'Sliding Door Installation', 'Sliding Door Repair', 'Sliding Window Repair', 'Glass Film Installation', 'Frosted Glass Installation', 'Toughened Glass Installation', 'Office Glass Cabin Installation', 'Glass Shelf Installation', 'Glass Table Top Installation', 'Glass Railing Installation', 'Aluminium Frame Fabrication', 'Aluminium Frame Repair', 'Door Closer Installation', 'Door Handle Replacement', 'Silicone Sealing', 'Glass Polishing', 'Emergency Glass Repair']
+  },
+  'refrigerator': {
+    title: 'Refrigerator Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'General Service', 'Deep Cleaning', 'Installation', 'Uninstallation', 'Cooling Issue Repair', 'Compressor Repair', 'Gas Refilling', 'Thermostat Repair', 'PCB Repair', 'Defrost Issue Repair', 'Door Gasket Replacement', 'Water Leakage Repair', 'Door Alignment', 'Door Hinge Repair', 'Door Handle Replacement', 'Interior Light Repair', 'Ice Maker Repair', 'Freezer Cooling Repair', 'Fan Motor Repair', 'Condenser Coil Cleaning', 'Evaporator Coil Cleaning', 'Drain Pipe Cleaning', 'Temperature Calibration', 'Noise Issue Diagnosis', 'Refrigerator Health Check', 'Annual Maintenance (AMC) Inspection', 'Emergency Repair Visit']
+  },
+  'washing-machine': {
+    title: 'Washing Machine Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'General Service', 'Deep Cleaning', 'Drum Cleaning', 'Front Load Installation', 'Top Load Installation', 'Uninstallation', 'Door Lock Repair', 'Drainage Issue Repair', 'Water Leakage Repair', 'Spin Issue Repair', 'Motor Repair', 'PCB Repair', 'Drain Pump Repair', 'Inlet Valve Repair', 'Water Inlet Pipe Replacement', 'Outlet Hose Replacement', 'Belt Replacement', 'Bearing Replacement', 'Shock Absorber Replacement', 'Door Seal (Gasket) Replacement', 'Detergent Tray Cleaning', 'Filter Cleaning', 'Dryer Heating Issue Repair', 'Noise & Vibration Diagnosis', 'Child Lock Issue Repair', 'Annual Maintenance (AMC) Inspection', 'Washing Machine Health Check', 'Emergency Repair Visit']
+  },
+  'television': {
+    title: 'Television Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'General Service', 'Smart TV Installation', 'Wall Mount Installation', 'Uninstallation', 'Display Issue Diagnosis', 'Screen Repair', 'Motherboard Repair', 'Power Supply Board Repair', 'LED Backlight Repair', 'Speaker Repair', 'Remote Setup', 'Remote Pairing', 'Wi-Fi Setup', 'Smart TV Configuration', 'OTT App Installation', 'Firmware Update', 'Software Update', 'HDMI Port Repair', 'USB Port Repair', 'Audio Issue Repair', 'No Display Issue Repair', 'No Power Issue Repair', 'Signal Issue Diagnosis', 'Antenna Installation', 'Set-Top Box Setup', 'Home Theatre Connection', 'TV Health Check', 'Annual Maintenance Inspection', 'Emergency Repair Visit']
+  },
+  'microwave-oven': {
+    title: 'Microwave Oven Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'General Service', 'Cleaning Service', 'Deep Cleaning', 'Installation', 'Uninstallation', 'Heating Issue Repair', 'Magnetron Replacement', 'PCB Repair', 'Touch Panel Repair', 'Door Repair', 'Door Switch Replacement', 'Door Handle Replacement', 'Glass Tray Replacement', 'Roller Ring Replacement', 'Turntable Motor Repair', 'Cooling Fan Repair', 'Fuse Replacement', 'Capacitor Replacement', 'High Voltage Transformer Repair', 'Control Board Repair', 'Timer & Display Repair', 'Interior Light Repair', 'Grill Mode Repair', 'Convection Fan Repair', 'Temperature Sensor Repair', 'Microwave Health Check', 'Annual Maintenance Inspection', 'Emergency Repair Visit']
+  },
+  'water-purifier': {
+    title: 'Water Purifier (RO) Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'General Service', 'AMC Inspection', 'Installation', 'Uninstallation', 'Filter Replacement', 'Membrane Replacement', 'Pump Repair', 'Water Leakage Repair', 'Water Quality Check', 'UV Lamp Replacement', 'Sediment Filter Replacement', 'Carbon Filter Replacement', 'Pre-Filter Installation', 'Pre-Filter Replacement', 'SMPS Repair', 'Solenoid Valve Replacement', 'Float Valve Repair', 'Booster Pump Installation', 'Booster Pump Replacement', 'Pipe Replacement', 'Faucet Installation', 'Storage Tank Cleaning', 'RO Deep Cleaning', 'TDS Adjustment', 'RO Health Check', 'Annual Preventive Maintenance', 'Emergency Repair Visit']
+  },
+  'geyser': {
+    title: 'Geyser Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'General Service', 'Installation', 'Uninstallation', 'Heating Issue Repair', 'Heating Element Replacement', 'Thermostat Repair', 'Thermostat Replacement', 'Switch Repair', 'Switch Replacement', 'Water Leakage Repair', 'Safety Inspection', 'Pressure Relief Valve Replacement', 'Inlet/Outlet Pipe Repair', 'Tank Cleaning', 'Sediment Removal', 'Anode Rod Replacement', 'Temperature Sensor Repair', 'PCB Repair', 'Indicator Light Repair', 'Wiring Repair', 'Power Supply Repair', 'Geyser Health Check', 'Annual Maintenance Inspection', 'Emergency Repair Visit']
+  },
+  'kitchen-chimney': {
+    title: 'Kitchen Chimney Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'General Service', 'Deep Cleaning', 'Filter Cleaning', 'Filter Replacement', 'Installation', 'Uninstallation', 'Motor Repair', 'PCB Repair', 'Suction Issue Repair', 'Chimney Noise Repair', 'Blower Repair', 'Capacitor Replacement', 'Switch Repair', 'Touch Panel Repair', 'LED Light Replacement', 'Duct Cleaning', 'Duct Installation', 'Carbon Filter Replacement', 'Baffle Filter Replacement', 'Oil Collector Cleaning', 'Chimney Health Check', 'Annual Maintenance Inspection', 'Emergency Repair Visit']
+  },
+  'hob-gas-stove': {
+    title: 'Hob / Gas Stove Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'General Service', 'Burner Cleaning', 'Jet Cleaning', 'Gas Leakage Check', 'Installation', 'Uninstallation', 'Ignition Repair', 'Knob Replacement', 'Burner Replacement', 'Ignition Switch Replacement', 'Thermocouple Replacement', 'Gas Valve Repair', 'Gas Pipe Replacement', 'Glass Top Replacement', 'Auto Ignition Service', 'Flame Adjustment', 'Low Flame Issue Repair', 'High Flame Issue Repair', 'Gas Nozzle Replacement', 'Multi-Burner Balancing', 'Hob Health Check', 'Annual Maintenance Inspection', 'Emergency Repair Visit']
+  },
+  'dishwasher': {
+    title: 'Dishwasher Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'General Service', 'Deep Cleaning', 'Installation', 'Uninstallation', 'Drainage Issue Repair', 'Water Leakage Repair', 'Motor Repair', 'PCB Repair', 'Spray Arm Cleaning', 'Spray Arm Replacement', 'Filter Cleaning', 'Filter Replacement', 'Inlet Valve Repair', 'Drain Pump Repair', 'Heating Element Replacement', 'Door Lock Repair', 'Door Seal Replacement', 'Water Inlet Hose Replacement', 'Water Outlet Hose Replacement', 'Water Sensor Repair', 'Control Panel Repair', 'Dishwasher Health Check', 'Annual Maintenance Inspection', 'Emergency Repair Visit']
+  },
+  'ceiling-fan': {
+    title: 'Ceiling Fan Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'General Service', 'Installation', 'Uninstallation', 'Replacement', 'Balancing', 'Capacitor Replacement', 'Regulator Repair', 'Speed Issue Repair', 'Noise Issue Repair', 'Fan Blade Replacement', 'Bearing Replacement', 'Motor Coil Repair', 'Motor Replacement', 'Downrod Replacement', 'Wiring Repair', 'Switch Repair', 'Fan Cleaning', 'Electrical Safety Inspection', 'Emergency Fan Repair Visit']
+  },
+  'air-cooler': {
+    title: 'Air Cooler Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Installation', 'General Service', 'Deep Cleaning', 'Cooling Pad Replacement', 'Pump Repair', 'Motor Repair', 'Water Leakage Repair']
+  },
+  'inverter-ups': {
+    title: 'Inverter & UPS Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Installation', 'General Service', 'AMC', 'Backup Issue', 'Battery Replacement', 'Battery Water Filling', 'PCB Repair', 'Wiring Inspection']
+  },
+  'vacuum-cleaner': {
+    title: 'Vacuum Cleaner Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'General Service', 'Deep Cleaning', 'Filter Replacement', 'Hose Replacement', 'Motor Repair', 'Suction Issue']
+  },
+  'mixer-grinder': {
+    title: 'Mixer Grinder Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'General Service', 'Blade Replacement', 'Jar Replacement', 'Motor Repair', 'Switch Repair', 'Wiring Repair']
+  },
+  'induction-cooktop': {
+    title: 'Induction Cooktop Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'General Repair', 'Heating Issue', 'Display Repair', 'PCB Repair', 'Power Supply Repair']
+  },
+  'coffee-machine': {
+    title: 'Coffee Machine Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Installation', 'General Service', 'Cleaning', 'Descaling', 'Pump Repair', 'Boiler Repair', 'Uninstallation']
+  },
+  'generator': {
+    title: 'Generator Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Installation', 'General Service', 'AMC', 'Oil Change', 'Battery Replacement', 'Starting Issue Repair']
+  },
+  'solar-system': {
+    title: 'Solar System Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Installation', 'Uninstallation', 'Annual Maintenance', 'Battery Service', 'Inverter Repair', 'Panel Installation', 'Performance Check', 'Wiring Inspection']
   },
   'appliance-repair': {
     title: 'Appliance Repair Sub-Service',
     subtitle: 'Select the appliance requiring repair services',
     options: ['Book An Advisor', 'Washing Machine Repair', 'Refrigerator Repair', 'Microwave Repair', 'TV Repair', 'RO Water Purifier Repair', 'Geyser Repair', 'Chimney Repair', 'Induction Stove Repair', 'Vacuum Cleaner Repair']
   },
-  'chimney-repair': {
-    title: 'Chimney Repair Sub-Service',
-    subtitle: 'Select the specific chimney help required',
-    options: ['Book An Advisor', 'Chimney Cleaning', 'Chimney Installation', 'Chimney Uninstallation', 'Chimney Repair', 'Filter Cleaning', 'Filter Replacement', 'Motor Repair']
+
+  // Apartment & Community sub-services (same trade, apartment-scoped)
+  'apt-electrician': {
+    title: 'Electrician Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Fan Installation', 'Fan Repair', 'Switch Board Repair', 'Switch Replacement', 'Socket Installation', 'Socket Repair', 'Wiring Repair', 'Light Installation', 'LED Light Installation', 'Inverter Installation', 'Inverter Repair', 'UPS Repair', 'MCB/Fuse Repair', 'Distribution Board (DB) Repair', 'Power Failure Check', 'Short Circuit Repair', 'Door Bell Installation', 'Electrical Safety Inspection', 'Emergency Electrician Visit']
   },
-  'painting': {
-    title: 'Painting Sub-Service',
-    subtitle: 'Select the painting service required',
-    options: ['Book An Advisor', 'Interior Painting', 'Exterior Painting', 'Wall Putty', 'Texture Painting', 'Waterproof Painting', 'Office Painting', 'Apartment Painting', 'Wood Painting', 'Metal Painting', 'Door Polishing', 'Wall Crack Repair']
+  'apt-plumbing': {
+    title: 'Plumbing Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'Tap Repair', 'Pipe Leakage Repair', 'Bathroom Plumbing', 'Kitchen Plumbing', 'Water Tank Cleaning', 'Drainage Cleaning', 'Sewage Block Removal', 'Toilet Installation', 'Wash Basin Installation', 'Motor Repair', 'Water Pressure Fix', 'Commercial Plumbing Maintenance']
   },
-  'welding-fabrication': {
-    title: 'Welding & Fabrication Sub-Service',
-    subtitle: 'Select the welding or fabrication service',
-    options: ['Book An Advisor', 'Gate Welding', 'Grill Installation', 'Iron Fabrication', 'Steel Work', 'Window Grill Repair', 'Staircase Fabrication', 'Roofing Structure', 'Industrial Welding', 'Metal Cutting', 'Sheet Work']
+  'apt-ac': {
+    title: 'AC Repair Sub-Service',
+    subtitle: 'Select the specific service required',
+    options: ['Book an Advisor', 'AC General Service', 'AC Deep Cleaning', 'AC Installation', 'AC Uninstallation', 'AC Repair', 'Cooling Issue Repair', 'Compressor Repair', 'PCB Repair', 'AC Gas Filling', 'Water Leakage Fix', 'AC Remote Setup', 'Emergency AC Service']
   },
-  'cctv-security': {
-    title: 'CCTV & Security Sub-Service',
-    subtitle: 'Select the security system service required',
-    options: ['Book An Advisor', 'CCTV Installation', 'CCTV Repair', 'DVR Setup', 'Security Camera Wiring', 'Biometric Setup', 'Smart Lock Installation', 'Video Door Phone Setup', 'Office Surveillance Setup', 'Apartment Security Setup']
-  },
-  'internet-network': {
-    title: 'Internet & Network Sub-Service',
-    subtitle: 'Select the networking service required',
-    options: ['Book An Advisor', 'WiFi Installation', 'Router Setup', 'LAN Cable Setup', 'Office Network Setup', 'Internet Troubleshooting', 'Fiber Connection Support', 'Network Maintenance', 'Smart Device Setup']
-  },
-  'home-automation': {
-    title: 'Home Automation Sub-Service',
-    subtitle: 'Select the automation setup required',
-    options: ['Book An Advisor', 'Smart Light Setup', 'Smart Switch Installation', 'Alexa Setup', 'Google Home Setup', 'Smart Door Lock Setup', 'Smart Camera Setup']
-  },
-  'mobile-computer': {
-    title: 'Mobile & Computer Repair',
-    subtitle: 'Select the hardware/software repair service',
-    options: ['Book An Advisor', 'Mobile Screen Repair', 'Laptop Repair', 'Software Installation', 'Printer Setup', 'PC Assembly', 'Virus Removal', 'Data Recovery', 'OS Installation', 'Hardware Upgrade', 'CCTV Monitor Setup']
-  },
-  'mason-tile': {
-    title: 'Mason & Tile Sub-Service',
-    subtitle: 'Select the tile or masonry service required',
-    options: ['Book An Advisor', 'Tile Installation', 'Marble Work', 'Granite Work', 'Brick Work', 'Cement Repair', 'Wall Construction', 'Flooring Work', 'Bathroom Renovation', 'Kitchen Renovation']
-  },
-  'false-ceiling': {
-    title: 'False Ceiling Sub-Service',
-    subtitle: 'Select the interior partition or ceiling work',
-    options: ['Book An Advisor', 'POP Ceiling', 'Gypsum Ceiling', 'Wall Panels', 'Decorative Lighting', 'Interior Partition', 'Modular Interior Setup', 'Office Interior Work']
-  },
-  'glass-aluminium': {
-    title: 'Glass & Aluminium Sub-Service',
-    subtitle: 'Select the glass or partition work required',
-    options: ['Book An Advisor', 'Glass Installation', 'Glass Door Repair', 'Aluminium Partition', 'Sliding Window Setup', 'Office Glass Work', 'Balcony Glass Setup']
-  },
-  'refrigerator': {
-    title: 'Refrigerator Sub-Service',
-    subtitle: 'Select the specific refrigerator help required',
-    options: ['Book An Advisor', 'Installation', 'General Service', 'Cooling Issue Repair', 'Gas Refilling', 'Compressor Repair', 'PCB Repair', 'Door Gasket Replacement', 'Water Leakage Repair', 'Thermostat Repair', 'Defrost Issue Repair', 'Deep Cleaning']
-  },
-  'washing-machine': {
-    title: 'Washing Machine Sub-Service',
-    subtitle: 'Select the specific washing machine help required',
-    options: ['Book An Advisor', 'Top Load Installation', 'Front Load Installation', 'General Service', 'Drum Cleaning', 'Water Leakage Repair', 'Drainage Issue', 'Spin Issue', 'Motor Repair', 'PCB Repair', 'Door Lock Repair', 'Deep Cleaning']
-  },
-  'television': {
-    title: 'Television Sub-Service',
-    subtitle: 'Select the specific television help required',
-    options: ['Book An Advisor', 'Wall Mount Installation', 'Uninstallation', 'Screen Repair', 'Display Issue', 'Speaker Repair', 'Motherboard Repair', 'Remote Setup', 'Smart TV Installation']
-  },
-  'microwave-oven': {
-    title: 'Microwave Oven Sub-Service',
-    subtitle: 'Select the specific microwave help required',
-    options: ['Book An Advisor', 'Installation', 'General Service', 'Heating Issue', 'Magnetron Replacement', 'Door Repair', 'PCB Repair', 'Touch Panel Repair', 'Cleaning Service']
-  },
-  'water-purifier': {
-    title: 'Water Purifier Sub-Service',
-    subtitle: 'Select the specific water purifier help required',
-    options: ['Book An Advisor', 'Installation', 'Uninstallation', 'General Service', 'Filter Replacement', 'Membrane Replacement', 'Water Leakage Repair', 'Water Quality Check', 'Pump Repair', 'AMC']
-  },
-  'geyser': {
-    title: 'Geyser Sub-Service',
-    subtitle: 'Select the specific geyser help required',
-    options: ['Book An Advisor', 'Installation', 'General Service', 'Heating Issue', 'Thermostat Repair', 'Heating Element Replacement', 'Water Leakage Repair', 'Switch Repair', 'Safety Inspection']
-  },
-  'kitchen-chimney': {
-    title: 'Kitchen Chimney Sub-Service',
-    subtitle: 'Select the specific chimney help required',
-    options: ['Book An Advisor', 'Installation', 'Uninstallation', 'Deep Cleaning', 'Filter Cleaning', 'Filter Replacement', 'Motor Repair', 'Suction Issue Repair', 'PCB Repair', 'General Service']
-  },
-  'hob-gas-stove': {
-    title: 'Hob / Gas Stove Sub-Service',
-    subtitle: 'Select the specific stove help required',
-    options: ['Book An Advisor', 'Installation', 'Burner Cleaning', 'Ignition Repair', 'Gas Leakage Check', 'Jet Cleaning', 'Knob Replacement', 'General Service']
-  },
-  'dishwasher': {
-    title: 'Dishwasher Sub-Service',
-    subtitle: 'Select the specific dishwasher help required',
-    options: ['Book An Advisor', 'Installation', 'General Service', 'Water Leakage Repair', 'Drainage Issue', 'Motor Repair', 'Spray Arm Cleaning', 'PCB Repair', 'Deep Cleaning']
-  },
-  'ceiling-fan': {
-    title: 'Ceiling Fan Sub-Service',
-    subtitle: 'Select the specific ceiling fan help required',
-    options: ['Book An Advisor', 'Installation', 'Uninstallation', 'Capacitor Replacement', 'Regulator Repair', 'Speed Issue', 'Noise Issue', 'Balancing', 'General Service']
-  },
-  'air-cooler': {
-    title: 'Air Cooler Sub-Service',
-    subtitle: 'Select the specific cooler help required',
-    options: ['Book An Advisor', 'Installation', 'General Service', 'Pump Repair', 'Motor Repair', 'Cooling Pad Replacement', 'Water Leakage Repair', 'Deep Cleaning']
-  },
-  'inverter-ups': {
-    title: 'Inverter & UPS Sub-Service',
-    subtitle: 'Select the specific inverter help required',
-    options: ['Book An Advisor', 'Installation', 'General Service', 'Battery Replacement', 'Backup Issue Repair', 'Wiring Inspection', 'PCB Repair', 'Battery Water Filling', 'AMC']
-  },
-  'vacuum-cleaner': {
-    title: 'Vacuum Cleaner Sub-Service',
-    subtitle: 'Select the specific vacuum cleaner help required',
-    options: ['Book An Advisor', 'General Service', 'Motor Repair', 'Filter Replacement', 'Suction Issue Repair', 'Hose Replacement', 'Deep Cleaning']
-  },
-  'mixer-grinder': {
-    title: 'Mixer Grinder Sub-Service',
-    subtitle: 'Select the specific grinder help required',
-    options: ['Book An Advisor', 'General Service', 'Motor Repair', 'Blade Replacement', 'Jar Replacement', 'Switch Repair', 'Wiring Repair']
-  },
-  'induction-cooktop': {
-    title: 'Induction Cooktop Sub-Service',
-    subtitle: 'Select the specific cooktop help required',
-    options: ['Book An Advisor', 'General Service', 'Heating Issue', 'PCB Repair', 'Display Repair', 'Power Supply Repair']
-  },
-  'coffee-machine': {
-    title: 'Coffee Machine Sub-Service',
-    subtitle: 'Select the specific coffee machine help required',
-    options: ['Book An Advisor', 'Installation', 'General Service', 'Cleaning', 'Pump Repair', 'Boiler Repair', 'Descaling']
-  },
-  'generator': {
-    title: 'Generator Sub-Service',
-    subtitle: 'Select the specific generator help required',
-    options: ['Book An Advisor', 'Installation', 'General Service', 'Oil Change', 'Battery Replacement', 'Starting Issue Repair', 'AMC']
-  },
-  'solar-system': {
-    title: 'Solar System Sub-Service',
-    subtitle: 'Select the specific solar system help required',
-    options: ['Book An Advisor', 'Panel Installation', 'Panel Cleaning', 'Inverter Repair', 'Battery Service', 'Wiring Inspection', 'Performance Check', 'Annual Maintenance']
-  }
 };
 
 const DEFAULT_FILTER: CustomFilterOption = {
@@ -1602,7 +1557,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
       <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-5">
 
         {isDelivery ? (
-          <>
+          <View className="flex-1">
             {/* Delivery Section 1: Selected Vehicle Info */}
             <View className="bg-white rounded-[28px] p-5.5 mb-5 border border-slate-100/80 shadow-md shadow-slate-100/30">
               <Text className="text-slate-800 font-black text-sm uppercase tracking-wider mb-1">{t('selected_transport')}</Text>
@@ -1770,9 +1725,9 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                 </View>
               </View>
             </View>
-          </>
+          </View>
         ) : (
-          <>
+          <View className="flex-1">
             {/* 1. Booking Duration Selection */}
             {false && (
               <View className="bg-white rounded-[28px] p-5.5 mb-5 border border-slate-100/80 shadow-md shadow-slate-100/30">
@@ -1871,18 +1826,14 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                     const customId = `${subcat?.id || 'service'}-${opt.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
                     const isInCart = cart.some(x => x.id === customId);
 
-                    const key = opt.toLowerCase().replace(/[^a-z0-9]/g, '-');
                     const metadata = {
-                      ...(SUB_SERVICES_METADATA[key] || SUB_SERVICES_METADATA[subcat?.id || ''] || {
-                        rating: '4.8',
-                        reviews: '1.2K',
-                        duration: subcat?.estimatedTime || '1 - 2 Hours',
-                        price: `₹${subcat?.price || 299}`,
-                        image: subcatImage,
-                        iconName: 'Grid',
-                        iconColor: '#083281',
-                        iconBg: '#EEF2FF'
-                      }),
+                      rating: '4.8',
+                      reviews: '1.2K',
+                      duration: subcat?.estimatedTime || '1 - 2 Hours',
+                      price: `₹${subcat?.price || 299}`,
+                      iconName: 'Grid',
+                      iconColor: '#083281',
+                      iconBg: '#EEF2FF',
                       image: subcatImage
                     };
 
@@ -2170,7 +2121,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                 </View>
               </View>
             )}
-          </>
+          </View>
         )}
 
         {/* Submit Action */}

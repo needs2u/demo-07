@@ -228,9 +228,9 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
       </View>
 
       {/* Action Buttons Section */}
-      <View className="w-full space-y-4 mb-4" style={{ minHeight: 120, justifyContent: 'flex-end' }}>
+      <View className="w-full mb-4" style={{ minHeight: 120, justifyContent: 'flex-end' }}>
         {!(isAuthLoading || isAuthenticated) && (
-          <>
+          <View className="w-full space-y-4">
             {/* Get Started Button */}
             <TouchableOpacity 
               className="w-full bg-primary-brand py-4 rounded-xl items-center shadow-md active:bg-primary-700"
@@ -247,7 +247,7 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
             >
               <Text className="text-slate-700 font-semibold text-base">{t.login_signup}</Text>
             </TouchableOpacity>
-          </>
+          </View>
         )}
       </View>
 

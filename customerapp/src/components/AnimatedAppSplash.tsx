@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Dimensions } from 'react-native';
+import { StyleSheet, Dimensions, View } from 'react-native';
 import Reanimated, { 
   useSharedValue, 
   useAnimatedStyle, 
@@ -65,7 +65,7 @@ export const AnimatedAppSplash: React.FC<AnimatedAppSplashProps> = ({ children }
   }));
 
   return (
-    <>
+    <View style={{ flex: 1 }}>
       <Reanimated.View style={[styles.contentContainer, contentAnimatedStyle]}>
         {children}
       </Reanimated.View>
@@ -79,7 +79,7 @@ export const AnimatedAppSplash: React.FC<AnimatedAppSplashProps> = ({ children }
           </Reanimated.View>
         </Reanimated.View>
       )}
-    </>
+    </View>
   );
 };
 

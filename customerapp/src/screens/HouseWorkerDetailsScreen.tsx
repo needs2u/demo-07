@@ -7,7 +7,7 @@ import { useStore } from '../store/useStore';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
-import { SERVICE_IMAGES, SUB_SERVICES_METADATA } from '../constants/mockData';
+import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
 import { SUB_SERVICE_IMAGES } from './ServiceFormScreen';
 
@@ -18,7 +18,8 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
 
   const subcat = subcategories.find((s) => s.id === subcategoryId);
-  const displayName = selectedOption || t(subcat?.id || '') || (subcat?.name ? subcat.name.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Service Details');
+  const translatedName = subcat ? t(subcat.id) : '';
+  const displayName = selectedOption || (subcat ? (translatedName === subcat.id ? subcat.name : translatedName) : 'Service Details');
 
   // Dynamic fallback image resolver
   const getSubcatImage = () => {
@@ -42,8 +43,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   };
 
   const subcatImage = getSubcatImage();
-  const metadataKey = selectedOption ? selectedOption.toLowerCase().replace(/[^a-z0-9]/g, '-') : subcategoryId;
-  const metadata = SUB_SERVICES_METADATA[metadataKey] || SUB_SERVICES_METADATA[subcategoryId] || {
+  const metadata = {
     rating: '4.9',
     reviews: '20K+',
     duration: subcat?.estimatedTime || '2 Hours',
@@ -58,9 +58,6 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   const getInclusions = () => {
     if (subcat?.whatsIncluded && subcat.whatsIncluded.length > 0) {
       return subcat.whatsIncluded.map((item) => ({ label: item, icon: 'Check' }));
-    }
-    if (metadata && 'inclusions' in metadata && metadata.inclusions && metadata.inclusions.length > 0) {
-      return metadata.inclusions;
     }
     const cleaningInclusions = [
       { label: 'Kitchen\nCleaning', icon: 'ChefHat' },
@@ -149,9 +146,6 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   const getExclusions = () => {
     if (subcat?.whatsNotIncluded && subcat.whatsNotIncluded.length > 0) {
       return subcat.whatsNotIncluded.map((item) => ({ label: item }));
-    }
-    if (metadata && 'exclusions' in metadata && metadata.exclusions && metadata.exclusions.length > 0) {
-      return metadata.exclusions;
     }
     const cleaningExclusions = [
       { label: 'Deep stain removal' },

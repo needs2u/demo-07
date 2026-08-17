@@ -18,7 +18,7 @@ import {
   UploadCloudIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
-import { getWorkerKyc, updateWorkerKyc, uploadImage } from '../lib/api';
+import { getWorkerKyc, updateWorkerKyc, uploadImage, resolveImageUrl } from '../lib/api';
 
 interface KycScreenProps {
   onBack: () => void;
@@ -246,7 +246,7 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
                 disabled={isVerified}
               >
                 {aadhaarImage ? (
-                  <Image source={{ uri: aadhaarImage }} style={{ width: '100%', height: 180, borderRadius: 8, resizeMode: 'contain' }} />
+                  <Image source={{ uri: resolveImageUrl(aadhaarImage) }} style={{ width: '100%', height: 180, borderRadius: 8, resizeMode: 'contain' }} />
                 ) : (
                   <>
                     <UploadCloudIcon color={COLORS.primary} size={30} />
@@ -273,7 +273,7 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
                 disabled={isVerified}
               >
                 {panImage ? (
-                  <Image source={{ uri: panImage }} style={{ width: '100%', height: 180, borderRadius: 8, resizeMode: 'contain' }} />
+                  <Image source={{ uri: resolveImageUrl(panImage) }} style={{ width: '100%', height: 180, borderRadius: 8, resizeMode: 'contain' }} />
                 ) : (
                   <>
                     <UploadCloudIcon color={COLORS.primary} size={30} />

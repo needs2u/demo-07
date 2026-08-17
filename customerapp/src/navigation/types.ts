@@ -47,7 +47,7 @@ export type RootStackParamList = {
   Help: undefined;
   LiveChat: undefined;
   CallSupport: undefined;
-  InAppCall: { targetId: string; bookingId: string };
+  InAppCall: { targetId: string; bookingId: string; targetPhone?: string; isIncoming?: boolean };
   Notifications: undefined;
   Wallet: undefined;
   Rewards: undefined;

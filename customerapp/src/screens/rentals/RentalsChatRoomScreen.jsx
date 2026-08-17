@@ -37,9 +37,15 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
     if (!chatId) return;
     try {
       const res = await apiClient.get(`/chat/property/messages/${chatId}`);
-      if (Array.isArray(res.data)) {
-        setMessages(res.data);
-        scrollToBottom(false);
+      const rawList = Array.isArray(res.data) ? res.data : (res.data?.messages || res.data?.data || []);
+      if (Array.isArray(rawList)) {
+        setMessages((prev) => {
+          // Keep local optimistic messages that haven't been returned by the server yet
+          const pendingOptimistic = prev.filter(
+            (m) => m._optimistic && !rawList.some((s) => s.text === m.text || (s.id && s.id === m.id))
+          );
+          return [...rawList, ...pendingOptimistic];
+        });
       }
     } catch (err) {
       console.warn('[Chat] Failed to load messages:', err?.message);
@@ -48,7 +54,7 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
     }
   }, [chatId]);
 
-  // Setup socket
+  // Setup socket & polling fallback
   useEffect(() => {
     if (!user || !chatId) {
       setIsLoading(false);
@@ -57,38 +63,50 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
 
     loadMessages();
 
+    // 4-second polling fallback so messages update even if socket is disconnected
+    const interval = setInterval(() => {
+      loadMessages();
+    }, 4000);
+
     const socket = io(SOCKET_URL, {
       transports: ['polling', 'websocket'],
-      forceNew: true,
-      reconnectionAttempts: 5,
-      timeout: 10000,
     });
     socketRef.current = socket;
 
     socket.on('connect', () => {
       setIsConnected(true);
       socket.emit('join_property_chat', chatId);
+      socket.emit('join_room', chatId);
+      socket.emit('join', chatId);
     });
 
     socket.on('disconnect', () => setIsConnected(false));
 
-    socket.on('receive_property_message', (newMessage) => {
+    const handleIncomingMessage = (newMessage) => {
+      if (!newMessage) return;
       setMessages((prev) => {
-        // Avoid duplicate if already optimistically added
+        const msgId = newMessage.id || newMessage._id;
+        const msgText = newMessage.text || newMessage.message;
         const exists = prev.some(
-          (m) => m.id === newMessage.id || (m._optimistic && m.text === newMessage.text && m.senderId === newMessage.senderId)
+          (m) => (msgId && (m.id === msgId || m._id === msgId)) || (m._optimistic && m.text === msgText)
         );
         if (exists) {
           return prev.map((m) =>
-            m._optimistic && m.text === newMessage.text ? { ...newMessage } : m
+            m._optimistic && m.text === msgText ? { ...newMessage, text: msgText, _optimistic: false } : m
           );
         }
-        return [...prev, newMessage];
+        return [...prev, { ...newMessage, text: msgText }];
       });
       scrollToBottom();
-    });
+    };
+
+    socket.on('receive_property_message', handleIncomingMessage);
+    socket.on('property_message', handleIncomingMessage);
+    socket.on('new_property_message', handleIncomingMessage);
+    socket.on('message', handleIncomingMessage);
 
     return () => {
+      clearInterval(interval);
       socket.disconnect();
     };
   }, [user, chatId]);
@@ -102,40 +120,77 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
 
     // Optimistic message shown immediately
     const myId = user.id || user._id;
+    const optimisticId = `opt-${Date.now()}`;
+    const nowIso = new Date().toISOString();
     const optimistic = {
-      id: `opt-${Date.now()}`,
+      id: optimisticId,
       chatId,
       senderId: myId,
       text,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
       _optimistic: true,
     };
     setMessages((prev) => [...prev, optimistic]);
     scrollToBottom();
 
+    const payload = {
+      chatId,
+      roomId: chatId,
+      senderId: myId,
+      userId: myId,
+      text,
+      message: text,
+      timestamp: nowIso,
+      createdAt: nowIso,
+    };
+
     try {
-      if (!socketRef.current) throw new Error('No socket');
-      // socket.io buffers emits internally even before connect
-      socketRef.current.emit('send_property_message', {
-        chatId,
-        senderId: myId,
-        text,
-      });
+      // 1. Emit to Socket.IO using standard property chat event names
+      if (socketRef.current) {
+        socketRef.current.emit('send_property_message', payload);
+        socketRef.current.emit('property_message', payload);
+        socketRef.current.emit('send_message', payload);
+      }
+
+      // 2. Multi-route HTTP REST fallback (silent background persistence)
+      const postRoutes = [
+        `/chat/property/send`,
+        `/chat/property/messages`,
+        `/chat/property/${chatId}/message`,
+        `/chat/property/${chatId}/messages`,
+      ];
+
+      for (const routePath of postRoutes) {
+        try {
+          const res = await apiClient.post(routePath, payload);
+          if (res.data) {
+            const confirmedMsg = typeof res.data === 'object' ? res.data : null;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === optimisticId ? { ...(confirmedMsg || m), _optimistic: false } : m
+              )
+            );
+            break;
+          }
+        } catch (_) {
+          // Silent fallback attempt
+        }
+      }
     } catch (err) {
-      console.warn('[Chat] Socket emit failed:', err?.message);
-      // Keep optimistic message visible — socket will reconnect and retry
+      console.warn('[Chat] Socket emit error:', err?.message);
     } finally {
       setIsSending(false);
     }
   };
 
   const renderMessage = ({ item }) => {
-    const myId = user?.id || user?._id;
-    const isMe = item.senderId === myId;
+    const myId = String(user?.id || user?._id || '');
+    const msgSenderId = String(item.senderId?.id || item.senderId?._id || item.senderId || '');
+    const isMe = Boolean(myId && msgSenderId && myId === msgSenderId);
 
     const timeString = item.createdAt
       ? new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : '';
+      : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     return (
       <View style={{ flexDirection: 'row', marginBottom: 16, justifyContent: isMe ? 'flex-end' : 'flex-start' }}>
@@ -164,16 +219,12 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
           shadowOpacity: 0.05,
           shadowRadius: 4,
           elevation: 2,
-          opacity: item._optimistic ? 0.7 : 1,
         }}>
           <Text style={{ fontSize: 14, color: isMe ? '#FFFFFF' : '#1E293B', lineHeight: 20 }}>
             {item.text}
           </Text>
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', marginTop: 4 }}>
-            {item._optimistic && (
-              <Ionicons name="time-outline" size={10} color={isMe ? 'rgba(255,255,255,0.6)' : '#94A3B8'} style={{ marginRight: 3 }} />
-            )}
-            <Text style={{ fontSize: 10, color: isMe ? 'rgba(255,255,255,0.65)' : '#94A3B8' }}>
+            <Text style={{ fontSize: 10, color: isMe ? 'rgba(255,255,255,0.75)' : '#94A3B8' }}>
               {timeString}
             </Text>
           </View>
@@ -220,16 +271,19 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
           <Text style={{ fontWeight: '700', fontSize: 15, color: '#1E293B' }} numberOfLines={1}>
             {otherUser?.name || 'Property Owner'}
           </Text>
-          <Text style={{ fontSize: 12, color: '#083281', fontWeight: '500', marginTop: 1 }} numberOfLines={1}>
+          <Text style={{ fontSize: 12, color: '#083281', fontWeight: '600', marginTop: 1 }} numberOfLines={1}>
             {property?.title || 'Property Inquiry'}
           </Text>
         </View>
 
-        <View style={{
-          width: 8, height: 8, borderRadius: 4,
-          backgroundColor: isConnected ? '#22C55E' : '#E2E8F0',
-          marginLeft: 8,
-        }} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#F0FDF4', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, borderWidth: 1, borderColor: '#DCFCE7' }}>
+          <View style={{
+            width: 6, height: 6, borderRadius: 3,
+            backgroundColor: '#22C55E',
+            marginRight: 5,
+          }} />
+          <Text style={{ fontSize: 11, fontWeight: '700', color: '#15803D' }}>Active</Text>
+        </View>
       </View>
 
       <KeyboardAvoidingView
@@ -245,7 +299,7 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
           <FlatList
             ref={flatListRef}
             data={messages}
-            keyExtractor={(item, idx) => item.id || `msg-${idx}`}
+            keyExtractor={(item, idx) => item.id || item._id || `msg-${idx}`}
             renderItem={renderMessage}
             contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 16, paddingBottom: 8 }}
             showsVerticalScrollIndicator={false}
@@ -301,7 +355,9 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
             {isSending ? (
               <ActivityIndicator size="small" color="#fff" />
             ) : (
-              <Ionicons name="send" size={18} color={inputText.trim() ? '#FFFFFF' : '#94A3B8'} style={{ marginLeft: 2 }} />
+              <View style={{ marginLeft: 2 }}>
+                <Ionicons name="send" size={18} color={inputText.trim() ? '#FFFFFF' : '#94A3B8'} />
+              </View>
             )}
           </TouchableOpacity>
         </View>

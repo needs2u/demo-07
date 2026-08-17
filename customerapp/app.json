@@ -13,7 +13,7 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.anonymous.needs2u",
+      "bundleIdentifier": "com.needs2u.customer",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Needs2U requires microphone access for voice search and hands-free service queries.",
         "NSSpeechRecognitionUsageDescription": "Needs2U uses speech recognition to convert your spoken words into search queries.",
@@ -30,7 +30,7 @@
       },
       "edgeToEdgeEnabled": false,
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.needs2u",
+      "package": "com.needs2u.customer",
       "config": {
         "googleMaps": {
           "apiKey": "AIzaSyDummyKeyToPreventAndroidCrashOnMapsInit"
