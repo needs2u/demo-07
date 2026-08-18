@@ -38,9 +38,16 @@ export interface Booking {
   rating?: number;
   review?: string;
   startedAt?: string;
+  completedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
   priorityFee?: number;
   serviceName?: string;
   subServicePreference?: string;
+  gstAmount?: number;
+  convenienceFee?: number;
+  insuranceFee?: number;
+  amount?: number;
 }
 
 interface WorkerState {

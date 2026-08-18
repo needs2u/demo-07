@@ -7,7 +7,6 @@ import {
   TouchableOpacity, 
   Dimensions,
   RefreshControl,
-  Modal,
   Image,
   Alert,
   Linking
@@ -35,12 +34,10 @@ import {
   UserIcon,
   BarChartIcon,
   MoonIcon,
-  WrenchIcon,
-  QrCodeIcon
+  WrenchIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
-import { updateWorkerAvailability, updateWorkerProfile, uploadImage, resolveImageUrl, getNetWorkerPayout } from '../lib/api';
-import * as ImagePicker from 'expo-image-picker';
+import { updateWorkerAvailability, resolveImageUrl, getNetWorkerPayout } from '../lib/api';
 import * as Location from 'expo-location';
 const { width } = Dimensions.get('window');
 
@@ -91,39 +88,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     setRefreshing(false);
   }, [refreshWorker]);
 
-  const [isUploadingQr, setIsUploadingQr] = useState(false);
-  const [showQrModal, setShowQrModal] = useState(false);
-
-  const handlePickAndUploadQr = async () => {
-    if (!worker?._id) return;
-    try {
-      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (status !== 'granted') {
-        alert('Permission to access gallery is required!');
-        return;
-      }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: false,
-        quality: 0.8,
-      });
-
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        setIsUploadingQr(true);
-        const uploadedUrl = await uploadImage(result.assets[0].uri);
-        await updateWorkerProfile(worker._id, { qrCode: uploadedUrl });
-        await refreshWorker();
-        alert('Payment QR Code uploaded successfully!');
-      }
-    } catch (error: any) {
-      console.error("Error uploading QR code. Message:", error?.message, "Stack:", error?.stack);
-      alert("Failed to upload QR code.");
-    } finally {
-      setIsUploadingQr(false);
-    }
-  };
-
   const handleToggleOnline = async () => {
     if (!worker) {
       alert("Worker profile not loaded yet.");
@@ -147,14 +111,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     } catch (error: any) {
       alert("Error toggling online status: " + (error?.response?.data?.message || error.message));
       console.error('Error toggling online status:', error);
-    }
-  };
-
-  const handleQrCodePress = () => {
-    if (worker?.qrCode) {
-      setShowQrModal(true);
-    } else {
-      handlePickAndUploadQr();
     }
   };
 
@@ -388,22 +344,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         <Text style={styles.quickActionsTitle}>Quick Actions</Text>
         <View style={styles.quickActionRow}>
           {[
-            { label: 'My QR Code', screen: 'QRCode', icon: <QrCodeIcon color="#083281" size={22} />, bg: '#e2eaf4', textColor: '#083281' },
             { label: 'My Wallet', screen: 'Wallet', icon: <WalletIcon color="#083281" size={22} />, bg: '#eef2ff', textColor: '#083281' },
             { label: 'Earnings', screen: 'Earnings', icon: <BarChartIcon color="#ef4444" size={22} />, bg: '#ffe4e6', textColor: '#ef4444' },
             { label: 'Profile', screen: 'Profile', icon: <UserIcon color="#d97706" size={22} />, bg: '#fef3c7', textColor: '#d97706' }
           ].map((act, idx) => (
-            <TouchableOpacity 
-              key={idx} 
+            <TouchableOpacity
+              key={idx}
               style={[styles.quickActionBtn, { backgroundColor: act.bg }]}
               activeOpacity={0.8}
-              onPress={() => {
-                if (act.screen === 'QRCode') {
-                  handleQrCodePress();
-                } else {
-                  onNavigateTo(act.screen);
-                }
-              }}
+              onPress={() => onNavigateTo(act.screen)}
             >
               <View style={styles.quickActionIconWrapper}>
                 {act.icon}
@@ -505,28 +454,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         )}
       </Card>
 
-      {/* QR Code Modal */}
-      <Modal visible={showQrModal} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.qrModalContent}>
-            <Text style={styles.qrModalTitle}>My Personal QR Code</Text>
-            <Text style={styles.qrModalSub}>Show this to customers for payments or quick profile access.</Text>
-            
-            {worker?.qrCode ? (
-              <Image source={{ uri: resolveImageUrl(worker.qrCode) }} style={styles.qrCodeImage} resizeMode="contain" />
-            ) : null}
-
-            <View style={styles.qrModalActions}>
-              <TouchableOpacity style={styles.qrModalReplaceBtn} onPress={handlePickAndUploadQr} disabled={isUploadingQr}>
-                <Text style={styles.qrModalReplaceBtnText}>{isUploadingQr ? 'Uploading...' : 'Replace QR Code'}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.qrModalCloseBtn} onPress={() => setShowQrModal(false)}>
-                <Text style={styles.qrModalCloseBtnText}>Close</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
       </View>
     </ScrollView>
   );
@@ -961,66 +888,5 @@ const styles = StyleSheet.create({
     fontSize: 9,
     color: COLORS.textMuted,
     marginTop: 1,
-  },
-
-  // Modal
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  qrModalContent: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 20,
-    padding: 24,
-    width: '100%',
-    alignItems: 'center',
-  },
-  qrModalTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-    marginBottom: 4,
-  },
-  qrModalSub: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-  qrCodeImage: {
-    width: 250,
-    height: 250,
-    borderRadius: 12,
-    marginBottom: 24,
-    backgroundColor: '#f8f9fa',
-  },
-  qrModalActions: {
-    width: '100%',
-  },
-  qrModalReplaceBtn: {
-    backgroundColor: COLORS.primaryLight,
-    padding: 14,
-    borderRadius: 12,
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  qrModalReplaceBtnText: {
-    color: COLORS.primaryDark,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  qrModalCloseBtn: {
-    backgroundColor: COLORS.borderLight,
-    padding: 14,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  qrModalCloseBtnText: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
   },
 });

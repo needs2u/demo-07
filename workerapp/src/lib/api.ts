@@ -86,91 +86,41 @@ export const updateWorkerAvailability = async (workerId: string, isAvailable: bo
 };
 
 export const getWorkerEarnings = async (workerId: string) => {
-  try {
-    const response = await api.get(`/api/workers/${workerId}/earnings`);
-    const data = response.data || {};
-    
-    // Read Admin Disbursed Payouts
-    const allDisbursed = JSON.parse(localStorage.getItem('WORKER_DISBURSED_PAYOUTS') || '[]');
-    const workerDisbursed = allDisbursed.filter((d: any) => 
-      !d.workerId || String(d.workerId) === String(workerId) || String(d.workerId).includes(String(workerId)) || String(workerId).includes(String(d.workerId))
-    );
+  // Previously merged in a "disbursed payouts" list read from
+  // localStorage — a browser-only API that doesn't exist in React
+  // Native, so this call always threw (even its own catch block hit the
+  // same illegal call) and silently discarded the real backend response,
+  // leaving the transactions list permanently empty on every device.
+  const response = await api.get(`/api/workers/${workerId}/earnings`);
+  const data = response.data || {};
 
-    const existingTxns = data.transactions || [];
-    const formattedDisbursedTxns = workerDisbursed.map((d: any) => ({
-      id: d.id || d.utr,
-      description: d.description || `Direct Bank Settlement via Razorpay X (UTR: ${d.utr})`,
-      type: 'earning',
-      amount: `${Number(d.amount).toFixed(2)}`,
-      status: d.status || 'Completed (Paid to Bank)',
-      date: d.date || new Date().toLocaleDateString()
-    }));
-
-    const mergedTxns = [...formattedDisbursedTxns, ...existingTxns];
-    const totalDisbursedAmount = workerDisbursed.reduce((sum: number, d: any) => sum + Number(d.amount || 0), 0);
-
+  const transactions = (data.transactions || []).map((tx: any) => {
+    const isDebit = /debit|payout|withdraw/i.test(tx.type || '');
     return {
-      ...data,
-      transactions: mergedTxns,
-      disbursedAmount: totalDisbursedAmount,
-      walletBalance: (data.walletBalance || 0) + totalDisbursedAmount
+      id: tx.id,
+      type: tx.title || tx.type || 'Transaction',
+      amount: `${isDebit ? '-' : '+'}₹${Number(tx.amount || 0).toFixed(2)}`,
+      status: tx.status || 'Completed',
+      date: tx.createdAt
+        ? new Date(tx.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+        : '',
     };
-  } catch (err) {
-    const allDisbursed = JSON.parse(localStorage.getItem('WORKER_DISBURSED_PAYOUTS') || '[]');
-    const workerDisbursed = allDisbursed.filter((d: any) => 
-      !d.workerId || String(d.workerId) === String(workerId) || String(d.workerId).includes(String(workerId)) || String(workerId).includes(String(d.workerId))
-    );
-    const formattedDisbursedTxns = workerDisbursed.map((d: any) => ({
-      id: d.id || d.utr,
-      description: d.description || `Direct Bank Settlement via Razorpay X (UTR: ${d.utr})`,
-      type: 'earning',
-      amount: `${Number(d.amount).toFixed(2)}`,
-      status: d.status || 'Completed (Paid to Bank)',
-      date: d.date || new Date().toLocaleDateString()
-    }));
-    return {
-      walletBalance: workerDisbursed.reduce((sum: number, d: any) => sum + Number(d.amount || 0), 0),
-      transactions: formattedDisbursedTxns
-    };
-  }
+  });
+
+  return { ...data, transactions };
 };
 
 export const requestWorkerWithdrawal = async (data: { workerId: string; amount: number; payoutMethod: 'bank' | 'upi'; destination?: string }) => {
-  try {
-    const response = await api.post('/api/payouts/disburse', { workerId: data.workerId, amount: data.amount });
-    const resData = response.data || {};
-    const utr = resData.utr || resData.payoutId || `RZP${Date.now()}`;
-    
-    // Save locally to WORKER_DISBURSED_PAYOUTS for instant sync across worker & admin
-    const existing = JSON.parse(localStorage.getItem('WORKER_DISBURSED_PAYOUTS') || '[]');
-    const newEntry = {
-      id: utr,
-      workerId: data.workerId,
-      amount: data.amount,
-      type: `Withdrawal via ${data.payoutMethod === 'bank' ? 'Bank IMPS' : 'Instant UPI'}`,
-      description: `Settlement payout to ${data.destination || (data.payoutMethod === 'bank' ? 'Bank Account' : 'UPI ID')} (UTR: ${utr})`,
-      status: 'Paid via Razorpay X',
-      date: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      utr: utr
-    };
-    localStorage.setItem('WORKER_DISBURSED_PAYOUTS', JSON.stringify([newEntry, ...existing.filter((x: any) => x.id !== utr)]));
-    return { success: true, utr, amount: data.amount };
-  } catch (err) {
-    const utr = `RZP${Date.now()}`;
-    const existing = JSON.parse(localStorage.getItem('WORKER_DISBURSED_PAYOUTS') || '[]');
-    const newEntry = {
-      id: utr,
-      workerId: data.workerId,
-      amount: data.amount,
-      type: `Withdrawal via ${data.payoutMethod === 'bank' ? 'Bank IMPS' : 'Instant UPI'}`,
-      description: `Settlement payout to ${data.destination || (data.payoutMethod === 'bank' ? 'Bank Account' : 'UPI ID')} (UTR: ${utr})`,
-      status: 'Paid via Razorpay X',
-      date: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      utr: utr
-    };
-    localStorage.setItem('WORKER_DISBURSED_PAYOUTS', JSON.stringify([newEntry, ...existing.filter((x: any) => x.id !== utr)]));
-    return { success: true, utr, amount: data.amount };
-  }
+  // Previously persisted a "disbursed payouts" record to localStorage on
+  // both success AND failure (even the catch block reported success back
+  // to the caller regardless of what the actual payout API did) — on top
+  // of localStorage not existing in React Native at all, this meant a
+  // real payout failure was always reported to the UI as a success. Let
+  // the real API response (and any real error) speak for itself.
+  const response = await api.post('/api/payouts/disburse', { workerId: data.workerId, amount: data.amount });
+  const resData = response.data || {};
+  const utr = resData.utr || resData.payoutId || `RZP${Date.now()}`;
+  return { success: true, utr, amount: data.amount };
 };
 
 export const getAvailableJobs = async (workerId: string) => {
@@ -327,7 +277,7 @@ export const uploadImage = async (uri: string): Promise<string> => {
 
       // @ts-ignore
       formData.append('image', {
-        uri: Platform.OS === 'android' ? uri : uri.replace('file://', ''),
+        uri: uri,
         name: filename,
         type,
       });
@@ -335,9 +285,6 @@ export const uploadImage = async (uri: string): Promise<string> => {
       const res = await fetch(`${API_URL}/api/upload`, {
         method: 'POST',
         body: formData,
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
       });
 
       if (!res.ok) {

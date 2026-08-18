@@ -14,7 +14,7 @@ import { COLORS } from '../theme/colors';
 import { Card, Button, Badge } from '../components/UI';
 import { ShieldIcon, CheckCircleIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
-import { getWorkerEarnings, getWorkerBankInfo, getNetWorkerPayout } from '../lib/api';
+import { getWorkerEarnings, getWorkerBankInfo, getNetWorkerPayout, requestWorkerWithdrawal } from '../lib/api';
 
 const { width } = Dimensions.get('window');
 
@@ -112,12 +112,61 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
     setRefreshing(false);
   }, [refreshWorker, worker?._id]);
 
+  // Real per-period breakdown — every card used to show the exact same
+  // lifetime total regardless of its label. Group by each booking's real
+  // completion date instead.
+  const getCompletedDate = (b: typeof completedBookings[number]) =>
+    new Date(b.completedAt || b.updatedAt || b.createdAt || Date.now());
+
+  const today = new Date();
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+  // Week starts Monday
+  const todayIndexMon0 = (today.getDay() + 6) % 7;
+  const startOfWeek = new Date(startOfToday);
+  startOfWeek.setDate(startOfToday.getDate() - todayIndexMon0);
+
+  const todaysBookings = completedBookings.filter(b => getCompletedDate(b) >= startOfToday);
+  const weekBookings = completedBookings.filter(b => getCompletedDate(b) >= startOfWeek);
+  const monthBookings = completedBookings.filter(b => getCompletedDate(b) >= startOfMonth);
+
+  const todaysEarnings = todaysBookings.reduce((sum, b) => sum + getNetWorkerPayout(b), 0);
+  const weekEarnings = weekBookings.reduce((sum, b) => sum + getNetWorkerPayout(b), 0);
+  const monthEarnings = monthBookings.reduce((sum, b) => sum + getNetWorkerPayout(b), 0);
+
   const earningsPeriod = [
-    { label: "Today's Payout", val: `₹${totalEarnings}`, jobs: `${completedBookings.length} Jobs`, bg: COLORS.primaryLight, border: COLORS.primary, accent: COLORS.primary },
-    { label: "This Week", val: `₹${totalEarnings}`, jobs: `${completedBookings.length} Jobs`, bg: '#EFF6FF', border: '#083281', accent: '#083281' },
-    { label: "This Month", val: `₹${totalEarnings}`, jobs: `${completedBookings.length} Jobs`, bg: '#FEF3C7', border: '#F59E0B', accent: '#D97706' },
-    { label: "Lifetime Earnings", val: `₹${totalEarnings}`, jobs: `${completedBookings.length} Jobs`, bg: '#F5F5F7', border: COLORS.textMuted, accent: COLORS.textSecondary },
+    { label: "Today's Payout", val: `₹${todaysEarnings.toFixed(2)}`, jobs: `${todaysBookings.length} Jobs`, bg: COLORS.primaryLight, border: COLORS.primary, accent: COLORS.primary },
+    { label: "This Week", val: `₹${weekEarnings.toFixed(2)}`, jobs: `${weekBookings.length} Jobs`, bg: '#EFF6FF', border: '#083281', accent: '#083281' },
+    { label: "This Month", val: `₹${monthEarnings.toFixed(2)}`, jobs: `${monthBookings.length} Jobs`, bg: '#FEF3C7', border: '#F59E0B', accent: '#D97706' },
+    { label: "Lifetime Earnings", val: `₹${totalEarnings.toFixed(2)}`, jobs: `${completedBookings.length} Jobs`, bg: '#F5F5F7', border: COLORS.textMuted, accent: COLORS.textSecondary },
   ];
+
+  // Real Mon–Sun bar chart for the current week, instead of a fixed mock
+  // shape with only "Thu" ever showing a (still hardcoded) real value.
+  const weekDayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const weekDayTotals = weekDayLabels.map((label, idx) => {
+    const dayStart = new Date(startOfWeek);
+    dayStart.setDate(startOfWeek.getDate() + idx);
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayStart.getDate() + 1);
+    const amt = completedBookings
+      .filter(b => { const d = getCompletedDate(b); return d >= dayStart && d < dayEnd; })
+      .reduce((sum, b) => sum + getNetWorkerPayout(b), 0);
+    return { day: label, amt, isToday: idx === todayIndexMon0 };
+  });
+  const maxDayTotal = Math.max(...weekDayTotals.map(d => d.amt), 1);
+  const weeklyAvgPerDay = weekEarnings / 7;
+
+  // Job Performance Metrics used to show four entirely hardcoded rows
+  // ("Rain Hour Incentives", a fixed "100%" acceptance rate) that don't
+  // correspond to any tracked feature or data in this app — replaced with
+  // what's honestly derivable from real booking data instead of inventing
+  // numbers for features that don't exist.
+  const totalDeductions = completedBookings.reduce((sum, b) => {
+    const gross = Number(b.totalAmount ?? b.amount ?? b.subcategory?.price ?? 0);
+    return sum + Math.max(0, gross - getNetWorkerPayout(b));
+  }, 0);
+  const avgJobValue = completedBookings.length > 0 ? totalEarnings / completedBookings.length : 0;
 
   const handleWithdraw = async () => {
     const amt = parseFloat(withdrawAmount) || 0;
@@ -147,7 +196,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
     setIsWithdrawing(true);
     try {
       const res = await requestWorkerWithdrawal({
-        workerId: String(worker?.id || worker?._id || 'w_test'),
+        workerId: String(worker?._id || 'w_test'),
         amount: amt,
         payoutMethod,
         destination
@@ -168,9 +217,9 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
       ]);
       setWithdrawSuccess(true);
       setTimeout(() => setWithdrawSuccess(false), 4000);
-    } catch (e) {
+    } catch (e: any) {
       setIsWithdrawing(false);
-      alert('Withdrawal request processed with reference transaction ID.');
+      alert(e?.response?.data?.message || 'Withdrawal request failed. Please try again.');
     }
   };
 
@@ -258,27 +307,19 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 <Text style={styles.chartHeaderDesc}>Last 7 days breakdown</Text>
               </View>
               <View style={styles.chartTotalBadge}>
-                <Text style={styles.chartHeaderTotal}>Avg. ₹0 / Day</Text>
+                <Text style={styles.chartHeaderTotal}>Avg. ₹{weeklyAvgPerDay.toFixed(0)} / Day</Text>
               </View>
             </View>
             <View style={styles.barChartContainer}>
-              {[
-                { day: 'Mon', val: 10, amt: '₹0' },
-                { day: 'Tue', val: 10, amt: '₹0' },
-                { day: 'Wed', val: 10, amt: '₹0' },
-                { day: 'Thu', val: 50, amt: `₹${totalEarnings}`, active: true },
-                { day: 'Fri', val: 10, amt: '₹0' },
-                { day: 'Sat', val: 10, amt: '₹0' },
-                { day: 'Sun', val: 10, amt: '₹0' }
-              ].map((bar, idx) => (
+              {weekDayTotals.map((bar, idx) => (
                 <View key={idx} style={styles.barCol}>
-                  <Text style={[styles.barAmtText, bar.active && { color: COLORS.primary }]}>{bar.amt}</Text>
+                  <Text style={[styles.barAmtText, bar.isToday && { color: COLORS.primary }]}>₹{bar.amt.toFixed(0)}</Text>
                   <View style={[
-                    styles.barFill, 
-                    { height: bar.val },
-                    bar.active ? styles.barFillActive : null
+                    styles.barFill,
+                    { height: Math.max(6, (bar.amt / maxDayTotal) * 100) },
+                    bar.isToday ? styles.barFillActive : null
                   ]} />
-                  <Text style={[styles.barLabel, bar.active && { color: COLORS.primary, fontWeight: '800' }]}>{bar.day}</Text>
+                  <Text style={[styles.barLabel, bar.isToday && { color: COLORS.primary, fontWeight: '800' }]}>{bar.day}</Text>
                 </View>
               ))}
             </View>
@@ -288,12 +329,26 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           <Text style={styles.sectionTitle}>Job Performance Metrics</Text>
           <View style={styles.analyticsCard}>
             {[
-              { label: 'Platform Commission (0%)', val: '₹0', sub: 'Zero onboarding cost!', valColor: COLORS.success },
-              { label: 'Convenience Bonuses', val: '₹0', sub: 'Calculated this week', valColor: COLORS.textPrimary },
-              { label: 'Rain Hour Incentives', val: '₹0', sub: 'Added for active monsoon runs', valColor: COLORS.textPrimary },
-              { label: 'Job Acceptance Rate', val: '100%', sub: 'Target: >90%', valColor: COLORS.success }
+              {
+                label: 'Platform Fees Deducted',
+                val: `₹${totalDeductions.toFixed(2)}`,
+                sub: 'GST + convenience + insurance, lifetime',
+                valColor: COLORS.textPrimary
+              },
+              {
+                label: 'Average Job Value',
+                val: `₹${avgJobValue.toFixed(2)}`,
+                sub: 'Net payout per completed job',
+                valColor: COLORS.success
+              },
+              {
+                label: 'Jobs Completed This Month',
+                val: `${monthBookings.length}`,
+                sub: 'Completed this calendar month',
+                valColor: COLORS.textPrimary
+              }
             ].map((item, idx) => (
-              <View key={idx} style={[styles.analyticsRow, idx < 3 ? styles.analyticsDivider : null]}>
+              <View key={idx} style={[styles.analyticsRow, idx < 2 ? styles.analyticsDivider : null]}>
                 <View style={{ flex: 1, marginRight: 12 }}>
                   <Text style={styles.analyticsLabelText}>{item.label}</Text>
                   <Text style={styles.analyticsSubText}>{item.sub}</Text>
