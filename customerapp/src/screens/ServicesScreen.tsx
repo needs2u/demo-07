@@ -401,7 +401,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
   ];
 
   const sortedCategories = [...categories]
-    .filter(cat => ['house-workers', 'skilled-professionals', 'daily-workers', 'apartment-community', 'rentals', 'delivery-logistics', 'b2b'].includes(cat.id))
+    .filter(cat => categoryOrder.includes(cat.id))
     .sort((a, b) => {
       const idxA = categoryOrder.indexOf(a.id);
       const idxB = categoryOrder.indexOf(b.id);
@@ -460,11 +460,16 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
   };
 
   const handleSubcategoryBook = (subcat: any) => {
-    const isApartmentWorker = subcat.categoryId === 'apartment-community' && 
+    if (subcat.categoryId === 'b2b') {
+      navigation.navigate('B2BMain');
+      return;
+    }
+
+    const isApartmentWorker = subcat.categoryId === 'apartment-community' &&
       !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcat.id);
 
     if (
-      subcat.categoryId === 'house-workers' || 
+      subcat.categoryId === 'house-workers' ||
       subcat.categoryId === 'daily-workers' ||
       isApartmentWorker
     ) {

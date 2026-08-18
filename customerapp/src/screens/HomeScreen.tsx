@@ -180,11 +180,11 @@ const TOP_CATEGORIES_DATA = [
   {
     id: 'b2b',
     title: 'B2B',
-    bgColor: '#EFF6FF', // light blue
-    iconColor: '#2563EB', // blue
+    bgColor: '#F0F9FF', // light sky
+    iconColor: '#0369A1', // sky/blue
     iconType: 'briefcase',
     image: require('../../assets/n2pics/b2b.jpeg'),
-    rating: '4.8'
+    rating: '4.7'
   }
 ];
 
@@ -772,7 +772,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
               <Text style={{
                 fontSize: 14,
                 color: "#3b3b3dff",
-                fontFamily: "Inter-SemiBold",
+                fontFamily: "Montserrat_600SemiBold",
                 letterSpacing: 0.3,
               }}>
                 {getGreeting()}, {user?.name || 'Guest'}! 👋

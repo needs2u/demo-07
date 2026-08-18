@@ -90,12 +90,17 @@ const SERVICE_IMAGES: Record<string, any> = {
   plant_care: require('../../assets/withnobg/plantcare.png'),
   babysitter: require('../../assets/withnobg/babycare.png'),
   adult_care: require('../../assets/withnobg/adultcare.png'),
+  maid: require('../../assets/withnobg/maid.png'),
 
   // Newly Added Skilled Professionals Images
   cctv_security: require('../../assets/withnobg/cc.png'),
   home_automation: require('../../assets/withnobg/homeauto.png'),
   mason_tile: require('../../assets/withnobg/construction.png'),
   chimney_repair: require('../../assets/withnobg/kitchenchimney.png'),
+  pest_control_house: require('../../assets/withnobg/pest.png'),
+  pest_control_skilled: require('../../assets/withnobg/pest.png'),
+  pest_control_daily: require('../../assets/withnobg/pest.png'),
+  lift_maintenance: require('../../assets/withnobg/lift.png'),
 
   // B2B Services Mapping
   b2b_pharmaceuticals: require('../../assets/withnobg/pharma.png'),
@@ -128,9 +133,18 @@ const SERVICE_IMAGES: Record<string, any> = {
   rental_coworking: { uri: 'https://images.unsplash.com/photo-1527192491265-7e15c55b1ed2?auto=format&fit=crop&w=400&q=80' },
 
   // Apartment & Community Services Mapping
+  apt_maid: require('../../assets/withnobg/maid.png'),
+  apt_housekeeping: require('../../assets/withnobg/mopping.png'),
   apt_security: require('../../assets/withnobg/security.png'),
+  apt_plumbing: require('../../assets/withnobg/plumber.png'),
+  apt_electrician: require('../../assets/withnobg/electrian.png'),
+  apt_ac: require('../../assets/n2pics/ac.png'),
   apt_pest_control: require('../../assets/withnobg/pestfull.png'),
+  apt_laundry: require('../../assets/withnobg/laundary.png'),
+  apt_car_wash: require('../../assets/withnobg/carwash.png'),
   apt_care: require('../../assets/withnobg/babycare.png'),
+  apt_babysitter: require('../../assets/withnobg/babycare.png'),
+  apt_adult_care: require('../../assets/withnobg/adultcare.png'),
   apt_lift: require('../../assets/withnobg/lift.png'),
 };
 
@@ -200,7 +214,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   ];
 
   const sortedCategories = [...categories]
-    .filter(cat => ['house-workers', 'skilled-professionals', 'daily-workers', 'apartment-community', 'rentals', 'delivery-logistics', 'b2b'].includes(cat.id))
+    .filter(cat => categoryOrder.includes(cat.id))
     .sort((a, b) => {
       const idxA = categoryOrder.indexOf(a.id);
       const idxB = categoryOrder.indexOf(b.id);
@@ -247,12 +261,9 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
       navigation.navigate('RentalsHome', { activeCategory: subcat.id });
       return;
     }
-    
+
     if (subcat.categoryId === 'b2b') {
-      navigation.navigate('B2BMain', { 
-        screen: 'B2BSearch', 
-        params: { category: subcat.name } 
-      });
+      navigation.navigate('B2BMain');
       return;
     }
 
