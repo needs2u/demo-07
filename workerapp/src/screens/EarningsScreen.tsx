@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge } from '../components/UI';
-import { ShieldIcon, CheckCircleIcon } from '../components/CustomIcons';
+import { ShieldIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
 import { getWorkerEarnings, getWorkerBankInfo, getNetWorkerPayout, requestWorkerWithdrawal } from '../lib/api';
 
@@ -141,21 +141,30 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
     { label: "Lifetime Earnings", val: `₹${totalEarnings.toFixed(2)}`, jobs: `${completedBookings.length} Jobs`, bg: COLORS.surface, border: COLORS.textMuted, accent: COLORS.primary },
   ];
 
-  // Real Mon–Sun bar chart for the current week, instead of a fixed mock
-  // shape with only "Thu" ever showing a (still hardcoded) real value.
+  // Real Mon–Sun bar chart, browsable to previous weeks — instead of a
+  // fixed mock shape with only "Thu" ever showing a (still hardcoded)
+  // real value for whatever week happened to be current.
+  const [weekOffset, setWeekOffset] = useState(0); // 0 = this week, -1 = last week, etc.
+  const selectedWeekStart = new Date(startOfWeek);
+  selectedWeekStart.setDate(startOfWeek.getDate() + weekOffset * 7);
+  const selectedWeekEnd = new Date(selectedWeekStart);
+  selectedWeekEnd.setDate(selectedWeekStart.getDate() + 6);
+
   const weekDayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const weekDayTotals = weekDayLabels.map((label, idx) => {
-    const dayStart = new Date(startOfWeek);
-    dayStart.setDate(startOfWeek.getDate() + idx);
+    const dayStart = new Date(selectedWeekStart);
+    dayStart.setDate(selectedWeekStart.getDate() + idx);
     const dayEnd = new Date(dayStart);
     dayEnd.setDate(dayStart.getDate() + 1);
     const amt = completedBookings
       .filter(b => { const d = getCompletedDate(b); return d >= dayStart && d < dayEnd; })
       .reduce((sum, b) => sum + getNetWorkerPayout(b), 0);
-    return { day: label, amt, isToday: idx === todayIndexMon0 };
+    return { day: label, date: dayStart.getDate(), amt, isToday: weekOffset === 0 && idx === todayIndexMon0 };
   });
   const maxDayTotal = Math.max(...weekDayTotals.map(d => d.amt), 1);
-  const weeklyAvgPerDay = weekEarnings / 7;
+  const selectedWeekTotal = weekDayTotals.reduce((sum, d) => sum + d.amt, 0);
+  const weeklyAvgPerDay = selectedWeekTotal / 7;
+  const weekRangeLabel = `${selectedWeekStart.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} - ${selectedWeekEnd.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}`;
 
   // Job Performance Metrics used to show four entirely hardcoded rows
   // ("Rain Hour Incentives", a fixed "100%" acceptance rate) that don't
@@ -304,12 +313,30 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
             <View style={styles.chartHeader}>
               <View>
                 <Text style={styles.chartSub}>Weekly Payouts Distribution</Text>
-                <Text style={styles.chartHeaderDesc}>Last 7 days breakdown</Text>
+                <Text style={styles.chartHeaderDesc}>{weekRangeLabel}{weekOffset === 0 ? ' · This Week' : ''}</Text>
               </View>
               <View style={styles.chartTotalBadge}>
                 <Text style={styles.chartHeaderTotal}>Avg. ₹{weeklyAvgPerDay.toFixed(0)} / Day</Text>
               </View>
             </View>
+
+            {/* Week navigation — browse previous weeks' data */}
+            <View style={styles.weekNavRow}>
+              <TouchableOpacity style={styles.weekNavBtn} onPress={() => setWeekOffset(o => o - 1)} activeOpacity={0.7}>
+                <ChevronLeftIcon color={COLORS.primary} size={14} />
+                <Text style={styles.weekNavBtnText}>Previous Week</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.weekNavBtn}
+                onPress={() => setWeekOffset(o => Math.min(0, o + 1))}
+                disabled={weekOffset === 0}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.weekNavBtnText, weekOffset === 0 && styles.weekNavBtnTextDisabled]}>Next Week</Text>
+                <ChevronRightIcon color={weekOffset === 0 ? COLORS.textMuted : COLORS.primary} size={14} />
+              </TouchableOpacity>
+            </View>
+
             <View style={styles.barChartContainer}>
               {weekDayTotals.map((bar, idx) => (
                 <View key={idx} style={styles.barCol}>
@@ -320,6 +347,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                     bar.isToday ? styles.barFillActive : null
                   ]} />
                   <Text style={[styles.barLabel, bar.isToday && { color: COLORS.primary, fontWeight: '800' }]}>{bar.day}</Text>
+                  <Text style={[styles.barDateText, bar.isToday && { color: COLORS.primary, fontWeight: '800' }]}>{bar.date}</Text>
                 </View>
               ))}
             </View>
@@ -886,6 +914,30 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontWeight: '600',
     marginTop: 6,
+  },
+  barDateText: {
+    fontSize: 8,
+    color: COLORS.textMuted,
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  weekNavRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  weekNavBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  weekNavBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  weekNavBtnTextDisabled: {
+    color: COLORS.textMuted,
   },
 
   // ── Analytics List ──
