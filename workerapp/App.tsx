@@ -1,18 +1,20 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  StyleSheet, 
-  Text, 
-  View, 
-  TouchableOpacity, 
-  StatusBar, 
-  Platform, 
-  Dimensions, 
+import {
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  TouchableOpacity,
+  StatusBar,
+  Platform,
+  Dimensions,
   ScrollView,
   Alert,
   AppState,
   BackHandler
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { useFonts, Montserrat_400Regular, Montserrat_500Medium, Montserrat_600SemiBold, Montserrat_700Bold, Montserrat_800ExtraBold } from '@expo-google-fonts/montserrat';
 import { COLORS } from './src/theme/colors';
 import { loginWorker, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs } from './src/lib/api';
 import { socket } from './src/lib/socket';
@@ -21,6 +23,12 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import * as Location from 'expo-location';
 import Constants from 'expo-constants';
+
+// Apply Montserrat as the default font for every Text/TextInput in the app.
+(Text as any).defaultProps = (Text as any).defaultProps || {};
+(Text as any).defaultProps.style = [{ fontFamily: 'Montserrat_400Regular' }, (Text as any).defaultProps.style];
+(TextInput as any).defaultProps = (TextInput as any).defaultProps || {};
+(TextInput as any).defaultProps.style = [{ fontFamily: 'Montserrat_400Regular' }, (TextInput as any).defaultProps.style];
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -128,6 +136,14 @@ export default function App() {
   
   const { setWorker, isOnline, setOnlineStatus: setIsOnline, worker, refreshWorker } = useWorkerStore();
 
+  const [fontsLoaded] = useFonts({
+    Montserrat_400Regular,
+    Montserrat_500Medium,
+    Montserrat_600SemiBold,
+    Montserrat_700Bold,
+    Montserrat_800ExtraBold,
+  });
+
   const [incomingJobData, setIncomingJobData] = useState<any>(null);
   const [activeIncomingCall, setActiveIncomingCall] = useState<any>(null);
   const [answeringCall, setAnsweringCall] = useState<any>(null);
@@ -231,6 +247,18 @@ export default function App() {
       }
     });
 
+    // Another worker accepted a job we were shown — drop it from the popup
+    // (if it's still open) and the Dashboard list, instead of leaving it
+    // sitting there looking acceptable until our next incidental refresh.
+    socket.on('job_taken', ({ bookingId }: { bookingId: string }) => {
+      if (!bookingId) return;
+      setIncomingJobData((prev: any) => (prev?.bookingId === bookingId ? null : prev));
+      const { bookings, setBookings } = useWorkerStore.getState();
+      if (bookings.some(b => (b as any)._id === bookingId || (b as any).id === bookingId)) {
+        setBookings(bookings.filter(b => (b as any)._id !== bookingId && (b as any).id !== bookingId));
+      }
+    });
+
     return () => {
       notificationListener.remove();
       responseListener.remove();
@@ -243,6 +271,7 @@ export default function App() {
       socket.off('incoming_voice_call', handleIncomingCallSocket);
       socket.off('call_signal', handleIncomingCallSocket);
       socket.off('new_job_request');
+      socket.off('job_taken');
     };
   }, [worker?._id, refreshWorker]);
 
@@ -273,7 +302,7 @@ export default function App() {
             if (ageMs < 2 * 60 * 1000) {
               setIncomingJobData({
                 bookingId: id,
-                serviceName: job.subcategoryName || job.serviceName || job.service || 'Service Request',
+                serviceName: job.subcategory?.name || job.subcategoryName || job.serviceName || job.service || 'Service Request',
                 address: job.address || job.location || 'Customer Location',
                 date: job.scheduledDate ? new Date(job.scheduledDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Today',
                 time: job.scheduledTime || 'ASAP',
@@ -399,7 +428,15 @@ export default function App() {
 
     try {
       if (worker?._id && jobSnapshot) {
-        // 2. Build the activeJob object first so JobScreens renders it immediately
+        // 2. Confirm with the backend FIRST — another worker may have already
+        // taken this job (backend rejects with a non-Pending-status error in
+        // that case). Only show it as accepted once the server agrees, so a
+        // losing race never leaves this worker staring at a fake "Accepted"
+        // job that isn't actually theirs.
+        await acceptJob(worker._id, bookingId);
+
+        // 3. Now build the activeJob object and navigate so the Jobs tab
+        // opens with the job ready.
         const newActiveJob: Job = {
           id: bookingId,
           serviceType: jobSnapshot.serviceName || 'Service',
@@ -419,17 +456,15 @@ export default function App() {
           priorityFee: jobSnapshot.priorityFee || 0,
         };
 
-        // 3. Set active job & navigate so the Jobs tab opens with the job ready
         setActiveJob(newActiveJob);
         navigateTo('Jobs');
-
-        // 4. Call backend API (non-blocking for UX; errors shown as alert)
-        await acceptJob(worker._id, bookingId);
         await refreshWorker();
       }
     } catch (e: any) {
       const errMsg = e.response?.data?.message || e.message || 'Unknown error';
-      alert(`Error accepting job: ${errMsg}`);
+      alert(`Couldn't accept this job: ${errMsg}`);
+      // Intentionally no activeJob/navigation change here — the worker stays
+      // right where they were (Dashboard/list), free to accept a different job.
     }
   };
 
@@ -622,10 +657,38 @@ export default function App() {
                   subcategories = (data?.selectedCatIds || []).map((id: string) => catIdToSubcatDbId[id]).filter(Boolean);
                 }
 
+                const SUBCAT_MAPPING: Record<string, string> = {
+                  'apt-babysitter': 'babysitter',
+                  'apt-adult-care': 'adult_care',
+                  'apt-car-wash': 'car_cleaning',
+                  'apt-pest-control': 'pest_control_house',
+                  'apt-housekeeping': 'sweeping_mopping',
+                  'apt-maid': 'maid',
+                  'maid': 'utensils',
+                  'pest_control_house': 'utensils',
+                  'pest_control_skilled': 'electrician',
+                  'pest_control_daily': 'construction_labor',
+                  'lift_maintenance': 'electrician',
+                  'apt-electrician': 'electrician',
+                  'apt-plumbing': 'plumber',
+                  'apt-ac': 'ac-cooling',
+                  'apt-laundry': 'laundry',
+                  'apt-security': 'security_guard',
+                  'apt-lift': 'lift_maintenance'
+                };
+
+                const cleanSubcategories = Array.from(new Set(subcategories.map(id => {
+                  let mapped = id;
+                  while (SUBCAT_MAPPING[mapped]) {
+                    mapped = SUBCAT_MAPPING[mapped];
+                  }
+                  return mapped;
+                })));
+
                 // 4. Update basic details
                 await updateWorkerProfile(workerId, {
                   avatar: avatarUrl,
-                  subcategories: subcategories,
+                  subcategories: cleanSubcategories,
                   experienceYears: data?.experience ? parseInt(data.experience) : undefined,
                   address: data?.address ? `${data.address}, ${data.city || ''}, ${data.state || ''} - ${data.pincode || ''}` : undefined,
                   dob: data?.dob || undefined,
@@ -934,6 +997,10 @@ export default function App() {
       )}
     </AppContainerComponent>
   );
+
+  if (!fontsLoaded) {
+    return null;
+  }
 
   // If running on PC browser, wrap the app inside a gorgeous high-fidelity iPhone Frame Emulator
   return (
