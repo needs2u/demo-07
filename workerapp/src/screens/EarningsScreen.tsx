@@ -136,9 +136,9 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
 
   const earningsPeriod = [
     { label: "Today's Payout", val: `₹${todaysEarnings.toFixed(2)}`, jobs: `${todaysBookings.length} Jobs`, bg: COLORS.surface, border: COLORS.primary, accent: COLORS.primary },
-    { label: "This Week", val: `₹${weekEarnings.toFixed(2)}`, jobs: `${weekBookings.length} Jobs`, bg: COLORS.surface, border: '#083281', accent: '#083281' },
-    { label: "This Month", val: `₹${monthEarnings.toFixed(2)}`, jobs: `${monthBookings.length} Jobs`, bg: COLORS.surface, border: '#F59E0B', accent: '#D97706' },
-    { label: "Lifetime Earnings", val: `₹${totalEarnings.toFixed(2)}`, jobs: `${completedBookings.length} Jobs`, bg: COLORS.surface, border: COLORS.textMuted, accent: COLORS.textSecondary },
+    { label: "This Week", val: `₹${weekEarnings.toFixed(2)}`, jobs: `${weekBookings.length} Jobs`, bg: COLORS.surface, border: '#083281', accent: COLORS.primary },
+    { label: "This Month", val: `₹${monthEarnings.toFixed(2)}`, jobs: `${monthBookings.length} Jobs`, bg: COLORS.surface, border: '#F59E0B', accent: COLORS.primary },
+    { label: "Lifetime Earnings", val: `₹${totalEarnings.toFixed(2)}`, jobs: `${completedBookings.length} Jobs`, bg: COLORS.surface, border: COLORS.textMuted, accent: COLORS.primary },
   ];
 
   // Real Mon–Sun bar chart for the current week, instead of a fixed mock
