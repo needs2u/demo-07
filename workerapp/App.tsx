@@ -883,7 +883,6 @@ export default function App() {
   const getHeaderTitle = () => {
     switch (activeScreen) {
       case 'Dashboard': return 'Needs2U Partner';
-      case 'Jobs': return 'Job Center';
       case 'Wallet': return 'Wallet & Earnings';
       case 'Earnings': return 'My Earnings';
       case 'Notifications': return 'Notifications';
@@ -929,7 +928,7 @@ export default function App() {
       />
       
       {/* Dynamic Screen Header */}
-      {['Jobs', 'Wallet', 'Earnings', 'Notifications', 'Profile', 'Support', 'Vehicles'].includes(activeScreen) && (
+      {['Wallet', 'Earnings', 'Notifications', 'Profile', 'Support', 'Vehicles'].includes(activeScreen) && (
         <View style={styles.appHeader}>
           {['Earnings', 'Support', 'Vehicles'].includes(activeScreen) ? (
             <TouchableOpacity style={styles.headerBack} onPress={() => navigateTo(activeScreen === 'Earnings' ? 'Wallet' : activeScreen === 'Vehicles' ? 'Profile' : 'Dashboard')}>
