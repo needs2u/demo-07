@@ -147,6 +147,18 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       } else if (activeBooking.status === 'PaymentPending') {
         setJobFlowStep('complete');
       }
+      return;
+    }
+
+    // We were showing an active job but it's no longer active (e.g. cleared
+    // by App.tsx after a customer cancellation received while this screen
+    // wasn't mounted) and there's nothing to restore — drop back to the
+    // list instead of leaving stale job details on screen. Scoped to the
+    // active-job flow steps only, so this doesn't clobber a worker who's
+    // just browsing an unaccepted job's details (jobFlowStep 'details').
+    if (['navigation', 'start', 'wip', 'complete'].includes(jobFlowStep)) {
+      setSelectedJob(null);
+      setJobFlowStep('list');
     }
   }, [activeJob, bookings]);
   
@@ -378,15 +390,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
     socket.on('receive_booking_message', (message: any) => {
       setChatMessages(prev => [...prev, message]);
-    });
-
-    socket.on(`booking_status_updated_${selectedJob.id}`, (data: { status: string }) => {
-      if (data.status !== 'Cancelled') return;
-      setBookings(bookings.filter(b => b._id !== selectedJob.id));
-      setActiveJob(null);
-      setSelectedJob(null);
-      setJobFlowStep('list');
-      Alert.alert('Booking Cancelled', 'The customer has cancelled this booking.');
     });
 
     return () => {

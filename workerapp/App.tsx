@@ -275,6 +275,38 @@ export default function App() {
     };
   }, [worker?._id, refreshWorker]);
 
+  // Keep the active job's tracking-room membership and cancellation listener
+  // alive at the App level, not scoped to the Jobs screen. JobScreens only
+  // exists while activeScreen === 'Jobs' (see renderScreenContent's switch
+  // below) — it fully unmounts the instant a worker taps Dashboard/Earnings/
+  // Profile, tearing down whatever socket wiring lived inside it. A worker
+  // who accepts a job and then checks another tab would otherwise miss a
+  // customer cancellation entirely. This lives here instead, on the same
+  // persistent socket already used for new_job_request/job_taken above, so
+  // it survives regardless of which tab is currently open.
+  useEffect(() => {
+    const bookingId = activeJob?.id;
+    if (!bookingId) return;
+
+    const joinTrackingRoom = () => socket.emit('join_tracking_room', bookingId);
+    if (socket.connected) joinTrackingRoom();
+    socket.on('connect', joinTrackingRoom);
+
+    const handleStatusUpdate = (data: { status: string }) => {
+      if (data.status !== 'Cancelled') return;
+      const { bookings, setBookings } = useWorkerStore.getState();
+      setBookings(bookings.filter(b => (b as any)._id !== bookingId && (b as any).id !== bookingId));
+      setActiveJob(null);
+      Alert.alert('Booking Cancelled', 'The customer has cancelled this booking.');
+    };
+    socket.on(`booking_status_updated_${bookingId}`, handleStatusUpdate);
+
+    return () => {
+      socket.off('connect', joinTrackingRoom);
+      socket.off(`booking_status_updated_${bookingId}`, handleStatusUpdate);
+    };
+  }, [activeJob?.id]);
+
   // ── Polling-based job notifier (socket fallback) ──────────────────────────
   // Checks /available jobs every 8 s when online. If a new booking ID appears
   // that wasn't in the previous poll, it triggers the IncomingJobModal popup
