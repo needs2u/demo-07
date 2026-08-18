@@ -72,7 +72,12 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
       // Or we can register first if they already passed the OTP logic elsewhere.
       // Assuming they provided an OTP, verify first, then register.
       if (otpCode) {
-        const verifyRes = await apiClient.post('/auth/verify-otp', { phone: mobileNumber, otp: otpCode });
+        // Must match send-otp's payload exactly: the backend picks its OTP
+        // lookup key as email (if present) else phone, so if email was sent
+        // when requesting the OTP but omitted here, this looks the OTP up
+        // under the wrong key and always fails with "Invalid OTP" even when
+        // the customer enters the exact code they received.
+        const verifyRes = await apiClient.post('/auth/verify-otp', { phone: mobileNumber, email: email, otp: otpCode });
         if (verifyRes.data && verifyRes.data.exists === false) {
            await register({
              name: fullName,
