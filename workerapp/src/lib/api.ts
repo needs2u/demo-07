@@ -311,7 +311,7 @@ export const getSubcategories = async () => {
   return response.data;
 };
 
-export const updateWorkerPushToken = async (workerId: string, token: string) => {
+export const updateWorkerPushToken = async (workerId: string, token: string | null) => {
   const response = await api.post(`/api/workers/${workerId}/push-token`, { token });
   return response.data;
 };

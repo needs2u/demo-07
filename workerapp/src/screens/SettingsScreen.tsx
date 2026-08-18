@@ -2,7 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, Modal, TextInput, Alert, RefreshControl } from 'react-native';
 import { COLORS } from '../theme/colors';
 import { Card, Button } from '../components/UI';
-import { ChevronLeftIcon, SettingsIcon, GlobeIcon, BellIcon, MoonIcon, LockIcon, ShieldIcon, AlertTriangleIcon } from '../components/CustomIcons';
+import { ChevronLeftIcon, SettingsIcon, GlobeIcon, BellIcon, LockIcon, ShieldIcon, AlertTriangleIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
 
 interface SettingsScreenProps {
@@ -22,12 +22,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
 
   const togglePushNotifications = (val: boolean) => setPreferences({ pushNotifications: val });
   const toggleAlarmSound = (val: boolean) => setPreferences({ alarmSound: val });
-
-  // Other mock states
-  const [darkModeEnabled, setDarkModeEnabled] = useState(false);
-  const [locationServices, setLocationServices] = useState(true);
-  const [autoAcceptJobs, setAutoAcceptJobs] = useState(false);
-  const [selectedLanguage, setSelectedLanguage] = useState('English');
+  const toggleLocationServices = (val: boolean) => setPreferences({ locationServices: val });
+  const toggleAutoAcceptJobs = (val: boolean) => setPreferences({ autoAcceptJobs: val });
+  const selectLanguage = (lang: string) => setPreferences({ language: lang });
 
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
@@ -80,17 +77,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
         <Text style={styles.sectionTitle}>App Language</Text>
         <Card style={styles.card}>
           {languages.map((lang, index) => (
-            <TouchableOpacity 
-              key={lang} 
+            <TouchableOpacity
+              key={lang}
               style={[styles.row, index < languages.length - 1 && styles.borderBottom]}
-              onPress={() => setSelectedLanguage(lang)}
+              onPress={() => selectLanguage(lang)}
             >
               <View style={styles.rowLeft}>
-                <GlobeIcon color={selectedLanguage === lang ? COLORS.primary : COLORS.textSecondary} size={20} />
-                <Text style={[styles.rowText, selectedLanguage === lang && styles.rowTextActive]}>{lang}</Text>
+                <GlobeIcon color={preferences.language === lang ? COLORS.primary : COLORS.textSecondary} size={20} />
+                <Text style={[styles.rowText, preferences.language === lang && styles.rowTextActive]}>{lang}</Text>
               </View>
               <View style={styles.radioContainer}>
-                {selectedLanguage === lang && <View style={styles.radioInner} />}
+                {preferences.language === lang && <View style={styles.radioInner} />}
               </View>
             </TouchableOpacity>
           ))}
@@ -127,27 +124,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
 
           <View style={[styles.row, styles.borderBottom]}>
             <View style={styles.rowLeft}>
-              <MoonIcon color={COLORS.textSecondary} size={20} />
-              <Text style={styles.rowText}>Dark Mode</Text>
-            </View>
-            <Switch 
-              value={darkModeEnabled} 
-              onValueChange={setDarkModeEnabled} 
-              trackColor={{ false: COLORS.borderLight, true: COLORS.primaryLight }}
-              thumbColor={darkModeEnabled ? COLORS.primary : '#f4f3f4'}
-            />
-          </View>
-
-          <View style={[styles.row, styles.borderBottom]}>
-            <View style={styles.rowLeft}>
               <SettingsIcon color={COLORS.textSecondary} size={20} />
               <Text style={styles.rowText}>Location Services</Text>
             </View>
-            <Switch 
-              value={locationServices} 
-              onValueChange={setLocationServices} 
+            <Switch
+              value={preferences.locationServices}
+              onValueChange={toggleLocationServices}
               trackColor={{ false: COLORS.borderLight, true: COLORS.primaryLight }}
-              thumbColor={locationServices ? COLORS.primary : '#f4f3f4'}
+              thumbColor={preferences.locationServices ? COLORS.primary : '#f4f3f4'}
             />
           </View>
 
@@ -156,11 +140,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
               <LockIcon color={COLORS.textSecondary} size={20} />
               <Text style={styles.rowText}>Auto-Accept Jobs</Text>
             </View>
-            <Switch 
-              value={autoAcceptJobs} 
-              onValueChange={setAutoAcceptJobs} 
+            <Switch
+              value={preferences.autoAcceptJobs}
+              onValueChange={toggleAutoAcceptJobs}
               trackColor={{ false: COLORS.borderLight, true: COLORS.primaryLight }}
-              thumbColor={autoAcceptJobs ? COLORS.primary : '#f4f3f4'}
+              thumbColor={preferences.autoAcceptJobs ? COLORS.primary : '#f4f3f4'}
             />
           </View>
         </Card>

@@ -60,6 +60,9 @@ interface WorkerState {
   preferences: {
     alarmSound: boolean;
     pushNotifications: boolean;
+    locationServices: boolean;
+    autoAcceptJobs: boolean;
+    language: string;
   };
   setWorker: (worker: Worker | null) => void;
   setOnlineStatus: (status: boolean) => void;
@@ -80,6 +83,9 @@ export const useWorkerStore = create<WorkerState>()(
       preferences: {
         alarmSound: true,
         pushNotifications: true,
+        locationServices: true,
+        autoAcceptJobs: false,
+        language: 'English',
       },
       setWorker: (worker) => set({ worker, isOnline: worker?.isAvailable || false }),
       setOnlineStatus: (status) => set({ isOnline: status }),
@@ -128,6 +134,18 @@ export const useWorkerStore = create<WorkerState>()(
     {
       name: 'worker-storage',
       storage: createJSONStorage(() => AsyncStorage),
+      // Default persist merge replaces `preferences` wholesale, so an
+      // install that persisted state before newer preference keys existed
+      // would rehydrate them as undefined instead of falling back to the
+      // defaults above. Merge preferences key-by-key instead.
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState || {}) as Partial<WorkerState>;
+        return {
+          ...currentState,
+          ...persisted,
+          preferences: { ...currentState.preferences, ...(persisted.preferences || {}) },
+        };
+      },
     }
   )
 );

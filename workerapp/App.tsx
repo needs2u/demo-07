@@ -134,6 +134,30 @@ async function registerForPushNotificationsAsync() {
 const _seenJobIds: Set<string> = new Set();
 let _pollingInterval: NodeJS.Timeout | null = null;
 
+// Shared by the manual "Accept" button (handleAcceptIncomingJob) and the
+// Auto-Accept Jobs preference, so both build the same activeJob shape from
+// a raw booking payload instead of drifting apart over time.
+function buildJobFromSnapshot(bookingId: string, snapshot: any): Job {
+  return {
+    id: bookingId,
+    serviceType: snapshot.serviceName || 'Service',
+    address: typeof snapshot.address === 'object'
+      ? `${snapshot.address.street || ''}, ${snapshot.address.city || ''}`
+      : snapshot.address || 'Customer Location',
+    amount: snapshot.totalAmount || snapshot.totalPrice || snapshot.amount || snapshot.subcategory?.price || 500,
+    eta: '10 min',
+    distance: '2.5 km',
+    tag: 'Assigned',
+    status: 'Accepted',
+    customerName: snapshot.user?.name || 'Customer',
+    duration: '1 hr',
+    notes: 'Please head to the location.',
+    checklist: ['Verify customer name', 'Confirm service details'],
+    rawBooking: snapshot,
+    priorityFee: snapshot.priorityFee || 0,
+  };
+}
+
 export default function App() {
   // Navigation State
   const [activeScreen, setActiveScreen] = useState<
@@ -147,7 +171,7 @@ export default function App() {
   const [isSimulationMode, setIsSimulationMode] = useState(false);
   const [firebaseIdToken, setFirebaseIdToken] = useState('');
   
-  const { setWorker, isOnline, setOnlineStatus: setIsOnline, worker, refreshWorker } = useWorkerStore();
+  const { setWorker, isOnline, setOnlineStatus: setIsOnline, worker, refreshWorker, preferences } = useWorkerStore();
 
   const [fontsLoaded] = useFonts({
     Montserrat_400Regular,
@@ -162,15 +186,26 @@ export default function App() {
   const [answeringCall, setAnsweringCall] = useState<any>(null);
   
   useEffect(() => {
-    // Setup Push Notifications if logged in
+    // Setup Push Notifications if logged in and the worker hasn't opted out
+    // in Settings. When opted out, clear any previously saved token so the
+    // backend actually stops sending — leaving a stale token in place would
+    // make the "Push Notifications" toggle purely cosmetic. Kept as its own
+    // effect (rather than folded into the socket-listener effect below) so
+    // toggling this preference doesn't tear down and re-subscribe sockets.
     if (worker?._id) {
-      registerForPushNotificationsAsync().then(token => {
-        if (token) {
-          updateWorkerPushToken(worker._id, token).catch(e => console.error('Error saving push token:', e));
-        }
-      });
+      if (preferences.pushNotifications) {
+        registerForPushNotificationsAsync().then(token => {
+          if (token) {
+            updateWorkerPushToken(worker._id, token).catch(e => console.error('Error saving push token:', e));
+          }
+        });
+      } else {
+        updateWorkerPushToken(worker._id, null).catch(e => console.error('Error clearing push token:', e));
+      }
     }
+  }, [worker?._id, preferences.pushNotifications]);
 
+  useEffect(() => {
     // Handle incoming push notifications
     const notificationListener = Notifications.addNotificationReceivedListener(notification => {
       refreshWorker();
@@ -244,12 +279,32 @@ export default function App() {
 
       if (data) {
         refreshWorker();
-        setIncomingJobData(data);
-        
+
+        const { preferences: currentPrefs, worker: currentWorker } = useWorkerStore.getState();
+        const autoAccept = currentPrefs.autoAcceptJobs && currentWorker?._id && data.bookingId;
+
+        if (autoAccept) {
+          acceptJob(currentWorker!._id, data.bookingId)
+            .then(() => {
+              setActiveJob(buildJobFromSnapshot(data.bookingId, data));
+              navigateTo('Jobs');
+              refreshWorker();
+            })
+            .catch((e: any) => {
+              // Most likely another worker took it first — just refresh so
+              // nothing stale lingers. No popup either way, since the
+              // worker opted into auto-accept rather than manual review.
+              console.warn('[AutoAccept] Failed to auto-accept job:', e?.response?.data?.message || e?.message);
+              refreshWorker();
+            });
+        } else {
+          setIncomingJobData(data);
+        }
+
         if (AppState.currentState !== 'active') {
           Notifications.scheduleNotificationAsync({
             content: {
-              title: "New Job Request!",
+              title: autoAccept ? "Job Auto-Accepted" : "New Job Request!",
               body: `A customer requested ${data.serviceName || 'a service'} nearby. Tap to view.`,
               sound: true,
               data: { bookingId: data.bookingId },
@@ -397,6 +452,7 @@ export default function App() {
     
     const sendGlobalLocation = async () => {
       if (!isOnline || !worker?._id) return;
+      if (!useWorkerStore.getState().preferences.locationServices) return;
       try {
         let { status } = await Location.getForegroundPermissionsAsync();
         if (status !== 'granted') {
@@ -487,26 +543,7 @@ export default function App() {
 
         // 3. Now build the activeJob object and navigate so the Jobs tab
         // opens with the job ready.
-        const newActiveJob: Job = {
-          id: bookingId,
-          serviceType: jobSnapshot.serviceName || 'Service',
-          address: typeof jobSnapshot.address === 'object'
-            ? `${jobSnapshot.address.street || ''}, ${jobSnapshot.address.city || ''}`
-            : jobSnapshot.address || 'Customer Location',
-          amount: jobSnapshot.totalAmount || jobSnapshot.totalPrice || jobSnapshot.amount || jobSnapshot.subcategory?.price || 500,
-          eta: '10 min',
-          distance: '2.5 km',
-          tag: 'Assigned',
-          status: 'Accepted',
-          customerName: jobSnapshot.user?.name || 'Customer',
-          duration: '1 hr',
-          notes: 'Please head to the location.',
-          checklist: ['Verify customer name', 'Confirm service details'],
-          rawBooking: jobSnapshot,
-          priorityFee: jobSnapshot.priorityFee || 0,
-        };
-
-        setActiveJob(newActiveJob);
+        setActiveJob(buildJobFromSnapshot(bookingId, jobSnapshot));
         navigateTo('Jobs');
         await refreshWorker();
       }
