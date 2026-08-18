@@ -19,10 +19,7 @@ import {
   XCircleIcon,
   MapPinIcon,
   UserIcon,
-  StarIcon,
-  PackageIcon,
-  TruckIcon,
-  WrenchIcon
+  StarIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
 import { getNetWorkerPayout } from '../lib/api';
@@ -46,22 +43,6 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
   const cancelledBookings = historyBookings.filter(b => b.status === 'Cancelled' || b.status === 'Rejected');
 
   const displayBookings = activeTab === 'completed' ? completedBookings : cancelledBookings;
-
-  const getMarkerIcon = (serviceName?: string) => {
-    if (!serviceName) return <UserIcon color={COLORS.primary} size={20} />;
-    const nameLower = serviceName.toLowerCase();
-    
-    if (nameLower.includes('bike') || nameLower.includes('scooty') || nameLower.includes('courier') || nameLower.includes('package')) {
-      return <PackageIcon color={COLORS.primary} size={20} />;
-    }
-    if (nameLower.includes('truck') || nameLower.includes('ace') || nameLower.includes('delivery') || nameLower.includes('logistic') || nameLower.includes('move')) {
-      return <TruckIcon color={COLORS.primary} size={20} />;
-    }
-    if (nameLower.includes('repair') || nameLower.includes('plumb') || nameLower.includes('electric') || nameLower.includes('ac ') || nameLower.includes('service')) {
-      return <WrenchIcon color={COLORS.primary} size={20} />;
-    }
-    return <UserIcon color={COLORS.primary} size={20} />;
-  };
 
   const handleDownloadInvoice = async (job: any) => {
     try {
@@ -227,9 +208,6 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
             <Card key={job._id} style={styles.jobCard}>
               <View style={styles.jobHeader}>
                 <View style={styles.jobTypeBox}>
-                  <View style={styles.iconCircle}>
-                    {getMarkerIcon(job.subcategory?.name || 'Service')}
-                  </View>
                   <View>
                     <Text style={styles.jobTitle}>{job.subcategory?.name || 'General Service'}</Text>
                     <Text style={styles.jobId}>ID: {job._id.slice(-6).toUpperCase()}</Text>
@@ -371,15 +349,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
-  },
-  iconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
   },
   jobTitle: {
     fontSize: 15,
