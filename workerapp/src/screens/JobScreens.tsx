@@ -276,7 +276,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   }, [jobFlowStep, (selectedJob as any)?.startedAt, selectedJob?.rawBooking?.startedAt]);
 
   useEffect(() => {
-    if (jobFlowStep !== 'navigation' || !selectedJob) return;
+    // This connection is what keeps the worker in the booking's tracking
+    // room (live location, chat, and the booking_status_updated_<id>
+    // cancellation listener below). It used to tear down the instant the
+    // worker left 'navigation' (i.e. the moment they arrived), which meant
+    // a customer cancelling anytime after that — while status is still
+    // 'start'/'wip'/'complete', all of which the backend still allows
+    // cancelling out of short of InProgress — never reached the worker.
+    // Keep it alive for the whole active-job lifecycle instead.
+    if (!['navigation', 'start', 'wip', 'complete'].includes(jobFlowStep) || !selectedJob) return;
 
     socketRef.current = io(API_URL, { transports: ['polling', 'websocket'] });
     const socket = socketRef.current;
