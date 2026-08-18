@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Needs2U Partner",
-    "slug": "Needs2U-Partner",
+    "slug": "needs2u",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/n2pics/logowithlagel.png",
@@ -62,13 +62,21 @@
           "photosPermission": "Needs2U Partner needs access to your photos to upload service verification images.",
           "cameraPermission": "Needs2U Partner needs access to your camera to capture work photos."
         }
+      ],
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#14336B"
+        }
       ]
     ],
     "extra": {
       "eas": {
-        "projectId": "eeea2b4f-e7c4-4f02-98a4-331d7a6c1c63"
+        "projectId": "a68a5c78-e1ca-47ba-88df-b940da81dfd4"
       }
     },
-    "owner": "needs2u"
+    "owner": "lnrss-team"
   }
 }

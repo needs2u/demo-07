@@ -103,16 +103,29 @@ async function registerForPushNotificationsAsync() {
         finalStatus = status;
       }
       if (finalStatus === 'granted') {
-        try {
-          const tokenRes = await Notifications.getExpoPushTokenAsync({
-            projectId: Constants.expoConfig?.extra?.eas?.projectId || 'dummy-project-id',
-          });
-          token = tokenRes?.data;
-        } catch (_) {}
+        const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+        if (!projectId) {
+          // A fake fallback ID here would "succeed" with a token that can
+          // never receive a real push — worse than not registering at all,
+          // since it looks like registration worked. Fail loudly instead.
+          console.warn('[Push] No EAS projectId found in app config — cannot register for push notifications.');
+        } else {
+          try {
+            const tokenRes = await Notifications.getExpoPushTokenAsync({ projectId });
+            token = tokenRes?.data;
+          } catch (tokenErr: any) {
+            // Swallowing this silently made every push failure (most
+            // commonly: no FCM service account key uploaded to the EAS
+            // project for Android) indistinguishable from "nothing tried
+            // to register at all". Surface it so it shows up in device/
+            // crash logs when notifications aren't arriving.
+            console.warn('[Push] Failed to get push token:', tokenErr?.message || tokenErr);
+          }
+        }
       }
     }
-  } catch (err) {
-    console.log('[Push Notice]: Fallback mode.');
+  } catch (err: any) {
+    console.warn('[Push] Registration error:', err?.message || err);
   }
   return token;
 }
