@@ -31,6 +31,11 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
   const [pan, setPan] = useState('');
   const [aadhaarImage, setAadhaarImage] = useState<string | null>(null);
   const [panImage, setPanImage] = useState<string | null>(null);
+  // A previously-uploaded document can 404 (e.g. backend storage was reset)
+  // even though we still have its URL saved — without this, Image just
+  // renders a blank/white box with no indication anything's wrong.
+  const [aadhaarImageFailed, setAadhaarImageFailed] = useState(false);
+  const [panImageFailed, setPanImageFailed] = useState(false);
   const [status, setStatus] = useState('Not Submitted');
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(true);
@@ -44,6 +49,8 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
             setPan(data.panNumber || '');
             setAadhaarImage(data.aadhaarImage || null);
             setPanImage(data.panImage || null);
+            setAadhaarImageFailed(false);
+            setPanImageFailed(false);
             setStatus(data.status);
           } else {
             setStatus('Not Submitted');
@@ -66,6 +73,8 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
           setPan(data.panNumber || '');
           setAadhaarImage(data.aadhaarImage || null);
           setPanImage(data.panImage || null);
+          setAadhaarImageFailed(false);
+          setPanImageFailed(false);
           setStatus(data.status);
         } else {
           setStatus('Not Submitted');
@@ -80,8 +89,10 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
   const setImageForType = (type: 'aadhaar' | 'pan', uri: string) => {
     if (type === 'aadhaar') {
       setAadhaarImage(uri);
+      setAadhaarImageFailed(false);
     } else {
       setPanImage(uri);
+      setPanImageFailed(false);
     }
   };
 
@@ -292,15 +303,25 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
                 onPress={() => handlePickImage('aadhaar')}
                 disabled={isVerified}
               >
-                {aadhaarImage ? (
+                {aadhaarImage && !aadhaarImageFailed ? (
                   <View style={{ width: '100%' }}>
-                    <Image source={{ uri: resolveImageUrl(aadhaarImage) }} style={{ width: '100%', height: 180, borderRadius: 8, resizeMode: 'contain' }} />
+                    <Image
+                      source={{ uri: resolveImageUrl(aadhaarImage) }}
+                      style={{ width: '100%', height: 180, borderRadius: 8, resizeMode: 'contain' }}
+                      onError={() => setAadhaarImageFailed(true)}
+                    />
                     {!isVerified && (
                       <View style={styles.replaceBadge}>
                         <Text style={styles.replaceBadgeText}>Tap to Replace</Text>
                       </View>
                     )}
                   </View>
+                ) : aadhaarImage && aadhaarImageFailed ? (
+                  <>
+                    <UploadCloudIcon color={COLORS.danger} size={30} />
+                    <Text style={[styles.uploadText, { color: COLORS.danger }]}>Couldn't load this document</Text>
+                    <Text style={styles.uploadSub}>Tap to scan or upload it again</Text>
+                  </>
                 ) : (
                   <>
                     <UploadCloudIcon color={COLORS.primary} size={30} />
@@ -326,15 +347,25 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
                 onPress={() => handlePickImage('pan')}
                 disabled={isVerified}
               >
-                {panImage ? (
+                {panImage && !panImageFailed ? (
                   <View style={{ width: '100%' }}>
-                    <Image source={{ uri: resolveImageUrl(panImage) }} style={{ width: '100%', height: 180, borderRadius: 8, resizeMode: 'contain' }} />
+                    <Image
+                      source={{ uri: resolveImageUrl(panImage) }}
+                      style={{ width: '100%', height: 180, borderRadius: 8, resizeMode: 'contain' }}
+                      onError={() => setPanImageFailed(true)}
+                    />
                     {!isVerified && (
                       <View style={styles.replaceBadge}>
                         <Text style={styles.replaceBadgeText}>Tap to Replace</Text>
                       </View>
                     )}
                   </View>
+                ) : panImage && panImageFailed ? (
+                  <>
+                    <UploadCloudIcon color={COLORS.danger} size={30} />
+                    <Text style={[styles.uploadText, { color: COLORS.danger }]}>Couldn't load this document</Text>
+                    <Text style={styles.uploadSub}>Tap to scan or upload it again</Text>
+                  </>
                 ) : (
                   <>
                     <UploadCloudIcon color={COLORS.primary} size={30} />
