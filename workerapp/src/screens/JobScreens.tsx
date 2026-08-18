@@ -70,6 +70,7 @@ export interface Job {
   checklist: string[];
   rawBooking?: any;
   status?: string;
+  distanceKm?: number | null;
 }
 
 const { width, height } = Dimensions.get('window');
@@ -461,23 +462,31 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     return selectedJob?.eta || '---';
   }, [workerLocation, customerLocation, selectedJob, routeDuration]);
 
-  const dynamicJobs: Job[] = bookings.filter(b => b.status === 'Pending').map(b => ({
-    id: b._id,
-    tag: 'Nearby', // Mocked tag
-    amount: getNetWorkerPayout(b),
-    priorityFee: b.priorityFee || 0,
-    serviceType: b.subcategory?.name || b.serviceName || 'General Service',
-    address: b.address,
-    eta: '15 mins', // Mocked
-    distance: '3.2 km', // Mocked
-    customerName: b.user?.name || 'Customer',
-    customerPhone: b.user?.phone || b.user?.phoneNumber || '1234567890',
-    duration: b.subcategory?.estimatedTime || '1 hr',
-    notes: 'Please call when you reach the gate.',
-    checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
-    rawBooking: b,
-    status: b.status
-  }));
+  const dynamicJobs: Job[] = bookings.filter(b => b.status === 'Pending').map(b => {
+    const hasCoords = worker?.lat != null && worker?.lng != null && b.lat != null && b.lng != null;
+    const distanceKm = hasCoords ? calculateDistance(worker!.lat!, worker!.lng!, b.lat!, b.lng!) : null;
+    return {
+      id: b._id,
+      // 'Urgent' reflects a real signal (customer paid a priority fee to get
+      // faster acceptance) instead of every job always being tagged 'Nearby'
+      // regardless of actual distance or priority.
+      tag: (b.priorityFee && b.priorityFee > 0) ? 'Urgent' : 'Nearby',
+      amount: getNetWorkerPayout(b),
+      priorityFee: b.priorityFee || 0,
+      serviceType: b.subcategory?.name || b.serviceName || 'General Service',
+      address: b.address,
+      eta: distanceKm !== null ? `${Math.max(1, Math.round((distanceKm / 20) * 60))} mins` : '—',
+      distance: distanceKm !== null ? `${distanceKm.toFixed(1)} km` : '—',
+      customerName: b.user?.name || 'Customer',
+      customerPhone: b.user?.phone || b.user?.phoneNumber || '1234567890',
+      duration: b.subcategory?.estimatedTime || '1 hr',
+      notes: 'Please call when you reach the gate.',
+      checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
+      rawBooking: b,
+      status: b.status,
+      distanceKm
+    };
+  });
 
   const getMarkerIcon = (serviceName?: string) => {
     let imgSource = require('../../assets/n2pics/hel.png');
@@ -501,9 +510,13 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     );
   };
 
-  // Filters
+  // Filters — each pill used to just check job.tag === activeFilter, but
+  // every job's tag was hardcoded to 'Nearby', so 'Urgent'/'Highest Pay'/
+  // 'Latest' always matched nothing and showed an empty list. These are
+  // really sort orders (plus a real filter for Urgent), not fixed
+  // categories a job belongs to.
   const filteredJobs = dynamicJobs
-    .filter(job => job.tag === activeFilter || activeFilter === 'Nearby')
+    .filter(job => activeFilter !== 'Urgent' || job.tag === 'Urgent')
     .filter(job => {
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase().trim();
@@ -512,6 +525,21 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         job.address.toLowerCase().includes(q) ||
         job.id.toLowerCase().includes(q)
       );
+    })
+    .sort((a, b) => {
+      if (activeFilter === 'Highest Pay') return b.amount - a.amount;
+      if (activeFilter === 'Urgent') return (b.priorityFee || 0) - (a.priorityFee || 0);
+      if (activeFilter === 'Latest') {
+        const bTime = b.rawBooking?.createdAt ? new Date(b.rawBooking.createdAt).getTime() : 0;
+        const aTime = a.rawBooking?.createdAt ? new Date(a.rawBooking.createdAt).getTime() : 0;
+        return bTime - aTime;
+      }
+      // 'Nearby' (default): closest first; jobs with unknown distance sink
+      // to the bottom instead of interrupting the real ordering.
+      if (a.distanceKm == null && b.distanceKm == null) return 0;
+      if (a.distanceKm == null) return 1;
+      if (b.distanceKm == null) return -1;
+      return a.distanceKm - b.distanceKm;
     });
 
   const handleSelectJob = (job: Job) => {
