@@ -587,7 +587,11 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     setQrGenerationError(null);
     setIsGeneratingQr(true);
     try {
-      const amount = Number(selectedJob?.amount || selectedJob?.rawBooking?.totalAmount || 0);
+      // Must include Additional Material Charges — the worker enters that
+      // on this same screen before tapping this button, but the QR was
+      // always generated for the original booking amount alone, so the
+      // customer's scan-to-pay QR silently excluded whatever was just added.
+      const amount = Number(selectedJob?.amount || selectedJob?.rawBooking?.totalAmount || 0) + (parseInt(addCharges) || 0);
       if (!amount || amount <= 0) {
         setQrGenerationError('This booking has no valid amount to collect.');
         return;
@@ -1671,7 +1675,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       {/* Razorpay Dynamic UPI QR Code Modal for Cash Collection */}
       <Modal visible={qrModalVisible} animationType="fade" transparent={true}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', alignItems: 'center' }}>
-          <View style={{ backgroundColor: COLORS.surface, padding: 24, borderRadius: 24, width: '85%', maxWidth: 360, alignItems: 'center' }}>
+          <View style={{ backgroundColor: COLORS.surface, padding: 24, borderRadius: 24, width: '92%', maxWidth: 420, alignItems: 'center' }}>
             <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.textPrimary, marginBottom: 4 }}>
               Razorpay UPI QR Code
             </Text>
@@ -1679,17 +1683,20 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               Ask customer to scan using GPay, PhonePe, Paytm, or BHIM to pay the exact booking amount.
             </Text>
 
-            <View style={{ padding: 16, backgroundColor: '#ffffff', borderRadius: 20, borderWidth: 2, borderColor: COLORS.primaryLight, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 10, elevation: 8, alignItems: 'center', minHeight: 200, minWidth: 200, justifyContent: 'center' }}>
+            {/* Sized off screen width so the QR itself is large enough to
+                scan comfortably, instead of a small fixed 200x200 box
+                floating in a much larger card. */}
+            <View style={{ padding: 16, backgroundColor: '#ffffff', borderRadius: 20, borderWidth: 2, borderColor: COLORS.primaryLight, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 10, elevation: 8, alignItems: 'center', justifyContent: 'center', width: Math.min(320, width * 0.78), height: Math.min(320, width * 0.78) }}>
               {isGeneratingQr ? (
                 <ActivityIndicator size="large" color={COLORS.primary} />
               ) : qrGenerationError ? (
-                <Text style={{ color: COLORS.danger, fontSize: 12, textAlign: 'center', maxWidth: 200 }}>
+                <Text style={{ color: COLORS.danger, fontSize: 12, textAlign: 'center', maxWidth: 220 }}>
                   {qrGenerationError}
                 </Text>
               ) : qrCodeData ? (
                 <Image
                   source={{ uri: qrCodeData.image_url }}
-                  style={{ width: 200, height: 200, borderRadius: 8 }}
+                  style={{ width: '100%', height: '100%', borderRadius: 8 }}
                   resizeMode="contain"
                 />
               ) : null}
