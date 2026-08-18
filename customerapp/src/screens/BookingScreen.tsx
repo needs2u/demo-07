@@ -51,6 +51,32 @@ const getInitialTimeStr = () => {
   return `${hours}:00 ${ampm}`;
 };
 
+const isTimeInPast = (slotStr: string) => {
+  const match = slotStr.match(/^(\d+):(\d+)\s*(AM|PM)$/i);
+  if (!match) return false;
+  
+  let hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  const ampm = match[3].toUpperCase();
+  
+  if (ampm === 'PM' && hours < 12) {
+    hours += 12;
+  } else if (ampm === 'AM' && hours === 12) {
+    hours = 0;
+  }
+  
+  const now = new Date();
+  const currentHours = now.getHours();
+  const currentMinutes = now.getMinutes();
+  
+  if (hours < currentHours) {
+    return true;
+  } else if (hours === currentHours) {
+    return minutes < currentMinutes;
+  }
+  return false;
+};
+
 export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route, navigation }) => {
   const params = (route.params || {}) as any;
   const { workerId, formRequirements } = params;
@@ -135,6 +161,18 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
   // Reward Coins State
   const [useCoins, setUseCoins] = useState(false);
+
+  // If the user selects today, ensure the selected time slot is not in the past.
+  // If it is, auto-select the first available future slot.
+  useEffect(() => {
+    const isToday = date.replace(/,/g, '').trim() === getInitialDateStr().replace(/,/g, '').trim();
+    if (isToday && isTimeInPast(time)) {
+      const firstAvailable = BOOKING_TIME_SLOTS.find(slot => !isTimeInPast(slot));
+      if (firstAvailable) {
+        setTime(firstAvailable);
+      }
+    }
+  }, [date]);
 
   useEffect(() => {
     if (coupons.length === 0) {
@@ -387,8 +425,14 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   };
 
   const executeFinalBooking = async (method: 'UPI' | 'Wallet' | 'Cash') => {
+    const resolvedSubcategoryId = worker?.subcategories?.[0]?.id || selectedSubcategory?.id;
+    if (!resolvedSubcategoryId) {
+      Alert.alert('Error', 'Could not determine the service for this booking. Please go back and select a service again.');
+      return;
+    }
+
     const newBooking = {
-      subcategoryId: worker?.subcategories?.[0]?.id || selectedSubcategory?.id || 'plumber',
+      subcategoryId: resolvedSubcategoryId,
       workerId: worker?.id || null,
       date: date,
       time: time,
@@ -458,16 +502,43 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
           {/* Service name with Image (Touches top, bottom, and left sides of the card header zone) */}
           {(() => {
             const subcatId = selectedSubcategory?.id || '';
-            let serviceImg = SERVICE_IMAGES[subcatId];
+            const imageKey = selectedSubcategory?.imageKey || '';
+            const displayName = worker ? t(worker.profession || '') : (selectedSubcategory?.name || 'General Service');
+            let serviceImg = (imageKey && SERVICE_IMAGES[imageKey])
+              || SERVICE_IMAGES[subcatId]
+              || SERVICE_IMAGES[subcatId.replace(/-/g, '_')];
+
             if (!serviceImg) {
-              const snakeId = subcatId.replace(/-/g, '_');
-              serviceImg = SERVICE_IMAGES[snakeId];
+              // Smart keyword matching for fallback illustrations — matched
+              // against whichever name is actually shown below (the worker's
+              // profession when a specific worker is assigned, since that's
+              // what selectedSubcategory alone won't reflect), not just the
+              // subcategory, so the picture never contradicts the label.
+              const nameLower = (displayName || selectedSubcategory?.name || '').toLowerCase();
+              const idLower = subcatId.toLowerCase();
+              
+              if (nameLower.includes('electric') || idLower.includes('electric')) {
+                serviceImg = SERVICE_IMAGES['electrician'];
+              } else if (nameLower.includes('plumb') || idLower.includes('plumb')) {
+                serviceImg = SERVICE_IMAGES['plumber'];
+              } else if (nameLower.includes('carpent') || idLower.includes('carpent')) {
+                serviceImg = SERVICE_IMAGES['carpenter'];
+              } else if (nameLower.includes('cleaning') || idLower.includes('cleaning')) {
+                serviceImg = SERVICE_IMAGES['sweeping_mopping'] || require('../../assets/withnobg/householdhelper.png');
+              } else if (nameLower.includes('ac') || idLower.includes('ac') || nameLower.includes('cool') || idLower.includes('cool')) {
+                serviceImg = SERVICE_IMAGES['ac_cooling'];
+              } else if (nameLower.includes('appliance') || idLower.includes('appliance') || nameLower.includes('repair') || idLower.includes('repair')) {
+                serviceImg = SERVICE_IMAGES['appliance_repair'];
+              } else if (nameLower.includes('delivery') || idLower.includes('delivery') || nameLower.includes('logistic') || idLower.includes('logistic')) {
+                serviceImg = SERVICE_IMAGES['delivery_bike'];
+              }
             }
+
             if (!serviceImg) {
               serviceImg = require('../../assets/withnobg/householdhelper.png');
             }
 
-            const serviceName = worker ? t(worker.profession || '') : (selectedSubcategory?.name || 'General Service');
+            const serviceName = displayName;
             const subService = formRequirements?.subServicePreference;
 
             return (
@@ -532,7 +603,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                 {worker.avatar && worker.avatar.startsWith('http') ? (
                   <Image source={{ uri: worker.avatar }} className="w-14 h-14 rounded-[16px] mr-4 bg-slate-100 border border-slate-100" />
                 ) : (
-                  <View className="w-14 h-14 rounded-[16px] mr-4 bg-primary-50 border -[#083281]/50 items-center justify-center">
+                  <View className="w-14 h-14 rounded-[16px] mr-4 bg-primary-50 border border-[#083281]/50 items-center justify-center">
                     <Text className="text-2xl">{worker.avatar || '👨‍🔧'}</Text>
                   </View>
                 )}
@@ -599,22 +670,32 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                 {BOOKING_TIME_SLOTS.map((slot, index) => {
                   const isSelected = time.replace(/^0/, '').trim() === slot.replace(/^0/, '').trim();
                   const isLastInRow = index % 3 === 2;
+                  const isToday = date.replace(/,/g, '').trim() === getInitialDateStr().replace(/,/g, '').trim();
+                  const isDisabled = isToday && isTimeInPast(slot);
+
                   return (
                     <TouchableOpacity
                       key={slot}
+                      disabled={isDisabled}
                       onPress={() => setTime(slot)}
                       style={{ 
                         width: '31%', 
                         marginRight: isLastInRow ? 0 : '3.5%', 
                         marginBottom: 10 
                       }}
-                      className={`py-3 rounded-2xl items-center justify-center border active:scale-95 ${
-                        isSelected
-                          ? 'bg-[#083281] border-[#083281] shadow-sm shadow-blue-200'
-                          : 'bg-white border-slate-150'
+                      className={`py-3 rounded-2xl items-center justify-center border ${
+                        isDisabled
+                          ? 'bg-slate-100 border-slate-200 opacity-40'
+                          : isSelected
+                            ? 'bg-[#083281] border-[#083281] shadow-sm shadow-blue-200 active:scale-95'
+                            : 'bg-white border-slate-150 active:scale-95'
                       }`}
                     >
-                      <Text className={`text-xs font-bold ${isSelected ? 'text-white' : 'text-slate-700'}`}>
+                      <Text className={`text-xs font-bold ${
+                        isDisabled
+                          ? 'text-slate-400'
+                          : isSelected ? 'text-white' : 'text-slate-700'
+                      }`}>
                         {slot}
                       </Text>
                     </TouchableOpacity>
@@ -901,10 +982,10 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
               {/* Simulated Toggle Payment Method */}
               <TouchableOpacity 
-                className="bg-primary-50/50 px-3.5 py-2 rounded-xl border -[#083281]/50 active:scale-95"
+                className="bg-primary-50/50 px-3.5 py-2 rounded-xl border border-[#083281]/50 active:scale-95"
                 onPress={() => setIsPaymentModalOpen(true)}
               >
-                <Text className="-[#083281] text-xs font-bold">{t('change')}</Text>
+                <Text className="text-[#083281] text-xs font-bold">{t('change')}</Text>
               </TouchableOpacity>
             </View>
 
