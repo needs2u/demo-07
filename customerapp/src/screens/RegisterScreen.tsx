@@ -23,6 +23,9 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
   const [otpSent, setOtpSent] = useState(false);
   const [otpTimer, setOtpTimer] = useState(0);
   const [confirmation, setConfirmation] = useState<any>(null);
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [otpUserExists, setOtpUserExists] = useState(false);
   
   const { t } = useTranslation();
   const { register } = useStore();
@@ -52,12 +55,37 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
     }
   };
 
+  const handleVerifyOTP = async () => {
+    if (!otpCode || otpCode.length < 6) {
+      setErrors({ ...errors, otpCode: t('otp_required') });
+      return;
+    }
+    setIsVerifyingOtp(true);
+    try {
+      // Must match send-otp's payload exactly: the backend picks its OTP
+      // lookup key as email (if present) else phone, so if email was sent
+      // when requesting the OTP but omitted here, this looks the OTP up
+      // under the wrong key and always fails with "Invalid OTP" even when
+      // the customer enters the exact code they received.
+      const verifyRes = await apiClient.post('/auth/verify-otp', { phone: mobileNumber, email: email, otp: otpCode });
+      setOtpVerified(true);
+      setOtpUserExists(!!verifyRes.data?.exists);
+      setErrors({ ...errors, otpCode: '' });
+    } catch (err: any) {
+      setOtpVerified(false);
+      setErrors({ ...errors, otpCode: err.response?.data?.message || 'Invalid OTP' });
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  };
+
   const handleRegister = async () => {
     const newErrors: Record<string, string> = {};
     if (!fullName) newErrors.fullName = t('name_required');
     if (!email) newErrors.email = t('email_required');
     if (!mobileNumber) newErrors.mobileNumber = t('mobile_required');
     if (!otpCode) newErrors.otpCode = t('otp_required');
+    else if (!otpVerified) newErrors.otpCode = 'Please verify your OTP before continuing.';
     if (!password) newErrors.password = t('password_required');
     if (password !== confirmPassword) newErrors.confirmPassword = t('passwords_dont_match');
 
@@ -68,26 +96,17 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
 
     setIsLoading(true);
     try {
-      // With backend handling OTP verification, we usually verify before register.
-      // Or we can register first if they already passed the OTP logic elsewhere.
-      // Assuming they provided an OTP, verify first, then register.
-      if (otpCode) {
-        // Must match send-otp's payload exactly: the backend picks its OTP
-        // lookup key as email (if present) else phone, so if email was sent
-        // when requesting the OTP but omitted here, this looks the OTP up
-        // under the wrong key and always fails with "Invalid OTP" even when
-        // the customer enters the exact code they received.
-        const verifyRes = await apiClient.post('/auth/verify-otp', { phone: mobileNumber, email: email, otp: otpCode });
-        if (verifyRes.data && verifyRes.data.exists === false) {
-           await register({
-             name: fullName,
-             email: email,
-             phone: mobileNumber,
-             password: password,
-           });
-        }
+      // OTP was already confirmed by the explicit Verify step above — no
+      // need to re-verify here, just act on what that step already told us.
+      if (!otpUserExists) {
+        await register({
+          name: fullName,
+          email: email,
+          phone: mobileNumber,
+          password: password,
+        });
       }
-      
+
       // Go to Main Home Dashboard on success
       navigation.navigate('Main', { screen: 'HomeTab' });
     } catch (error: any) {
@@ -169,6 +188,13 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
                   onChangeText={(val) => {
                     setEmail(val);
                     setErrors({ ...errors, email: '' });
+                    // Email is the OTP lookup identifier when present —
+                    // a verified OTP was verified for the previous email.
+                    if (otpVerified || otpSent) {
+                      setOtpVerified(false);
+                      setOtpSent(false);
+                      setOtpCode('');
+                    }
                   }}
                 />
               </View>
@@ -193,6 +219,13 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
                     const cleanVal = val.replace(/[^0-9]/g, '');
                     setMobileNumber(cleanVal);
                     setErrors({ ...errors, mobileNumber: '' });
+                    // A verified OTP was verified for the previous number —
+                    // editing the number afterward invalidates it.
+                    if (otpVerified || otpSent) {
+                      setOtpVerified(false);
+                      setOtpSent(false);
+                      setOtpCode('');
+                    }
                   }}
                 />
               </View>
@@ -213,14 +246,17 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
                   maxLength={6}
                   className="flex-1 text-slate-700 font-semibold text-sm p-0 ml-3.5"
                   value={otpCode}
+                  editable={!otpVerified}
                   onChangeText={(val) => {
                     setOtpCode(val);
                     setErrors({ ...errors, otpCode: '' });
+                    if (otpVerified) setOtpVerified(false);
                   }}
                 />
                 {/* Send OTP button */}
-                <TouchableOpacity 
+                <TouchableOpacity
                   onPress={handleSendOTP}
+                  disabled={otpVerified}
                   className="bg-blue-50 border border-[#083281]/20 px-3.5 py-2 rounded-xl shadow-xs active:scale-95"
                 >
                   <Text className="text-[#083281] text-xxs font-extrabold">
@@ -231,10 +267,28 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
               {!!errors.otpCode && (
                 <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.otpCode}</Text>
               )}
-              {otpSent && (
+              {otpSent && !otpVerified && (
                 <Text className="text-emerald-600 text-xxs font-bold mt-1.5 ml-1">
                   {t('otp_sent_success')}
                 </Text>
+              )}
+              {/* Verify OTP button — verification only happens when the user
+                  explicitly taps this, not implicitly at final form submit. */}
+              {otpSent && !otpVerified && (
+                <TouchableOpacity
+                  onPress={handleVerifyOTP}
+                  disabled={isVerifyingOtp || otpCode.length !== 6}
+                  className={`mt-2.5 py-3 rounded-2xl items-center ${otpCode.length === 6 ? 'bg-[#083281] active:scale-95' : 'bg-slate-100'}`}
+                >
+                  <Text className={`font-extrabold text-xs ${otpCode.length === 6 ? 'text-white' : 'text-slate-400'}`}>
+                    {isVerifyingOtp ? 'Verifying...' : 'Verify OTP'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {otpVerified && (
+                <View className="flex-row items-center mt-1.5 ml-1">
+                  <Text className="text-emerald-600 text-xxs font-bold">✓ OTP Verified</Text>
+                </View>
               )}
             </View>
 
