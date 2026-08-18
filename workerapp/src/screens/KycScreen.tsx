@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  ScrollView, 
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
   TouchableOpacity,
   Image,
   Platform,
-  RefreshControl
+  RefreshControl,
+  Alert
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { COLORS } from '../theme/colors';
@@ -76,7 +77,61 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
     setRefreshing(false);
   }, [refreshWorker, worker?._id]);
 
-  const handlePickImage = async (type: 'aadhaar' | 'pan') => {
+  const setImageForType = (type: 'aadhaar' | 'pan', uri: string) => {
+    if (type === 'aadhaar') {
+      setAadhaarImage(uri);
+    } else {
+      setPanImage(uri);
+    }
+  };
+
+  // Rear camera + a card-shaped aspect ratio — this is a document scan, not
+  // a selfie, so the front-camera/square-aspect pattern used elsewhere in
+  // this app (onboarding profile photo) doesn't fit here.
+  const captureDocumentPhoto = async (type: 'aadhaar' | 'pan') => {
+    try {
+      const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permissionResult.granted) {
+        alert('Camera access is required to scan your document.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        cameraType: ImagePicker.CameraType.back,
+        allowsEditing: true,
+        aspect: [16, 10],
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setImageForType(type, result.assets[0].uri);
+      }
+    } catch (error) {
+      console.log('Error scanning document:', error);
+      alert('Could not open the camera to scan this document.');
+    }
+  };
+
+  const pickFromGallery = async (type: 'aadhaar' | 'pan') => {
+    try {
+      const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permissionResult.granted) {
+        alert('Permission to access media library is required to upload images!');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setImageForType(type, result.assets[0].uri);
+      }
+    } catch (error) {
+      console.log('Error picking image:', error);
+      alert('Could not open the photo library.');
+    }
+  };
+
+  const handlePickImage = (type: 'aadhaar' | 'pan') => {
     if (status === 'Verified') return;
 
     if (Platform.OS === 'web') {
@@ -90,12 +145,7 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
             const reader = new FileReader();
             reader.onload = async (event) => {
               if (event.target?.result) {
-                const base64Uri = event.target.result as string;
-                if (type === 'aadhaar') {
-                  setAadhaarImage(base64Uri);
-                } else {
-                  setPanImage(base64Uri);
-                }
+                setImageForType(type, event.target.result as string);
               }
             };
             reader.readAsDataURL(file);
@@ -103,30 +153,22 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
         };
         input.click();
       }
-    } else {
-      try {
-        const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!permissionResult.granted) {
-          alert("Permission to access media library is required to upload images!");
-          return;
-        }
-        const result = await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ['images'],
-          allowsEditing: true,
-          quality: 0.8,
-        });
-        if (!result.canceled && result.assets && result.assets.length > 0) {
-          const uri = result.assets[0].uri;
-          if (type === 'aadhaar') {
-            setAadhaarImage(uri);
-          } else {
-            setPanImage(uri);
-          }
-        }
-      } catch (error) {
-        console.log("Error picking image:", error);
-      }
+      return;
     }
+
+    // "KYC scan" implies a camera-capture option, not only picking an
+    // existing gallery photo — offer both, matching the take-photo/
+    // choose-from-gallery pattern already used elsewhere in this app.
+    Alert.alert(
+      `${type === 'aadhaar' ? 'Aadhaar' : 'PAN'} Document`,
+      'Scan with camera or choose an existing photo',
+      [
+        { text: 'Scan with Camera', onPress: () => captureDocumentPhoto(type) },
+        { text: 'Choose from Gallery', onPress: () => pickFromGallery(type) },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+      { cancelable: true }
+    );
   };
 
   const handleSave = async () => {
@@ -152,12 +194,17 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
         uploadedPan = await uploadImage(panImage);
       }
 
-      await updateWorkerKyc(worker._id, { 
-        aadhaarNumber: aadhaar.trim(), 
+      await updateWorkerKyc(worker._id, {
+        aadhaarNumber: aadhaar.trim(),
         panNumber: pan.trim().toUpperCase(),
         aadhaarImage: uploadedAadhaar,
         panImage: uploadedPan
       });
+      // Without this, a second save (without touching the image again)
+      // would still see a local file:// URI in state and needlessly
+      // re-upload the same file — sync local state to what's now saved.
+      setAadhaarImage(uploadedAadhaar);
+      setPanImage(uploadedPan);
       setStatus('Pending'); // After update, status resets to pending for review
       alert('KYC Details submitted successfully!');
     } catch (err) {
@@ -246,7 +293,14 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
                 disabled={isVerified}
               >
                 {aadhaarImage ? (
-                  <Image source={{ uri: resolveImageUrl(aadhaarImage) }} style={{ width: '100%', height: 180, borderRadius: 8, resizeMode: 'contain' }} />
+                  <View style={{ width: '100%' }}>
+                    <Image source={{ uri: resolveImageUrl(aadhaarImage) }} style={{ width: '100%', height: 180, borderRadius: 8, resizeMode: 'contain' }} />
+                    {!isVerified && (
+                      <View style={styles.replaceBadge}>
+                        <Text style={styles.replaceBadgeText}>Tap to Replace</Text>
+                      </View>
+                    )}
+                  </View>
                 ) : (
                   <>
                     <UploadCloudIcon color={COLORS.primary} size={30} />
@@ -273,7 +327,14 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
                 disabled={isVerified}
               >
                 {panImage ? (
-                  <Image source={{ uri: resolveImageUrl(panImage) }} style={{ width: '100%', height: 180, borderRadius: 8, resizeMode: 'contain' }} />
+                  <View style={{ width: '100%' }}>
+                    <Image source={{ uri: resolveImageUrl(panImage) }} style={{ width: '100%', height: 180, borderRadius: 8, resizeMode: 'contain' }} />
+                    {!isVerified && (
+                      <View style={styles.replaceBadge}>
+                        <Text style={styles.replaceBadgeText}>Tap to Replace</Text>
+                      </View>
+                    )}
+                  </View>
                 ) : (
                   <>
                     <UploadCloudIcon color={COLORS.primary} size={30} />
@@ -405,6 +466,20 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: COLORS.textMuted,
     marginTop: 4,
+  },
+  replaceBadge: {
+    position: 'absolute',
+    bottom: 8,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 20,
+  },
+  replaceBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
   },
   verifiedFooterText: {
     textAlign: 'center',
