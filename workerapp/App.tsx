@@ -292,12 +292,17 @@ export default function App() {
     if (socket.connected) joinTrackingRoom();
     socket.on('connect', joinTrackingRoom);
 
-    const handleStatusUpdate = (data: { status: string }) => {
+    const handleStatusUpdate = (data: { status: string; cancelledBy?: string }) => {
       if (data.status !== 'Cancelled') return;
       const { bookings, setBookings } = useWorkerStore.getState();
       setBookings(bookings.filter(b => (b as any)._id !== bookingId && (b as any).id !== bookingId));
       setActiveJob(null);
-      Alert.alert('Booking Cancelled', 'The customer has cancelled this booking.');
+      Alert.alert(
+        'Booking Cancelled',
+        data.cancelledBy === 'Admin'
+          ? 'This booking has been cancelled by Needs2U support.'
+          : 'The customer has cancelled this booking.'
+      );
     };
     socket.on(`booking_status_updated_${bookingId}`, handleStatusUpdate);
 

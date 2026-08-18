@@ -329,7 +329,18 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   const handleRaiseIssue = (issue: string) => { Alert.alert('Issue Raised', `Your support ticket for "${issue}" has been registered. Our manager will call you in 5 minutes.`, [{ text: 'OK', onPress: () => setIssueModalVisible(false) }]); };
   const handleCancelBooking = async (reason: string) => {
     setIsCancelling(true);
-    try { await useStore.getState().cancelBooking(bookingId, reason); setCancelModalVisible(false); Alert.alert('Cancelled', 'Your booking request was cancelled successfully.'); navigation.goBack(); } 
+    try {
+      const hadWorker = !!(booking?.workerId || booking?.worker);
+      await useStore.getState().cancelBooking(bookingId, reason);
+      setCancelModalVisible(false);
+      Alert.alert(
+        'Cancelled',
+        hadWorker
+          ? 'Your booking was cancelled successfully. The assigned professional has been notified.'
+          : 'Your booking request was cancelled successfully.'
+      );
+      navigation.goBack();
+    }
     catch (e) { Alert.alert('Error', 'Could not cancel booking at this time.'); } 
     finally { setIsCancelling(false); }
   };
