@@ -247,8 +247,93 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
       try {
         const [cats, subs] = await Promise.all([getCategories(), getSubcategories()]);
         if (cats && cats.length > 0 && subs && subs.length > 0) {
-          const mapped: ServiceCategory[] = cats.map((cat: any) => {
-            const catSubcats = subs.filter((s: any) => s.categoryId === cat.id);
+          const subList = subs || [];
+          if (!subList.some((s: any) => s.id === 'pest_control_house' || s._id === 'pest_control_house')) {
+            subList.push({
+              id: 'pest_control_house',
+              _id: 'pest_control_house',
+              categoryId: 'house-workers',
+              name: 'Pest Control',
+              estimatedTime: '2 - 3 Hours',
+              price: 999
+            });
+          }
+          if (!subList.some((s: any) => s.id === 'pest_control_skilled' || s._id === 'pest_control_skilled')) {
+            subList.push({
+              id: 'pest_control_skilled',
+              _id: 'pest_control_skilled',
+              categoryId: 'skilled-professionals',
+              name: 'Pest Control',
+              estimatedTime: '2 - 4 Hours',
+              price: 1499
+            });
+          }
+          if (!subList.some((s: any) => s.id === 'pest_control_daily' || s._id === 'pest_control_daily')) {
+            subList.push({
+              id: 'pest_control_daily',
+              _id: 'pest_control_daily',
+              categoryId: 'daily-workers',
+              name: 'Pest Control',
+              estimatedTime: '2 - 3 Hours',
+              price: 799
+            });
+          }
+          if (!subList.some((s: any) => s.id === 'lift_maintenance' || s._id === 'lift_maintenance')) {
+            subList.push({
+              id: 'lift_maintenance',
+              _id: 'lift_maintenance',
+              categoryId: 'skilled-professionals',
+              name: 'Lift Maintenance',
+              estimatedTime: '2 - 4 Hours',
+              price: 2499
+            });
+          }
+
+          // Process subcategories
+          let processedSubs = subList.map((item: any) => {
+            let copy = { ...item, id: item.id || item._id };
+            if (copy.id === 'apt-car-wash') {
+              copy.name = 'Car Cleaning';
+            } else if (copy.id === 'apt-housekeeping') {
+              copy.name = 'Sweeping & Mopping';
+            }
+            return copy;
+          }).filter((s: any) => s.id !== 'apt-care');
+
+          if (!processedSubs.some((s: any) => s.id === 'apt-babysitter')) {
+            processedSubs.push({
+              id: 'apt-babysitter',
+              _id: 'apt-babysitter',
+              categoryId: 'apartment-community',
+              name: 'Babysitter',
+              estimatedTime: '2 - 4 Hours',
+              price: 999
+            });
+          }
+          if (!processedSubs.some((s: any) => s.id === 'apt-adult-care')) {
+            processedSubs.push({
+              id: 'apt-adult-care',
+              _id: 'apt-adult-care',
+              categoryId: 'apartment-community',
+              name: 'Adult Care',
+              estimatedTime: '2 - 4 Hours',
+              price: 1199
+            });
+          }
+          if (!processedSubs.some((s: any) => s.id === 'maid')) {
+            processedSubs.push({
+              id: 'maid',
+              _id: 'maid',
+              categoryId: 'house-workers',
+              name: 'Maid Service',
+              estimatedTime: '1 - 2 Hours',
+              price: 499
+            });
+          }
+
+          const filteredCats = cats.filter((cat: any) => cat.id !== 'b2b' && !cat.id.startsWith('b2b-'));
+          const mapped: ServiceCategory[] = filteredCats.map((cat: any) => {
+            const catSubcats = processedSubs.filter((s: any) => s.categoryId === cat.id);
             return {
               id: cat.id,
               name: cat.title || cat.name,
@@ -433,56 +518,46 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     }
   };
 
+  const applyUploadedUri = (key: keyof typeof docs, uri: string, midDelay: number, doneDelay: number) => {
+    setDocs(prev => ({
+      ...prev,
+      [key]: { uploaded: false, progress: 20, uri }
+    }));
+
+    setTimeout(() => {
+      setDocs(prev => ({
+        ...prev,
+        [key]: { uploaded: false, progress: 60, uri }
+      }));
+    }, midDelay);
+
+    setTimeout(() => {
+      setDocs(prev => ({
+        ...prev,
+        [key]: { uploaded: true, progress: 100, uri }
+      }));
+      if (key === 'profilePhoto') {
+        setProfilePic(uri);
+      }
+    }, doneDelay);
+  };
+
   const handleUploadDoc = (key: keyof typeof docs) => {
     if (Platform.OS === 'web') {
-      pickImageWeb((uri) => {
-        setDocs(prev => ({
-          ...prev,
-          [key]: { uploaded: false, progress: 20, uri }
-        }));
-        
-        setTimeout(() => {
-          setDocs(prev => ({
-            ...prev,
-            [key]: { uploaded: false, progress: 60, uri }
-          }));
-        }, 200);
-
-        setTimeout(() => {
-          setDocs(prev => ({
-            ...prev,
-            [key]: { uploaded: true, progress: 100, uri }
-          }));
-          if (key === 'profilePhoto') {
-            setProfilePic(uri);
-          }
-        }, 500);
-      });
+      pickImageWeb((uri) => applyUploadedUri(key, uri, 200, 500));
+    } else if (key === 'profilePhoto') {
+      Alert.alert(
+        'Upload Photo',
+        'Take a new photo or choose one from your gallery',
+        [
+          { text: 'Take Photo', onPress: () => capturePhotoMobile((uri) => applyUploadedUri(key, uri, 300, 800)) },
+          { text: 'Choose from Gallery', onPress: () => pickImageMobile((uri) => applyUploadedUri(key, uri, 300, 800)) },
+          { text: 'Cancel', style: 'cancel' },
+        ],
+        { cancelable: true }
+      );
     } else {
-      pickImageMobile((uri) => {
-        // Run interactive file upload with progress bar animation
-        setDocs(prev => ({
-          ...prev,
-          [key]: { uploaded: false, progress: 20, uri }
-        }));
-        
-        setTimeout(() => {
-          setDocs(prev => ({
-            ...prev,
-            [key]: { uploaded: false, progress: 60, uri }
-          }));
-        }, 300);
-
-        setTimeout(() => {
-          setDocs(prev => ({
-            ...prev,
-            [key]: { uploaded: true, progress: 100, uri }
-          }));
-          if (key === 'profilePhoto') {
-            setProfilePic(uri);
-          }
-        }, 800);
-      });
+      pickImageMobile((uri) => applyUploadedUri(key, uri, 300, 800));
     }
   };
 
@@ -570,12 +645,11 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
       {/* Header with back button */}
       {currentStep < 9 && (
         <View style={styles.header}>
-          <TouchableOpacity onPress={handlePrevStep} style={[styles.backBtn, { flexDirection: 'row', alignItems: 'center' }]}>
-            <ArrowLeftIcon size={16} color={COLORS.textSecondary} />
-            <Text style={[styles.backBtnText, { marginLeft: 4 }]}>Back</Text>
+          <TouchableOpacity onPress={handlePrevStep} style={styles.backBtn} activeOpacity={0.7}>
+            <ArrowLeftIcon size={18} color={COLORS.primaryDark} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Partner Onboarding</Text>
-          <View style={{ width: 60 }} />
+          <View style={{ width: 36 }} />
         </View>
       )}
 
@@ -739,6 +813,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                     <TouchableOpacity
                       key={cat.id}
                       style={[styles.catCard, isSelected ? styles.catCardActive : null]}
+                      activeOpacity={0.85}
                       onPress={() => {
                         if (isSelected) {
                           const newCats = selectedCatIds.filter(id => id !== cat.id);
@@ -751,7 +826,14 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                         }
                       }}
                     >
-                      <View style={{ marginBottom: 8 }}>{getCategoryIcon(cat.id, isSelected ? COLORS.primaryDark : COLORS.textSecondary, 28)}</View>
+                      {isSelected && (
+                        <View style={styles.catCheckBadge}>
+                          <CheckIcon size={11} color={COLORS.textOnPrimary} strokeWidth={3} />
+                        </View>
+                      )}
+                      <View style={[styles.catIconBadge, isSelected ? styles.catIconBadgeActive : null]}>
+                        {getCategoryIcon(cat.id, isSelected ? COLORS.primaryDark : COLORS.textSecondary, 24)}
+                      </View>
                       <Text style={[styles.catName, isSelected ? styles.catNameActive : null]}>{cat.name}</Text>
                     </TouchableOpacity>
                   );
@@ -767,6 +849,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                       <TouchableOpacity
                         key={`${cat.id}_${sub}`}
                         style={[styles.subCard, isSelected ? styles.subCardActive : null]}
+                        activeOpacity={0.8}
                         onPress={() => {
                           if (isSelected) {
                             let nextSubs = selectedSubs.filter(s => s !== sub);
@@ -791,7 +874,8 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                           }
                         }}
                       >
-                        <Text style={[styles.subText, isSelected ? styles.subTextActive : null]}>
+                        {isSelected && <CheckIcon size={12} color={COLORS.primaryDark} strokeWidth={3} />}
+                        <Text style={[styles.subText, isSelected ? styles.subTextActive : null, isSelected ? { marginLeft: 5 } : null]}>
                           {sub} ({cat.name.replace(' Services', '').replace(' Work', '').replace(' (Customized Options)', '')})
                         </Text>
                       </TouchableOpacity>
@@ -1303,7 +1387,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
             {/* Vertical timeline status tracking */}
             <View style={styles.timelineContainer}>
               {[
-                { title: 'Application Submitted', desc: 'Received successfully on 01 June 2026', done: true },
+                { title: 'Application Submitted', desc: `Received successfully on ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })}`, done: true },
                 { title: 'Documents Verification', desc: 'Verifying Aadhaar & PAN database records', active: true },
                 { title: 'Partner Agreement', desc: 'Signing digital code of conduct', pending: true },
                 { title: 'Profile Go-Live!', desc: 'Ready to receive nearby jobs', pending: true }
@@ -1398,15 +1482,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderColor: COLORS.borderLight,
+    shadowColor: COLORS.textPrimary,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
+    zIndex: 2,
   },
   backBtn: {
-    padding: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primaryLight,
   },
   backBtnText: {
     fontSize: 12,
@@ -1417,13 +1506,12 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '800',
     color: COLORS.textPrimary,
+    letterSpacing: 0.2,
   },
   progressContainer: {
     backgroundColor: COLORS.surface,
     paddingHorizontal: 20,
-    paddingBottom: 10,
-    borderBottomWidth: 1,
-    borderColor: COLORS.borderLight,
+    paddingBottom: 14,
   },
   scroll: {
     flex: 1,
@@ -1437,16 +1525,25 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.textPrimary,
     marginTop: 10,
+    letterSpacing: 0.1,
   },
   stepDesc: {
     fontSize: 13,
     color: COLORS.textSecondary,
     marginTop: 4,
     marginBottom: 16,
+    lineHeight: 19,
   },
   formCard: {
-    padding: 16,
-    borderRadius: 16,
+    padding: 18,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.06,
+    shadowRadius: 16,
+    elevation: 2,
   },
   row: {
     flexDirection: 'row',
@@ -1534,16 +1631,54 @@ const styles = StyleSheet.create({
   catCard: {
     width: '48%',
     backgroundColor: '#F8FAFC',
-    borderRadius: 14,
-    padding: 12,
+    borderRadius: 18,
+    padding: 14,
     alignItems: 'center',
     borderWidth: 1.5,
     borderColor: COLORS.borderLight,
     marginVertical: 5,
+    position: 'relative',
+    shadowColor: COLORS.textPrimary,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
   },
   catCardActive: {
     backgroundColor: COLORS.primaryLight,
     borderColor: COLORS.primary,
+    shadowColor: COLORS.primary,
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    elevation: 3,
+  },
+  catCheckBadge: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catIconBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  catIconBadgeActive: {
+    backgroundColor: COLORS.surface,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 2,
   },
   catIcon: {
     fontSize: 26,
@@ -1553,6 +1688,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: COLORS.textSecondary,
+    textAlign: 'center',
   },
   catNameActive: {
     color: COLORS.primaryDark,
@@ -1563,8 +1699,10 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   subCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderRadius: 20,
     backgroundColor: COLORS.borderLight,
     marginRight: 8,
@@ -1573,8 +1711,13 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   subCardActive: {
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.primaryLight,
     borderColor: COLORS.primary,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 1,
   },
   subText: {
     fontSize: 12,

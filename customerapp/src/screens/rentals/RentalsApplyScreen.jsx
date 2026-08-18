@@ -12,7 +12,9 @@ export default function ApplyInterestScreen({ navigation, route }) {
   const { properties } = useStore();
   const property = properties.find((p) => p.id === id || p._id === id) || properties[0];
 
-  const [moveInDate, setMoveInDate] = useState('25 May 2024');
+  const [moveInDate, setMoveInDate] = useState(
+    new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })
+  );
   const [tenancyType, setTenancyType] = useState('Family');
   const [membersCount, setMembersCount] = useState('3 Members');
   const [profession, setProfession] = useState('Private Job');
