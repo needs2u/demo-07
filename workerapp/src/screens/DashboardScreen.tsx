@@ -37,6 +37,7 @@ import {
   WrenchIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useTranslation } from '../constants/translations';
 import { updateWorkerAvailability, resolveImageUrl, getNetWorkerPayout } from '../lib/api';
 import * as Location from 'expo-location';
 const { width } = Dimensions.get('window');
@@ -52,6 +53,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 }) => {
   const insets = useSafeAreaInsets();
   const { worker, isOnline, setOnlineStatus, bookings, refreshWorker } = useWorkerStore();
+  const { t } = useTranslation();
 
   useEffect(() => {
     if (worker?._id) {
@@ -64,9 +66,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       let { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
         Alert.alert(
-          'Location Required',
-          'Needs2U requires location access to find jobs near you.',
-          [{ text: 'OK' }]
+          t('dash_location_required_title'),
+          t('dash_location_required_body'),
+          [{ text: t('ok') }]
         );
         return;
       }
@@ -90,7 +92,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
   const handleToggleOnline = async () => {
     if (!worker) {
-      alert("Worker profile not loaded yet.");
+      alert(t('dash_profile_not_loaded'));
       return;
     }
     try {
@@ -109,7 +111,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       await updateWorkerAvailability(worker._id, newStatus, lat, lng);
       setOnlineStatus(newStatus);
     } catch (error: any) {
-      alert("Error toggling online status: " + (error?.response?.data?.message || error.message));
+      alert(t('dash_toggle_online_error') + (error?.response?.data?.message || error.message));
       console.error('Error toggling online status:', error);
     }
   };
@@ -122,39 +124,39 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const recentJobs = bookings.filter(b => b.status === 'Completed').slice(0, 3);
 
   const stats = [
-    { 
-      label: "Jobs Done", 
-      value: `${worker?.completedJobs || 0}`, 
-      icon: <CheckCircleIcon color="#083281" size={18} />, 
-      accentColor: "#083281", 
-      bg: "#e0f2fe", 
+    {
+      label: t('dash_stat_jobs_done'),
+      value: `${worker?.completedJobs || 0}`,
+      icon: <CheckCircleIcon color="#083281" size={18} />,
+      accentColor: "#083281",
+      bg: "#e0f2fe",
       // growth: `+${worker?.completedJobs || 0} total`,
       screen: "JobHistory"
     },
-    { 
-      label: "Rating", 
-      value: `${worker?.rating?.toFixed(1) || "0.0"}`, 
-      icon: <StarIcon color="#ea580c" size={18} />, 
-      accentColor: "#ea580c", 
-      bg: "#ffedd5", 
-      growth: `${worker?.reviews || 0} reviews`,
+    {
+      label: t('dash_stat_rating'),
+      value: `${worker?.rating?.toFixed(1) || "0.0"}`,
+      icon: <StarIcon color="#ea580c" size={18} />,
+      accentColor: "#ea580c",
+      bg: "#ffedd5",
+      growth: `${worker?.reviews || 0} ${t('dash_reviews_suffix')}`,
       screen: "Profile"
     },
-    { 
-      label: "Earnings", 
-      value: `₹${totalEarnings}`, 
-      icon: <WalletIcon color="#16a34a" size={18} />, 
-      accentColor: "#16a34a", 
-      bg: "#dcfce7", 
+    {
+      label: t('dash_stat_earnings'),
+      value: `₹${totalEarnings}`,
+      icon: <WalletIcon color="#16a34a" size={18} />,
+      accentColor: "#16a34a",
+      bg: "#dcfce7",
       // growth: "Total earned",
       screen: "Wallet"
     },
-    { 
-      label: "Active Jobs", 
-      value: `${activeBookingsCount}`, 
-      icon: <BriefcaseIcon color="#7c3aed" size={18} />, 
-      accentColor: "#7c3aed", 
-      bg: "#f3e8ff", 
+    {
+      label: t('dash_stat_active_jobs'),
+      value: `${activeBookingsCount}`,
+      icon: <BriefcaseIcon color="#7c3aed" size={18} />,
+      accentColor: "#7c3aed",
+      bg: "#f3e8ff",
       // growth: activeBookingsCount > 0 ? `${activeBookingsCount} active` : "None active",
       screen: "Jobs"
     },
@@ -187,7 +189,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 style={styles.helpBtn}
                 onPress={() => onNavigateTo('Support')}
               >
-                <Text style={styles.helpText}>❓ Help</Text>
+                <Text style={styles.helpText}>❓ {t('dash_help')}</Text>
               </TouchableOpacity>
               
               <TouchableOpacity 
@@ -228,8 +230,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </TouchableOpacity>
             
             <View style={styles.profileDetails}>
-              <Text style={styles.helloText}>Hello Partner! 👋</Text>
-              <Text style={styles.workerNameText}>{worker?.name || 'Partner'}</Text>
+              <Text style={styles.helloText}>{t('dash_hello_partner')}</Text>
+              <Text style={styles.workerNameText}>{worker?.name || t('dash_partner_fallback')}</Text>
               
               <View style={styles.profileRatingRow}>
                 <StarIcon color="#fbbf24" size={14} />
@@ -251,7 +253,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 </Text> */}
               </Text>
               <Text style={styles.availabilitySubText}>
-                {isOnline ? 'Receiving local job requests nearby' : 'Go online to start receiving work'}
+                {isOnline ? t('dash_online_desc') : t('dash_offline_desc')}
               </Text>
             </View>
             
@@ -303,10 +305,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ color: '#ffffff', fontWeight: '900', fontSize: 14, marginBottom: 2 }}>
-                Active Job: {activeJob.status}
+                {t('dash_active_job_prefix')} {activeJob.status}
               </Text>
               <Text style={{ color: 'rgba(255,255,255,0.9)', fontSize: 12, fontWeight: '600' }} numberOfLines={1}>
-                {activeJob.subcategory?.name || 'Service'} • Tap to resume
+                {activeJob.subcategory?.name || t('dash_service_fallback')} • {t('dash_tap_to_resume')}
               </Text>
             </View>
           </View>
@@ -315,7 +317,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       )}
 
       {/* 3. PERFORMANCE STATS GRID */}
-      <Text style={styles.sectionTitle}>Performance Overview</Text>
+      <Text style={styles.sectionTitle}>{t('dash_performance_overview')}</Text>
       <View style={styles.statsGrid}>
         {stats.map((s, idx) => (
           <TouchableOpacity 
@@ -341,12 +343,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
       {/* 4. QUICK ACTIONS CARD */}
       <View style={styles.quickActionsCard}>
-        <Text style={styles.quickActionsTitle}>Quick Actions</Text>
+        <Text style={styles.quickActionsTitle}>{t('dash_quick_actions')}</Text>
         <View style={styles.quickActionRow}>
           {[
-            { label: 'My Wallet', screen: 'Wallet', icon: <WalletIcon color="#083281" size={22} />, bg: '#eef2ff', textColor: '#083281' },
-            { label: 'Earnings', screen: 'Earnings', icon: <BarChartIcon color="#ef4444" size={22} />, bg: '#ffe4e6', textColor: '#ef4444' },
-            { label: 'Profile', screen: 'Profile', icon: <UserIcon color="#d97706" size={22} />, bg: '#fef3c7', textColor: '#d97706' }
+            { label: t('dash_my_wallet'), screen: 'Wallet', icon: <WalletIcon color="#083281" size={22} />, bg: '#eef2ff', textColor: '#083281' },
+            { label: t('dash_stat_earnings'), screen: 'Earnings', icon: <BarChartIcon color="#ef4444" size={22} />, bg: '#ffe4e6', textColor: '#ef4444' },
+            { label: t('tab_profile'), screen: 'Profile', icon: <UserIcon color="#d97706" size={22} />, bg: '#fef3c7', textColor: '#d97706' }
           ].map((act, idx) => (
             <TouchableOpacity
               key={idx}
@@ -365,9 +367,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
       {/* 5. ACTIVE / UPCOMING JOB SCHEDULED */}
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Upcoming Job Request</Text>
+        <Text style={styles.sectionTitle}>{t('dash_upcoming_job_request')}</Text>
         <TouchableOpacity onPress={() => onNavigateTo('Jobs')}>
-          <Text style={styles.seeAllText}>View All</Text>
+          <Text style={styles.seeAllText}>{t('view_all')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -404,13 +406,13 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 <Text style={styles.jobAmount}>₹{getNetWorkerPayout(job)}</Text>
               </View>
             </View>
-            <Text style={styles.jobServiceTitle} numberOfLines={1}>{job.subcategory?.name || 'Service'}</Text>
+            <Text style={styles.jobServiceTitle} numberOfLines={1}>{job.subcategory?.name || t('dash_service_fallback')}</Text>
             <View style={styles.jobDetailRow}>
               <MapPinIcon color={COLORS.textMuted} size={15} />
               <Text style={styles.jobDetailText} numberOfLines={1}>{job.address}</Text>
             </View>
             <View style={styles.jobFooterRow}>
-              <Text style={[styles.jobFooterLeft, { flex: 1 }]} numberOfLines={1}>Customer: {job.user?.name || 'Customer'}</Text>
+              <Text style={[styles.jobFooterLeft, { flex: 1 }]} numberOfLines={1}>{t('dash_customer_prefix')} {job.user?.name || t('dash_customer_fallback')}</Text>
               <View style={[styles.jobFooterRight, { flexShrink: 1, marginLeft: 8 }]}>
                 <Text style={styles.jobFooterEta} numberOfLines={1}>{job.date} - {job.time}</Text>
                 <ChevronRightIcon color={COLORS.textSecondary} size={18} />
@@ -419,8 +421,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           </Card>
         )) : (
           <Card style={styles.emptyCard}>
-            <Text style={styles.emptyCardTitle}>No Upcoming Jobs</Text>
-            <Text style={styles.emptyCardSub}>Wait for new job assignments to appear here.</Text>
+            <Text style={styles.emptyCardTitle}>{t('dash_no_upcoming_jobs')}</Text>
+            <Text style={styles.emptyCardSub}>{t('dash_no_upcoming_jobs_desc')}</Text>
           </Card>
         )
       ) : (
@@ -428,19 +430,19 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <View style={{ marginBottom: 12 }}>
             <MoonIcon color={COLORS.textMuted} size={40} />
           </View>
-          <Text style={styles.emptyCardTitle}>You are currently offline</Text>
-          <Text style={styles.emptyCardSub}>Toggle "Online" at the top to view and accept customer requests.</Text>
+          <Text style={styles.emptyCardTitle}>{t('dash_you_are_offline')}</Text>
+          <Text style={styles.emptyCardSub}>{t('dash_offline_hint')}</Text>
         </Card>
       )}
 
       {/* 6. RECENT ACTIVITY LIST */}
-      <Text style={styles.sectionTitle}>Recent Activity</Text>
+      <Text style={styles.sectionTitle}>{t('dash_recent_activity')}</Text>
       <Card style={styles.recentActivityCard}>
         {recentJobs.length > 0 ? recentJobs.map((job, idx) => (
           <View key={job._id} style={[styles.activityRow, idx < recentJobs.length - 1 ? styles.activityDivider : null]}>
             <View style={styles.activityLeft}>
               <View style={styles.activityDetails}>
-                <Text style={styles.activityTitle}>{job.subcategory?.name || 'Service'}</Text>
+                <Text style={styles.activityTitle}>{job.subcategory?.name || t('dash_service_fallback')}</Text>
                 <Text style={styles.activityTime}>{job.date}</Text>
               </View>
             </View>
@@ -450,7 +452,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </View>
           </View>
         )) : (
-          <Text style={{ padding: 10, color: COLORS.textMuted, textAlign: 'center' }}>No recent activity.</Text>
+          <Text style={{ padding: 10, color: COLORS.textMuted, textAlign: 'center' }}>{t('dash_no_recent_activity')}</Text>
         )}
       </Card>
 
