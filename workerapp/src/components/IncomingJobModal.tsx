@@ -2,8 +2,9 @@ import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, Animated, Easing, Dimensions } from 'react-native';
 import { Audio } from 'expo-av';
 import { COLORS } from '../theme/colors';
-import { MapPinIcon, CalendarIcon, WalletIcon, ZapIcon } from './CustomIcons';
+import { MapPinIcon, CalendarIcon, WalletIcon, ZapIcon, CompassIcon } from './CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useTranslation } from '../constants/translations';
 
 const { width, height } = Dimensions.get('window');
 
@@ -13,10 +14,31 @@ interface IncomingJobModalProps {
   onDecline: () => void;
 }
 
+// Haversine distance in km — same formula used in JobScreens.tsx/
+// DashboardScreen.tsx for consistency across the app.
+const calculateDistanceKm = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+};
+
 export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onAccept, onDecline }) => {
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const sound = useRef<Audio.Sound | null>(null);
-  const { preferences } = useWorkerStore();
+  const { preferences, worker } = useWorkerStore();
+  const { t } = useTranslation();
+
+  const customerLat = jobData?.lat ?? jobData?.rawBooking?.lat;
+  const customerLng = jobData?.lng ?? jobData?.rawBooking?.lng;
+  const distanceKm = (worker?.lat != null && worker?.lng != null && customerLat != null && customerLng != null)
+    ? calculateDistanceKm(worker.lat, worker.lng, customerLat, customerLng)
+    : null;
 
   useEffect(() => {
     if (!jobData) return;
@@ -94,6 +116,13 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
               <MapPinIcon color={COLORS.primary} size={20} />
               <Text style={styles.detailText} numberOfLines={2}>{jobData.address || 'Address not provided'}</Text>
             </View>
+
+            {distanceKm !== null && (
+              <View style={styles.detailRow}>
+                <CompassIcon color={COLORS.primary} size={20} />
+                <Text style={styles.detailText}>{distanceKm.toFixed(1)} {t('incoming_job_distance_away')}</Text>
+              </View>
+            )}
 
             <View style={styles.detailRow}>
               <CalendarIcon color={COLORS.primary} size={20} />

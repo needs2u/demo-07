@@ -38,6 +38,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     tab_wallet: 'Wallet',
     tab_alerts: 'Alerts',
     tab_profile: 'Profile',
+    incoming_job_distance_away: 'km away',
 
     // Settings Screen
     settings_title: 'Settings & Language',
@@ -508,6 +509,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     tab_wallet: 'वॉलेट',
     tab_alerts: 'अलर्ट',
     tab_profile: 'प्रोफाइल',
+    incoming_job_distance_away: 'किमी दूर',
 
     settings_title: 'सेटिंग्स और भाषा',
     settings_app_language: 'ऐप की भाषा',
@@ -949,6 +951,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     tab_wallet: 'వాలెట్',
     tab_alerts: 'అలర్ట్స్',
     tab_profile: 'ప్రొఫైల్',
+    incoming_job_distance_away: 'కి.మీ దూరంలో',
 
     settings_title: 'సెట్టింగ్‌లు & భాష',
     settings_app_language: 'యాప్ భాష',
@@ -1390,6 +1393,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     tab_wallet: 'பணப்பை',
     tab_alerts: 'விழிப்பூட்டல்கள்',
     tab_profile: 'சுயவிவரம்',
+    incoming_job_distance_away: 'கி.மீ தொலைவில்',
 
     settings_title: 'அமைப்புகள் & மொழி',
     settings_app_language: 'ஆப் மொழி',
@@ -1831,6 +1835,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     tab_wallet: 'ವಾಲೆಟ್',
     tab_alerts: 'ಎಚ್ಚರಿಕೆಗಳು',
     tab_profile: 'ಪ್ರೊಫೈಲ್',
+    incoming_job_distance_away: 'ಕಿ.ಮೀ ದೂರದಲ್ಲಿ',
 
     settings_title: 'ಸೆಟ್ಟಿಂಗ್‌ಗಳು ಮತ್ತು ಭಾಷೆ',
     settings_app_language: 'ಆ್ಯಪ್ ಭಾಷೆ',

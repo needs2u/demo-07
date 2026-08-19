@@ -414,6 +414,8 @@ export default function App() {
                 date: job.scheduledDate ? new Date(job.scheduledDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Today',
                 time: job.scheduledTime || 'ASAP',
                 totalAmount: job.totalAmount || job.totalPrice || job.amount || job.subcategory?.price || '...',
+                lat: job.lat,
+                lng: job.lng,
                 user: job.user || job.customer,
                 priorityFee: job.priorityFee || 0,
                 rawBooking: job,
