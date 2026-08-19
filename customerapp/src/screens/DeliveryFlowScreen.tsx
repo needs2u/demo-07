@@ -377,12 +377,28 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
 
     // 'delivery-bike'/'delivery-auto'/'delivery-trolley' are the legacy seed
     // slugs, not guaranteed DB ids — subcategories created/edited via the admin
-    // panel get real UUIDs, so match against the live-loaded list (by imageKey,
-    // which mirrors the slug, falling back to id) instead of sending the slug
-    // straight to the backend and risking a P2025 nested-connect failure.
-    const vehicleImageKey = selectedVehicle === 'bike' ? 'delivery_bike' : selectedVehicle === 'auto' ? 'delivery_auto' : 'delivery_trolley';
-    const vehicleSlugId = selectedVehicle === 'bike' ? 'delivery-bike' : selectedVehicle === 'auto' ? 'delivery-auto' : 'delivery-trolley';
-    const resolvedVehicleSubcat = subcategories.find((s: any) => s.imageKey === vehicleImageKey || s.id === vehicleSlugId);
+    // panel get real UUIDs, and the admin panel has no way to set imageKey to a
+    // plain slug (it's only ever set from an uploaded image's URL), so matching
+    // by imageKey/id only ever worked for the 3 originally-seeded vehicles.
+    // Every other vehicle tier (tata-ace/bolero-pickup/eicher-14ft/container-20ft
+    // — 4 of the 6 shown here) silently fell through to the same 'delivery-trolley'
+    // id, so those bookings were actually created and priced as Mini Trolley
+    // Delivery regardless of what the customer picked, and admin had nothing
+    // separate to see/configure for them. Match by the subcategory's name
+    // instead — the one identifying field the admin panel actually lets you
+    // set freely for every category, including Delivery & Logistics.
+    const VEHICLE_SUBCAT_NAMES: Record<string, string> = {
+      'bike': 'Bike Delivery',
+      'auto': 'Auto Delivery',
+      'tata-ace': 'Mini Truck Delivery',
+      'bolero-pickup': 'Truck Delivery',
+      'eicher-14ft': '14ft Truck Delivery',
+      'container-20ft': 'Container Delivery',
+    };
+    const expectedName = (selectedVehicle && VEHICLE_SUBCAT_NAMES[selectedVehicle]) || '';
+    const resolvedVehicleSubcat = subcategories.find(
+      (s: any) => (s.name || '').trim().toLowerCase() === expectedName.toLowerCase()
+    );
     if (!resolvedVehicleSubcat) {
       Alert.alert('Error', 'This delivery service is currently unavailable. Please try again later.');
       return;
@@ -400,13 +416,20 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
       // (see backend/src/routes/bookings.ts). Any other casing silently skips payment.
       const backendPaymentMethod =
         paymentMethod === 'wallet' ? 'Wallet' : paymentMethod.toUpperCase();
-      // GST + convenience fee are a flat ₹25/₹25 split of the total. Clamp their
-      // combined amount to the total so baseAmount never goes negative on cheap,
-      // short-distance trips (e.g. default bike base fare of ₹40).
+      // Previously a flat ₹25/₹25 split of the total regardless of fare —
+      // on the cheapest vehicle (bike, ₹99 base) that took over half the
+      // worker's payout, and could consume a cheap fare entirely. Every
+      // other category deducts GST/convenience as a percentage of the fare
+      // via the subcategory's admin-configurable rates (BookingScreen.tsx
+      // uses this same pattern); delivery bookings now do too, so the
+      // deduction scales with trip value instead of eating short trips
+      // whole, and stays adjustable from the admin panel like everywhere
+      // else.
       const totalPrice = calculatePrice();
-      const feeTotal = Math.min(50, totalPrice);
-      const gstAmount = Math.round(feeTotal / 2);
-      const convenienceFee = feeTotal - gstAmount;
+      const gstRate = resolvedVehicleSubcat.gstRate ?? 18;
+      const convenienceRate = resolvedVehicleSubcat.convenienceRate ?? 10;
+      const gstAmount = Math.round(totalPrice * (gstRate / 100));
+      const convenienceFee = Math.round(totalPrice * (convenienceRate / 100));
       const newBooking = {
         subcategoryId: vehicleSubcatId,
         workerId: null, // Let the system assign one or show assignment loader
