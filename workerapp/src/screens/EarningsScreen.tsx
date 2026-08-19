@@ -14,6 +14,7 @@ import { COLORS } from '../theme/colors';
 import { Card, Button, Badge } from '../components/UI';
 import { ShieldIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useTranslation } from '../constants/translations';
 import { getWorkerEarnings, getWorkerBankInfo, getNetWorkerPayout, requestWorkerWithdrawal } from '../lib/api';
 
 const { width } = Dimensions.get('window');
@@ -24,6 +25,7 @@ interface EarningsScreenProps {
 
 export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) => {
   const { worker, bookings, refreshWorker } = useWorkerStore();
+  const { t } = useTranslation();
 
   const completedBookings = bookings.filter(b => b.status === 'Completed');
   
@@ -135,10 +137,10 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
   const monthEarnings = monthBookings.reduce((sum, b) => sum + getNetWorkerPayout(b), 0);
 
   const earningsPeriod = [
-    { label: "Today's Payout", val: `₹${todaysEarnings.toFixed(2)}`, jobs: `${todaysBookings.length} Jobs`, bg: COLORS.surface, border: COLORS.primary, accent: COLORS.primary },
-    { label: "This Week", val: `₹${weekEarnings.toFixed(2)}`, jobs: `${weekBookings.length} Jobs`, bg: COLORS.surface, border: '#083281', accent: COLORS.primary },
-    { label: "This Month", val: `₹${monthEarnings.toFixed(2)}`, jobs: `${monthBookings.length} Jobs`, bg: COLORS.surface, border: '#F59E0B', accent: COLORS.primary },
-    { label: "Lifetime Earnings", val: `₹${totalEarnings.toFixed(2)}`, jobs: `${completedBookings.length} Jobs`, bg: COLORS.surface, border: COLORS.textMuted, accent: COLORS.primary },
+    { label: t('earnings_today'), val: `₹${todaysEarnings.toFixed(2)}`, jobs: `${todaysBookings.length} ${t('earnings_jobs_suffix')}`, bg: COLORS.surface, border: COLORS.primary, accent: COLORS.primary },
+    { label: t('earnings_this_week'), val: `₹${weekEarnings.toFixed(2)}`, jobs: `${weekBookings.length} ${t('earnings_jobs_suffix')}`, bg: COLORS.surface, border: '#083281', accent: COLORS.primary },
+    { label: t('earnings_this_month'), val: `₹${monthEarnings.toFixed(2)}`, jobs: `${monthBookings.length} ${t('earnings_jobs_suffix')}`, bg: COLORS.surface, border: '#F59E0B', accent: COLORS.primary },
+    { label: t('earnings_lifetime'), val: `₹${totalEarnings.toFixed(2)}`, jobs: `${completedBookings.length} ${t('earnings_jobs_suffix')}`, bg: COLORS.surface, border: COLORS.textMuted, accent: COLORS.primary },
   ];
 
   // Real Mon–Sun bar chart, browsable to previous weeks — instead of a
@@ -180,20 +182,20 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
   const handleWithdraw = async () => {
     const amt = parseFloat(withdrawAmount) || 0;
     if (amt <= 0) {
-      alert("Please enter a valid transfer amount.");
+      alert(t('wallet_invalid_transfer_amount'));
       return;
     }
     if (amt > walletBalance) {
-      alert(`Insufficient available balance! Maximum withdrawable amount is ₹${walletBalance.toFixed(2)}.`);
+      alert(`${t('wallet_insufficient_balance_prefix')}${walletBalance.toFixed(2)}.`);
       return;
     }
     if (payoutMethod === 'bank' && !bankInfo?.accountNumber) {
-      alert("No Bank Account connected! Please tap 'Add Bank Account' to register your details.");
+      alert(t('wallet_no_bank_connected'));
       onNavigateTo('BankInfo');
       return;
     }
     if (payoutMethod === 'upi' && !bankInfo?.upiId) {
-      alert("No UPI ID registered! Please tap 'Add Bank Account' to set your UPI ID.");
+      alert(t('wallet_no_upi_registered'));
       onNavigateTo('BankInfo');
       return;
     }
@@ -228,14 +230,14 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
       setTimeout(() => setWithdrawSuccess(false), 4000);
     } catch (e: any) {
       setIsWithdrawing(false);
-      alert(e?.response?.data?.message || 'Withdrawal request failed. Please try again.');
+      alert(e?.response?.data?.message || t('wallet_withdrawal_failed'));
     }
   };
 
   const handleAddMoney = () => {
     const amt = parseFloat(addAmount) || 0;
     if (amt <= 0) {
-      alert("Please enter a valid amount to add.");
+      alert(t('wallet_invalid_add_amount'));
       return;
     }
 
@@ -256,7 +258,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
         ...prev
       ]);
       setAddMoneyModalVisible(false);
-      alert(`₹${amt.toFixed(2)} added to your Needs2U Wallet successfully via Razorpay!`);
+      alert(`${t('wallet_added_success_prefix')}${amt.toFixed(2)} ${t('wallet_added_success_suffix')}`);
     }, 1200);
   };
 
@@ -265,9 +267,9 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
       {/* Tab Controller Headers */}
       <View style={styles.tabHeader}>
         {[
-          { id: 'overview' as const, label: 'Earnings Summary' },
-          { id: 'wallet' as const, label: 'Wallet Hub' },
-          { id: 'transactions' as const, label: 'Transactions' }
+          { id: 'overview' as const, label: t('earnings_tab_summary') },
+          { id: 'wallet' as const, label: t('earnings_tab_wallet') },
+          { id: 'transactions' as const, label: t('earnings_tab_transactions') }
         ].map(tab => (
           <TouchableOpacity
             key={tab.id}
@@ -308,15 +310,15 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           </View>
 
           {/* Bar Chart */}
-          <Text style={styles.sectionTitle}>Weekly Earnings Analytics</Text>
+          <Text style={styles.sectionTitle}>{t('earnings_weekly_analytics')}</Text>
           <View style={styles.chartCard}>
             <View style={styles.chartHeader}>
               <View>
-                <Text style={styles.chartSub}>Weekly Payouts Distribution</Text>
-                <Text style={styles.chartHeaderDesc}>{weekRangeLabel}{weekOffset === 0 ? ' · This Week' : ''}</Text>
+                <Text style={styles.chartSub}>{t('earnings_weekly_distribution')}</Text>
+                <Text style={styles.chartHeaderDesc}>{weekRangeLabel}{weekOffset === 0 ? t('earnings_this_week_suffix') : ''}</Text>
               </View>
               <View style={styles.chartTotalBadge}>
-                <Text style={styles.chartHeaderTotal}>Avg. ₹{weeklyAvgPerDay.toFixed(0)} / Day</Text>
+                <Text style={styles.chartHeaderTotal}>{t('earnings_avg_prefix')} ₹{weeklyAvgPerDay.toFixed(0)} {t('earnings_per_day_suffix')}</Text>
               </View>
             </View>
 
@@ -324,7 +326,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
             <View style={styles.weekNavRow}>
               <TouchableOpacity style={styles.weekNavBtn} onPress={() => setWeekOffset(o => o - 1)} activeOpacity={0.7}>
                 <ChevronLeftIcon color={COLORS.primary} size={14} />
-                <Text style={styles.weekNavBtnText}>Previous Week</Text>
+                <Text style={styles.weekNavBtnText}>{t('earnings_prev_week')}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.weekNavBtn}
@@ -332,7 +334,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 disabled={weekOffset === 0}
                 activeOpacity={0.7}
               >
-                <Text style={[styles.weekNavBtnText, weekOffset === 0 && styles.weekNavBtnTextDisabled]}>Next Week</Text>
+                <Text style={[styles.weekNavBtnText, weekOffset === 0 && styles.weekNavBtnTextDisabled]}>{t('earnings_next_week')}</Text>
                 <ChevronRightIcon color={weekOffset === 0 ? COLORS.textMuted : COLORS.primary} size={14} />
               </TouchableOpacity>
             </View>
@@ -354,25 +356,25 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           </View>
 
           {/* Job analytics list */}
-          <Text style={styles.sectionTitle}>Job Performance Metrics</Text>
+          <Text style={styles.sectionTitle}>{t('earnings_job_performance')}</Text>
           <View style={styles.analyticsCard}>
             {[
               {
-                label: 'Platform Fees Deducted',
+                label: t('earnings_platform_fees'),
                 val: `₹${totalDeductions.toFixed(2)}`,
-                sub: 'GST + convenience + insurance, lifetime',
+                sub: t('earnings_platform_fees_sub'),
                 valColor: COLORS.textPrimary
               },
               {
-                label: 'Average Job Value',
+                label: t('earnings_avg_job_value'),
                 val: `₹${avgJobValue.toFixed(2)}`,
-                sub: 'Net payout per completed job',
+                sub: t('earnings_avg_job_value_sub'),
                 valColor: COLORS.success
               },
               {
-                label: 'Jobs Completed This Month',
+                label: t('earnings_jobs_completed_month'),
                 val: `${monthBookings.length}`,
-                sub: 'Completed this calendar month',
+                sub: t('earnings_jobs_completed_month_sub'),
                 valColor: COLORS.textPrimary
               }
             ].map((item, idx) => (
@@ -405,11 +407,11 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
             <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
               <ShieldIcon color="#1D4ED8" size={18} />
               <Text style={{ color: '#1E40AF', fontWeight: '800', fontSize: 13, marginLeft: 6 }}>
-                Bank Settlement Policy
+                {t('wallet_bank_policy_title')}
               </Text>
             </View>
             <Text style={{ color: '#1E3A8A', fontSize: 11, lineHeight: 16, fontWeight: '500' }}>
-              Completed job payouts are verified and automatically transferred directly to your registered bank account or UPI ID via Razorpay X.
+              {t('wallet_bank_policy_desc')}
             </Text>
           </View>
 
@@ -421,31 +423,31 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
 
             <View style={styles.walletLabelRow}>
               <View style={styles.walletLabelDot} />
-              <Text style={styles.walletLabel}>AVAILABLE WALLET BALANCE</Text>
+              <Text style={styles.walletLabel}>{t('wallet_available_balance')}</Text>
             </View>
 
             <Text style={styles.walletBalanceVal}>₹{walletBalance.toFixed(2)}</Text>
-            <Text style={styles.walletBalanceSub}>Ready for instant bank transfer</Text>
+            <Text style={styles.walletBalanceSub}>{t('wallet_ready_transfer')}</Text>
 
             <View style={styles.walletDivider} />
 
             <View style={styles.walletGrid}>
               <View style={styles.walletGridItem}>
-                <Text style={styles.walletGridLabel}>PENDING SETTLEMENTS</Text>
+                <Text style={styles.walletGridLabel}>{t('wallet_pending_settlements')}</Text>
                 <Text style={styles.walletGridVal}>₹{pendingSettlementAmount.toFixed(2)}</Text>
               </View>
               <View style={styles.walletGridSep} />
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={[styles.walletGridItem, { alignItems: 'flex-end' }]}
                 onPress={() => onNavigateTo('BankInfo')}
               >
-                <Text style={styles.walletGridLabel}>CONNECTED BANK</Text>
+                <Text style={styles.walletGridLabel}>{t('wallet_connected_bank')}</Text>
                 <Text style={styles.walletGridVal}>
-                  {bankInfo?.bankName 
-                    ? `${bankInfo.bankName} (***${(bankInfo.accountNumber || '0000').slice(-4)})` 
-                    : bankInfo?.upiId 
-                      ? `UPI: ${bankInfo.upiId}` 
-                      : 'Add Bank Account ➔'}
+                  {bankInfo?.bankName
+                    ? `${bankInfo.bankName} (***${(bankInfo.accountNumber || '0000').slice(-4)})`
+                    : bankInfo?.upiId
+                      ? `${t('wallet_upi_prefix')} ${bankInfo.upiId}`
+                      : t('wallet_add_bank_cta')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -474,12 +476,12 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 <Text style={{ fontSize: 20, color: '#fff' }}>💳</Text>
               </View>
               <View style={{ marginLeft: 12, flex: 1 }}>
-                <Text style={{ fontSize: 15, fontWeight: '800', color: '#ffffff' }}>Add Money to Wallet</Text>
-                <Text style={{ fontSize: 11, color: '#93C5FD', marginTop: 2 }}>Recharge instantly via Razorpay UPI / GPay / Cards</Text>
+                <Text style={{ fontSize: 15, fontWeight: '800', color: '#ffffff' }}>{t('wallet_add_money')}</Text>
+                <Text style={{ fontSize: 11, color: '#93C5FD', marginTop: 2 }}>{t('wallet_add_money_sub')}</Text>
               </View>
             </View>
             <View style={{ backgroundColor: '#ffffff', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 }}>
-              <Text style={{ fontSize: 12, fontWeight: '800', color: '#083281' }}>+ Add Funds</Text>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: '#083281' }}>{t('wallet_add_funds_btn')}</Text>
             </View>
           </TouchableOpacity>
 
@@ -490,17 +492,17 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 <Text style={styles.withdrawIcon}>↗</Text>
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.withdrawHeading}>Transfer Settlement Payout</Text>
-                <Text style={styles.withdrawSub}>Select payout destination and transfer funds via Razorpay X.</Text>
+                <Text style={styles.withdrawHeading}>{t('wallet_transfer_heading')}</Text>
+                <Text style={styles.withdrawSub}>{t('wallet_transfer_sub')}</Text>
               </View>
             </View>
 
             {/* Payout Method Selection Chips */}
             <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textSecondary, marginTop: 12, marginBottom: 6 }}>
-              Select Payout Method
+              {t('wallet_select_payout_method')}
             </Text>
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={{
                   flex: 1,
                   padding: 12,
@@ -512,14 +514,14 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 onPress={() => setPayoutMethod('bank')}
               >
                 <Text style={{ fontSize: 13, fontWeight: '800', color: payoutMethod === 'bank' ? COLORS.primary : COLORS.textPrimary }}>
-                  🏦 Bank Account
+                  {t('wallet_bank_account_label')}
                 </Text>
                 <Text style={{ fontSize: 10, color: COLORS.textMuted, marginTop: 2 }} numberOfLines={1}>
-                  {bankInfo?.bankName ? `${bankInfo.bankName} (***${(bankInfo.accountNumber || '0000').slice(-4)})` : 'Tap to Add Bank'}
+                  {bankInfo?.bankName ? `${bankInfo.bankName} (***${(bankInfo.accountNumber || '0000').slice(-4)})` : t('wallet_tap_to_add_bank')}
                 </Text>
               </TouchableOpacity>
 
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={{
                   flex: 1,
                   padding: 12,
@@ -531,15 +533,15 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 onPress={() => setPayoutMethod('upi')}
               >
                 <Text style={{ fontSize: 13, fontWeight: '800', color: payoutMethod === 'upi' ? COLORS.primary : COLORS.textPrimary }}>
-                  ⚡ Instant UPI
+                  {t('wallet_instant_upi_label')}
                 </Text>
                 <Text style={{ fontSize: 10, color: COLORS.textMuted, marginTop: 2 }} numberOfLines={1}>
-                  {bankInfo?.upiId ? bankInfo.upiId : 'Tap to Add UPI'}
+                  {bankInfo?.upiId ? bankInfo.upiId : t('wallet_tap_to_add_upi')}
                 </Text>
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.withdrawInputLabel}>Enter Transfer Amount</Text>
+            <Text style={styles.withdrawInputLabel}>{t('wallet_enter_transfer_amount')}</Text>
             <View style={styles.withdrawInputContainer}>
               <Text style={styles.currencySymbol}>₹</Text>
               <TextInput
@@ -567,7 +569,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 style={[styles.quickChip, withdrawAmount === String(walletBalance) && styles.quickChipActive]}
                 onPress={() => setWithdrawAmount(String(walletBalance.toFixed(2)))}
               >
-                <Text style={[styles.quickChipText, withdrawAmount === String(walletBalance.toFixed(2)) && styles.quickChipTextActive]}>Max</Text>
+                <Text style={[styles.quickChipText, withdrawAmount === String(walletBalance.toFixed(2)) && styles.quickChipTextActive]}>{t('wallet_max_chip')}</Text>
               </TouchableOpacity>
             </View>
 
@@ -576,13 +578,13 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 <CheckCircleIcon color={COLORS.success} size={20} />
                 <View style={{ width: 8 }} />
                 <Text style={styles.payoutSuccessText}>
-                  Transfer Initiated! ₹{withdrawAmount} sent to {payoutMethod === 'bank' ? 'Bank Account' : 'UPI ID'} via Razorpay X.
+                  {t('wallet_transfer_initiated_prefix')}{withdrawAmount} {t('wallet_sent_to')} {payoutMethod === 'bank' ? t('wallet_bank_account_word') : t('wallet_upi_id_word')} {t('wallet_via_razorpayx')}
                 </Text>
               </View>
             ) : null}
 
             <Button
-              title={isWithdrawing ? "Processing..." : `Transfer ₹${withdrawAmount || '0'} to ${payoutMethod === 'bank' ? 'Bank Account' : 'UPI'}`}
+              title={isWithdrawing ? t('wallet_processing') : `${t('wallet_transfer_btn_prefix')}${withdrawAmount || '0'} ${t('wallet_to_word')} ${payoutMethod === 'bank' ? t('wallet_bank_account_word') : 'UPI'}`}
               onPress={handleWithdraw}
               variant="primary"
               size="lg"
@@ -594,8 +596,8 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           {/* ── Completed Jobs stat ── */}
           <View style={styles.summaryBox}>
             <View>
-              <Text style={styles.summaryBoxLabel}>Completed Jobs</Text>
-              <Text style={styles.summaryBoxSub}>All time</Text>
+              <Text style={styles.summaryBoxLabel}>{t('wallet_completed_jobs')}</Text>
+              <Text style={styles.summaryBoxSub}>{t('wallet_all_time')}</Text>
             </View>
             <View style={styles.summaryBoxValContainer}>
               <Text style={styles.summaryBoxVal}>{completedBookings.length}</Text>
@@ -609,7 +611,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
             </View>
             <View style={{ width: 12 }} />
             <Text style={styles.walletSafetyText}>
-              Needs2U Partner Shield: 100% direct bank payout integration with bank authorization protocols.
+              {t('wallet_safety_text')}
             </Text>
           </View>
         </ScrollView>
@@ -626,8 +628,8 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
           }
         >
-          <Text style={styles.screenHeading}>Transaction History</Text>
-          <Text style={styles.screenSub}>Full payout and withdrawal records</Text>
+          <Text style={styles.screenHeading}>{t('tx_history_title')}</Text>
+          <Text style={styles.screenSub}>{t('tx_history_sub')}</Text>
 
           <View style={styles.txListContainer}>
             {transactions.length > 0 ? (
@@ -635,7 +637,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 <Card key={tx.id || Math.random().toString()} style={styles.txCard}>
                   <View style={styles.txHeader}>
                     <View style={{ flex: 1, marginRight: 12 }}>
-                      <Text style={styles.txDesc}>{tx.type || tx.description || 'Transaction'}</Text>
+                      <Text style={styles.txDesc}>{tx.type || tx.description || t('tx_fallback_type')}</Text>
                       <Text style={styles.txDate}>{tx.date}</Text>
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
@@ -645,9 +647,9 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                       ]}>
                         {tx.amount}
                       </Text>
-                      <Badge 
-                        label={tx.status} 
-                        type={tx.status?.includes('Completed') || tx.status?.includes('Success') ? 'success' : 'warning'} 
+                      <Badge
+                        label={tx.status}
+                        type={tx.status?.includes('Completed') || tx.status?.includes('Success') ? 'success' : 'warning'}
                       />
                     </View>
                   </View>
@@ -656,8 +658,8 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
             ) : (
               <View style={styles.emptyState}>
                 <Text style={styles.emptyStateIcon}>📋</Text>
-                <Text style={styles.emptyStateTitle}>No transactions yet</Text>
-                <Text style={styles.emptyStateSub}>Your earnings and withdrawals will appear here.</Text>
+                <Text style={styles.emptyStateTitle}>{t('tx_empty_title')}</Text>
+                <Text style={styles.emptyStateSub}>{t('tx_empty_sub')}</Text>
               </View>
             )}
           </View>
@@ -669,13 +671,13 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' }}>
           <View style={{ backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <Text style={{ fontSize: 18, fontWeight: '800', color: COLORS.textPrimary }}>Add Money to Wallet</Text>
+              <Text style={{ fontSize: 18, fontWeight: '800', color: COLORS.textPrimary }}>{t('wallet_add_money')}</Text>
               <TouchableOpacity onPress={() => setAddMoneyModalVisible(false)} style={{ padding: 4 }}>
                 <Text style={{ fontSize: 20, color: COLORS.textMuted, fontWeight: '800' }}>✕</Text>
               </TouchableOpacity>
             </View>
 
-            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textSecondary, marginBottom: 8 }}>Enter Recharge Amount (₹)</Text>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textSecondary, marginBottom: 8 }}>{t('addmoney_enter_amount')}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', borderWidth: 2, borderColor: COLORS.primary, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: '#F8FAFC' }}>
               <Text style={{ fontSize: 24, fontWeight: '800', color: COLORS.primary, marginRight: 8 }}>₹</Text>
               <TextInput
@@ -709,11 +711,11 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
             </View>
 
             <Text style={{ fontSize: 11, color: COLORS.textMuted, marginBottom: 16, textAlign: 'center' }}>
-              Secured by Razorpay • Instant Wallet Credit
+              {t('addmoney_secured_by')}
             </Text>
 
             <Button
-              title={isAddingMoney ? "Opening Razorpay..." : `Pay ₹${addAmount || '0'} via Razorpay`}
+              title={isAddingMoney ? t('addmoney_opening') : `${t('addmoney_pay_btn_prefix')}${addAmount || '0'} ${t('addmoney_via_razorpay_suffix')}`}
               onPress={handleAddMoney}
               variant="primary"
               size="lg"
