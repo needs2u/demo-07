@@ -50,7 +50,7 @@ import {
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { useWorkerStore, Booking } from '../store/workerStore';
 import { useTranslation } from '../constants/translations';
-import { updateBookingStatus, acceptJob, uploadImage, resolveImageUrl, getNetWorkerPayout } from '../lib/api';
+import { updateBookingStatus, acceptJob, uploadImage, resolveImageUrl, getNetWorkerPayout, toFiniteNumber } from '../lib/api';
 import SupportTicketModal from '../components/SupportTicketModal';
 import InAppCallScreen from './InAppCallScreen';
 
@@ -1530,14 +1530,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               const bookingObj = selectedJob?.rawBooking || {};
               const subcatObj = bookingObj.subcategory || {};
 
-              const gstRate = subcatObj.gstRate !== undefined ? Number(subcatObj.gstRate) : (bookingObj.gstRate !== undefined ? Number(bookingObj.gstRate) : 0);
-              const convenienceRate = subcatObj.convenienceRate !== undefined ? Number(subcatObj.convenienceRate) : (bookingObj.convenienceRate !== undefined ? Number(bookingObj.convenienceRate) : 0);
+              const gstRate = toFiniteNumber(subcatObj.gstRate !== undefined ? subcatObj.gstRate : bookingObj.gstRate, 0);
+              const convenienceRate = toFiniteNumber(subcatObj.convenienceRate !== undefined ? subcatObj.convenienceRate : bookingObj.convenienceRate, 0);
 
-              const baseAmt = Number(selectedJob?.amount || 0) + (parseInt(addCharges) || 0);
+              const baseAmt = toFiniteNumber(selectedJob?.amount, 0) + (parseInt(addCharges) || 0);
 
-              const gstAmount = bookingObj.gstAmount !== undefined ? Number(bookingObj.gstAmount) : (baseAmt * (gstRate / 100));
-              const convenienceAmount = bookingObj.convenienceFee !== undefined ? Number(bookingObj.convenienceFee) : (baseAmt * (convenienceRate / 100));
-              const insuranceAmount = Number(bookingObj.insuranceFee || 0);
+              const gstAmount = toFiniteNumber(bookingObj.gstAmount !== undefined ? bookingObj.gstAmount : baseAmt * (gstRate / 100), 0);
+              const convenienceAmount = toFiniteNumber(bookingObj.convenienceFee !== undefined ? bookingObj.convenienceFee : baseAmt * (convenienceRate / 100), 0);
+              const insuranceAmount = toFiniteNumber(bookingObj.insuranceFee, 0);
 
               return (
                 <>
@@ -1585,16 +1585,17 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                   const bookingObj = selectedJob?.rawBooking || {};
                   const subcatObj = bookingObj.subcategory || {};
 
-                  const gstRate = subcatObj.gstRate !== undefined ? Number(subcatObj.gstRate) : (bookingObj.gstRate !== undefined ? Number(bookingObj.gstRate) : 0);
-                  const convenienceRate = subcatObj.convenienceRate !== undefined ? Number(subcatObj.convenienceRate) : (bookingObj.convenienceRate !== undefined ? Number(bookingObj.convenienceRate) : 0);
+                  const gstRate = toFiniteNumber(subcatObj.gstRate !== undefined ? subcatObj.gstRate : bookingObj.gstRate, 0);
+                  const convenienceRate = toFiniteNumber(subcatObj.convenienceRate !== undefined ? subcatObj.convenienceRate : bookingObj.convenienceRate, 0);
 
-                  const baseAmt = Number(selectedJob?.amount || 0) + (parseInt(addCharges) || 0);
+                  const baseAmt = toFiniteNumber(selectedJob?.amount, 0) + (parseInt(addCharges) || 0);
 
-                  const gst = bookingObj.gstAmount !== undefined ? Number(bookingObj.gstAmount) : (baseAmt * (gstRate / 100));
-                  const conv = bookingObj.convenienceFee !== undefined ? Number(bookingObj.convenienceFee) : (baseAmt * (convenienceRate / 100));
-                  const ins = Number(bookingObj.insuranceFee || 0);
+                  const gst = toFiniteNumber(bookingObj.gstAmount !== undefined ? bookingObj.gstAmount : baseAmt * (gstRate / 100), 0);
+                  const conv = toFiniteNumber(bookingObj.convenienceFee !== undefined ? bookingObj.convenienceFee : baseAmt * (convenienceRate / 100), 0);
+                  const ins = toFiniteNumber(bookingObj.insuranceFee, 0);
 
-                  return Math.max(0, baseAmt - gst - conv - ins).toFixed(2);
+                  const net = baseAmt - gst - conv - ins;
+                  return Math.max(0, Number.isFinite(net) ? net : baseAmt).toFixed(2);
                 })()}
               </Text>
             </View>
@@ -1709,11 +1710,18 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <View style={styles.summaryStatItem}>
                 <Text style={styles.summaryStatLabel}>{t('success_total_earned')}</Text>
                 <Text style={styles.summaryStatVal}>₹{(() => {
-                  const amt = selectedJob.amount + (parseInt(addCharges) || 0);
-                  const gst = selectedJob.rawBooking?.gstAmount !== undefined ? selectedJob.rawBooking.gstAmount : amt * ((selectedJob.rawBooking?.subcategory?.gstRate ?? 18) / 100);
-                  const conv = selectedJob.rawBooking?.convenienceFee !== undefined ? selectedJob.rawBooking.convenienceFee : amt * ((selectedJob.rawBooking?.subcategory?.convenienceRate ?? 10) / 100);
-                  const ins = selectedJob.rawBooking?.insuranceFee || 0;
-                  return (amt - gst - conv - ins).toFixed(2);
+                  const amt = toFiniteNumber(selectedJob.amount, 0) + (parseInt(addCharges) || 0);
+                  const gst = toFiniteNumber(
+                    selectedJob.rawBooking?.gstAmount !== undefined ? selectedJob.rawBooking.gstAmount : amt * (toFiniteNumber(selectedJob.rawBooking?.subcategory?.gstRate, 18) / 100),
+                    0
+                  );
+                  const conv = toFiniteNumber(
+                    selectedJob.rawBooking?.convenienceFee !== undefined ? selectedJob.rawBooking.convenienceFee : amt * (toFiniteNumber(selectedJob.rawBooking?.subcategory?.convenienceRate, 10) / 100),
+                    0
+                  );
+                  const ins = toFiniteNumber(selectedJob.rawBooking?.insuranceFee, 0);
+                  const net = amt - gst - conv - ins;
+                  return (Number.isFinite(net) ? net : amt).toFixed(2);
                 })()}</Text>
                 <Text style={styles.summaryStatSub}>{t('success_credited')}</Text>
               </View>

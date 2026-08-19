@@ -218,21 +218,37 @@ export const getWorkerProfile = async (workerId: string) => {
   };
 };
 
+// Defensive against missing/malformed rate data (e.g. a subcategory with no
+// gstRate/convenienceRate configured in admin — this has actually happened
+// for whole categories like Delivery & Logistics, whose admin form had no
+// UI to set them at all). A single non-finite term here used to poison the
+// entire running total via Array.reduce, silently zeroing out or breaking
+// Today/Week/Month/Lifetime earnings for every booking in that bucket, not
+// just the one with bad data. Every intermediate value is sanitized to a
+// finite number, and the final result falls back to crediting the worker
+// the raw gross amount rather than propagating NaN/garbage if the fee math
+// ever produces something non-finite.
+export const toFiniteNumber = (val: any, fallback = 0): number => {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+};
+
 export const getNetWorkerPayout = (b: any): number => {
   if (!b) return 0;
   const rawAmt = b.totalAmount !== undefined ? b.totalAmount : (b.amount !== undefined ? b.amount : (b.subcategory?.price || 0));
-  const gross = Number(rawAmt || 0);
+  const gross = toFiniteNumber(rawAmt, 0);
   if (gross <= 0) return 0;
-  
-  const gstRate = b.subcategory?.gstRate !== undefined ? Number(b.subcategory.gstRate) : (b.gstRate !== undefined ? Number(b.gstRate) : 0);
-  const convenienceRate = b.subcategory?.convenienceRate !== undefined ? Number(b.subcategory.convenienceRate) : (b.convenienceRate !== undefined ? Number(b.convenienceRate) : 0);
 
-  const gst = b.gstAmount !== undefined ? Number(b.gstAmount) : (gross * (gstRate / 100));
-  const conv = b.convenienceFee !== undefined ? Number(b.convenienceFee) : (gross * (convenienceRate / 100));
-  const ins = Number(b.insuranceFee || 0);
+  const gstRate = toFiniteNumber(b.subcategory?.gstRate !== undefined ? b.subcategory.gstRate : b.gstRate, 0);
+  const convenienceRate = toFiniteNumber(b.subcategory?.convenienceRate !== undefined ? b.subcategory.convenienceRate : b.convenienceRate, 0);
+
+  const gst = toFiniteNumber(b.gstAmount !== undefined ? b.gstAmount : gross * (gstRate / 100), 0);
+  const conv = toFiniteNumber(b.convenienceFee !== undefined ? b.convenienceFee : gross * (convenienceRate / 100), 0);
+  const ins = toFiniteNumber(b.insuranceFee, 0);
 
   const net = gross - gst - conv - ins;
-  return Math.max(0, Number(net.toFixed(2)));
+  const safeNet = Number.isFinite(net) ? net : gross;
+  return Math.max(0, Number(safeNet.toFixed(2)));
 };
 
 // Profile Update API
