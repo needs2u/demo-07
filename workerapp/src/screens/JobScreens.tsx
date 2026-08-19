@@ -588,10 +588,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     setJobFlowStep('list');
   };
 
-  const handleVerifyOtp = () => {
-    // We will verify on backend during Start Service Now
-  };
-
   // Opens the cash-collection QR modal and generates a real, single-use
   // Razorpay UPI QR code for this booking's exact amount (replaces a previous
   // placeholder that faked a UPI link and rendered it via an unrelated
@@ -1264,47 +1260,59 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                   setOtpError(t('start_photo_required_error'));
                   return;
                 }
-                
+                if (!otpValue || otpValue.trim().length !== 4) {
+                  setOtpError(t('start_otp_invalid_length'));
+                  return;
+                }
+
                 if (worker && selectedJob) {
                   setOtpError('');
                   setIsStartingService(true);
                   const nowIso = new Date().toISOString();
 
-                  // 1. Instant Optimistic UI Update (0ms delay)
-                  setSelectedJob((prev: any) => prev ? {
-                    ...prev,
-                    status: 'InProgress',
-                    startedAt: nowIso,
-                    rawBooking: {
-                      ...(prev.rawBooking || {}),
+                  try {
+                    // Verify the OTP with the backend FIRST — it rejects a
+                    // wrong code with a 400, so the UI must only advance to
+                    // the in-progress screen once the server has actually
+                    // confirmed it. Advancing optimistically before this
+                    // resolved (the previous behavior) meant any OTP value,
+                    // right or wrong, looked like it "worked" from the
+                    // worker's side even when the backend silently rejected
+                    // it in the background.
+                    await updateBookingStatus(worker._id, selectedJob.id, 'InProgress', otpValue, nowIso, beforePhoto || undefined);
+
+                    setSelectedJob((prev: any) => prev ? {
+                      ...prev,
                       status: 'InProgress',
                       startedAt: nowIso,
-                    }
-                  } : null);
+                      rawBooking: {
+                        ...(prev.rawBooking || {}),
+                        status: 'InProgress',
+                        startedAt: nowIso,
+                      }
+                    } : null);
 
-                  const updatedBookings = bookings.map(b => 
-                    (b._id === selectedJob.id || b.id === selectedJob.id) 
-                      ? { ...b, status: 'InProgress', startedAt: nowIso } 
-                      : b
-                  );
-                  setBookings(updatedBookings);
-                  setJobFlowStep('wip');
+                    const updatedBookings = bookings.map(b =>
+                      (b._id === selectedJob.id || b.id === selectedJob.id)
+                        ? { ...b, status: 'InProgress', startedAt: nowIso }
+                        : b
+                    );
+                    setBookings(updatedBookings);
 
-                  // 2. Background Server & Socket Sync
-                  try {
-                    await updateBookingStatus(worker._id, selectedJob.id, 'InProgress', otpValue, nowIso, beforePhoto || undefined);
                     if (socketRef.current) {
                       socketRef.current.emit('update_booking_status', { bookingId: selectedJob.id, status: 'InProgress', startedAt: nowIso });
                     }
+
+                    setJobFlowStep('wip');
                   } catch (e: any) {
-                    console.error('Background start service sync failed', e);
+                    setOtpError(e?.response?.data?.message || t('start_otp_verify_failed'));
                   } finally {
                     setIsStartingService(false);
                   }
                 } else {
                   setJobFlowStep('wip');
                 }
-              }} 
+              }}
               variant="primary" 
               size="lg" 
               style={{ width: '100%', marginTop: 24 }}
