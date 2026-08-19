@@ -1,0 +1,104 @@
+import express, { Request, Response, RequestHandler } from 'express';
+import prisma from '../prismaClient';
+
+
+const router = express.Router();
+
+const getCategories: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const categories = await prisma.category.findMany();
+    // Map id to _id for backward compatibility with frontend
+    res.json(categories.map((c: any) => ({ ...c, _id: c.id })));
+  } catch (error: any) {
+    console.error('[DB ERROR] categories fail. DATABASE_URL:', process.env.DATABASE_URL, 'Error:', error.message);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+const getSubcategories: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const subcategories = await prisma.subcategory.findMany({
+      where: { categoryId: req.params.categoryId as string }
+    });
+    res.json(subcategories.map((c: any) => ({ ...c, _id: c.id })));
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+const getAllSubcategories: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const subcategories = await prisma.subcategory.findMany();
+    res.json(subcategories.map((c: any) => ({ ...c, _id: c.id })));
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+const createCategory: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const category = await prisma.category.create({ data: req.body });
+    res.status(201).json({ ...category, _id: category.id });
+  } catch (error) { res.status(500).json({ message: 'Error creating category' }); }
+};
+
+const updateCategory: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const category = await prisma.category.update({ where: { id: req.params.id as string }, data: req.body });
+    res.json({ ...category, _id: category.id });
+  } catch (error) { res.status(500).json({ message: 'Error updating category' }); }
+};
+
+const deleteCategory: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    await prisma.category.delete({ where: { id: req.params.id as string } });
+    res.json({ message: 'Deleted' });
+  } catch (error) { res.status(500).json({ message: 'Error deleting category' }); }
+};
+
+const createSubcategory: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const subcategory = await prisma.subcategory.create({ data: { ...req.body, categoryId: req.params.categoryId as string } });
+    res.status(201).json({ ...subcategory, _id: subcategory.id });
+  } catch (error) { res.status(500).json({ message: 'Error creating subcategory' }); }
+};
+
+const updateSubcategory: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const subcategory = await prisma.subcategory.update({ where: { id: req.params.subId as string }, data: req.body });
+    res.json({ ...subcategory, _id: subcategory.id });
+  } catch (error) { res.status(500).json({ message: 'Error updating subcategory' }); }
+};
+
+const deleteSubcategory: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    await prisma.subcategory.delete({ where: { id: req.params.subId as string } });
+    res.json({ message: 'Deleted' });
+  } catch (error) { res.status(500).json({ message: 'Error deleting subcategory' }); }
+};
+
+router.get('/', getCategories);
+router.post('/', createCategory);
+router.put('/:id', updateCategory);
+router.delete('/:id', deleteCategory);
+
+router.get('/:categoryId/subcategories', getSubcategories);
+router.post('/:categoryId/subcategories', createSubcategory);
+router.put('/:categoryId/subcategories/:subId', updateSubcategory);
+router.delete('/:categoryId/subcategories/:subId', deleteSubcategory);
+
+const getTrendingSubcategories: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const subcategories = await prisma.subcategory.findMany({
+      where: { isTrending: true }
+    });
+    res.json(subcategories.map((c: any) => ({ ...c, _id: c.id })));
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+router.get('/subcategories/trending', getTrendingSubcategories);
+router.get('/subcategories/all', getAllSubcategories);
+
+export default router;

@@ -1,0 +1,1 @@
+const bcrypt = require('bcryptjs'); const hash = '$2b$10$V.3jUX7SdXABMoI3sfYHjugqi5K5DWLuTNrNExUYIKoZp0a2Q7jF2'; const passwords = ['admin', 'admin123', 'password', '123456']; Promise.all(passwords.map(p => bcrypt.compare(p, hash).then(res => { if(res) console.log('Password is:', p); }))).then(() => console.log('Done'));
