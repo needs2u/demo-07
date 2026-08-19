@@ -11,6 +11,7 @@ import {
   TextStyle,
   TextInputProps
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS } from '../theme/colors';
 import { ChevronLeftIcon } from './CustomIcons';
 
@@ -244,11 +245,18 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
       {stepsCount && currentStep && (
         <View style={styles.progressTextRow}>
           <Text style={styles.progressTextLabel}>Application Progress</Text>
-          <Text style={styles.progressTextSteps}>Step {currentStep} of {stepsCount}</Text>
+          <View style={styles.progressStepBadge}>
+            <Text style={styles.progressTextSteps}>Step {currentStep} of {stepsCount}</Text>
+          </View>
         </View>
       )}
       <View style={styles.progressBarTrack}>
-        <View style={[styles.progressBarFill, { width: `${progress * 100}%` }]} />
+        <LinearGradient
+          colors={[COLORS.accent, COLORS.primary]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={[styles.progressBarFill, { width: `${progress * 100}%` }]}
+        />
       </View>
     </View>
   );
@@ -258,22 +266,29 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
 interface OfflineToggleProps {
   isOnline: boolean;
   onToggle: () => void;
+  loading?: boolean;
 }
 
-export const OfflineToggle: React.FC<OfflineToggleProps> = ({ isOnline, onToggle }) => {
+export const OfflineToggle: React.FC<OfflineToggleProps> = ({ isOnline, onToggle, loading = false }) => {
   return (
     <TouchableOpacity
       activeOpacity={0.8}
       onPress={onToggle}
+      disabled={loading}
       style={[
         styles.toggleTrack,
-        isOnline ? styles.toggleTrackOnline : styles.toggleTrackOffline
+        isOnline ? styles.toggleTrackOnline : styles.toggleTrackOffline,
+        loading ? { opacity: 0.6 } : null
       ]}
     >
-      <View style={[
-        styles.toggleDot,
-        isOnline ? styles.toggleDotOnline : styles.toggleDotOffline
-      ]} />
+      {loading ? (
+        <ActivityIndicator size="small" color={isOnline ? COLORS.success : COLORS.textSecondary} />
+      ) : (
+        <View style={[
+          styles.toggleDot,
+          isOnline ? styles.toggleDotOnline : styles.toggleDotOffline
+        ]} />
+      )}
       <Text style={[
         styles.toggleText,
         isOnline ? styles.toggleTextOnlineColor : styles.toggleTextOfflineColor
@@ -478,22 +493,27 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textSecondary,
   },
+  progressStepBadge: {
+    backgroundColor: COLORS.primaryLight,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 20,
+  },
   progressTextSteps: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
-    color: COLORS.primary,
+    color: COLORS.primaryDark,
   },
   progressBarTrack: {
-    height: 6,
+    height: 8,
     backgroundColor: COLORS.borderLight,
-    borderRadius: 3,
+    borderRadius: 4,
     width: '100%',
     overflow: 'hidden',
   },
   progressBarFill: {
     height: '100%',
-    backgroundColor: COLORS.primary,
-    borderRadius: 3,
+    borderRadius: 4,
   },
 
   // OfflineToggle

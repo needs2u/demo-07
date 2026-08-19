@@ -271,6 +271,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   }, [selectedJob]);
 
   const [isStartingService, setIsStartingService] = useState(false);
+  // Every one of these calls a network endpoint and then transitions the
+  // screen on success — without a loading flag the button just sat there
+  // doing nothing visible for however long that round-trip took, which
+  // read as the app being broken/unresponsive rather than just busy.
+  const [acceptingJobId, setAcceptingJobId] = useState<string | null>(null);
+  const [isMarkingArrived, setIsMarkingArrived] = useState(false);
+  const [isEndingService, setIsEndingService] = useState(false);
+  const [isCompletingJob, setIsCompletingJob] = useState(false);
 
   useEffect(() => {
     let timer: any;
@@ -566,13 +574,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   };
 
   const handleAcceptJob = async (job: Job) => {
-    if (!worker) return;
+    if (!worker || acceptingJobId) return;
+    setAcceptingJobId(job.id);
     try {
       await acceptJob(worker._id, job.id);
       setActiveJob(job);
       setSelectedJob(job);
       setJobFlowStep('navigation');
-      
+
       // Update local store status
       const updatedBookings = bookings.map(b => b._id === job.id ? { ...b, status: 'Accepted' } : b);
       setBookings(updatedBookings);
@@ -580,6 +589,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       const errMsg = e.response?.data?.message || e.message || 'Unknown error';
       alert(`Failed to accept job: ${errMsg}`);
       console.error('Failed to accept job', e);
+    } finally {
+      setAcceptingJobId(null);
     }
   };
 
@@ -844,16 +855,22 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     <Text style={styles.jobListMeta}>{t('jobs_eta_prefix')} <Text style={{ color: COLORS.primaryDark, fontWeight: '700' }}>{job.eta}</Text> ({job.distance})</Text>
                     <View style={styles.jobListActions}>
                       <TouchableOpacity
-                        style={styles.rejectBtn}
+                        style={[styles.rejectBtn, acceptingJobId ? { opacity: 0.5 } : null]}
                         onPress={() => handleRejectJob(job.id)}
+                        disabled={!!acceptingJobId}
                       >
                         <Text style={styles.rejectBtnText}>{t('jobs_reject')}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
-                        style={styles.acceptBtn}
+                        style={[styles.acceptBtn, acceptingJobId && acceptingJobId !== job.id ? { opacity: 0.5 } : null]}
                         onPress={() => handleAcceptJob(job)}
+                        disabled={!!acceptingJobId}
                       >
-                        <Text style={styles.acceptBtnText}>{t('jobs_accept')}</Text>
+                        {acceptingJobId === job.id ? (
+                          <ActivityIndicator size="small" color="#fff" />
+                        ) : (
+                          <Text style={styles.acceptBtnText}>{t('jobs_accept')}</Text>
+                        )}
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -961,12 +978,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 title={t('jobs_reject_job_request')}
                 onPress={() => handleRejectJob(selectedJob.id)}
                 variant="outline"
+                disabled={!!acceptingJobId}
                 style={{ flex: 1, marginRight: 8 }}
               />
               <Button
                 title={t('jobs_accept_job')}
                 onPress={() => handleAcceptJob(selectedJob)}
                 variant="primary"
+                loading={acceptingJobId === selectedJob.id}
+                disabled={!!acceptingJobId}
                 style={{ flex: 1, marginLeft: 8 }}
               />
             </View>
@@ -1131,8 +1151,11 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               </TouchableOpacity>
               <Button
                 title={t('nav_mark_arrived')}
+                loading={isMarkingArrived}
+                disabled={isMarkingArrived}
                 onPress={async () => {
                   if (worker && selectedJob) {
+                    setIsMarkingArrived(true);
                     try {
                       await updateBookingStatus(worker._id, selectedJob.id, 'Arrived');
                       if (socketRef.current) {
@@ -1141,14 +1164,17 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                       const updatedBookings = bookings.map(b => b._id === selectedJob.id ? { ...b, status: 'Arrived' } : b);
                       setBookings(updatedBookings);
                       setJobFlowStep('start');
-                    } catch (e) {
+                    } catch (e: any) {
                       console.error('Failed to mark arrived', e);
+                      Alert.alert(t('error'), e?.response?.data?.message || t('status_update_failed'));
+                    } finally {
+                      setIsMarkingArrived(false);
                     }
                   } else {
                     setJobFlowStep('start');
                   }
-                }} 
-                variant="primary" 
+                }}
+                variant="primary"
                 style={{ flex: 1, marginLeft: 12 }}
               />
             </View>
@@ -1449,12 +1475,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
             <Button
               title={t('wip_end_service')}
+              loading={isEndingService}
+              disabled={isEndingService}
               onPress={async () => {
                 if (!afterPhoto) {
                   Alert.alert(t('wip_photo_required_title'), t('wip_photo_required_body'));
                   return;
                 }
                 if (worker && selectedJob) {
+                  setIsEndingService(true);
                   try {
                     await updateBookingStatus(worker._id, selectedJob.id, 'PaymentPending', undefined, undefined, undefined, afterPhoto || undefined);
                     if (socketRef.current) {
@@ -1463,15 +1492,18 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     const updatedBookings = bookings.map(b => b._id === selectedJob.id ? { ...b, status: 'PaymentPending' } : b);
                     setBookings(updatedBookings);
                     setJobFlowStep('complete');
-                  } catch (e) {
+                  } catch (e: any) {
                     console.error('Failed to update status', e);
+                    Alert.alert(t('error'), e?.response?.data?.message || t('status_update_failed'));
+                  } finally {
+                    setIsEndingService(false);
                   }
                 } else {
                   setJobFlowStep('complete');
                 }
-              }} 
-              variant="primary" 
-              size="lg" 
+              }}
+              variant="primary"
+              size="lg"
               style={{ width: '100%', marginTop: 8 }}
             />
           </Card>
@@ -1628,8 +1660,11 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
             <Button
               title={t('invoice_payment_received_btn')}
+              loading={isCompletingJob}
+              disabled={isCompletingJob}
               onPress={async () => {
                 if (worker && selectedJob) {
+                  setIsCompletingJob(true);
                   try {
                     // Pass customerRating to updateBookingStatus
                     await updateBookingStatus(worker._id, selectedJob.id, 'Completed', undefined, undefined, undefined, undefined, customerRating);
@@ -1639,13 +1674,16 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     const updatedBookings = bookings.map(b => b._id === selectedJob.id ? { ...b, status: 'Completed', customerRating } : b);
                     setBookings(updatedBookings);
                     setJobFlowStep('success');
-                  } catch (e) {
+                  } catch (e: any) {
                     console.error('Failed to complete job', e);
+                    Alert.alert(t('error'), e?.response?.data?.message || t('status_update_failed'));
+                  } finally {
+                    setIsCompletingJob(false);
                   }
                 }
-              }} 
-              variant="success" 
-              size="lg" 
+              }}
+              variant="success"
+              size="lg"
               style={{ width: '100%' }}
             />
           </Card>

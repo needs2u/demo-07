@@ -281,6 +281,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     qr_not_received_title: 'Not Received Yet',
     qr_not_received_body: 'Razorpay has not confirmed this payment yet. Ask the customer to complete the scan, then check again.',
     qr_check_error_body: 'Could not check payment status. Please try again.',
+    status_update_failed: 'Could not update status. Please try again.',
 
     // Earnings/Wallet Screen
     earnings_tab_summary: 'Earnings Summary',
@@ -749,6 +750,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     qr_not_received_title: 'अभी प्राप्त नहीं हुआ',
     qr_not_received_body: 'Razorpay ने अभी तक इस भुगतान की पुष्टि नहीं की है। ग्राहक से स्कैन पूरा करने को कहें, फिर दोबारा जांचें।',
     qr_check_error_body: 'भुगतान स्थिति जांची नहीं जा सकी। कृपया फिर से प्रयास करें।',
+    status_update_failed: 'स्थिति अपडेट नहीं हो सकी। कृपया फिर से प्रयास करें।',
 
     earnings_tab_summary: 'कमाई सारांश',
     earnings_tab_wallet: 'वॉलेट हब',
@@ -1195,6 +1197,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     qr_not_received_title: 'ఇంకా అందలేదు',
     qr_not_received_body: 'Razorpay ఇంకా ఈ చెల్లింపును నిర్ధారించలేదు. కస్టమర్‌ను స్కాన్ పూర్తి చేయమని అడగండి, తర్వాత మళ్లీ తనిఖీ చేయండి.',
     qr_check_error_body: 'చెల్లింపు స్థితిని తనిఖీ చేయలేకపోయాము. దయచేసి మళ్లీ ప్రయత్నించండి.',
+    status_update_failed: 'స్థితిని అప్‌డేట్ చేయలేకపోయాము. దయచేసి మళ్లీ ప్రయత్నించండి.',
 
     earnings_tab_summary: 'సంపాదన సారాంశం',
     earnings_tab_wallet: 'వాలెట్ హబ్',
@@ -1641,6 +1644,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     qr_not_received_title: 'இன்னும் பெறப்படவில்லை',
     qr_not_received_body: 'Razorpay இன்னும் இந்தக் கட்டணத்தை உறுதிப்படுத்தவில்லை. ஸ்கேனை முடிக்குமாறு வாடிக்கையாளரிடம் கேளுங்கள், பின்னர் மீண்டும் சரிபார்க்கவும்.',
     qr_check_error_body: 'கட்டண நிலையை சரிபார்க்க முடியவில்லை. தயவுசெய்து மீண்டும் முயற்சிக்கவும்.',
+    status_update_failed: 'நிலையைப் புதுப்பிக்க முடியவில்லை. தயவுசெய்து மீண்டும் முயற்சிக்கவும்.',
 
     earnings_tab_summary: 'வருமான சுருக்கம்',
     earnings_tab_wallet: 'பணப்பை மையம்',
@@ -2087,6 +2091,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     qr_not_received_title: 'ಇನ್ನೂ ಸ್ವೀಕರಿಸಿಲ್ಲ',
     qr_not_received_body: 'Razorpay ಇನ್ನೂ ಈ ಪಾವತಿಯನ್ನು ದೃಢೀಕರಿಸಿಲ್ಲ. ಸ್ಕ್ಯಾನ್ ಪೂರ್ಣಗೊಳಿಸಲು ಗ್ರಾಹಕರನ್ನು ಕೇಳಿ, ನಂತರ ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ.',
     qr_check_error_body: 'ಪಾವತಿ ಸ್ಥಿತಿಯನ್ನು ಪರಿಶೀಲಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
+    status_update_failed: 'ಸ್ಥಿತಿಯನ್ನು ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
 
     earnings_tab_summary: 'ಗಳಿಕೆ ಸಾರಾಂಶ',
     earnings_tab_wallet: 'ವಾಲೆಟ್ ಹಬ್',

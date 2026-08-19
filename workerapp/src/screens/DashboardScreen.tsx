@@ -90,11 +90,13 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     setRefreshing(false);
   }, [refreshWorker]);
 
+  const [isTogglingOnline, setIsTogglingOnline] = useState(false);
   const handleToggleOnline = async () => {
-    if (!worker) {
-      alert(t('dash_profile_not_loaded'));
+    if (!worker || isTogglingOnline) {
+      if (!worker) alert(t('dash_profile_not_loaded'));
       return;
     }
+    setIsTogglingOnline(true);
     try {
       const newStatus = !isOnline;
       let lat: number | undefined;
@@ -113,6 +115,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     } catch (error: any) {
       alert(t('dash_toggle_online_error') + (error?.response?.data?.message || error.message));
       console.error('Error toggling online status:', error);
+    } finally {
+      setIsTogglingOnline(false);
     }
   };
 
@@ -257,7 +261,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               </Text>
             </View>
             
-            <OfflineToggle isOnline={isOnline} onToggle={handleToggleOnline} />
+            <OfflineToggle isOnline={isOnline} onToggle={handleToggleOnline} loading={isTogglingOnline} />
           </View>
         </View>
         {/* END: Profile Card */}
