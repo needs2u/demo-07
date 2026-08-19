@@ -46,6 +46,9 @@ export interface Booking {
   subServicePreference?: string;
   lat?: number;
   lng?: number;
+  dropAddress?: string;
+  dropLat?: number;
+  dropLng?: number;
   gstAmount?: number;
   convenienceFee?: number;
   insuranceFee?: number;

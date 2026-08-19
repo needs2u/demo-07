@@ -1329,6 +1329,68 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       {jobFlowStep === 'wip' && selectedJob && (
         <View style={styles.stepContainer}>
           <Card style={styles.flowCard}>
+            {(() => {
+              // Delivery & Logistics bookings have a separate drop-off point
+              // from the pickup address/coords already shown on the details
+              // screen. Only that category actually has a drop location to
+              // show, and only once it's actually present on the booking.
+              const rawBooking = selectedJob.rawBooking || {};
+              const isDeliveryJob = rawBooking.subcategory?.categoryId === 'delivery-logistics';
+              const dropLat = rawBooking.dropLat;
+              const dropLng = rawBooking.dropLng;
+              if (!isDeliveryJob || dropLat == null || dropLng == null) return null;
+
+              const pickupLat = rawBooking.lat;
+              const pickupLng = rawBooking.lng;
+              const hasPickup = pickupLat != null && pickupLng != null;
+              const dropPoint = { latitude: dropLat, longitude: dropLng };
+              const pickupPoint = hasPickup ? { latitude: pickupLat, longitude: pickupLng } : dropPoint;
+
+              return (
+                <>
+                  <View style={styles.mockMapContainer}>
+                    <MapView
+                      style={{ flex: 1 }}
+                      scrollEnabled={false}
+                      zoomEnabled={false}
+                      rotateEnabled={false}
+                      pitchEnabled={false}
+                      initialRegion={{
+                        latitude: (pickupPoint.latitude + dropPoint.latitude) / 2,
+                        longitude: (pickupPoint.longitude + dropPoint.longitude) / 2,
+                        latitudeDelta: Math.max(0.02, Math.abs(pickupPoint.latitude - dropPoint.latitude) * 2.2),
+                        longitudeDelta: Math.max(0.02, Math.abs(pickupPoint.longitude - dropPoint.longitude) * 2.2),
+                      }}
+                    >
+                      {hasPickup && (
+                        <Marker coordinate={pickupPoint} anchor={{ x: 0.5, y: 1.0 }}>
+                          <MapWorkerMarker serviceName={selectedJob.serviceType} categoryName={selectedJob.tag} size={28} />
+                        </Marker>
+                      )}
+                      <Marker coordinate={dropPoint} anchor={{ x: 0.5, y: 1.0 }}>
+                        <MapCustomerMarker label={t('wip_drop_location_label')} type="customer" size={20} />
+                      </Marker>
+                      {hasPickup && (
+                        <Polyline
+                          coordinates={[pickupPoint, dropPoint]}
+                          strokeWidth={4}
+                          strokeColor={COLORS.primary}
+                          lineDashPattern={[6, 6]}
+                        />
+                      )}
+                    </MapView>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.wipDropRouteBtn}
+                    onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${dropLat},${dropLng}`)}
+                  >
+                    <MapPinIcon color="#fff" size={16} />
+                    <Text style={styles.wipDropRouteBtnText}>{t('wip_open_route_to_drop')}</Text>
+                  </TouchableOpacity>
+                </>
+              );
+            })()}
+
             {/* Clean Timer Display without Ring */}
             <View style={{ alignItems: 'center', marginVertical: 12 }}>
               <Text style={{ fontSize: 32, fontWeight: '900', color: COLORS.textPrimary, letterSpacing: 1 }}>
@@ -2091,6 +2153,21 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     paddingHorizontal: 8,
     borderRadius: 6,
+  },
+  wipDropRouteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primary,
+    borderRadius: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  wipDropRouteBtnText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '700',
+    marginLeft: 6,
   },
 
   // 3. Job Accepted Screen

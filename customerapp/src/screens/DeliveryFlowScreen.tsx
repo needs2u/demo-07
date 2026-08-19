@@ -144,11 +144,13 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const { cart, user } = useStore();
+  const { cart, user, walletBalance, subcategories, userCoordinates, addBooking } = useStore();
   const isEmbedded = route?.params?.embedded ?? false;
 
   // 6 Steps: 1. Vehicle, 2. Address, 3. Date & Time, 4. Details, 5. Review, 6. Payment
   const [step, setStep] = useState<number>(1);
+  const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
+  const [paymentStep, setPaymentStep] = useState<'' | 'init' | 'processing' | 'success'>('');
   const [deliveryType, setDeliveryType] = useState<DeliveryType>(null);
   const [pickupAddress, setPickupAddress] = useState<string>('');
   const [dropAddress, setDropAddress] = useState<string>('');
@@ -362,9 +364,121 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
     }
   };
 
-  const handleFinalizeBooking = () => {
-    const mockId = 'DL' + Math.floor(100000 + Math.random() * 900000);
-    navigation.navigate('LiveTracking', { bookingId: mockId });
+  const handleFinalizeBooking = async () => {
+    // Wallet balance must be checked client-side too: the backend only rejects
+    // insufficient balance when paymentMethod is exactly 'Wallet' (see mapping below).
+    if (paymentMethod === 'wallet' && walletBalance < calculatePrice()) {
+      Alert.alert(
+        'Insufficient Wallet Balance',
+        `Your wallet balance (₹${Number(walletBalance || 0).toFixed(2)}) is less than the booking amount (₹${Number(calculatePrice() || 0).toFixed(2)}). Please add funds or choose another payment method.`
+      );
+      return;
+    }
+
+    // 'delivery-bike'/'delivery-auto'/'delivery-trolley' are the legacy seed
+    // slugs, not guaranteed DB ids — subcategories created/edited via the admin
+    // panel get real UUIDs, so match against the live-loaded list (by imageKey,
+    // which mirrors the slug, falling back to id) instead of sending the slug
+    // straight to the backend and risking a P2025 nested-connect failure.
+    const vehicleImageKey = selectedVehicle === 'bike' ? 'delivery_bike' : selectedVehicle === 'auto' ? 'delivery_auto' : 'delivery_trolley';
+    const vehicleSlugId = selectedVehicle === 'bike' ? 'delivery-bike' : selectedVehicle === 'auto' ? 'delivery-auto' : 'delivery-trolley';
+    const resolvedVehicleSubcat = subcategories.find((s: any) => s.imageKey === vehicleImageKey || s.id === vehicleSlugId);
+    if (!resolvedVehicleSubcat) {
+      Alert.alert('Error', 'This delivery service is currently unavailable. Please try again later.');
+      return;
+    }
+
+    setIsProcessingPayment(true);
+    setPaymentStep('init');
+
+    // Create the booking in backend
+    let createdId = '';
+    let bookingCreationFailed = false;
+    try {
+      const vehicleSubcatId = resolvedVehicleSubcat.id;
+      // Backend only special-cases the exact string 'Wallet' for balance validation/deduction
+      // (see backend/src/routes/bookings.ts). Any other casing silently skips payment.
+      const backendPaymentMethod =
+        paymentMethod === 'wallet' ? 'Wallet' : paymentMethod.toUpperCase();
+      // GST + convenience fee are a flat ₹25/₹25 split of the total. Clamp their
+      // combined amount to the total so baseAmount never goes negative on cheap,
+      // short-distance trips (e.g. default bike base fare of ₹40).
+      const totalPrice = calculatePrice();
+      const feeTotal = Math.min(50, totalPrice);
+      const gstAmount = Math.round(feeTotal / 2);
+      const convenienceFee = feeTotal - gstAmount;
+      const newBooking = {
+        subcategoryId: vehicleSubcatId,
+        workerId: null, // Let the system assign one or show assignment loader
+        date: deliveryDate,
+        time: deliveryTimeSlot,
+        address: pickupAddress,
+        totalAmount: totalPrice,
+        baseAmount: totalPrice - gstAmount - convenienceFee,
+        gstAmount,
+        convenienceFee,
+        insuranceFee: 0,
+        chargesType: 'Inclusive',
+        priorityFee: 0,
+        lat: pickupCoords?.latitude || userCoordinates?.latitude || 17.4483,
+        lng: pickupCoords?.longitude || userCoordinates?.longitude || 78.3915,
+        dropAddress: dropAddress || undefined,
+        dropLat: dropoffCoords?.latitude,
+        dropLng: dropoffCoords?.longitude,
+        paymentMethod: backendPaymentMethod,
+      };
+
+      const created = await addBooking(newBooking);
+      if (created) {
+        createdId = created.id;
+      } else {
+        bookingCreationFailed = true;
+      }
+    } catch (e: any) {
+      console.log('Error creating logistics booking:', e);
+      bookingCreationFailed = true;
+      setIsProcessingPayment(false);
+      setPaymentStep('');
+      Alert.alert(
+        'Booking Failed',
+        e?.response?.data?.message || 'We could not create your booking. Please check your details and try again.'
+      );
+      return;
+    }
+
+    if (bookingCreationFailed || !createdId) {
+      setIsProcessingPayment(false);
+      setPaymentStep('');
+      Alert.alert('Booking Failed', 'We could not create your booking. Please try again.');
+      return;
+    }
+
+    const finalId = createdId;
+
+    if (paymentMethod === 'upi' || paymentMethod === 'card') {
+      const subscription = import('react-native').then(({ DeviceEventEmitter }) => {
+        const sub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${finalId}`, (paymentId: string) => {
+          navigation.navigate('LiveTracking', { bookingId: finalId });
+          sub.remove();
+        });
+      });
+      
+      navigation.navigate('RazorpayCheckout', {
+        amount: calculatePrice() * 100,
+        bookingId: finalId,
+      });
+    } else {
+      setTimeout(() => {
+        setPaymentStep('processing');
+        setTimeout(() => {
+          setPaymentStep('success');
+          setTimeout(() => {
+            setIsProcessingPayment(false);
+            navigation.navigate('LiveTracking', { bookingId: finalId });
+          }, 1200);
+        }, 1500);
+      }, 1000);
+    }
   };
 
   const renderProgressBar = () => {
@@ -636,7 +750,7 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
                               <Text className="text-slate-800 font-bold pr-2" style={{ fontSize: 16, fontWeight: '700' }}>
                                 {vehicle.name}
                               </Text>
-                              <View className="bg-[#eaf5e8] border -[#2CA01C] px-2 py-0.5 rounded-full">
+                              <View className="bg-[#eaf5e8] border border-[#2CA01C] px-2 py-0.5 rounded-full">
                                 <Text className="text-[#2CA01C] text-[9px] font-bold">
                                   {vehicle.capacity}
                                 </Text>
@@ -654,7 +768,7 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
 
                         <View className="items-end justify-center pl-2">
                           <Text className="text-[#2CA01C] font-extrabold" style={{ fontSize: 18, fontWeight: '800' }}>
-                            ₹{vehicle.basePrice}
+                            ₹{Number(vehicle.basePrice || 0).toFixed(2)}
                           </Text>
                           <Text className="text-slate-400 text-[8px] font-bold uppercase tracking-wider mt-0.5">Starting</Text>
 
@@ -790,7 +904,7 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
                     className={`flex-1 bg-white p-5 rounded-[24px] border items-center text-center shadow-sm ${deliveryType === 'within-city' ? 'border-[#2CA01C] border-2 bg-[#eaf5e8]/5' : 'border-slate-100'
                       }`}
                   >
-                    <View className={`p-3 rounded-full mb-3 ${deliveryType === 'within-city' ? '-[#2CA01C]' : 'bg-slate-50'}`}>
+                    <View className={`p-3 rounded-full mb-3 ${deliveryType === 'within-city' ? 'bg-[#eaf5e8]' : 'bg-slate-50'}`}>
                       <LucideIcon name="Building2" size={24} color={deliveryType === 'within-city' ? '#2CA01C' : '#64748B'} />
                     </View>
                     <Text className="text-slate-800 font-bold text-sm text-center">
@@ -808,7 +922,7 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
                     className={`flex-1 bg-white p-5 rounded-[24px] border items-center text-center shadow-sm ${deliveryType === 'out-of-station' ? 'border-[#2CA01C] border-2 bg-[#eaf5e8]/5' : 'border-slate-100'
                       }`}
                   >
-                    <View className={`p-3 rounded-full mb-3 ${deliveryType === 'out-of-station' ? '-[#2CA01C]' : 'bg-slate-50'}`}>
+                    <View className={`p-3 rounded-full mb-3 ${deliveryType === 'out-of-station' ? 'bg-[#eaf5e8]' : 'bg-slate-50'}`}>
                       <LucideIcon name="Compass" size={24} color={deliveryType === 'out-of-station' ? '#2CA01C' : '#64748B'} />
                     </View>
                     <Text className="text-slate-800 font-bold text-sm text-center">
@@ -1219,7 +1333,7 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
                   <View className="mb-6 bg-white rounded-[24px] p-5 border border-slate-100 shadow-sm">
                     <View className="flex-row justify-between items-center mb-3">
                       <Text className="text-slate-800 font-bold text-sm">Shifting Helpers</Text>
-                      <View className="bg-[#eaf5e8] border -[#2CA01C] px-2 py-0.5 rounded-full">
+                      <View className="bg-[#eaf5e8] border border-[#2CA01C] px-2 py-0.5 rounded-full">
                         <Text className="text-[#2CA01C] text-[9px] font-bold">₹500 / Worker</Text>
                       </View>
                     </View>
@@ -1248,14 +1362,14 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
                             setNumWorkers(prev => prev + 1);
                             setIsPackersAndMovers(true);
                           }}
-                          className="bg-[#2CA01C] w-8 h-8 rounded-full items-center justify-center active:-[#2CA01C] shadow-md shadow-emerald-200"
+                          className="bg-[#2CA01C] w-8 h-8 rounded-full items-center justify-center active:bg-[#248817] shadow-md shadow-emerald-200"
                         >
                           <LucideIcon name="Plus" size={14} color="#FFFFFF" />
                         </TouchableOpacity>
                       </View>
 
                       <Text className="text-[#2CA01C] font-bold text-sm">
-                        ₹{numWorkers * 500}
+                        ₹{(numWorkers * 500).toFixed(2)}
                       </Text>
                     </View>
                   </View>
@@ -1277,10 +1391,10 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
                 <View className="bg-[#2CA01C] rounded-[24px] p-5 mb-5 shadow-sm shadow-emerald-100 relative overflow-hidden">
                   <Text className="text-emerald-50 text-xs font-bold uppercase tracking-wider">ESTIMATED TOTAL AMOUNT</Text>
                   <View className="flex-row items-baseline mt-1">
-                    <Text className="text-white font-black text-3xl">₹{calculatePrice()}</Text>
-                    <Text className="-[#2CA01C] text-xs font-semibold ml-2">All Inclusive</Text>
+                    <Text className="text-white font-black text-3xl">₹{Number(calculatePrice() || 0).toFixed(2)}</Text>
+                    <Text className="text-emerald-50 text-xs font-semibold ml-2">All Inclusive</Text>
                   </View>
-                  <View className="h-[1px] -[#2CA01C]/40 my-3.5" />
+                  <View className="h-[1px] bg-white/30 my-3.5" />
                   <View className="flex-row items-center">
                     <LucideIcon name="ShieldCheck" size={16} color="#FFFFFF" className="mr-2" />
                     <Text className="text-white text-xs font-bold">Logistics guarantee and support included</Text>
@@ -1348,7 +1462,7 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
                         {goodsType === 'Others' ? customMaterialName : goodsType}
                       </Text>
                       <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">
-                        {weight} kg • {packages} {packages === 1 ? 'package' : 'packages'} • Declared Value: ₹{goodsValue}
+                        {weight} kg • {packages} {packages === 1 ? 'package' : 'packages'} • Declared Value: ₹{Number(goodsValue || 0).toFixed(2)}
                       </Text>
                     </View>
                   </View>
@@ -1378,7 +1492,7 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
                         <View className="flex-1">
                           <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">SHIFTING HELPERS</Text>
                           <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                            {numWorkers} Helpers selected (₹{numWorkers * 500})
+                            {numWorkers} Helpers selected (₹{(numWorkers * 500).toFixed(2)})
                           </Text>
                         </View>
                       </View>
@@ -1407,7 +1521,6 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
                       { key: 'wallet', title: 'Needs2U Wallet', sub: 'Instant payment deduction', icon: 'Wallet', badge: 'Popular' },
                       { key: 'upi', title: 'UPI / NetBanking', sub: 'Pay securely via UPI apps', icon: 'Smartphone' },
                       { key: 'card', title: 'Credit / Debit Cards', sub: 'Visa, MasterCard, RuPay cards', icon: 'CreditCard' },
-                      { key: 'cash', title: 'Cash on Delivery', sub: 'Pay to the driver after delivery', icon: 'Banknote' }
                     ].map((p) => {
                       const isSelected = paymentMethod === p.key;
                       return (
@@ -1418,7 +1531,7 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
                             }`}
                         >
                           <View className="flex-row items-center flex-1 mr-2">
-                            <View className={`p-2.5 rounded-full mr-3.5 ${isSelected ? '-[#2CA01C]' : 'bg-slate-50'}`}>
+                            <View className={`p-2.5 rounded-full mr-3.5 ${isSelected ? 'bg-[#eaf5e8]' : 'bg-slate-50'}`}>
                               <LucideIcon name={p.icon} size={16} color={isSelected ? '#2CA01C' : '#64748B'} />
                             </View>
                             <View className="flex-1">
@@ -1488,7 +1601,7 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
                 </View>
                 <View className="items-end">
                   <Text className="text-[#2CA01C] font-extrabold text-sm">
-                    ₹{calculatePrice()}
+                    ₹{Number(calculatePrice() || 0).toFixed(2)}
                   </Text>
                   <Text className="text-slate-400 text-[8px] font-bold uppercase tracking-wider">Est. Price</Text>
                 </View>
@@ -1519,7 +1632,7 @@ export const DeliveryFlowScreen: React.FC<any> = ({ navigation, route }) => {
                   !selectedVehicle
                 )))
                 ? 'bg-slate-200'
-                : 'bg-[#2CA01C] shadow-emerald-100 active:-[#2CA01C]'
+                : 'bg-[#2CA01C] shadow-emerald-100 active:bg-[#248817]'
                 }`}
             >
               <Text className="text-white font-extrabold text-sm uppercase tracking-wider mr-2">
