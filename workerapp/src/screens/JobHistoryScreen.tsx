@@ -22,6 +22,7 @@ import {
   StarIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useTranslation } from '../constants/translations';
 import { getNetWorkerPayout } from '../lib/api';
 
 const { width } = Dimensions.get('window');
@@ -32,6 +33,7 @@ interface JobHistoryScreenProps {
 
 export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo }) => {
   const { bookings } = useWorkerStore();
+  const { tName } = useTranslation();
   const [activeTab, setActiveTab] = useState<'completed' | 'cancelled'>('completed');
 
   // Filter bookings to ONLY show past history (Completed, Cancelled, Rejected)
@@ -209,7 +211,7 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
               <View style={styles.jobHeader}>
                 <View style={styles.jobTypeBox}>
                   <View>
-                    <Text style={styles.jobTitle}>{job.subcategory?.name || 'General Service'}</Text>
+                    <Text style={styles.jobTitle}>{tName(job.subcategory?.id, job.subcategory?.name || 'General Service')}</Text>
                     <Text style={styles.jobId}>ID: {job._id.slice(-6).toUpperCase()}</Text>
                   </View>
                 </View>

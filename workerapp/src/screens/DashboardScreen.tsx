@@ -53,7 +53,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 }) => {
   const insets = useSafeAreaInsets();
   const { worker, isOnline, setOnlineStatus, bookings, refreshWorker } = useWorkerStore();
-  const { t } = useTranslation();
+  const { t, tName } = useTranslation();
 
   useEffect(() => {
     if (worker?._id) {
@@ -284,7 +284,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               tag: 'Nearby',
               amount: getNetWorkerPayout(activeJob),
               priorityFee: activeJob.priorityFee || 0,
-              serviceType: activeJob.subcategory?.name || activeJob.serviceName || 'General Service',
+              serviceType: tName(activeJob.subcategory?.id, activeJob.subcategory?.name || activeJob.serviceName || 'General Service'),
               address: activeJob.address,
               eta: '15 mins',
               distance: '3.2 km',
@@ -308,7 +308,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 {t('dash_active_job_prefix')} {activeJob.status}
               </Text>
               <Text style={{ color: 'rgba(255,255,255,0.9)', fontSize: 12, fontWeight: '600' }} numberOfLines={1}>
-                {activeJob.subcategory?.name || t('dash_service_fallback')} • {t('dash_tap_to_resume')}
+                {tName(activeJob.subcategory?.id, activeJob.subcategory?.name || t('dash_service_fallback'))} • {t('dash_tap_to_resume')}
               </Text>
             </View>
           </View>
@@ -381,7 +381,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               tag: 'Nearby',
               amount: getNetWorkerPayout(job),
               priorityFee: job.priorityFee || 0,
-              serviceType: job.subcategory?.name || job.serviceName || 'General Service',
+              serviceType: tName(job.subcategory?.id, job.subcategory?.name || job.serviceName || 'General Service'),
               address: job.address,
               eta: '15 mins',
               distance: '3.2 km',
@@ -406,7 +406,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 <Text style={styles.jobAmount}>₹{getNetWorkerPayout(job)}</Text>
               </View>
             </View>
-            <Text style={styles.jobServiceTitle} numberOfLines={1}>{job.subcategory?.name || t('dash_service_fallback')}</Text>
+            <Text style={styles.jobServiceTitle} numberOfLines={1}>{tName(job.subcategory?.id, job.subcategory?.name || t('dash_service_fallback'))}</Text>
             <View style={styles.jobDetailRow}>
               <MapPinIcon color={COLORS.textMuted} size={15} />
               <Text style={styles.jobDetailText} numberOfLines={1}>{job.address}</Text>
@@ -442,7 +442,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <View key={job._id} style={[styles.activityRow, idx < recentJobs.length - 1 ? styles.activityDivider : null]}>
             <View style={styles.activityLeft}>
               <View style={styles.activityDetails}>
-                <Text style={styles.activityTitle}>{job.subcategory?.name || t('dash_service_fallback')}</Text>
+                <Text style={styles.activityTitle}>{tName(job.subcategory?.id, job.subcategory?.name || t('dash_service_fallback'))}</Text>
                 <Text style={styles.activityTime}>{job.date}</Text>
               </View>
             </View>

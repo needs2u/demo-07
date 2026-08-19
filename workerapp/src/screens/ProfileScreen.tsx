@@ -37,7 +37,7 @@ interface ProfileScreenProps {
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) => {
   const { worker, bookings, logout, refreshWorker, preferences } = useWorkerStore();
-  const { t } = useTranslation();
+  const { t, tName } = useTranslation();
   const [activeTab, setActiveTab] = useState<'menu' | 'reviews' | 'performance'>('menu');
 
   const [refreshing, setRefreshing] = useState(false);
@@ -277,7 +277,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
             </View>
           )}
           {bookings.filter(b => b.status === 'Completed' && b.rating).map(b => {
-            const serviceName = b.serviceName || b.subcategory?.name || b.subcategory?.title || t('dash_service_fallback');
+            const serviceName = tName(b.subcategory?.id, b.serviceName || b.subcategory?.name || b.subcategory?.title || t('dash_service_fallback'));
             const amount = b.totalAmount ? `₹${b.totalAmount}` : null;
             const address = typeof b.address === 'object'
               ? `${(b.address as any)?.street || ''} ${(b.address as any)?.city || ''}`.trim()

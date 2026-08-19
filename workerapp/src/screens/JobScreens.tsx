@@ -124,7 +124,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         tag: 'Active Service',
         amount: getNetWorkerPayout(activeBooking),
         priorityFee: activeBooking.priorityFee || 0,
-        serviceType: activeBooking.subcategory?.name || activeBooking.serviceName || 'General Service',
+        serviceType: tName(activeBooking.subcategory?.id, activeBooking.subcategory?.name || activeBooking.serviceName || 'General Service'),
         address: typeof activeBooking.address === 'object' ? `${activeBooking.address.street || ''}, ${activeBooking.address.city || ''}` : (activeBooking.address || 'Customer Location'),
         eta: '15 mins',
         distance: '3.2 km',
@@ -232,7 +232,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [ticketModalVisible, setTicketModalVisible] = useState(false);
 
   const { worker, bookings, setBookings, refreshWorker } = useWorkerStore();
-  const { t } = useTranslation();
+  const { t, tName } = useTranslation();
 
   // Job "tag" (Urgent/Nearby/Highest Pay/Latest/Assigned/Active Service) and
   // filter pill values are compared by strict equality all over this file,
@@ -489,7 +489,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       tag: (b.priorityFee && b.priorityFee > 0) ? 'Urgent' : 'Nearby',
       amount: getNetWorkerPayout(b),
       priorityFee: b.priorityFee || 0,
-      serviceType: b.subcategory?.name || b.serviceName || 'General Service',
+      serviceType: tName(b.subcategory?.id, b.subcategory?.name || b.serviceName || 'General Service'),
       address: b.address,
       eta: distanceKm !== null ? `${Math.max(1, Math.round((distanceKm / 20) * 60))} mins` : '—',
       distance: distanceKm !== null ? `${distanceKm.toFixed(1)} km` : '—',
@@ -767,7 +767,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                   <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800' }}>₹{getNetWorkerPayout(activeB)}</Text>
                 </View>
                 <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800', marginBottom: 4 }}>
-                  {activeB.subcategory?.name || activeB.serviceName || t('dash_service_fallback')}
+                  {tName(activeB.subcategory?.id, activeB.subcategory?.name || activeB.serviceName || t('dash_service_fallback'))}
                 </Text>
                 <Text style={{ color: '#94a3b8', fontSize: 12, marginBottom: 12 }} numberOfLines={1}>
                   {t('dash_customer_prefix')} {activeB.user?.name || t('dash_customer_fallback')} • {typeof activeB.address === 'object' ? `${activeB.address.street || ''}, ${activeB.address.city || ''}` : (activeB.address || 'Customer Location')}
@@ -779,7 +779,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                       tag: 'Active Service',
                       amount: getNetWorkerPayout(activeB),
                       priorityFee: activeB.priorityFee || 0,
-                      serviceType: activeB.subcategory?.name || activeB.serviceName || 'General Service',
+                      serviceType: tName(activeB.subcategory?.id, activeB.subcategory?.name || activeB.serviceName || 'General Service'),
                       address: typeof activeB.address === 'object' ? `${activeB.address.street || ''}, ${activeB.address.city || ''}` : (activeB.address || 'Customer Location'),
                       eta: '15 mins',
                       distance: '3.2 km',

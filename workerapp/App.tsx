@@ -173,7 +173,7 @@ export default function App() {
   const [firebaseIdToken, setFirebaseIdToken] = useState('');
   
   const { setWorker, isOnline, setOnlineStatus: setIsOnline, worker, refreshWorker, preferences } = useWorkerStore();
-  const { t } = useTranslation();
+  const { t, tName } = useTranslation();
 
   const [fontsLoaded] = useFonts({
     Montserrat_400Regular,
@@ -409,7 +409,7 @@ export default function App() {
             if (ageMs < 2 * 60 * 1000) {
               setIncomingJobData({
                 bookingId: id,
-                serviceName: job.subcategory?.name || job.subcategoryName || job.serviceName || job.service || 'Service Request',
+                serviceName: tName(job.subcategory?.id, job.subcategory?.name || job.subcategoryName || job.serviceName || job.service || 'Service Request'),
                 address: job.address || job.location || 'Customer Location',
                 date: job.scheduledDate ? new Date(job.scheduledDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Today',
                 time: job.scheduledTime || 'ASAP',
