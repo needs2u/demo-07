@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, RefreshControl, ActivityIndicator } from 'react-native';
 import { COLORS } from '../theme/colors';
 import { Card, Button } from '../components/UI';
-import { ChevronLeftIcon, WrenchIcon, CheckCircleIcon, SearchIcon, MicIcon, XCircleIcon, ZapIcon, SnowflakeIcon, HammerIcon, BrushIcon, UserIcon, CheckIcon } from '../components/CustomIcons';
+import { ChevronLeftIcon, WrenchIcon, SearchIcon, MicIcon, XCircleIcon, ZapIcon, SnowflakeIcon, HammerIcon, BrushIcon, UserIcon, CheckIcon } from '../components/CustomIcons';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { useWorkerStore } from '../store/workerStore';
 import { getCategories, getSubcategories, updateWorkerProfile } from '../lib/api';
@@ -241,19 +241,6 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
     setRefreshing(false);
   }, [refreshWorker]);
   
-  // Format services if they exist
-  const services = (() => {
-    const rawList = worker?.subcategories || [];
-    const rawIds = rawList.map((s: any) => s.id || s._id).filter(Boolean);
-    const uiIds = mapDatabaseIdsToUiIds(rawIds);
-    return uiIds.map(id => {
-      const found = allSubcategories.find(s => s.id === id);
-      if (found) return found;
-      const rawObj = rawList.find((s: any) => (s.id || s._id) === id);
-      return rawObj || { id, name: id };
-    });
-  })();
-
   return (
     <View style={styles.container}>
       {/* Header */}
@@ -310,36 +297,6 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
           placeholderHint="Say service name e.g. Cleaning"
         />
 
-        {services.length > 0 ? (
-          <View style={styles.servicesList}>
-            {services
-              .filter((service: any) => {
-                if (!searchQuery.trim()) return true;
-                const name = typeof service === 'string' ? service : (service?.name || '');
-                return name.toLowerCase().includes(searchQuery.toLowerCase().trim());
-              })
-              .map((service: any, idx: number) => {
-              const serviceName = typeof service === 'string' ? service : (service?.name || 'Unknown Service');
-              return (
-                <Card key={idx} style={styles.serviceCard}>
-                  <View style={styles.serviceIconContainer}>
-                    <WrenchIcon color={COLORS.primary} size={20} />
-                  </View>
-                  <View style={styles.serviceDetails}>
-                    <Text style={styles.serviceName}>{serviceName.toUpperCase()}</Text>
-                    <Text style={styles.serviceStatus}>Active & Approved</Text>
-                  </View>
-                  <CheckCircleIcon color={COLORS.success} size={24} />
-                </Card>
-              );
-            })}
-          </View>
-        ) : (
-          <Card style={styles.emptyCard}>
-            <Text style={styles.emptyText}>You haven't registered any services yet.</Text>
-          </Card>
-        )}
-
         {/* My Services & Specialties — same editable tabs + checkbox picker
             as EditProfileScreen, so services can be added/removed directly
             here instead of only through a request that never actually
@@ -376,9 +333,16 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
               const activeCat = allCategories.find(cat => (cat.id || cat._id) === selectedCatTab);
               if (!activeCat) return null;
 
-              const categorySubcats = allSubcategories.filter(sub => sub.categoryId === activeCat.id || sub.categoryId === activeCat._id);
+              const q = searchQuery.trim().toLowerCase();
+              const categorySubcats = allSubcategories
+                .filter(sub => sub.categoryId === activeCat.id || sub.categoryId === activeCat._id)
+                .filter(sub => !q || (sub.name || '').toLowerCase().includes(q));
               if (categorySubcats.length === 0) {
-                return <Text style={styles.noServicesText}>No services available for this category.</Text>;
+                return (
+                  <Text style={styles.noServicesText}>
+                    {q ? 'No services match your search in this category.' : 'No services available for this category.'}
+                  </Text>
+                );
               }
 
               return (
