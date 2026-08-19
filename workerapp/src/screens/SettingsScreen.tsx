@@ -4,6 +4,7 @@ import { COLORS } from '../theme/colors';
 import { Card, Button } from '../components/UI';
 import { ChevronLeftIcon, SettingsIcon, GlobeIcon, BellIcon, LockIcon, ShieldIcon, AlertTriangleIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useTranslation } from '../constants/translations';
 
 interface SettingsScreenProps {
   onBack: () => void;
@@ -12,6 +13,7 @@ interface SettingsScreenProps {
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNavigateTo }) => {
   const { logout, refreshWorker, preferences, setPreferences } = useWorkerStore();
+  const { t } = useTranslation();
 
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = useCallback(async () => {
@@ -33,14 +35,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
 
-  const languages = ['English', 'Hindi', 'Telugu', 'Tamil', 'Kannada'];
+  const languages: Array<{ value: string; labelKey: string }> = [
+    { value: 'English', labelKey: 'language_english' },
+    { value: 'Hindi', labelKey: 'language_hindi' },
+    { value: 'Telugu', labelKey: 'language_telugu' },
+    { value: 'Tamil', labelKey: 'language_tamil' },
+    { value: 'Kannada', labelKey: 'language_kannada' },
+  ];
 
   const handlePasswordSubmit = () => {
     if (!oldPassword || !newPassword) {
-      Alert.alert('Error', 'Please fill all password fields');
+      Alert.alert(t('error'), t('settings_fill_password_fields'));
       return;
     }
-    Alert.alert('Success', 'Your password has been updated securely.');
+    Alert.alert(t('success'), t('settings_password_updated'));
     setShowPasswordModal(false);
     setOldPassword('');
     setNewPassword('');
@@ -61,7 +69,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
         <TouchableOpacity style={styles.backBtn} onPress={onBack}>
           <ChevronLeftIcon color={COLORS.textPrimary} size={24} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Settings & Language</Text>
+        <Text style={styles.headerTitle}>{t('settings_title')}</Text>
         <View style={{ width: 40 }} />
       </View>
 
@@ -74,36 +82,36 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
       >
         
         {/* Language Section */}
-        <Text style={styles.sectionTitle}>App Language</Text>
+        <Text style={styles.sectionTitle}>{t('settings_app_language')}</Text>
         <Card style={styles.card}>
           {languages.map((lang, index) => (
             <TouchableOpacity
-              key={lang}
+              key={lang.value}
               style={[styles.row, index < languages.length - 1 && styles.borderBottom]}
-              onPress={() => selectLanguage(lang)}
+              onPress={() => selectLanguage(lang.value)}
             >
               <View style={styles.rowLeft}>
-                <GlobeIcon color={preferences.language === lang ? COLORS.primary : COLORS.textSecondary} size={20} />
-                <Text style={[styles.rowText, preferences.language === lang && styles.rowTextActive]}>{lang}</Text>
+                <GlobeIcon color={preferences.language === lang.value ? COLORS.primary : COLORS.textSecondary} size={20} />
+                <Text style={[styles.rowText, preferences.language === lang.value && styles.rowTextActive]}>{t(lang.labelKey)}</Text>
               </View>
               <View style={styles.radioContainer}>
-                {preferences.language === lang && <View style={styles.radioInner} />}
+                {preferences.language === lang.value && <View style={styles.radioInner} />}
               </View>
             </TouchableOpacity>
           ))}
         </Card>
 
         {/* Preferences Section */}
-        <Text style={styles.sectionTitle}>Preferences</Text>
+        <Text style={styles.sectionTitle}>{t('settings_preferences')}</Text>
         <Card style={styles.card}>
           <View style={[styles.row, styles.borderBottom]}>
             <View style={styles.rowLeft}>
               <BellIcon color={COLORS.textSecondary} size={20} />
-              <Text style={styles.rowText}>Push Notifications</Text>
+              <Text style={styles.rowText}>{t('settings_push_notifications')}</Text>
             </View>
-            <Switch 
-              value={preferences.pushNotifications} 
-              onValueChange={togglePushNotifications} 
+            <Switch
+              value={preferences.pushNotifications}
+              onValueChange={togglePushNotifications}
               trackColor={{ false: COLORS.borderLight, true: COLORS.primaryLight }}
               thumbColor={preferences.pushNotifications ? COLORS.primary : '#f4f3f4'}
             />
@@ -112,11 +120,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
           <View style={[styles.row, styles.borderBottom]}>
             <View style={styles.rowLeft}>
               <BellIcon color={COLORS.textSecondary} size={20} />
-              <Text style={styles.rowText}>Job Alarm Sound</Text>
+              <Text style={styles.rowText}>{t('settings_job_alarm_sound')}</Text>
             </View>
-            <Switch 
-              value={preferences.alarmSound} 
-              onValueChange={toggleAlarmSound} 
+            <Switch
+              value={preferences.alarmSound}
+              onValueChange={toggleAlarmSound}
               trackColor={{ false: COLORS.borderLight, true: COLORS.primaryLight }}
               thumbColor={preferences.alarmSound ? COLORS.primary : '#f4f3f4'}
             />
@@ -125,7 +133,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
           <View style={[styles.row, styles.borderBottom]}>
             <View style={styles.rowLeft}>
               <SettingsIcon color={COLORS.textSecondary} size={20} />
-              <Text style={styles.rowText}>Location Services</Text>
+              <Text style={styles.rowText}>{t('settings_location_services')}</Text>
             </View>
             <Switch
               value={preferences.locationServices}
@@ -138,7 +146,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
           <View style={styles.row}>
             <View style={styles.rowLeft}>
               <LockIcon color={COLORS.textSecondary} size={20} />
-              <Text style={styles.rowText}>Auto-Accept Jobs</Text>
+              <Text style={styles.rowText}>{t('settings_auto_accept_jobs')}</Text>
             </View>
             <Switch
               value={preferences.autoAcceptJobs}
@@ -150,20 +158,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
         </Card>
 
         {/* Account Actions Section */}
-        <Text style={styles.sectionTitle}>Account Actions</Text>
+        <Text style={styles.sectionTitle}>{t('settings_account_actions')}</Text>
         <Card style={styles.card}>
           <TouchableOpacity style={[styles.row, styles.borderBottom]} onPress={() => setShowPasswordModal(true)}>
-            <Text style={[styles.rowText, { color: COLORS.textPrimary }]}>Change Password</Text>
+            <Text style={[styles.rowText, { color: COLORS.textPrimary }]}>{t('settings_change_password')}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[styles.row, styles.borderBottom]} onPress={() => setShowPrivacyModal(true)}>
-            <Text style={[styles.rowText, { color: COLORS.textPrimary }]}>Privacy Policy</Text>
+            <Text style={[styles.rowText, { color: COLORS.textPrimary }]}>{t('settings_privacy_policy')}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.row} onPress={() => setShowDeleteModal(true)}>
-            <Text style={[styles.rowText, { color: COLORS.danger }]}>Delete Account</Text>
+            <Text style={[styles.rowText, { color: COLORS.danger }]}>{t('settings_delete_account')}</Text>
           </TouchableOpacity>
         </Card>
 
-        <Text style={styles.versionText}>Needs2U Partner App v1.0.0</Text>
+        <Text style={styles.versionText}>{t('settings_version')}</Text>
 
       </ScrollView>
 
@@ -174,26 +182,26 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
             <View style={styles.modalIconCircle}>
               <LockIcon color={COLORS.primary} size={32} />
             </View>
-            <Text style={styles.modalTitle}>Change Password</Text>
-            <Text style={styles.modalSub}>Enter your current password and a new one.</Text>
-            
+            <Text style={styles.modalTitle}>{t('settings_change_password')}</Text>
+            <Text style={styles.modalSub}>{t('settings_change_password_desc')}</Text>
+
             <TextInput
               style={styles.input}
-              placeholder="Current Password"
+              placeholder={t('settings_current_password')}
               secureTextEntry
               value={oldPassword}
               onChangeText={setOldPassword}
             />
             <TextInput
               style={styles.input}
-              placeholder="New Password"
+              placeholder={t('settings_new_password')}
               secureTextEntry
               value={newPassword}
               onChangeText={setNewPassword}
             />
 
-            <Button title="Update Password" onPress={handlePasswordSubmit} style={{ width: '100%', marginBottom: 12 }} />
-            <Button title="Cancel" variant="outline" onPress={() => setShowPasswordModal(false)} style={{ width: '100%' }} />
+            <Button title={t('settings_update_password')} onPress={handlePasswordSubmit} style={{ width: '100%', marginBottom: 12 }} />
+            <Button title={t('cancel')} variant="outline" onPress={() => setShowPasswordModal(false)} style={{ width: '100%' }} />
           </View>
         </View>
       </Modal>
@@ -205,16 +213,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
             <View style={styles.modalIconCircle}>
               <ShieldIcon color={COLORS.primary} size={32} />
             </View>
-            <Text style={styles.modalTitle}>Privacy Policy</Text>
+            <Text style={styles.modalTitle}>{t('settings_privacy_policy')}</Text>
             <ScrollView style={{ marginVertical: 16 }}>
-              <Text style={styles.privacyText}>
-                Your privacy is critically important to us. Needs2U handles your personal data, location data, and background check information with the utmost security.{'\n\n'}
-                1. Location Data: Used only when online to match you with nearby jobs.{'\n'}
-                2. Payment Info: Securely encrypted and never shared with third parties.{'\n'}
-                3. Communication: Your direct number is masked when communicating with customers to protect your privacy.
-              </Text>
+              <Text style={styles.privacyText}>{t('settings_privacy_body')}</Text>
             </ScrollView>
-            <Button title="I Understand" onPress={() => setShowPrivacyModal(false)} style={{ width: '100%' }} />
+            <Button title={t('settings_i_understand')} onPress={() => setShowPrivacyModal(false)} style={{ width: '100%' }} />
           </View>
         </View>
       </Modal>
@@ -226,11 +229,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
             <View style={[styles.modalIconCircle, { backgroundColor: COLORS.danger + '20', borderColor: COLORS.danger }]}>
               <AlertTriangleIcon color={COLORS.danger} size={32} />
             </View>
-            <Text style={styles.modalTitle}>Delete Account?</Text>
-            <Text style={styles.modalSub}>This action is permanent and cannot be undone. All your ratings, earnings history, and profile data will be permanently removed.</Text>
-            
-            <Button title="Yes, Delete My Account" variant="danger" onPress={handleDeleteAccount} style={{ width: '100%', marginBottom: 12, marginTop: 16 }} />
-            <Button title="Cancel" variant="outline" onPress={() => setShowDeleteModal(false)} style={{ width: '100%' }} />
+            <Text style={styles.modalTitle}>{t('settings_delete_title')}</Text>
+            <Text style={styles.modalSub}>{t('settings_delete_body')}</Text>
+
+            <Button title={t('settings_delete_confirm')} variant="danger" onPress={handleDeleteAccount} style={{ width: '100%', marginBottom: 12, marginTop: 16 }} />
+            <Button title={t('cancel')} variant="outline" onPress={() => setShowDeleteModal(false)} style={{ width: '100%' }} />
           </View>
         </View>
       </Modal>

@@ -19,6 +19,7 @@ import { COLORS } from './src/theme/colors';
 import { loginWorker, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs } from './src/lib/api';
 import { socket } from './src/lib/socket';
 import { useWorkerStore } from './src/store/workerStore';
+import { useTranslation } from './src/constants/translations';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import * as Location from 'expo-location';
@@ -172,6 +173,7 @@ export default function App() {
   const [firebaseIdToken, setFirebaseIdToken] = useState('');
   
   const { setWorker, isOnline, setOnlineStatus: setIsOnline, worker, refreshWorker, preferences } = useWorkerStore();
+  const { t } = useTranslation();
 
   const [fontsLoaded] = useFonts({
     Montserrat_400Regular,
@@ -901,11 +903,11 @@ export default function App() {
     if (!showTabs) return null;
 
     const tabs = [
-      { id: 'Dashboard' as const, label: 'Home', icon: <HomeIcon color={activeScreen === 'Dashboard' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
-      { id: 'Jobs' as const, label: 'Jobs', icon: <BriefcaseIcon color={activeScreen === 'Jobs' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
-      { id: 'Wallet' as const, label: 'Wallet', icon: <WalletIcon color={['Wallet', 'Earnings'].includes(activeScreen) ? COLORS.primary : COLORS.textSecondary} size={22} /> },
-      { id: 'Notifications' as const, label: 'Alerts', icon: <BellIcon color={activeScreen === 'Notifications' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
-      { id: 'Profile' as const, label: 'Profile', icon: <UserIcon color={['Profile', 'Vehicles'].includes(activeScreen) ? COLORS.primary : COLORS.textSecondary} size={22} /> }
+      { id: 'Dashboard' as const, label: t('tab_home'), icon: <HomeIcon color={activeScreen === 'Dashboard' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
+      { id: 'Jobs' as const, label: t('tab_jobs'), icon: <BriefcaseIcon color={activeScreen === 'Jobs' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
+      { id: 'Wallet' as const, label: t('tab_wallet'), icon: <WalletIcon color={['Wallet', 'Earnings'].includes(activeScreen) ? COLORS.primary : COLORS.textSecondary} size={22} /> },
+      { id: 'Notifications' as const, label: t('tab_alerts'), icon: <BellIcon color={activeScreen === 'Notifications' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
+      { id: 'Profile' as const, label: t('tab_profile'), icon: <UserIcon color={['Profile', 'Vehicles'].includes(activeScreen) ? COLORS.primary : COLORS.textSecondary} size={22} /> }
     ];
 
     return (
