@@ -49,6 +49,7 @@ import {
 } from '../components/CustomIcons';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { useWorkerStore, Booking } from '../store/workerStore';
+import { useTranslation } from '../constants/translations';
 import { updateBookingStatus, acceptJob, uploadImage, resolveImageUrl, getNetWorkerPayout } from '../lib/api';
 import SupportTicketModal from '../components/SupportTicketModal';
 import InAppCallScreen from './InAppCallScreen';
@@ -185,7 +186,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     try {
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       if (status !== 'granted') {
-        alert('Camera permission is required to capture photos.');
+        alert(t('jobs_camera_permission_error'));
         return;
       }
 
@@ -206,7 +207,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       }
     } catch (e) {
       console.error('Camera error', e);
-      alert('Could not capture or upload photo.');
+      alert(t('jobs_photo_capture_upload_error'));
     } finally {
       setIsUploadingPhoto(false);
     }
@@ -231,6 +232,21 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [ticketModalVisible, setTicketModalVisible] = useState(false);
 
   const { worker, bookings, setBookings, refreshWorker } = useWorkerStore();
+  const { t } = useTranslation();
+
+  // Job "tag" (Urgent/Nearby/Highest Pay/Latest/Assigned/Active Service) and
+  // filter pill values are compared by strict equality all over this file,
+  // so the underlying values must stay in English — only the on-screen
+  // label goes through translation.
+  const TAG_LABEL_KEYS: Record<string, string> = {
+    Urgent: 'filter_urgent',
+    Nearby: 'filter_nearby',
+    'Highest Pay': 'filter_highest_pay',
+    Latest: 'filter_latest',
+    Assigned: 'tag_assigned',
+    'Active Service': 'tag_active_service',
+  };
+  const tagLabel = (tag?: string) => (tag && TAG_LABEL_KEYS[tag] ? t(TAG_LABEL_KEYS[tag]) : (tag || ''));
 
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = useCallback(async () => {
@@ -593,7 +609,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       // customer's scan-to-pay QR silently excluded whatever was just added.
       const amount = Number(selectedJob?.amount || selectedJob?.rawBooking?.totalAmount || 0) + (parseInt(addCharges) || 0);
       if (!amount || amount <= 0) {
-        setQrGenerationError('This booking has no valid amount to collect.');
+        setQrGenerationError(t('qr_no_valid_amount'));
         return;
       }
       const res = await api.post('/api/razorpay/create-qr', {
@@ -604,7 +620,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       setQrCodeData(res.data);
     } catch (e: any) {
       console.error('Failed to create Razorpay QR code:', e);
-      setQrGenerationError('Could not generate a payment QR right now. Please try again or collect cash directly.');
+      setQrGenerationError(t('qr_generation_failed'));
     } finally {
       setIsGeneratingQr(false);
     }
@@ -617,11 +633,11 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       const res = await api.get(`/api/razorpay/qr-status/${qrCodeData.id}`);
       setQrPaymentStatus({ isPaid: res.data.isPaid, amountReceived: res.data.amountReceived });
       if (!res.data.isPaid) {
-        Alert.alert('Not Received Yet', 'Razorpay has not confirmed this payment yet. Ask the customer to complete the scan, then check again.');
+        Alert.alert(t('qr_not_received_title'), t('qr_not_received_body'));
       }
     } catch (e) {
       console.error('Failed to check QR payment status:', e);
-      Alert.alert('Error', 'Could not check payment status. Please try again.');
+      Alert.alert(t('error'), t('qr_check_error_body'));
     } finally {
       setIsCheckingPayment(false);
     }
@@ -695,15 +711,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
           }
         >
-          <Text style={styles.screenHeading}>Available Jobs</Text>
-          <Text style={styles.screenSub}>Accept high-paying requests nearby to earn</Text>
+          <Text style={styles.screenHeading}>{t('jobs_available_jobs')}</Text>
+          <Text style={styles.screenSub}>{t('jobs_available_jobs_sub')}</Text>
 
           {/* Search Bar with Mic */}
           <View style={styles.searchBarBox}>
             <SearchIcon color={COLORS.textMuted} size={18} />
             <TextInput
               style={styles.searchBarInput}
-              placeholder="Search jobs by service, area or ID..."
+              placeholder={t('jobs_search_placeholder')}
               placeholderTextColor={COLORS.textMuted}
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -722,7 +738,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             visible={voiceModalOpen}
             onClose={() => setVoiceModalOpen(false)}
             onSpeechResult={(result) => setSearchQuery(result)}
-            placeholderHint="Say service or area e.g. Cleaning"
+            placeholderHint={t('jobs_voice_hint')}
             sampleSuggestions={['Cleaning', 'Electrician', 'Plumber', 'AC Service', 'Madhapur']}
           />
 
@@ -730,15 +746,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           {(() => {
             const activeB = bookings.find(b => ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status));
             if (!activeB) return null;
-            const statusLabel = activeB.status === 'Arrived' 
-              ? 'Arrived at Location' 
-              : activeB.status === 'InProgress' 
-                ? 'Service In-Progress' 
-                : activeB.status === 'PaymentPending' 
-                  ? 'Payment Pending / Take Payment' 
-                  : 'Enroute to Location';
+            const statusLabel = activeB.status === 'Arrived'
+              ? t('jobs_status_arrived')
+              : activeB.status === 'InProgress'
+                ? t('jobs_status_inprogress')
+                : activeB.status === 'PaymentPending'
+                  ? t('jobs_status_payment_pending')
+                  : t('jobs_status_enroute');
 
-            const buttonLabel = activeB.status === 'PaymentPending' ? 'Collect Payment & Complete' : 'Resume Active Service Screen';
+            const buttonLabel = activeB.status === 'PaymentPending' ? t('jobs_collect_payment_btn') : t('jobs_resume_active_btn');
             return (
               <Card style={{ backgroundColor: '#0f172a', borderRadius: 16, padding: 16, marginBottom: 16, borderLeftWidth: 4, borderLeftColor: activeB.status === 'PaymentPending' ? '#f59e0b' : '#10b981' }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -751,10 +767,10 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                   <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800' }}>₹{getNetWorkerPayout(activeB)}</Text>
                 </View>
                 <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800', marginBottom: 4 }}>
-                  {activeB.subcategory?.name || activeB.serviceName || 'General Service'}
+                  {activeB.subcategory?.name || activeB.serviceName || t('dash_service_fallback')}
                 </Text>
                 <Text style={{ color: '#94a3b8', fontSize: 12, marginBottom: 12 }} numberOfLines={1}>
-                  Customer: {activeB.user?.name || 'Customer'} • {typeof activeB.address === 'object' ? `${activeB.address.street || ''}, ${activeB.address.city || ''}` : (activeB.address || 'Customer Location')}
+                  {t('dash_customer_prefix')} {activeB.user?.name || t('dash_customer_fallback')} • {typeof activeB.address === 'object' ? `${activeB.address.street || ''}, ${activeB.address.city || ''}` : (activeB.address || 'Customer Location')}
                 </Text>
                 <TouchableOpacity
                   onPress={() => {
@@ -798,7 +814,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 style={[styles.filterPill, activeFilter === filter ? styles.filterPillActive : null]}
                 onPress={() => setActiveFilter(filter)}
               >
-                <Text style={[styles.filterText, activeFilter === filter ? styles.filterTextActive : null]}>{filter}</Text>
+                <Text style={[styles.filterText, activeFilter === filter ? styles.filterTextActive : null]}>{tagLabel(filter)}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -809,37 +825,37 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               filteredJobs.map(job => (
                 <Card key={job.id} style={styles.jobListCard} onPress={() => handleSelectJob(job)}>
                   <View style={styles.jobListHeader}>
-                    <Badge label={job.tag} type={job.tag === 'Urgent' ? 'danger' : job.tag === 'Highest Pay' ? 'info' : 'success'} />
+                    <Badge label={tagLabel(job.tag)} type={job.tag === 'Urgent' ? 'danger' : job.tag === 'Highest Pay' ? 'info' : 'success'} />
                     <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, justifyContent: 'flex-end' }}>
                       {(job.priorityFee || 0) > 0 ? (
                         <View style={{ backgroundColor: '#FEF3C7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginRight: 8, borderWidth: 1, borderColor: '#F59E0B', flexShrink: 1 }}>
-                          <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#B45309' }} numberOfLines={1}>⚡ +₹{job.priorityFee} Tip</Text>
+                          <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#B45309' }} numberOfLines={1}>⚡ +₹{job.priorityFee} {t('jobs_tip_suffix')}</Text>
                         </View>
                       ) : null}
                       <Text style={styles.jobListAmount}>₹{job.amount}</Text>
                     </View>
                   </View>
                   <Text style={styles.jobListService} numberOfLines={1}>{job.serviceType}</Text>
-                  
+
                   <View style={styles.jobListDetail}>
                     <MapPinIcon color={COLORS.textMuted} size={15} />
                     <Text style={styles.jobListDetailText} numberOfLines={1}>{job.address}</Text>
                   </View>
 
                   <View style={styles.jobListFooter}>
-                    <Text style={styles.jobListMeta}>ETA: <Text style={{ color: COLORS.primaryDark, fontWeight: '700' }}>{job.eta}</Text> ({job.distance})</Text>
+                    <Text style={styles.jobListMeta}>{t('jobs_eta_prefix')} <Text style={{ color: COLORS.primaryDark, fontWeight: '700' }}>{job.eta}</Text> ({job.distance})</Text>
                     <View style={styles.jobListActions}>
-                      <TouchableOpacity 
+                      <TouchableOpacity
                         style={styles.rejectBtn}
                         onPress={() => handleRejectJob(job.id)}
                       >
-                        <Text style={styles.rejectBtnText}>Reject</Text>
+                        <Text style={styles.rejectBtnText}>{t('jobs_reject')}</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity 
+                      <TouchableOpacity
                         style={styles.acceptBtn}
                         onPress={() => handleAcceptJob(job)}
                       >
-                        <Text style={styles.acceptBtnText}>Accept</Text>
+                        <Text style={styles.acceptBtnText}>{t('jobs_accept')}</Text>
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -848,15 +864,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             ) : (
               <Card style={styles.emptyCard}>
                 <SearchIcon color={COLORS.textMuted} size={40} />
-                <Text style={styles.emptyTitle}>No matching jobs nearby</Text>
-                <Text style={styles.emptyDesc}>Try selecting a different filter pill above to view other jobs.</Text>
+                <Text style={styles.emptyTitle}>{t('jobs_no_matching_title')}</Text>
+                <Text style={styles.emptyDesc}>{t('jobs_no_matching_desc')}</Text>
               </Card>
             )
           ) : (
             <Card style={styles.emptyCard}>
               <MoonIcon color={COLORS.textMuted} size={40} />
-              <Text style={styles.emptyTitle}>You are offline</Text>
-              <Text style={styles.emptyDesc}>Enable "Online" on the Home dashboard to receive available jobs.</Text>
+              <Text style={styles.emptyTitle}>{t('jobs_offline_title')}</Text>
+              <Text style={styles.emptyDesc}>{t('jobs_offline_desc')}</Text>
             </Card>
           )}
         </ScrollView>
@@ -868,24 +884,24 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       {jobFlowStep === 'details' && selectedJob && (
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
           <TouchableOpacity style={styles.backBtn} onPress={() => setJobFlowStep('list')}>
-            <Text style={styles.backBtnText}>← Back to list</Text>
+            <Text style={styles.backBtnText}>{t('jobs_back_to_list')}</Text>
           </TouchableOpacity>
 
           <Card style={styles.detailCard}>
             <View style={styles.detailHeader}>
-              <Badge label={selectedJob.tag} type={selectedJob.tag === 'Urgent' ? 'danger' : 'success'} />
+              <Badge label={tagLabel(selectedJob.tag)} type={selectedJob.tag === 'Urgent' ? 'danger' : 'success'} />
               <Text style={styles.detailAmount}>₹{selectedJob.amount}</Text>
             </View>
 
             <Text style={styles.detailTitle}>{selectedJob.serviceType}</Text>
-            <Text style={styles.detailMetaText}>Est. Duration: {selectedJob.duration}  •  Distance: {selectedJob.distance}</Text>
+            <Text style={styles.detailMetaText}>{t('jobs_est_duration_prefix')} {selectedJob.duration}  •  {t('jobs_distance_prefix')} {selectedJob.distance}</Text>
 
             <View style={styles.divider} />
 
-            <Text style={styles.detailSectionLabel}>Customer Details</Text>
+            <Text style={styles.detailSectionLabel}>{t('jobs_customer_details')}</Text>
             <Text style={styles.detailValText}>{selectedJob.customerName}</Text>
 
-            <Text style={[styles.detailSectionLabel, { marginTop: 12 }]}>Service Location Address</Text>
+            <Text style={[styles.detailSectionLabel, { marginTop: 12 }]}>{t('jobs_service_location_address')}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
               <MapPinIcon color={COLORS.primary} size={18} />
               <Text style={styles.detailAddressText}>{selectedJob.address}</Text>
@@ -913,7 +929,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 }}
               >
                 <Marker coordinate={customerLocation} anchor={{ x: 0.5, y: 1.0 }}>
-                  <MapCustomerMarker label="Service Location" type="customer" size={20} />
+                  <MapCustomerMarker label={t('jobs_service_location_label')} type="customer" size={20} />
                 </Marker>
                 {worker?.lat != null && worker?.lng != null && (
                   <Marker coordinate={{ latitude: worker.lat, longitude: worker.lng }} anchor={{ x: 0.5, y: 1.0 }}>
@@ -921,12 +937,12 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                   </Marker>
                 )}
               </MapView>
-              <Text style={styles.mapEtaBadge}>{selectedJob.eta} Travel Time</Text>
+              <Text style={styles.mapEtaBadge}>{selectedJob.eta} {t('jobs_travel_time_suffix')}</Text>
             </View>
 
             {selectedJob.rawBooking?.subServicePreference && (
               <>
-                <Text style={[styles.detailSectionLabel, { marginTop: 12 }]}>Requested Sub-Services</Text>
+                <Text style={[styles.detailSectionLabel, { marginTop: 12 }]}>{t('jobs_requested_subservices')}</Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6, marginBottom: 12 }}>
                   {selectedJob.rawBooking.subServicePreference.split(',').map((item: string, idx: number) => (
                     <View key={idx} style={{ backgroundColor: COLORS.primary + '10', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, borderWidth: 1, borderColor: COLORS.primary + '20' }}>
@@ -937,22 +953,22 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               </>
             )}
 
-            <Text style={styles.detailSectionLabel}>Additional Notes from Customer</Text>
+            <Text style={styles.detailSectionLabel}>{t('jobs_additional_notes')}</Text>
             <View style={styles.notesBox}>
               <Text style={styles.notesText}>"{selectedJob.notes}"</Text>
             </View>
 
             <View style={styles.detailsActionRow}>
-              <Button 
-                title="Reject Job Request" 
-                onPress={() => handleRejectJob(selectedJob.id)} 
-                variant="outline" 
+              <Button
+                title={t('jobs_reject_job_request')}
+                onPress={() => handleRejectJob(selectedJob.id)}
+                variant="outline"
                 style={{ flex: 1, marginRight: 8 }}
               />
-              <Button 
-                title="Accept Job" 
-                onPress={() => handleAcceptJob(selectedJob)} 
-                variant="primary" 
+              <Button
+                title={t('jobs_accept_job')}
+                onPress={() => handleAcceptJob(selectedJob)}
+                variant="primary"
                 style={{ flex: 1, marginLeft: 8 }}
               />
             </View>
@@ -969,44 +985,44 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             <View style={styles.successPulse}>
               <AwardIcon color={COLORS.primary} size={32} />
             </View>
-            <Text style={styles.flowCardTitle}>Job Accepted Successfully!</Text>
-            <Text style={styles.flowCardSub}>Please proceed to the customer location immediately.</Text>
+            <Text style={styles.flowCardTitle}>{t('accepted_title')}</Text>
+            <Text style={styles.flowCardSub}>{t('accepted_sub')}</Text>
 
             <Card style={styles.compactJobCard}>
-              <Text style={styles.compactJobLabel}>SERVICE TO RUN</Text>
+              <Text style={styles.compactJobLabel}>{t('accepted_service_label')}</Text>
               <Text style={styles.compactJobTitle}>{selectedJob.serviceType}</Text>
               <Text style={styles.compactJobAddress}>{selectedJob.address}</Text>
               <View style={styles.compactJobGrid}>
                 <View>
-                  <Text style={styles.compactGridTitle}>EARNINGS</Text>
+                  <Text style={styles.compactGridTitle}>{t('accepted_earnings_label')}</Text>
                   <Text style={styles.compactGridVal}>₹{selectedJob.amount}</Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={styles.compactGridTitle}>TRAVEL ETA</Text>
+                  <Text style={styles.compactGridTitle}>{t('accepted_travel_eta_label')}</Text>
                   <Text style={styles.compactGridVal}>{selectedJob.eta}</Text>
                 </View>
               </View>
             </Card>
 
             <View style={styles.travelActions}>
-              <TouchableOpacity 
-                style={styles.travelCallBtn} 
+              <TouchableOpacity
+                style={styles.travelCallBtn}
                 onPress={() => setIsCalling(true)}
               >
                 <PhoneIcon color="#083281" size={18} />
-                <Text style={styles.travelCallText}>Call Customer</Text>
+                <Text style={styles.travelCallText}>{t('accepted_call_customer')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.travelCallBtn} onPress={() => setChatModalVisible(true)}>
                 <MessageSquareIcon color="#083281" size={20} />
-                <Text style={[styles.travelCallText, { color: '#083281' }]}>Chat</Text>
+                <Text style={[styles.travelCallText, { color: '#083281' }]}>{t('accepted_chat')}</Text>
               </TouchableOpacity>
             </View>
 
-            <Button 
-              title="Start Live Navigation" 
-              onPress={() => setJobFlowStep('navigation')} 
-              variant="primary" 
-              size="lg" 
+            <Button
+              title={t('accepted_start_navigation')}
+              onPress={() => setJobFlowStep('navigation')}
+              variant="primary"
+              size="lg"
               style={{ width: '100%', marginTop: 20 }}
             />
           </Card>
@@ -1032,12 +1048,12 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 <MapWorkerMarker
                   serviceName={selectedJob.serviceType}
                   categoryName={selectedJob.tag}
-                  workerName="My Location (Worker)"
+                  workerName={t('nav_worker_location_label')}
                 />
               </Marker>
 
               <Marker coordinate={customerLocation} anchor={{ x: 0.5, y: 1.0 }} tracksViewChanges={true}>
-                <MapCustomerMarker label="Customer Address" type="customer" />
+                <MapCustomerMarker label={t('nav_customer_address_label')} type="customer" />
               </Marker>
 
               {routeCoordinates.length > 0 ? (
@@ -1067,46 +1083,46 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 <ActivityIndicator size="large" color={COLORS.primary} style={{ zIndex: 10 }} />
                 <View style={styles.radarCenterDot} />
               </View>
-              <Text style={styles.loadingMapText}>Acquiring GPS Signal...</Text>
-              <Text style={styles.loadingMapSubText}>Plotting route to customer</Text>
+              <Text style={styles.loadingMapText}>{t('nav_acquiring_gps')}</Text>
+              <Text style={styles.loadingMapSubText}>{t('nav_plotting_route')}</Text>
             </View>
           )}
-          
-          <TouchableOpacity 
+
+          <TouchableOpacity
             style={styles.externalNavBtn}
             onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${customerLocation.latitude},${customerLocation.longitude}`)}
           >
             <MapPinIcon color="#fff" size={20} />
-            <Text style={styles.externalNavText}>Navigate</Text>
+            <Text style={styles.externalNavText}>{t('nav_navigate_btn')}</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity 
+          <TouchableOpacity
             style={[styles.externalNavBtn, { right: 20, top: 40, bottom: 'auto', left: undefined, backgroundColor: COLORS.primaryDark }]}
             onPress={() => setSupportOptionsVisible(true)}
           >
             <MessageSquareIcon color="#fff" size={20} />
-            <Text style={styles.externalNavText}>Support</Text>
+            <Text style={styles.externalNavText}>{t('nav_support_btn')}</Text>
           </TouchableOpacity>
 
           {/* Map footer navigation tray */}
           <View style={styles.mapNavigationTray}>
             <View style={styles.mapTrayGrid}>
               <View>
-                <Text style={styles.mapTrayTitle}>ESTIMATED ARRIVAL</Text>
+                <Text style={styles.mapTrayTitle}>{t('nav_estimated_arrival')}</Text>
                 <Text style={styles.mapTrayVal}>{computedEta}</Text>
               </View>
               <View style={{ alignItems: 'center' }}>
-                <Text style={styles.mapTrayTitle}>DISTANCE</Text>
+                <Text style={styles.mapTrayTitle}>{t('nav_distance_label')}</Text>
                 <Text style={styles.mapTrayVal}>{computedDistance}</Text>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
-                <Text style={styles.mapTrayTitle}>EARNING</Text>
+                <Text style={styles.mapTrayTitle}>{t('nav_earning_label')}</Text>
                 <Text style={styles.mapTrayVal}>₹{selectedJob.amount}</Text>
               </View>
             </View>
 
             <View style={styles.trayButtonRow}>
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={styles.trayIconBtn}
                 onPress={() => setIsCalling(true)}
               >
@@ -1115,8 +1131,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <TouchableOpacity style={styles.trayIconBtn} onPress={() => setChatModalVisible(true)}>
                 <MessageSquareIcon color={COLORS.textPrimary} size={20} />
               </TouchableOpacity>
-              <Button 
-                title="Mark: Arrived" 
+              <Button
+                title={t('nav_mark_arrived')}
                 onPress={async () => {
                   if (worker && selectedJob) {
                     try {
@@ -1144,7 +1160,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.6)', justifyContent: 'center', alignItems: 'center' }}>
               <View style={{ backgroundColor: COLORS.surface, borderRadius: 16, width: '85%', overflow: 'hidden' }}>
                 <View style={{ backgroundColor: COLORS.background, paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: COLORS.borderLight, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text style={{ color: COLORS.textPrimary, fontWeight: '800', fontSize: 18 }}>Help & Support</Text>
+                  <Text style={{ color: COLORS.textPrimary, fontWeight: '800', fontSize: 18 }}>{t('support_modal_title')}</Text>
                   <TouchableOpacity onPress={() => setSupportOptionsVisible(false)} style={{ padding: 4, borderRadius: 20, backgroundColor: COLORS.border }}>
                     <Text style={{ fontSize: 16, color: COLORS.textSecondary, fontWeight: 'bold' }}>✕</Text>
                   </TouchableOpacity>
@@ -1161,8 +1177,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                       <MessageSquareIcon color="#fff" size={20} />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={{ color: COLORS.textPrimary, fontWeight: '800', fontSize: 14, marginBottom: 2 }}>Live Support Chat</Text>
-                      <Text style={{ color: COLORS.textSecondary, fontWeight: '500', fontSize: 12 }}>Chat directly with admin team</Text>
+                      <Text style={{ color: COLORS.textPrimary, fontWeight: '800', fontSize: 14, marginBottom: 2 }}>{t('support_modal_live_chat')}</Text>
+                      <Text style={{ color: COLORS.textSecondary, fontWeight: '500', fontSize: 12 }}>{t('support_modal_live_chat_sub')}</Text>
                     </View>
                   </TouchableOpacity>
 
@@ -1177,8 +1193,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                       <MapPinIcon color="#fff" size={20} />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={{ color: COLORS.textPrimary, fontWeight: '800', fontSize: 14, marginBottom: 2 }}>Raise a Ticket</Text>
-                      <Text style={{ color: COLORS.textSecondary, fontWeight: '500', fontSize: 12 }}>Submit an issue for review</Text>
+                      <Text style={{ color: COLORS.textPrimary, fontWeight: '800', fontSize: 14, marginBottom: 2 }}>{t('support_modal_raise_ticket')}</Text>
+                      <Text style={{ color: COLORS.textSecondary, fontWeight: '500', fontSize: 12 }}>{t('support_modal_raise_ticket_sub')}</Text>
                     </View>
                   </TouchableOpacity>
                 </View>
@@ -1194,18 +1210,18 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           ========================================== */}
       {jobFlowStep === 'start' && selectedJob && (
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-          <Text style={styles.screenHeading}>Start Service</Text>
-          <Text style={styles.screenSub}>Verify customer identity to begin the service</Text>
+          <Text style={styles.screenHeading}>{t('start_title')}</Text>
+          <Text style={styles.screenSub}>{t('start_sub')}</Text>
 
           <Card style={styles.flowCard}>
             {/* Customer OTP Verification */}
-            <Text style={styles.inputSectionHeader}>1. Customer OTP Verification</Text>
-            <Text style={styles.inputSectionSub}>Ask the customer for the 4-digit code shown in their app.</Text>
-            
+            <Text style={styles.inputSectionHeader}>{t('start_otp_step')}</Text>
+            <Text style={styles.inputSectionSub}>{t('start_otp_step_sub')}</Text>
+
             <View style={styles.otpVerifyContainer}>
               <TextInput
                 style={styles.otpVerifyInput}
-                placeholder="Enter 4-digit OTP from customer"
+                placeholder={t('start_otp_placeholder')}
                 placeholderTextColor={COLORS.textMuted}
                 maxLength={4}
                 value={otpValue}
@@ -1216,8 +1232,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             {otpError ? <Text style={styles.otpErrorMsg}>{otpError}</Text> : null}
 
             {/* Pre work photos */}
-            <Text style={[styles.inputSectionHeader, { marginTop: 18 }]}>2. Before-Work Photo</Text>
-            <Text style={styles.inputSectionSub}>Capture a photo of the worksite/item before beginning.</Text>
+            <Text style={[styles.inputSectionHeader, { marginTop: 18 }]}>{t('start_photo_step')}</Text>
+            <Text style={styles.inputSectionSub}>{t('start_photo_step_sub')}</Text>
 
             <TouchableOpacity
               style={[styles.cameraCaptureCard, beforePhoto ? styles.cameraCaptureCardActive : null]}
@@ -1229,23 +1245,23 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               ) : beforePhoto ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
                   <CheckCircleIcon color="#2CA01C" size={16} />
-                  <Text style={[styles.cameraCaptureTextActive, { marginLeft: 6 }]}>Pre-Work Photo Saved</Text>
+                  <Text style={[styles.cameraCaptureTextActive, { marginLeft: 6 }]}>{t('start_photo_saved')}</Text>
                 </View>
               ) : (
                 <View style={{ alignItems: 'center' }}>
                   <UploadCloudIcon color={COLORS.primary} size={26} />
-                  <Text style={styles.cameraCaptureText}>Click to open camera & capture photo</Text>
+                  <Text style={styles.cameraCaptureText}>{t('start_photo_capture_hint')}</Text>
                 </View>
               )}
             </TouchableOpacity>
 
             <Button
-              title={isStartingService ? "Starting Service..." : "Start Service Now"}
+              title={isStartingService ? t('start_starting_service') : t('start_service_now')}
               loading={isStartingService}
               disabled={isStartingService}
               onPress={async () => {
                 if (!beforePhoto) {
-                  setOtpError('Please snap a Before-Work photo first!');
+                  setOtpError(t('start_photo_required_error'));
                   return;
                 }
                 
@@ -1309,17 +1325,17 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 {String(Math.floor(elapsedTime / 60)).padStart(2, '0')}:{String(elapsedTime % 60).padStart(2, '0')}
               </Text>
               <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.textMuted, marginTop: 2, letterSpacing: 1 }}>
-                ELAPSED TIME
+                {t('wip_elapsed_time')}
               </Text>
             </View>
 
-            <Text style={styles.flowCardTitle}>Service is In-Progress</Text>
-            <Text style={styles.flowCardSub}>Perform high-quality work. Wear safety gloves and platform gear.</Text>
+            <Text style={styles.flowCardTitle}>{t('wip_title')}</Text>
+            <Text style={styles.flowCardSub}>{t('wip_sub')}</Text>
 
             <Card style={styles.innerJobStats}>
-              <Text style={styles.innerJobStatsTitle}>CURRENT RUNNING TASK</Text>
+              <Text style={styles.innerJobStatsTitle}>{t('wip_current_task')}</Text>
               <Text style={styles.innerJobStatsVal}>{selectedJob.serviceType}</Text>
-              <Text style={styles.innerJobStatsSub}>Customer: {selectedJob.customerName}</Text>
+              <Text style={styles.innerJobStatsSub}>{t('dash_customer_prefix')} {selectedJob.customerName}</Text>
             </Card>
 
             <View style={styles.wipPhotoUploadRow}>
@@ -1333,12 +1349,12 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 ) : afterPhoto ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
                     <CheckCircleIcon color="#2CA01C" size={16} />
-                    <Text style={[styles.wipPhotoTextActive, { marginLeft: 6 }]}>Post-Work Photo Uploaded</Text>
+                    <Text style={[styles.wipPhotoTextActive, { marginLeft: 6 }]}>{t('wip_photo_uploaded')}</Text>
                   </View>
                 ) : (
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <CameraIcon color={COLORS.textSecondary} size={16} />
-                    <Text style={[styles.wipPhotoText, { marginLeft: 6 }]}>Upload After-Work Photo</Text>
+                    <Text style={[styles.wipPhotoText, { marginLeft: 6 }]}>{t('wip_photo_upload_hint')}</Text>
                   </View>
                 )}
               </TouchableOpacity>
@@ -1346,24 +1362,24 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
             <TextInput
               style={styles.notesWipInput}
-              placeholder="Add service notes (Optional)"
+              placeholder={t('wip_notes_placeholder')}
               placeholderTextColor={COLORS.textMuted}
               value={addNotes}
               onChangeText={setAddNotes}
             />
 
-            <TouchableOpacity 
+            <TouchableOpacity
               style={{ padding: 12, alignItems: 'center', marginTop: 8 }}
               onPress={() => setIssueModalVisible(true)}
             >
-              <Text style={{ color: COLORS.danger, fontWeight: '600', fontSize: 13 }}>Raise an Issue / Need Help?</Text>
+              <Text style={{ color: COLORS.danger, fontWeight: '600', fontSize: 13 }}>{t('wip_raise_issue')}</Text>
             </TouchableOpacity>
 
-            <Button 
-              title="End Service" 
+            <Button
+              title={t('wip_end_service')}
               onPress={async () => {
                 if (!afterPhoto) {
-                  Alert.alert('Required', 'Please snap an After-Work photo before ending the service.');
+                  Alert.alert(t('wip_photo_required_title'), t('wip_photo_required_body'));
                   return;
                 }
                 if (worker && selectedJob) {
@@ -1395,14 +1411,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           ========================================== */}
       {jobFlowStep === 'complete' && selectedJob && (
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-          <Text style={styles.screenHeading}>Final Invoice Summary</Text>
-          <Text style={styles.screenSub}>Review the job summary, material charges, and collect payout</Text>
+          <Text style={styles.screenHeading}>{t('complete_title')}</Text>
+          <Text style={styles.screenSub}>{t('complete_sub')}</Text>
 
           <Card style={styles.flowCard}>
-            <Text style={styles.invoiceTitle}>Needs2U Invoice Payout</Text>
-            
+            <Text style={styles.invoiceTitle}>{t('complete_invoice_title')}</Text>
+
             <View style={styles.invoiceRow}>
-              <Text style={styles.invoiceLabel}>Total Customer Payment</Text>
+              <Text style={styles.invoiceLabel}>{t('invoice_total_payment')}</Text>
               <Text style={styles.invoiceVal}>₹{selectedJob.amount}</Text>
             </View>
 
@@ -1423,21 +1439,21 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 <>
                   {gstAmount > 0 && (
                     <View style={styles.invoiceRow}>
-                      <Text style={styles.invoiceLabel}>Platform Tax & GST ({gstRate}%)</Text>
+                      <Text style={styles.invoiceLabel}>{t('invoice_gst_label')} ({gstRate}%)</Text>
                       <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{gstAmount.toFixed(2)}</Text>
                     </View>
                   )}
 
                   {convenienceAmount > 0 && (
                     <View style={styles.invoiceRow}>
-                      <Text style={styles.invoiceLabel}>Convenience Charges ({convenienceRate}%)</Text>
+                      <Text style={styles.invoiceLabel}>{t('invoice_convenience_label')} ({convenienceRate}%)</Text>
                       <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{convenienceAmount.toFixed(2)}</Text>
                     </View>
                   )}
 
                   {insuranceAmount > 0 && (
                     <View style={styles.invoiceRow}>
-                      <Text style={styles.invoiceLabel}>Insurance Fee Deduction</Text>
+                      <Text style={styles.invoiceLabel}>{t('invoice_insurance_label')}</Text>
                       <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{insuranceAmount.toFixed(2)}</Text>
                     </View>
                   )}
@@ -1447,7 +1463,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
             {/* Additional Payout fields */}
             <View style={styles.invoiceInputRow}>
-              <Text style={styles.invoiceLabelInput}>Additional Material Charges (₹)</Text>
+              <Text style={styles.invoiceLabelInput}>{t('invoice_additional_charges')}</Text>
               <TextInput
                 style={styles.invoiceInputBox}
                 keyboardType="number-pad"
@@ -1459,7 +1475,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             <View style={styles.divider} />
 
             <View style={styles.invoiceTotalRow}>
-              <Text style={styles.invoiceTotalLabel}>Total Earnings Credited</Text>
+              <Text style={styles.invoiceTotalLabel}>{t('invoice_total_earnings')}</Text>
               <Text style={styles.invoiceTotalVal}>
                 ₹{(() => {
                   const bookingObj = selectedJob?.rawBooking || {};
@@ -1483,7 +1499,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <LockIcon color={COLORS.primaryDark} size={24} />
               <View style={{ width: 8 }} />
               <Text style={styles.invoiceSecurityText}>
-                Wait for the customer to confirm payment, or collect cash directly.
+                {t('invoice_security_note')}
               </Text>
             </View>
 
@@ -1501,7 +1517,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               if (!isPaidOnline) {
                 return (
                   <Button
-                    title="Show Razorpay QR Code to Customer"
+                    title={t('invoice_show_qr_btn')}
                     onPress={handleOpenQrModal}
                     variant="outline"
                     size="lg"
@@ -1513,17 +1529,17 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               return (
                 <View style={{ backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#10B981', padding: 14, borderRadius: 12, alignItems: 'center', marginTop: 16, marginBottom: 12 }}>
                   <Text style={{ color: '#047857', fontWeight: '800', fontSize: 14 }}>
-                    ✓ Paid Online via Razorpay / UPI
+                    {t('invoice_paid_online')}
                   </Text>
                   <Text style={{ color: '#059669', fontSize: 12, marginTop: 2 }}>
-                    No cash collection required for this booking.
+                    {t('invoice_no_cash_needed')}
                   </Text>
                 </View>
               );
             })()}
 
             <View style={{ marginTop: 20, marginBottom: 16, alignItems: 'center' }}>
-              <Text style={{ fontSize: 16, fontWeight: '700', color: '#333', marginBottom: 10 }}>Rate Customer</Text>
+              <Text style={{ fontSize: 16, fontWeight: '700', color: '#333', marginBottom: 10 }}>{t('invoice_rate_customer')}</Text>
               <View style={{ flexDirection: 'row', gap: 12, marginVertical: 10 }}>
                 {[1, 2, 3, 4, 5].map((star) => (
                   <TouchableOpacity 
@@ -1538,8 +1554,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               </View>
             </View>
 
-            <Button 
-              title="Payment Received & Mark Completed" 
+            <Button
+              title={t('invoice_payment_received_btn')}
               onPress={async () => {
                 if (worker && selectedJob) {
                   try {
@@ -1574,14 +1590,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <CheckCircleIcon color={COLORS.success} size={50} />
             </View>
             
-            <Text style={styles.successFlowTitle}>Job Completed!</Text>
+            <Text style={styles.successFlowTitle}>{t('success_title')}</Text>
             <Text style={styles.successFlowSub}>
-              Fantastic! Your payout has been settled and credited to your platform wallet.
+              {t('success_sub')}
             </Text>
 
             <View style={styles.summaryStatsRow}>
               <View style={styles.summaryStatItem}>
-                <Text style={styles.summaryStatLabel}>Total Earned</Text>
+                <Text style={styles.summaryStatLabel}>{t('success_total_earned')}</Text>
                 <Text style={styles.summaryStatVal}>₹{(() => {
                   const amt = selectedJob.amount + (parseInt(addCharges) || 0);
                   const gst = selectedJob.rawBooking?.gstAmount !== undefined ? selectedJob.rawBooking.gstAmount : amt * ((selectedJob.rawBooking?.subcategory?.gstRate ?? 18) / 100);
@@ -1589,20 +1605,20 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                   const ins = selectedJob.rawBooking?.insuranceFee || 0;
                   return (amt - gst - conv - ins).toFixed(2);
                 })()}</Text>
-                <Text style={styles.summaryStatSub}>Credited</Text>
+                <Text style={styles.summaryStatSub}>{t('success_credited')}</Text>
               </View>
               <View style={styles.summaryStatItem}>
-                <Text style={styles.summaryStatLabel}>RATING</Text>
+                <Text style={styles.summaryStatLabel}>{t('success_rating_label')}</Text>
                 <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
                   <StarIcon color={COLORS.warning} size={16} />
                   <Text style={[styles.summaryStatVal, { marginTop: 0, marginLeft: 4 }]}>5.0</Text>
                 </View>
-                <Text style={styles.summaryStatSub}>Excellent</Text>
+                <Text style={styles.summaryStatSub}>{t('perf_status_excellent')}</Text>
               </View>
             </View>
 
-            <Button 
-              title="Return to Dashboard" 
+            <Button
+              title={t('success_return_dashboard')}
               onPress={() => {
                 setActiveJob(null);
                 setJobFlowStep('list');
@@ -1623,7 +1639,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         >
           <View style={styles.chatModalContainer}>
             <View style={styles.chatModalHeader}>
-              <Text style={styles.chatModalTitle}>Chat with {selectedJob?.customerName}</Text>
+              <Text style={styles.chatModalTitle}>{t('chat_with_prefix')} {selectedJob?.customerName}</Text>
               <TouchableOpacity onPress={() => setChatModalVisible(false)} style={styles.chatModalClose}>
                 <Text style={{ fontSize: 18, color: COLORS.textMuted }}>✕</Text>
               </TouchableOpacity>
@@ -1651,7 +1667,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               }}
               ListEmptyComponent={
                 <View style={{ alignItems: 'center', marginTop: 40 }}>
-                  <Text style={{ color: COLORS.textMuted, fontSize: 13 }}>Send a message to start the chat.</Text>
+                  <Text style={{ color: COLORS.textMuted, fontSize: 13 }}>{t('chat_empty_hint')}</Text>
                 </View>
               }
             />
@@ -1660,7 +1676,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <TextInput
                 value={chatInput}
                 onChangeText={setChatInput}
-                placeholder="Type your message..."
+                placeholder={t('chat_input_placeholder')}
                 placeholderTextColor={COLORS.textMuted}
                 style={styles.chatInputText}
               />
@@ -1677,10 +1693,10 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', alignItems: 'center' }}>
           <View style={{ backgroundColor: COLORS.surface, padding: 24, borderRadius: 24, width: '92%', maxWidth: 420, alignItems: 'center' }}>
             <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.textPrimary, marginBottom: 4 }}>
-              Razorpay UPI QR Code
+              {t('qr_modal_title')}
             </Text>
             <Text style={{ fontSize: 12, color: COLORS.textMuted, textAlign: 'center', marginBottom: 16 }}>
-              Ask customer to scan using GPay, PhonePe, Paytm, or BHIM to pay the exact booking amount.
+              {t('qr_modal_sub')}
             </Text>
 
             {/* Sized off screen width so the QR itself is large enough to
@@ -1706,23 +1722,23 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <>
                 <View style={{ backgroundColor: '#EFF6FF', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, marginTop: 16, borderWidth: 1, borderColor: '#BFDBFE' }}>
                   <Text style={{ fontSize: 14, fontWeight: '800', color: '#1E40AF', textAlign: 'center' }}>
-                    Amount: ₹{qrCodeData.amount}
+                    {t('qr_modal_amount_prefix')} ₹{qrCodeData.amount}
                   </Text>
                 </View>
 
                 <Text style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 8, fontWeight: '600' }}>
-                  Supports GPay • PhonePe • Paytm • BHIM • Cred
+                  {t('qr_modal_supports')}
                 </Text>
 
                 {qrPaymentStatus?.isPaid ? (
                   <View style={{ backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#10B981', padding: 10, borderRadius: 12, marginTop: 12, width: '100%', alignItems: 'center' }}>
                     <Text style={{ color: '#047857', fontWeight: '800', fontSize: 13 }}>
-                      ✓ Payment confirmed by Razorpay (₹{qrPaymentStatus.amountReceived})
+                      {t('qr_modal_payment_confirmed')} (₹{qrPaymentStatus.amountReceived})
                     </Text>
                   </View>
                 ) : (
                   <Button
-                    title={isCheckingPayment ? 'Checking...' : 'Check Payment Status'}
+                    title={isCheckingPayment ? t('qr_modal_checking') : t('qr_modal_check_status')}
                     onPress={handleCheckQrPayment}
                     variant="outline"
                     style={{ width: '100%', marginTop: 16 }}
@@ -1734,7 +1750,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
             {qrGenerationError && (
               <Button
-                title="Retry"
+                title={t('qr_modal_retry')}
                 onPress={handleOpenQrModal}
                 variant="outline"
                 style={{ width: '100%', marginTop: 16 }}
@@ -1742,7 +1758,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             )}
 
             <Button
-              title="Close QR Code"
+              title={t('qr_modal_close')}
               onPress={() => setQrModalVisible(false)}
               variant="primary"
               style={{ width: '100%', marginTop: 12 }}
@@ -1763,7 +1779,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         >
           <View style={styles.chatModalContainer}>
             <View style={styles.chatModalHeader}>
-              <Text style={styles.chatModalTitle}>Report Issue</Text>
+              <Text style={styles.chatModalTitle}>{t('issue_modal_title')}</Text>
               <TouchableOpacity onPress={() => setIssueModalVisible(false)}>
                 <Text style={{ fontSize: 18, color: '#94a3b8', paddingHorizontal: 10 }}>X</Text>
               </TouchableOpacity>
