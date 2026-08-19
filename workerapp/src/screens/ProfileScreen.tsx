@@ -26,6 +26,7 @@ import {
   CameraIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useTranslation } from '../constants/translations';
 import { resolveImageUrl } from '../lib/api';
 
 const { width } = Dimensions.get('window');
@@ -35,7 +36,8 @@ interface ProfileScreenProps {
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) => {
-  const { worker, bookings, logout, refreshWorker } = useWorkerStore();
+  const { worker, bookings, logout, refreshWorker, preferences } = useWorkerStore();
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<'menu' | 'reviews' | 'performance'>('menu');
 
   const [refreshing, setRefreshing] = useState(false);
@@ -53,19 +55,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
   const completedCount = worker?.completedJobs || 0;
   const workerRating = worker?.rating || 0;
 
-  const servicesSub = worker?.subcategories?.length 
-    ? worker.subcategories.map(s => s.name).join(', ') 
-    : 'No services registered yet';
+  const servicesSub = worker?.subcategories?.length
+    ? worker.subcategories.map(s => s.name).join(', ')
+    : t('menu_services_empty');
+
+  const languageDisplayName = t(`language_${preferences.language.toLowerCase()}`);
 
   // Unique icon bg colors per menu item
   const menuItems = [
-    { id: 'history',      label: 'Service History',          sub: 'View completed and cancelled jobs',              icon: <FileTextIcon color="#2E63E7" size={19} />,      iconBg: '#EEF3FE', screen: 'JobHistory' },
-    { id: 'editProfile',  label: 'Edit Profile Details',     sub: 'Change name, email, profile photo & categories', icon: <UserIcon color="#7C3AED" size={19} />,          iconBg: '#F3EEFF', screen: 'EditProfile' },
-    { id: 'kyc',          label: 'Documents & KYC Scan',     sub: worker?.isVerified ? 'Verified Partner' : 'Verification Pending', icon: <FileTextIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'Kyc' },
-    { id: 'bank',         label: 'Bank Settlement Info',     sub: 'Manage bank details',                            icon: <BuildingIcon color={COLORS.primary} size={19} />, iconBg: '#DCE5F4', screen: 'BankInfo' },
-    { id: 'services',     label: 'My Registered Services',   sub: servicesSub,                                      icon: <WrenchIcon color="#D97706" size={19} />,        iconBg: '#FFFBEB', screen: 'RegisteredServices' },
-    { id: 'settings',     label: 'App Settings & Language',  sub: 'English, Push notifications enabled',            icon: <SettingsIcon color="#475569" size={19} />,      iconBg: '#F1F5F9', screen: 'Settings' },
-    { id: 'support',      label: 'Raise Support Ticket',     sub: 'FAQ, Call and chat center',                      icon: <MessageSquareIcon color="#0891B2" size={19} />, iconBg: '#ECFEFF', screen: 'SupportChat' }
+    { id: 'history',      label: t('menu_service_history'),  sub: t('menu_service_history_sub'),                    icon: <FileTextIcon color="#2E63E7" size={19} />,      iconBg: '#EEF3FE', screen: 'JobHistory' },
+    { id: 'editProfile',  label: t('menu_edit_profile'),      sub: t('menu_edit_profile_sub'),                       icon: <UserIcon color="#7C3AED" size={19} />,          iconBg: '#F3EEFF', screen: 'EditProfile' },
+    { id: 'kyc',          label: t('menu_kyc'),               sub: worker?.isVerified ? t('menu_kyc_verified') : t('menu_kyc_pending'), icon: <FileTextIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'Kyc' },
+    { id: 'bank',         label: t('menu_bank'),              sub: t('menu_bank_sub'),                               icon: <BuildingIcon color={COLORS.primary} size={19} />, iconBg: '#DCE5F4', screen: 'BankInfo' },
+    { id: 'services',     label: t('menu_services'),          sub: servicesSub,                                      icon: <WrenchIcon color="#D97706" size={19} />,        iconBg: '#FFFBEB', screen: 'RegisteredServices' },
+    { id: 'settings',     label: t('settings_title'),         sub: languageDisplayName + (preferences.pushNotifications ? t('menu_settings_sub_on') : t('menu_settings_sub_off')), icon: <SettingsIcon color="#475569" size={19} />, iconBg: '#F1F5F9', screen: 'Settings' },
+    { id: 'support',      label: t('menu_support'),           sub: t('menu_support_sub'),                            icon: <MessageSquareIcon color="#0891B2" size={19} />, iconBg: '#ECFEFF', screen: 'SupportChat' }
   ];
 
   // Ratings calculation
@@ -90,9 +94,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
       {/* ── Tab Header ── */}
       <View style={styles.tabHeader}>
         {[
-          { id: 'menu' as const, label: 'My Profile' },
-          { id: 'reviews' as const, label: 'Ratings & Reviews' },
-          { id: 'performance' as const, label: 'Performance' }
+          { id: 'menu' as const, label: t('profile_tab_my_profile') },
+          { id: 'reviews' as const, label: t('profile_tab_reviews') },
+          { id: 'performance' as const, label: t('profile_tab_performance') }
         ].map(tab => (
           <TouchableOpacity
             key={tab.id}
@@ -149,12 +153,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
 
             {/* Name + tag + phone */}
             <View style={styles.profileInfoBox}>
-              <Text style={styles.profileName}>{worker?.name || 'Worker Name'}</Text>
+              <Text style={styles.profileName}>{worker?.name || t('profile_worker_name_fallback')}</Text>
               <View style={styles.verifiedBadgeRow}>
                 <View style={styles.verifiedDot} />
-                <Text style={styles.profileTag}>Needs2U Verified Expert Partner</Text>
+                <Text style={styles.profileTag}>{t('profile_verified_tag')}</Text>
               </View>
-              <Text style={styles.profileMeta}>{worker?.phone || 'Phone Number'}</Text>
+              <Text style={styles.profileMeta}>{worker?.phone || t('profile_phone_fallback')}</Text>
               {worker?.address ? (
                 <View style={styles.addressRow}>
                   <MapPinIcon color={COLORS.textMuted} size={11} />
@@ -169,8 +173,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
             <View style={styles.statsRow}>
               <View style={styles.statItem}>
                 <Text style={styles.statVal}>{worker?.experienceYears || 0}</Text>
-                <Text style={styles.statUnit}>Yrs</Text>
-                <Text style={styles.statLabel}>Experience</Text>
+                <Text style={styles.statUnit}>{t('profile_years_unit')}</Text>
+                <Text style={styles.statLabel}>{t('profile_experience')}</Text>
               </View>
               <View style={styles.statDivider} />
               <View style={styles.statItem}>
@@ -178,12 +182,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
                   <StarIcon color="#EAB308" size={14} />
                   <Text style={[styles.statVal, { color: '#D97706', marginLeft: 3 }]}>{workerRating.toFixed(1)}</Text>
                 </View>
-                <Text style={styles.statLabel}>Rating</Text>
+                <Text style={styles.statLabel}>{t('profile_rating')}</Text>
               </View>
               <View style={styles.statDivider} />
               <View style={styles.statItem}>
                 <Text style={[styles.statVal, { color: COLORS.success }]}>{completedCount}</Text>
-                <Text style={styles.statLabel}>Jobs Done</Text>
+                <Text style={styles.statLabel}>{t('profile_jobs_done')}</Text>
               </View>
             </View>
           </View>
@@ -216,7 +220,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
           {/* ── Log Out ── */}
           <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout} activeOpacity={0.85}>
             <Text style={styles.logoutIcon}>⎋</Text>
-            <Text style={styles.logoutText}>Log Out Securely</Text>
+            <Text style={styles.logoutText}>{t('profile_logout')}</Text>
           </TouchableOpacity>
 
         </ScrollView>
@@ -243,7 +247,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
                   <StarIcon key={i} color={i < Math.floor(workerRating) ? COLORS.warning : COLORS.borderLight} size={18} />
                 ))}
               </View>
-              <Text style={styles.ratingTotalText}>Based on {completedCount} jobs</Text>
+              <Text style={styles.ratingTotalText}>{t('profile_based_on')} {completedCount} {t('profile_jobs_suffix')}</Text>
             </View>
 
             <View style={styles.ratingDividerLine} />
@@ -268,12 +272,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
           {bookings.filter(b => b.status === 'Completed' && b.rating).length === 0 && (
             <View style={styles.reviewEmptyState}>
               <Text style={styles.reviewEmptyIcon}>⭐</Text>
-              <Text style={styles.reviewEmptyTitle}>No reviews yet</Text>
-              <Text style={styles.reviewEmptySub}>Reviews from completed jobs will appear here.</Text>
+              <Text style={styles.reviewEmptyTitle}>{t('reviews_no_reviews_title')}</Text>
+              <Text style={styles.reviewEmptySub}>{t('reviews_no_reviews_sub')}</Text>
             </View>
           )}
           {bookings.filter(b => b.status === 'Completed' && b.rating).map(b => {
-            const serviceName = b.serviceName || b.subcategory?.name || b.subcategory?.title || 'Service';
+            const serviceName = b.serviceName || b.subcategory?.name || b.subcategory?.title || t('dash_service_fallback');
             const amount = b.totalAmount ? `₹${b.totalAmount}` : null;
             const address = typeof b.address === 'object'
               ? `${(b.address as any)?.street || ''} ${(b.address as any)?.city || ''}`.trim()
@@ -287,7 +291,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
                     <Text style={styles.reviewAvatarInitial}>{(b.user?.name || 'C')[0].toUpperCase()}</Text>
                   </View>
                   <View style={{ flex: 1, marginLeft: 10 }}>
-                    <Text style={styles.reviewCustName}>{b.user?.name || 'Customer'}</Text>
+                    <Text style={styles.reviewCustName}>{b.user?.name || t('dash_customer_fallback')}</Text>
                     {b.user?.phone ? <Text style={styles.reviewCustPhone}>{b.user.phone}</Text> : null}
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
@@ -333,7 +337,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
 
                 {/* ── Review Quote ── */}
                 <View style={styles.reviewCommentBox}>
-                  <Text style={styles.reviewComment}>"{b.review || 'Great service!'}"</Text>
+                  <Text style={styles.reviewComment}>"{b.review || t('reviews_great_service_fallback')}"</Text>
                 </View>
 
               </View>
@@ -355,14 +359,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
           }
         >
           
-          <Text style={styles.screenHeading}>Performance & Metrics</Text>
-          <Text style={styles.screenSub}>Needs2U Partner trust quality guidelines</Text>
+          <Text style={styles.screenHeading}>{t('perf_heading')}</Text>
+          <Text style={styles.screenSub}>{t('perf_sub')}</Text>
 
           {[
-            { title: 'Job Acceptance Rate',        val: '98%',             status: 'Excellent',                                         desc: 'Total bookings accepted against incoming alerts.',               color: COLORS.primaryDark, pct: 98 },
-            { title: 'Job Completion Rate',         val: `${completionRate}%`, status: completionRate > 90 ? 'Good' : 'Fair',            desc: 'Assigned jobs successfully completed without cancellations.', color: COLORS.accent,      pct: completionRate },
-            { title: 'Average Response Time',       val: '2.4m',            status: 'Excellent',                                         desc: 'Accepting job notifications speed within 5 minutes.',           color: COLORS.warning,     pct: 85 },
-            { title: 'Customer Satisfaction (CSAT)',val: `${csat}%`,        status: csat > 90 ? 'Outstanding' : 'Good',                  desc: 'Percentage of 4-star and 5-star ratings collected.',           color: COLORS.primary,     pct: csat }
+            { title: t('perf_job_acceptance_rate'), val: '98%',                statusKey: 'excellent',                                    desc: t('perf_job_acceptance_desc'), color: COLORS.primaryDark, pct: 98 },
+            { title: t('perf_job_completion_rate'), val: `${completionRate}%`, statusKey: completionRate > 90 ? 'good' : 'fair',           desc: t('perf_job_completion_desc'), color: COLORS.accent,      pct: completionRate },
+            { title: t('perf_avg_response_time'),   val: '2.4m',               statusKey: 'excellent',                                    desc: t('perf_avg_response_desc'),   color: COLORS.warning,     pct: 85 },
+            { title: t('perf_csat'),                val: `${csat}%`,           statusKey: csat > 90 ? 'outstanding' : 'good',             desc: t('perf_csat_desc'),           color: COLORS.primary,     pct: csat }
           ].map((metric, idx) => (
             <View key={idx} style={styles.perfCard}>
               <View style={styles.perfHeader}>
@@ -372,7 +376,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
                   <Text style={[styles.perfVal, { color: metric.color }]}>{metric.val}</Text>
-                  <Badge label={metric.status} type={metric.status === 'Excellent' || metric.status === 'Outstanding' ? 'success' : 'info'} />
+                  <Badge label={t(`perf_status_${metric.statusKey}`)} type={metric.statusKey === 'excellent' || metric.statusKey === 'outstanding' ? 'success' : 'info'} />
                 </View>
               </View>
               <View style={styles.perfProgressBarTrack}>
