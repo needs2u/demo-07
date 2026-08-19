@@ -154,11 +154,13 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
     // We were showing an active job but it's no longer active (e.g. cleared
     // by App.tsx after a customer cancellation received while this screen
-    // wasn't mounted) and there's nothing to restore — drop back to the
-    // list instead of leaving stale job details on screen. Scoped to the
-    // active-job flow steps only, so this doesn't clobber a worker who's
-    // just browsing an unaccepted job's details (jobFlowStep 'details').
-    if (['navigation', 'start', 'wip', 'complete'].includes(jobFlowStep)) {
+    // wasn't mounted, or while sitting on the post-accept screen before
+    // starting navigation) and there's nothing to restore — drop back to
+    // the list instead of leaving stale job details on screen. Scoped to
+    // the active-job flow steps only, so this doesn't clobber a worker
+    // who's just browsing an unaccepted job's details (jobFlowStep
+    // 'details').
+    if (['accepted', 'navigation', 'start', 'wip', 'complete'].includes(jobFlowStep)) {
       setSelectedJob(null);
       setJobFlowStep('list');
     }
