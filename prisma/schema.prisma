@@ -1,0 +1,506 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id             String   @id @default(uuid())
+  name           String
+  email          String   @unique
+  passwordHash   String
+  phone          String?
+  role           String   @default("customer")
+  walletBalance  Float    @default(0)
+  rewardCoins    Float    @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  bookings       Booking[]
+  messages       Message[]
+  tickets        Ticket[]
+  notifications  Notification[]
+  properties     Property[] @relation("UserProperties")
+  ownedBookings  Booking[]  @relation("PropertyOwnerBookings")
+  enquirerChats  PropertyChat[] @relation("EnquirerChats")
+  ownerChats     PropertyChat[] @relation("OwnerChats")
+  b2bBusinesses  B2BBusiness[]
+  b2bQuotes      B2BQuote[]
+  milestones     UserMilestone[]
+  cartItems      CartItem[]
+}
+
+model Ticket {
+  id          String   @id @default(uuid())
+  subject     String
+  description String
+  issueType   String   @default("Other")
+  status      String   @default("Open")
+  priority    String   @default("Medium")
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id])
+  workerId    String?
+  worker      Worker?  @relation(fields: [workerId], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Message {
+  id        String   @id @default(uuid())
+  text      String
+  isUser    Boolean
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  workerId  String?
+  worker    Worker?  @relation(fields: [workerId], references: [id])
+  b2bBusinessId String?
+  b2bBusiness   B2BBusiness? @relation(fields: [b2bBusinessId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+}
+
+model Category {
+  id          String   @id @default(uuid())
+  title       String
+  subtitle    String?
+  icon        String
+  image       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  subcategories Subcategory[]
+  adminUsers  AdminUser[]
+}
+
+model Subcategory {
+  id            String   @id @default(uuid())
+  name          String
+  description   String
+  price         Float?   @default(500)
+  icon          String
+  imageKey      String?
+  images        String[] @default([])
+  features      String[] @default([])
+  estimatedTime String?  @default("1 hr")
+  categoryId    String
+  category      Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  discount      Float?   @default(0)
+  discountType  String?  @default("percent") // percent or flat
+  gstRate       Float?   @default(18)
+  convenienceRate Float? @default(10)
+  insuranceFee  Float?   @default(0)
+  insuranceType String?  @default("flat") // percent or flat
+  chargesType   String?  @default("Inclusive") // Inclusive or Exclusive
+  platformCommission Float? @default(18)
+  freeVisitsPerUser  Int?   @default(0)
+  isTrending    Boolean  @default(false)
+  whatsIncluded      String[] @default([])
+  whatsNotIncluded   String[] @default([])
+  whyChooseUs        String[] @default([])
+  trustSafety        String[] @default([])
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  workers       Worker[]
+  bookings      Booking[]
+}
+
+model Worker {
+  id             String        @id @default(uuid())
+  name           String
+  email          String?       @unique
+  passwordHash   String?
+  phone          String        @unique
+  walletBalance  Float         @default(0)
+  isVerified     Boolean       @default(false)
+  onlineStatus   Boolean       @default(false)
+  rating         Float         @default(0)
+  reviews        Int           @default(0)
+  completedJobs  Int           @default(0)
+  isAvailable    Boolean       @default(true)
+  avatar         String
+  qrCode         String?
+  lat            Float?
+  lng            Float?
+  address        String?       @default("")
+  experienceYears Int          @default(3)
+  about          String        @default("Professional worker.")
+  skills         String[]
+  dob            String?       @default("")
+  gender         String?       @default("")
+  languages      String[]
+  prefArea       String?       @default("")
+  expoPushToken  String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  subcategories  Subcategory[]
+  bookings       Booking[]
+  vehicles       Vehicle[]
+  transactions   Transaction[]
+  tickets        Ticket[]
+  notifications  Notification[]
+  kyc            WorkerKYC?
+  bankInfo       WorkerBankInfo?
+  messages       Message[]
+}
+
+model Vehicle {
+  id              String   @id @default(uuid())
+  workerId        String
+  worker          Worker   @relation(fields: [workerId], references: [id])
+  type            String
+  model           String?
+  plate           String
+  capacity        String?
+  rcImage         String?       @default("")
+  vehicleImage    String?       @default("")
+  rcStatus        String   @default("Pending") // Pending, Verified, Rejected
+  insuranceStatus String   @default("Pending") // Pending, Active, Expired
+  status          String   @default("Pending") // Pending, Approved, Rejected
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Booking {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id])
+  workerId       String?
+  worker         Worker?  @relation(fields: [workerId], references: [id])
+  propertyId     String?
+  property       Property? @relation(fields: [propertyId], references: [id])
+  propertyOwnerId String?
+  propertyOwner  User?     @relation("PropertyOwnerBookings", fields: [propertyOwnerId], references: [id])
+  subcategoryId  String?
+  subcategory    Subcategory? @relation(fields: [subcategoryId], references: [id])
+  status         String   @default("Pending")
+  date           String
+  time           String
+  address        String
+  totalAmount    Float
+  baseAmount     Float?   @default(0)
+  gstAmount      Float?   @default(0)
+  convenienceFee Float?   @default(0)
+  insuranceFee   Float?   @default(0)
+  chargesType    String?  @default("Inclusive")
+  paymentMethod  String   @default("UPI")
+  // paymentMethod records intent at booking time (chosen before an online
+  // payment is even attempted); paymentStatus is the only field that reflects
+  // whether money was actually collected. "Pending" | "Paid" | "Failed".
+  paymentStatus     String   @default("Pending")
+  razorpayOrderId   String?
+  razorpayPaymentId String?
+  couponCode     String?
+  discountAmount Float?   @default(0)
+  coinsUsed      Float?   @default(0)
+  finalAmount    Float?
+  priorityFee    Float?   @default(0)
+  subServicePreference String?
+  lat            Float?
+  lng            Float?
+  rating         Int?
+  review         String?
+  customerRating Int?
+  customerReview String?
+  cancelReason   String?
+  startOtp       String?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  workerStartLat Float?
+  workerStartLng Float?
+  workerStartAddress String?
+  beforeImage    String?
+  afterImage     String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  messages       BookingMessage[]
+  callLogs       CallLog[]
+}
+
+model BookingMessage {
+  id         String   @id @default(uuid())
+  text       String
+  senderId   String
+  senderRole String   // "user" or "worker"
+  bookingId  String
+  booking    Booking  @relation(fields: [bookingId], references: [id])
+  createdAt  DateTime @default(now())
+}
+
+model Transaction {
+  id        String   @id @default(uuid())
+  userId    String?
+  workerId  String?
+  worker    Worker?  @relation(fields: [workerId], references: [id])
+  title     String   @default("")
+  amount    Float
+  type      String
+  status    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  title     String
+  message   String
+  type      String   @default("system") // system, booking, promo
+  isRead    Boolean  @default(false)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  workerId  String?
+  worker    Worker?  @relation(fields: [workerId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model WorkerKYC {
+  id             String   @id @default(uuid())
+  workerId       String   @unique
+  worker         Worker   @relation(fields: [workerId], references: [id])
+  aadhaarNumber  String?
+  panNumber      String?
+  aadhaarImage   String?
+  aadhaarBackImage String?       @default("")
+  panImage       String?
+  drivingLicense String?       @default("")
+  status         String   @default("Pending") // Pending, Verified, Rejected
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model WorkerBankInfo {
+  id             String   @id @default(uuid())
+  workerId       String   @unique
+  worker         Worker   @relation(fields: [workerId], references: [id])
+  bankName       String?
+  accountNumber  String?
+  ifscCode       String?
+  upiId          String?
+  status         String   @default("Pending") // Pending, Verified, Rejected
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model OtpRequest {
+  id        String   @id @default(uuid())
+  phone     String   @unique
+  otp       String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  permissions String[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  adminUsers  AdminUser[]
+}
+
+model AdminUser {
+  id           String   @id @default(uuid())
+  username     String   @unique
+  passwordHash String
+  roleId       String
+  role         Role     @relation(fields: [roleId], references: [id])
+  categoryId   String?
+  category     Category? @relation(fields: [categoryId], references: [id])
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model SubscriptionPlan {
+  id        String   @id @default(uuid())
+  name      String
+  price     String
+  status    String   @default("Active")
+  subs      Int      @default(0)
+  mrr       String   @default("₹0")
+  churn     String   @default("0%")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Company {
+  id        String   @id @default(uuid())
+  name      String
+  industry  String
+  employees Int
+  contract  String
+  sla       String
+  status    String   @default("Active")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Property {
+  id          String   @id @default(uuid())
+  title       String
+  location    String
+  price       Float
+  area        String?
+  furnishing  String?
+  rating      Float?   @default(0)
+  bedrooms    Int?
+  bathrooms   Int?
+  type        String   // House, Apartment, PG/Hostel, etc.
+  verified    Boolean  @default(false)
+  noBrokerage Boolean  @default(false)
+  images      String[]
+  description String?
+  amenities   String[]
+  hostelType  String?
+  ownerId     String
+  owner       User     @relation("UserProperties", fields: [ownerId], references: [id])
+  bookings    Booking[]
+  chats       PropertyChat[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model PropertyChat {
+  id         String   @id @default(uuid())
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id])
+  enquirerId String
+  enquirer   User     @relation("EnquirerChats", fields: [enquirerId], references: [id])
+  ownerId    String
+  owner      User     @relation("OwnerChats", fields: [ownerId], references: [id])
+  messages   PropertyMessage[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model PropertyMessage {
+  id         String   @id @default(uuid())
+  chatId     String
+  chat       PropertyChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  senderId   String
+  text       String
+  createdAt  DateTime @default(now())
+}
+
+model B2BBusiness {
+  id          String   @id @default(uuid())
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id])
+  name        String
+  category    String
+  location    String
+  email       String
+  phone       String?
+  description String?
+  images      String[]
+  brochure    String?
+  rating      Float    @default(4.5)
+  reviews     Int      @default(1)
+  views       Int      @default(0)
+  isSponsored Boolean  @default(false)
+  isVerified  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  quotes      B2BQuote[]
+  messages    Message[]
+}
+
+model B2BQuote {
+  id              String   @id @default(uuid())
+  b2bBusinessId   String
+  business        B2BBusiness @relation(fields: [b2bBusinessId], references: [id], onDelete: Cascade)
+  customerId      String
+  customer        User     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  message         String
+  status          String   @default("Pending") // Pending, Replied
+  createdAt       DateTime @default(now())
+}
+
+model CallLog {
+  id           String   @id @default(uuid())
+  bookingId    String
+  booking      Booking  @relation(fields: [bookingId], references: [id])
+  callerId     String   // Can be User ID or Worker ID
+  receiverId   String   // Can be User ID or Worker ID
+  callerRole   String   // "customer" or "worker"
+  duration     Int      @default(0) // Duration in seconds
+  recordingUrl String?  // URL to the recorded audio
+  status       String   @default("Completed") // Completed, Missed, Failed
+  createdAt    DateTime @default(now())
+}
+
+model Coupon {
+  id                      String   @id @default(uuid())
+  code                    String   @unique
+  discountType            String   // "percentage" or "flat"
+  discountValue           Float
+  maxDiscount             Float?
+  minOrderValue           Float?   @default(0)
+  isActive                Boolean  @default(true)
+  expiryDate              DateTime?
+  usageLimitPerUser       Int      @default(1)
+  applicableCategories    String[] // Array of Category IDs
+  applicableSubcategories String[] // Array of Subcategory IDs
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+}
+
+model Setting {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Milestone {
+  id              String   @id @default(uuid())
+  title           String
+  description     String
+  conditionType   String   // 'BOOKING_COUNT', 'TOTAL_SPEND', 'CATEGORY_BOOKINGS', 'SERVICE_BOOKINGS'
+  conditionValue  Float
+  rewardCoins     Float
+  targetCategoryId String? // Used when conditionType is 'CATEGORY_BOOKINGS'
+  targetSubcategoryId String? // Used when conditionType is 'SERVICE_BOOKINGS'
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  userMilestones  UserMilestone[]
+}
+
+model UserMilestone {
+  id           String    @id @default(uuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id])
+  milestoneId  String
+  milestone    Milestone @relation(fields: [milestoneId], references: [id])
+  achievedAt   DateTime  @default(now())
+
+  @@unique([userId, milestoneId])
+}
+
+// A cart entry is not always a plain Subcategory row — picking a specific
+// service under a subcategory (see ServiceFormScreen) produces a synthetic
+// "subcategoryId-service-slug" item with its own name/price snapshot, so this
+// stores a denormalized snapshot (mirrors the frontend's Subcategory-shaped
+// cart item) keyed by that same itemKey, rather than a strict FK to Subcategory.
+model CartItem {
+  id            String   @id @default(uuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  itemKey       String   // the frontend cart item's `id`, e.g. "electrician" or "electrician-fan-installation"
+  categoryId    String?
+  subcategoryId String?
+  name          String
+  description   String?
+  icon          String?
+  imageKey      String?
+  price         Float    @default(0)
+  estimatedTime String?
+  quantity      Int      @default(1)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([userId, itemKey])
+}

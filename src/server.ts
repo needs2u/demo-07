@@ -1,0 +1,368 @@
+import express, { Request, Response } from 'express';
+import http from 'http';
+import { Server } from 'socket.io';
+import cors from 'cors';
+import dotenv from 'dotenv';
+import prisma from './prismaClient';
+
+
+
+// Import Routes
+import authRoutes from './routes/auth';
+import categoryRoutes from './routes/categories';
+import workerRoutes from './routes/workers';
+import bookingRoutes from './routes/bookings';
+import walletRoutes from './routes/wallet';
+import statsRoutes from './routes/stats';
+import usersRoutes from './routes/users';
+import chatRoutes from './routes/chat';
+import ticketsRoutes from './routes/tickets';
+import notificationRoutes from './routes/notifications';
+import paymentRoutes from './routes/payments';
+import rolesRoutes from './routes/roles';
+import adminUsersRoutes from './routes/adminUsers';
+import subscriptionsRoutes from './routes/subscriptions';
+import companiesRoutes from './routes/companies';
+import propertiesRoutes from './routes/properties';
+import b2bRoutes from './routes/b2b';
+import voiceRoutes from './routes/voice';
+import razorpayRoutes from './routes/razorpay';
+import couponsRoutes from './routes/coupons';
+import settingsRoutes from './routes/settings';
+import milestonesRoutes from './routes/milestones';
+import payoutRoutes from './routes/payouts';
+import cartRoutes from './routes/cart';
+
+dotenv.config();
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+// Create HTTP server for Socket.IO
+const server = http.createServer(app);
+export const io = new Server(server, {
+  cors: {
+    origin: '*',
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
+  }
+});
+
+io.on('connection', (socket) => {
+  console.log('Worker/Client connected to socket:', socket.id);
+  socket.on('disconnect', () => {
+    console.log('Worker/Client disconnected:', socket.id);
+  });
+});
+
+app.enable('trust proxy');
+app.set('io', io);
+app.use(cors());
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
+
+app.use((req, res, next) => {
+  // Trigger auto-reload after prisma generation
+  console.log(`[API REQUEST] ${req.method} ${req.url}`);
+  next();
+});
+
+// Basic Route
+app.get('/', (req, res) => {
+  res.send('Needs2U API is running');
+});
+
+// Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/categories', categoryRoutes);
+app.use('/api/workers', workerRoutes);
+app.use('/api/bookings', bookingRoutes);
+app.use('/api/wallet', walletRoutes);
+app.use('/api/users', usersRoutes);
+app.use('/api/payments', paymentRoutes);
+app.use('/api/stats', statsRoutes);
+app.use('/api/chat', chatRoutes);
+app.use('/api/tickets', ticketsRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/roles', rolesRoutes);
+app.use('/api/admins', adminUsersRoutes);
+app.use('/api/subscriptions', subscriptionsRoutes);
+app.use('/api/companies', companiesRoutes);
+app.use('/api/properties', propertiesRoutes);
+app.use('/api/b2b', b2bRoutes);
+app.use('/api/voice', voiceRoutes);
+app.use('/api/razorpay', razorpayRoutes);
+app.use('/api/coupons', couponsRoutes);
+app.use('/api/settings', settingsRoutes);
+app.use('/api/milestones', milestonesRoutes);
+app.use('/api/payouts', payoutRoutes);
+app.use('/api/cart', cartRoutes);
+
+// Image Upload Configuration
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
+
+// Railway's default filesystem is ephemeral — anything written to local
+// disk (including this folder) is wiped on every redeploy, silently
+// breaking every previously-uploaded image URL still referenced in the
+// database. UPLOADS_DIR lets ops point this at a mounted persistent
+// Volume (e.g. "/data/uploads") without another code change; it falls
+// back to the old relative path so local dev is unaffected.
+const uploadDir = process.env.UPLOADS_DIR
+  ? path.resolve(process.env.UPLOADS_DIR)
+  : path.join(__dirname, '../uploads');
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
+
+const storage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    cb(null, uploadDir);
+  },
+  filename: function (req, file, cb) {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    cb(null, file.fieldname + '-' + uniqueSuffix + path.extname(file.originalname));
+  }
+});
+const upload = multer({ storage: storage });
+
+// Serve static files from uploads
+app.use('/uploads', express.static(uploadDir));
+
+// Serve static files for WebView Calling
+const publicDir = path.join(__dirname, '../public');
+app.use('/public', express.static(publicDir));
+
+app.post('/api/upload', upload.single('image'), (req, res) => {
+  if (!req.file) {
+    res.status(400).json({ message: 'No file uploaded' });
+    return;
+  }
+  // Construct the URL to access the uploaded file
+  const fileUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
+  res.json({ url: fileUrl });
+});
+
+app.post('/api/upload-base64', (req, res) => {
+  try {
+    const { image, filename } = req.body;
+    if (!image) {
+      res.status(400).json({ message: 'No image data provided' });
+      return;
+    }
+    
+    // image might be prefixed with "data:image/jpeg;base64,"
+    const base64Data = image.replace(/^data:image\/\w+;base64,/, "");
+    const buffer = Buffer.from(base64Data, 'base64');
+    
+    const ext = path.extname(filename || 'upload.jpg') || '.jpg';
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    const finalFilename = 'base64-' + uniqueSuffix + ext;
+    const finalPath = path.join(uploadDir, finalFilename);
+    
+    fs.writeFileSync(finalPath, buffer);
+    
+    const fileUrl = `${req.protocol}://${req.get('host')}/uploads/${finalFilename}`;
+    res.json({ url: fileUrl });
+  } catch (error) {
+    console.error('Base64 upload error:', error);
+    res.status(500).json({ message: 'Error saving image' });
+  }
+});
+
+// Socket.IO for Live Tracking & Support Chat
+io.on('connection', (socket) => {
+  console.log(`Socket connected: ${socket.id}`);
+
+  // -------------------------
+  // Live Tracking
+  // -------------------------
+  socket.on('join_tracking_room', (bookingId: string) => {
+    socket.join(`tracking_${bookingId}`);
+    console.log(`Socket ${socket.id} joined tracking room: tracking_${bookingId}`);
+  });
+
+  socket.on('join_admin_room', () => {
+    socket.join('admin_ops');
+    console.log(`Socket ${socket.id} joined admin room`);
+  });
+
+  socket.on('worker_location_update', (data: { workerId: string, bookingId: string, lat: number, lng: number }) => {
+    // Legacy global broadcast (optional)
+    if (data.workerId) io.emit(`location_changed_${data.workerId}`, data);
+    
+    // New room-based broadcast
+    if (data.bookingId) {
+      io.to(`tracking_${data.bookingId}`).emit(`worker_location_${data.bookingId}`, data);
+    }
+    
+    // Broadcast to admin room
+    io.to('admin_ops').emit('admin_worker_update', data);
+  });
+
+  socket.on('customer_location_update', (data: { bookingId: string, lat: number, lng: number }) => {
+    if (data.bookingId) {
+      io.to(`tracking_${data.bookingId}`).emit(`customer_location_${data.bookingId}`, data);
+    }
+  });
+
+  socket.on('request_worker_location_update', (data: { bookingId: string }) => {
+    if (data.bookingId) {
+      io.to(`tracking_${data.bookingId}`).emit('force_location_ping');
+    }
+  });
+
+  socket.on('update_booking_status', (data: any) => {
+    if (data.bookingId) {
+      io.to(`tracking_${data.bookingId}`).emit(`booking_status_updated_${data.bookingId}`, data);
+    }
+  });
+
+  // -------------------------
+  // In-App Calling (Twilio Voice signaling)
+  //
+  // Twilio's Voice SDK only pushes an incoming call to a Device that is
+  // already registered with the right identity. Since neither app keeps
+  // call.html loaded in the background, the caller's app announces the call
+  // over this socket first so the callee's app can open its InAppCallScreen
+  // (which registers a Twilio Device) in time to receive the real call.
+  // Clients compute the exact destination room themselves (e.g. `worker_<id>`
+  // or `user_<id>`) and send it as `targetRoom`; we just relay to it.
+  // -------------------------
+  socket.on('join_room', (room: string) => {
+    if (room && typeof room === 'string') {
+      socket.join(room);
+    }
+  });
+
+  const relayIncomingCall = (data: any) => {
+    if (!data || !data.targetRoom || typeof data.targetRoom !== 'string') return;
+    io.to(data.targetRoom).emit('incoming_call', data);
+  };
+  socket.on('incoming_call', relayIncomingCall);
+  socket.on('call_user', relayIncomingCall);
+  socket.on('start_call', relayIncomingCall);
+
+  // -------------------------
+  // Support Chat
+  // -------------------------
+  socket.on('join_support_room', (data: { userId?: string, workerId?: string }) => {
+    const roomId = data.userId ? `support_${data.userId}` : `support_worker_${data.workerId}`;
+    socket.join(roomId);
+    console.log(`Socket ${socket.id} joined support room: ${roomId}`);
+  });
+
+  socket.on('send_support_message', async (data: { userId?: string, workerId?: string, text: string, isUser: boolean }) => {
+    try {
+      const newMessage = await prisma.message.create({
+        data: {
+          text: data.text,
+          isUser: data.isUser,
+          userId: data.userId || null,
+          workerId: data.workerId || null,
+        }
+      });
+      
+      const roomId = data.userId ? `support_${data.userId}` : `support_worker_${data.workerId}`;
+      io.to(roomId).emit('receive_support_message', newMessage);
+    } catch (err) {
+      console.error('Error saving message:', err);
+    }
+  });
+
+  // -------------------------
+  // Booking Chat
+  // -------------------------
+  socket.on('join_booking_chat', (bookingId: string) => {
+    socket.join(`booking_chat_${bookingId}`);
+    console.log(`Socket ${socket.id} joined booking chat: booking_chat_${bookingId}`);
+  });
+
+  socket.on('send_booking_message', async (data: { bookingId: string, text: string, senderId: string, senderRole: string }) => {
+    try {
+      const newMessage = await prisma.bookingMessage.create({
+        data: {
+          text: data.text,
+          senderId: data.senderId,
+          senderRole: data.senderRole,
+          bookingId: data.bookingId
+        }
+      });
+      
+      io.to(`booking_chat_${data.bookingId}`).emit('receive_booking_message', newMessage);
+    } catch (err) {
+      console.error('Error saving booking message:', err);
+    }
+  });
+
+  // -------------------------
+  // Property Chat
+  // -------------------------
+  socket.on('join_property_chat', (chatId: string) => {
+    socket.join(`property_chat_${chatId}`);
+    console.log(`Socket ${socket.id} joined property chat: property_chat_${chatId}`);
+  });
+
+  socket.on('send_property_message', async (data: { chatId: string, text: string, senderId: string }) => {
+    try {
+      const newMessage = await prisma.propertyMessage.create({
+        data: {
+          text: data.text,
+          senderId: data.senderId,
+          chatId: data.chatId
+        }
+      });
+      
+      await prisma.propertyChat.update({
+        where: { id: data.chatId },
+        data: { updatedAt: new Date() }
+      });
+      
+      io.to(`property_chat_${data.chatId}`).emit('receive_property_message', newMessage);
+    } catch (err) {
+      console.error('Error saving property message:', err);
+    }
+  });
+
+  socket.on('disconnect', () => {
+    console.log(`Socket disconnected: ${socket.id}`);
+  });
+});
+
+// Expire pending bookings older than 15 minutes automatically
+setInterval(async () => {
+  try {
+    const timeoutThreshold = new Date(Date.now() - 15 * 60 * 1000); // 15 mins
+    const expiredBookings = await prisma.booking.updateMany({
+      where: {
+        status: 'Pending',
+        createdAt: {
+          lt: timeoutThreshold
+        }
+      },
+      data: {
+        status: 'Expired',
+        cancelReason: 'No workers accepted the request in time'
+      }
+    });
+    if (expiredBookings.count > 0) {
+      console.log(`Auto-expired ${expiredBookings.count} pending bookings`);
+    }
+  } catch (error) {
+    console.error('Error auto-expiring bookings:', error);
+  }
+}, 60 * 1000); // Check every minute
+
+server.listen(Number(PORT), '0.0.0.0', () => {
+  console.log(`Server running on port ${PORT}`);
+});
+
+// Fallback servers to catch misrouted Railway traffic
+const fallbackPorts = [3000, 5000, 8080].filter(p => p !== Number(PORT));
+fallbackPorts.forEach(port => {
+  const fallbackServer = http.createServer(app);
+  fallbackServer.listen(port, '0.0.0.0', () => {
+    console.log(`Fallback server running on port ${port}`);
+  }).on('error', () => { /* ignore if already in use */ });
+});
+

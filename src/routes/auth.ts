@@ -1,0 +1,301 @@
+import express, { Request, Response, RequestHandler } from 'express';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import prisma from '../prismaClient';
+import { authenticateToken, AuthRequest } from '../middleware/auth';
+import { sendTwilioOTP, verifyTwilioOTP } from '../lib/twilioVerify';
+
+
+const router = express.Router();
+
+const register: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const { name, email, password, phone, role } = req.body;
+    
+    let registrationEmail = email;
+    let registrationPhone = phone;
+    let registrationName = name;
+
+    if (!registrationEmail) {
+      res.status(400).json({ message: 'Email is required' });
+      return;
+    }
+    
+    const existingUser = await prisma.user.findUnique({ where: { email: registrationEmail } });
+    if (existingUser) {
+      res.status(400).json({ message: 'User already exists' });
+      return;
+    }
+    
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = password ? await bcrypt.hash(password, salt) : '';
+    
+    const newUser = await prisma.user.create({
+      data: {
+        name: registrationName,
+        email: registrationEmail,
+        passwordHash,
+        phone: registrationPhone,
+        role: role || 'customer',
+        walletBalance: 0
+      }
+    });
+    
+    const token = jwt.sign(
+      { id: newUser.id, role: newUser.role }, 
+      process.env.JWT_SECRET || 'fallback_secret', 
+      { expiresIn: '30d' }
+    );
+    res.status(201).json({ 
+      token, 
+      user: { id: newUser.id, _id: newUser.id, name: newUser.name, email: newUser.email, phone: newUser.phone, role: newUser.role, walletBalance: newUser.walletBalance } 
+    });
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error });
+  }
+};
+
+const login: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const { email, password, phone, mobileNumber } = req.body;
+    
+    const identifier = email || phone || mobileNumber;
+    
+    if (!identifier) {
+      res.status(400).json({ message: 'Email or phone is required' });
+      return;
+    }
+    
+    const user = await prisma.user.findFirst({ 
+      where: { 
+        OR: [
+          { email: identifier },
+          { phone: identifier }
+        ]
+      } 
+    });
+    if (!user) {
+      res.status(400).json({ message: 'Invalid credentials' });
+      return;
+    }
+    
+    const isMatch = await bcrypt.compare(password, user.passwordHash);
+    if (!isMatch) {
+      res.status(400).json({ message: 'Invalid credentials' });
+      return;
+    }
+    
+    const token = jwt.sign(
+      { id: user.id, role: user.role }, 
+      process.env.JWT_SECRET || 'fallback_secret', 
+      { expiresIn: '30d' }
+    );
+    res.status(200).json({ 
+      token, 
+      user: { id: user.id, _id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role, walletBalance: user.walletBalance } 
+    });
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error });
+  }
+};
+
+const getMe = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    if (!req.user?.id) {
+      res.status(401).json({ message: 'Unauthorized' });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+    if (!user) {
+      res.status(404).json({ message: 'User not found' });
+      return;
+    }
+    
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { passwordHash, ...safeUser } = user;
+    res.status(200).json({ ...safeUser, _id: safeUser.id });
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error });
+  }
+};
+
+const sendOtpHandler: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const { phone, email } = req.body;
+    if (!phone && !email) {
+      res.status(400).json({ message: 'Phone or email is required' });
+      return;
+    }
+    const identifier = email || phone;
+    await sendTwilioOTP(identifier, email);
+    res.status(200).json({ success: true, message: 'OTP sent successfully' });
+  } catch (error) {
+    console.error('Error sending OTP:', error);
+    res.status(500).json({ message: 'Failed to send OTP', error });
+  }
+};
+
+const verifyOtpHandler: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const { phone, email, otp } = req.body;
+    const identifier = email || phone;
+    if (!identifier || !otp) {
+      res.status(400).json({ message: 'Email/Phone and OTP are required' });
+      return;
+    }
+
+    const verification = await verifyTwilioOTP(identifier, otp);
+    if (verification.status !== 'approved') {
+      res.status(400).json({ message: 'Invalid OTP' });
+      return;
+    }
+
+    const isEmail = identifier.includes('@');
+    
+    let user;
+    if (isEmail) {
+      user = await prisma.user.findFirst({ where: { email: identifier } });
+    } else {
+      const cleanPhone = identifier.replace(/\D/g, '').slice(-10);
+      user = await prisma.user.findFirst({
+        where: {
+          OR: [
+            { phone: `+91${cleanPhone}` },
+            { phone: cleanPhone },
+            { phone: { endsWith: cleanPhone } }
+          ]
+        }
+      });
+    }
+
+    if (user) {
+      const token = jwt.sign(
+        { id: user.id, role: user.role },
+        process.env.JWT_SECRET || 'fallback_secret',
+        { expiresIn: '30d' }
+      );
+      res.status(200).json({
+        success: true,
+        exists: true,
+        token,
+        user: { id: user.id, _id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role, walletBalance: user.walletBalance }
+      });
+    } else {
+      res.status(200).json({
+        success: true,
+        exists: false,
+        identifier: identifier,
+        message: 'OTP verified. Redirecting to register.'
+      });
+    }
+  } catch (error) {
+    console.error('Error verifying OTP:', error);
+    res.status(500).json({ message: 'Verification failed', error });
+  }
+};
+
+router.post('/register', register);
+router.post('/login', login);
+router.post('/send-otp', sendOtpHandler);
+router.post('/verify-otp', verifyOtpHandler);
+router.get('/me', authenticateToken, getMe as RequestHandler);
+
+const updateMe = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    if (!req.user?.id) {
+      res.status(401).json({ message: 'Unauthorized' });
+      return;
+    }
+    const { name, email, phone } = req.body;
+    
+    // Check if email is being updated to an existing one
+    if (email) {
+      const existing = await prisma.user.findUnique({ where: { email } });
+      if (existing && existing.id !== req.user.id) {
+        res.status(400).json({ message: 'Email already in use' });
+        return;
+      }
+    }
+
+    const updatedUser = await prisma.user.update({
+      where: { id: req.user.id },
+      data: {
+        ...(name && { name }),
+        ...(email && { email }),
+        ...(phone && { phone }),
+      }
+    });
+
+    const { passwordHash, ...safeUser } = updatedUser;
+    res.status(200).json({ ...safeUser, _id: safeUser.id });
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error });
+  }
+};
+
+const adminLogin: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const { username, password } = req.body;
+    if (!username || !password) {
+      res.status(400).json({ message: 'Username and password required' });
+      return;
+    }
+    
+    const admin = await prisma.adminUser.findUnique({ 
+      where: { username },
+      include: { role: true, category: true }
+    });
+    
+    if (!admin) {
+      res.status(400).json({ message: 'Invalid credentials' });
+      return;
+    }
+    
+    const isMatch = await bcrypt.compare(password, admin.passwordHash);
+    if (!isMatch) {
+      res.status(400).json({ message: 'Invalid credentials' });
+      return;
+    }
+    
+    const token = jwt.sign(
+      { id: admin.id, role: 'admin' }, 
+      process.env.JWT_SECRET || 'fallback_secret', 
+      { expiresIn: '30d' }
+    );
+    
+    const { passwordHash, ...safeAdmin } = admin;
+    res.status(200).json({ token, admin: safeAdmin });
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error });
+  }
+};
+
+const getAdminMe = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    if (!req.user?.id) {
+      res.status(401).json({ message: 'Unauthorized' });
+      return;
+    }
+
+    const admin = await prisma.adminUser.findUnique({ 
+      where: { id: req.user.id },
+      include: { role: true, category: true }
+    });
+    if (!admin) {
+      res.status(404).json({ message: 'Admin not found' });
+      return;
+    }
+    
+    const { passwordHash, ...safeAdmin } = admin;
+    res.status(200).json(safeAdmin);
+  } catch (error) {
+    res.status(500).json({ message: 'Server error', error });
+  }
+};
+
+router.put('/me', authenticateToken, updateMe as RequestHandler);
+router.post('/admin/login', adminLogin);
+router.get('/admin/me', authenticateToken, getAdminMe as RequestHandler);
+
+export default router;

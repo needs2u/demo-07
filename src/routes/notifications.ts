@@ -1,0 +1,133 @@
+import express, { RequestHandler } from 'express';
+import prisma from '../prismaClient';
+
+const router = express.Router();
+
+
+// Get all notifications for a user
+const getUserNotifications: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const userId = req.params.userId as string;
+    const notifications = await prisma.notification.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' }
+    });
+    res.json(notifications);
+  } catch (err: any) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Get all notifications for a worker
+const getWorkerNotifications: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const workerId = req.params.workerId as string;
+    const notifications = await prisma.notification.findMany({
+      where: { workerId },
+      orderBy: { createdAt: 'desc' }
+    });
+    res.json(notifications);
+  } catch (err: any) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Mark a specific notification as read
+const markAsRead: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const notification = await prisma.notification.update({
+      where: { id },
+      data: { isRead: true }
+    });
+    res.json(notification);
+  } catch (err: any) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Mark all notifications as read for a user
+const markAllAsRead: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const userId = req.params.userId as string;
+    await prisma.notification.updateMany({
+      where: { userId, isRead: false },
+      data: { isRead: true }
+    });
+    res.json({ message: 'All notifications marked as read' });
+  } catch (err: any) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Broadcast a new notification campaign to all users
+const createCampaign: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const { title, message, channel, audience } = req.body;
+    
+    // In a real app we would use a queue and audience targeting. 
+    // For this prototype, we'll fetch all users (or workers) and create notifications.
+    const users = await prisma.user.findMany({ select: { id: true } });
+    
+    const notificationsToCreate = users.map(user => ({
+      title,
+      message,
+      type: 'promo',
+      userId: user.id
+    }));
+
+    if (notificationsToCreate.length > 0) {
+      await prisma.notification.createMany({
+        data: notificationsToCreate
+      });
+    }
+
+    res.status(201).json({ message: 'Campaign dispatched', audience: users.length });
+  } catch (err: any) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Get aggregated campaigns (group by title)
+const getCampaigns: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const grouped = await prisma.notification.groupBy({
+      by: ['title', 'message', 'type'],
+      _count: {
+        _all: true
+      },
+      _max: {
+        createdAt: true
+      },
+      orderBy: {
+        _max: {
+          createdAt: 'desc'
+        }
+      }
+    });
+
+    const campaigns = grouped.map((g, i) => ({
+      id: `CMP-${g._max.createdAt ? new Date(g._max.createdAt).getTime().toString().slice(-6) : i}`,
+      name: g.title,
+      channel: "Push", // Defaulting for prototype
+      audience: g._count._all.toString(),
+      sent: g._count._all.toString(),
+      ctr: (Math.random() * 5 + 1).toFixed(1) + "%", // Mocking CTR since we don't track clicks yet
+      status: "Completed",
+      createdAt: g._max.createdAt
+    }));
+
+    res.json(campaigns);
+  } catch (err: any) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+router.post('/', createCampaign);
+router.get('/campaigns', getCampaigns);
+router.get('/user/:userId', getUserNotifications);
+router.get('/worker/:workerId', getWorkerNotifications);
+router.patch('/:id/read', markAsRead);
+router.patch('/user/:userId/read-all', markAllAsRead);
+
+export default router;
