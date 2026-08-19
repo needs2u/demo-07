@@ -19,6 +19,23 @@ export const resolveImageUrl = (url?: string | null) => {
     const host = SOCKET_URL.replace('http://', '').split(':')[0];
     resolved = url.replace('localhost', host);
   }
+
+  // Already a fully-qualified URL pointing at a different host entirely
+  // (e.g. Supabase Storage) — leave it alone. The "uploads/" rewrite below
+  // exists only for legacy paths that point back at this backend's own
+  // /uploads route; blindly applying it to ANY url containing that
+  // substring corrupted real external URLs whose bucket/object path also
+  // happens to contain "uploads/" (which Supabase's does, since the
+  // storage bucket itself is named "uploads").
+  const backendHost = SOCKET_URL.replace(/^https?:\/\//, '');
+  if (/^https?:\/\//.test(resolved) && !resolved.includes(backendHost)) {
+    return resolved;
+  }
+
+  if (resolved.includes('uploads/')) {
+    const relativePath = resolved.substring(resolved.indexOf('uploads/'));
+    return `${SOCKET_URL}/${relativePath}`;
+  }
   if (SOCKET_URL.startsWith('https://') && resolved.startsWith('http://')) {
     resolved = resolved.replace('http://', 'https://');
   }

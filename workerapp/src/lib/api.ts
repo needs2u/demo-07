@@ -20,6 +20,18 @@ export const resolveImageUrl = (url: string | null | undefined) => {
     return resolved;
   }
 
+  // Already a fully-qualified URL pointing at a different host entirely
+  // (e.g. Supabase Storage) — leave it alone. The "uploads/" rewrite below
+  // exists only for legacy paths that point back at this backend's own
+  // /uploads route; blindly applying it to ANY url containing that
+  // substring corrupted real external URLs whose bucket/object path also
+  // happens to contain "uploads/" (which Supabase's does, since the
+  // storage bucket itself is named "uploads").
+  const backendHost = BASE_URL.replace(/^https?:\/\//, '');
+  if (/^https?:\/\//.test(resolved) && !resolved.includes(backendHost)) {
+    return resolved;
+  }
+
   if (resolved.includes('uploads/')) {
     const relativePath = resolved.substring(resolved.indexOf('uploads/'));
     return `${BASE_URL}/${relativePath}`;
