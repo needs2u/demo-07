@@ -45,6 +45,9 @@ type Service = {
   insuranceType?: "percent" | "flat";
   chargesType?: "Inclusive" | "Exclusive";
   freeVisitsPerUser?: number;
+  deliveryBasePrice?: number;
+  deliveryBaseKm?: number;
+  deliveryPerKmRate?: number;
   active: boolean; 
   cities: string[];
   isTrending: boolean;
@@ -678,6 +681,16 @@ function Catalog() {
                       onChange={e => setEditingSrv(s => ({ ...s, estimatedTime: e.target.value }))}
                       placeholder="e.g. 15-20 mins"
                     />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs">GST Tax Rate (%)</Label>
+                    <Input type="number" value={editingSrv.gstRate ?? 18} onChange={e => setEditingSrv(s => ({...s, gstRate: Number(e.target.value)}))} placeholder="e.g. 18" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Convenience Fee Rate (%)</Label>
+                    <Input type="number" value={editingSrv.convenienceRate ?? 10} onChange={e => setEditingSrv(s => ({...s, convenienceRate: Number(e.target.value)}))} placeholder="e.g. 10" />
                   </div>
                 </div>
               </div>
