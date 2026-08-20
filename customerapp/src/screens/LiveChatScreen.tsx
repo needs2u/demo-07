@@ -40,7 +40,7 @@ export const LiveChatScreen: React.FC<RootStackScreenProps<'LiveChat'>> = ({ nav
     });
 
     // Initialize Socket
-    socketRef.current = io(SOCKET_URL, { transports: ['polling', 'websocket'] });
+    socketRef.current = io(SOCKET_URL);
     socketRef.current.emit('join_support_room', { userId: user.id });
 
     socketRef.current.on('receive_support_message', (newMessage: Message) => {
@@ -114,10 +114,10 @@ export const LiveChatScreen: React.FC<RootStackScreenProps<'LiveChat'>> = ({ nav
         </TouchableOpacity>
         <View className="flex-1 flex-row items-center">
           <View className="relative mr-3">
-            <View className="-[#083281] w-10 h-10 rounded-full items-center justify-center">
+            <View className="bg-slate-100 w-10 h-10 rounded-full items-center justify-center">
               <LucideIcon name="Headphones" size={20} color="#063970" />
             </View>
-            <View className="absolute bottom-0 right-0 w-3 h-3 -[#2CA01C] border-2 border-white rounded-full" />
+            <View className="absolute bottom-0 right-0 w-3 h-3 bg-[#2CA01C] border-2 border-white rounded-full" />
           </View>
           <View>
             <Text className="text-slate-800 font-extrabold text-base">Live Support</Text>
@@ -163,6 +163,7 @@ export const LiveChatScreen: React.FC<RootStackScreenProps<'LiveChat'>> = ({ nav
               placeholder="Type your message..."
               placeholderTextColor="#94a3b8"
               className="flex-1 text-slate-700 text-sm h-10"
+              style={[{ flex: 1, backgroundColor: 'transparent' }, Platform.OS === 'web' ? ({ outlineStyle: 'none', outlineWidth: 0, borderWidth: 0 } as any) : null]}
               multiline
             />
           </View>

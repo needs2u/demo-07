@@ -113,7 +113,7 @@ export const NotificationScreen: React.FC<RootStackScreenProps<'Notifications'>>
                   if (!item.isRead) handleMarkAsRead(item.id);
                 }}
                 className={`flex-row p-4 rounded-2xl border ${
-                  item.isRead ? 'bg-white border-slate-100' : 'bg-primary-50/50 -[#083281]'
+                  item.isRead ? 'bg-white border-slate-100' : 'bg-primary-50/50 border-blue-200'
                 }`}
               >
                 <View className="mr-4 mt-1">

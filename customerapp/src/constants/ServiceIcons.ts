@@ -86,7 +86,7 @@ export const SERVICE_ICONS: Record<string, string> = {
   'delivery-auto': 'https://img.icons8.com/color/96/auto-rickshaw.png',
   'delivery-trolley': 'https://img.icons8.com/color/96/truck.png',
 
-  // --- B2B Subcategories ---
+  // --- B2B Main & Subcategories ---
   'b2b-pharmaceuticals': 'https://img.icons8.com/color/96/pill.png',
   'b2b-electronics': 'https://img.icons8.com/color/96/electronics.png',
   'b2b-textiles': 'https://img.icons8.com/color/96/clothes.png',
@@ -105,6 +105,91 @@ export const SERVICE_ICONS: Record<string, string> = {
   'b2b-logistics-freight': 'https://img.icons8.com/color/96/truck.png',
   'b2b-legal-ca': 'https://img.icons8.com/color/96/law.png',
   'b2b-education-training': 'https://img.icons8.com/color/96/student-center.png',
+
+  // B2B Detailed Subcategory Icons
+  'sub-textiles-1': 'https://img.icons8.com/color/96/clothes.png',
+  'sub-textiles-2': 'https://img.icons8.com/color/96/fabric.png',
+  'sub-textiles-3': 'https://img.icons8.com/color/96/export.png',
+  'sub-textiles-4': 'https://img.icons8.com/color/96/sewing-machine.png',
+  'sub-textiles-5': 'https://img.icons8.com/color/96/saree.png',
+  'sub-textiles-6': 'https://img.icons8.com/color/96/towel.png',
+
+  'sub-agri-1': 'https://img.icons8.com/color/96/sprout.png',
+  'sub-agri-2': 'https://img.icons8.com/color/96/tractor.png',
+  'sub-agri-3': 'https://img.icons8.com/color/96/wheat.png',
+  'sub-agri-4': 'https://img.icons8.com/color/96/water-pipe.png',
+  'sub-agri-5': 'https://img.icons8.com/color/96/chicken.png',
+  'sub-agri-6': 'https://img.icons8.com/color/96/spray.png',
+
+  'sub-mach-1': 'https://img.icons8.com/color/96/factory.png',
+  'sub-mach-2': 'https://img.icons8.com/color/96/wrench.png',
+  'sub-mach-3': 'https://img.icons8.com/color/96/gear.png',
+  'sub-mach-4': 'https://img.icons8.com/color/96/engine.png',
+  'sub-mach-5': 'https://img.icons8.com/color/96/settings.png',
+  'sub-mach-6': 'https://img.icons8.com/color/96/welding-mask.png',
+
+  'sub-furn-1': 'https://img.icons8.com/color/96/desk.png',
+  'sub-furn-2': 'https://img.icons8.com/color/96/sofa.png',
+  'sub-furn-3': 'https://img.icons8.com/color/96/bed.png',
+  'sub-furn-4': 'https://img.icons8.com/color/96/kitchen.png',
+  'sub-furn-5': 'https://img.icons8.com/color/96/patio.png',
+  'sub-furn-6': 'https://img.icons8.com/color/96/saw.png',
+
+  'sub-solar-1': 'https://img.icons8.com/color/96/solar-panel.png',
+  'sub-solar-2': 'https://img.icons8.com/color/96/battery-charging.png',
+  'sub-solar-3': 'https://img.icons8.com/color/96/water-heater.png',
+  'sub-solar-4': 'https://img.icons8.com/color/96/ev-charging-station.png',
+  'sub-solar-5': 'https://img.icons8.com/color/96/wind-turbine.png',
+  'sub-solar-6': 'https://img.icons8.com/color/96/water.png',
+
+  'sub-med-1': 'https://img.icons8.com/color/96/syringe.png',
+  'sub-med-2': 'https://img.icons8.com/color/96/stethoscope.png',
+  'sub-med-3': 'https://img.icons8.com/color/96/hospital-bed.png',
+  'sub-med-4': 'https://img.icons8.com/color/96/heart-monitor.png',
+  'sub-med-5': 'https://img.icons8.com/color/96/microscope.png',
+  'sub-med-6': 'https://img.icons8.com/color/96/medical-mask.png',
+
+  'sub-jewel-1': 'https://img.icons8.com/color/96/diamond.png',
+  'sub-jewel-2': 'https://img.icons8.com/color/96/ring.png',
+  'sub-jewel-3': 'https://img.icons8.com/color/96/ruby.png',
+  'sub-jewel-4': 'https://img.icons8.com/color/96/necklace.png',
+  'sub-jewel-5': 'https://img.icons8.com/color/96/magnifying-glass.png',
+  'sub-jewel-6': 'https://img.icons8.com/color/96/gold-ingots.png',
+
+  'sub-pharma-1': 'https://img.icons8.com/color/96/pill.png',
+  'sub-pharma-2': 'https://img.icons8.com/color/96/pills.png',
+  'sub-pharma-3': 'https://img.icons8.com/color/96/mortar.png',
+  'sub-pharma-4': 'https://img.icons8.com/color/96/syrup.png',
+  'sub-pharma-5': 'https://img.icons8.com/color/96/hospital.png',
+  'sub-pharma-6': 'https://img.icons8.com/color/96/box.png',
+
+  'sub-elec-1': 'https://img.icons8.com/color/96/processor.png',
+  'sub-elec-2': 'https://img.icons8.com/color/96/tv.png',
+  'sub-elec-3': 'https://img.icons8.com/color/96/light-bulb.png',
+  'sub-elec-4': 'https://img.icons8.com/color/96/circuit.png',
+  'sub-elec-5': 'https://img.icons8.com/color/96/wire.png',
+  'sub-elec-6': 'https://img.icons8.com/color/96/cctv.png',
+
+  'sub-toys-1': 'https://img.icons8.com/color/96/rubik-cube.png',
+  'sub-toys-2': 'https://img.icons8.com/color/96/teddy-bear.png',
+  'sub-toys-3': 'https://img.icons8.com/color/96/robot.png',
+  'sub-toys-4': 'https://img.icons8.com/color/96/car.png',
+  'sub-toys-5': 'https://img.icons8.com/color/96/game-controller.png',
+  'sub-toys-6': 'https://img.icons8.com/color/96/football.png',
+
+  'sub-pack-1': 'https://img.icons8.com/color/96/box.png',
+  'sub-pack-2': 'https://img.icons8.com/color/96/bottle.png',
+  'sub-pack-3': 'https://img.icons8.com/color/96/package.png',
+  'sub-pack-4': 'https://img.icons8.com/color/96/pallet.png',
+  'sub-pack-5': 'https://img.icons8.com/color/96/barcode.png',
+  'sub-pack-6': 'https://img.icons8.com/color/96/recycle.png',
+
+  'sub-food-1': 'https://img.icons8.com/color/96/blender.png',
+  'sub-food-2': 'https://img.icons8.com/color/96/milk.png',
+  'sub-food-3': 'https://img.icons8.com/color/96/bread.png',
+  'sub-food-4': 'https://img.icons8.com/color/96/fridge.png',
+  'sub-food-5': 'https://img.icons8.com/color/96/spice.png',
+  'sub-food-6': 'https://img.icons8.com/color/96/wheat.png',
 
   // --- Fallback Icon ---
   'default': 'https://img.icons8.com/color/96/services.png',

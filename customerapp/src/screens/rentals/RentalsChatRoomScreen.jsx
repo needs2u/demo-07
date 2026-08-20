@@ -1,17 +1,7 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  ActivityIndicator,
-  Alert,
-} from 'react-native';
+import React, { useState, useRef, useEffect } from 'react';
+import { View, Text, TextInput, TouchableOpacity, FlatList, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { LucideIcon } from '../../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { io } from 'socket.io-client';
 import apiClient, { SOCKET_URL } from '../../api/client';
@@ -23,342 +13,142 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(true);
-  const [isSending, setIsSending] = useState(false);
-  const [isConnected, setIsConnected] = useState(false);
   const flatListRef = useRef(null);
   const socketRef = useRef(null);
 
-  const scrollToBottom = useCallback((animated = true) => {
-    setTimeout(() => flatListRef.current?.scrollToEnd({ animated }), 150);
-  }, []);
-
-  // Load message history
-  const loadMessages = useCallback(async () => {
-    if (!chatId) return;
-    try {
-      const res = await apiClient.get(`/chat/property/messages/${chatId}`);
-      const rawList = Array.isArray(res.data) ? res.data : (res.data?.messages || res.data?.data || []);
-      if (Array.isArray(rawList)) {
-        setMessages((prev) => {
-          // Keep local optimistic messages that haven't been returned by the server yet
-          const pendingOptimistic = prev.filter(
-            (m) => m._optimistic && !rawList.some((s) => s.text === m.text || (s.id && s.id === m.id))
-          );
-          return [...rawList, ...pendingOptimistic];
-        });
-      }
-    } catch (err) {
-      console.warn('[Chat] Failed to load messages:', err?.message);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [chatId]);
-
-  // Setup socket & polling fallback
   useEffect(() => {
-    if (!user || !chatId) {
+    if (!user || !chatId) return;
+
+    // Load History
+    apiClient.get(`/chat/property/messages/${chatId}`).then((res) => {
+      setMessages(res.data);
       setIsLoading(false);
-      return;
-    }
-
-    loadMessages();
-
-    // 4-second polling fallback so messages update even if socket is disconnected
-    const interval = setInterval(() => {
-      loadMessages();
-    }, 4000);
-
-    const socket = io(SOCKET_URL, {
-      transports: ['polling', 'websocket'],
-    });
-    socketRef.current = socket;
-
-    socket.on('connect', () => {
-      setIsConnected(true);
-      socket.emit('join_property_chat', chatId);
-      socket.emit('join_room', chatId);
-      socket.emit('join', chatId);
+      setTimeout(() => {
+        flatListRef.current?.scrollToEnd({ animated: true });
+      }, 300);
+    }).catch(err => {
+      console.error(err);
+      setIsLoading(false);
     });
 
-    socket.on('disconnect', () => setIsConnected(false));
+    // Initialize Socket
+    socketRef.current = io(SOCKET_URL);
+    socketRef.current.emit('join_property_chat', chatId);
 
-    const handleIncomingMessage = (newMessage) => {
-      if (!newMessage) return;
-      setMessages((prev) => {
-        const msgId = newMessage.id || newMessage._id;
-        const msgText = newMessage.text || newMessage.message;
-        const exists = prev.some(
-          (m) => (msgId && (m.id === msgId || m._id === msgId)) || (m._optimistic && m.text === msgText)
-        );
-        if (exists) {
-          return prev.map((m) =>
-            m._optimistic && m.text === msgText ? { ...newMessage, text: msgText, _optimistic: false } : m
-          );
-        }
-        return [...prev, { ...newMessage, text: msgText }];
-      });
-      scrollToBottom();
-    };
-
-    socket.on('receive_property_message', handleIncomingMessage);
-    socket.on('property_message', handleIncomingMessage);
-    socket.on('new_property_message', handleIncomingMessage);
-    socket.on('message', handleIncomingMessage);
+    socketRef.current.on('receive_property_message', (newMessage) => {
+      setMessages(prev => [...prev, newMessage]);
+      setTimeout(() => {
+        flatListRef.current?.scrollToEnd({ animated: true });
+      }, 100);
+    });
 
     return () => {
-      clearInterval(interval);
-      socket.disconnect();
+      socketRef.current?.disconnect();
     };
   }, [user, chatId]);
 
-  const sendMessage = async () => {
+  const sendMessage = () => {
+    if (!inputText.trim() || !user) return;
+    
     const text = inputText.trim();
-    if (!text || !user || isSending) return;
-
     setInputText('');
-    setIsSending(true);
-
-    // Optimistic message shown immediately
-    const myId = user.id || user._id;
-    const optimisticId = `opt-${Date.now()}`;
-    const nowIso = new Date().toISOString();
-    const optimistic = {
-      id: optimisticId,
+    
+    socketRef.current?.emit('send_property_message', {
       chatId,
-      senderId: myId,
-      text,
-      createdAt: nowIso,
-      _optimistic: true,
-    };
-    setMessages((prev) => [...prev, optimistic]);
-    scrollToBottom();
-
-    const payload = {
-      chatId,
-      roomId: chatId,
-      senderId: myId,
-      userId: myId,
-      text,
-      message: text,
-      timestamp: nowIso,
-      createdAt: nowIso,
-    };
-
-    try {
-      // 1. Emit to Socket.IO using standard property chat event names
-      if (socketRef.current) {
-        socketRef.current.emit('send_property_message', payload);
-        socketRef.current.emit('property_message', payload);
-        socketRef.current.emit('send_message', payload);
-      }
-
-      // 2. Multi-route HTTP REST fallback (silent background persistence)
-      const postRoutes = [
-        `/chat/property/send`,
-        `/chat/property/messages`,
-        `/chat/property/${chatId}/message`,
-        `/chat/property/${chatId}/messages`,
-      ];
-
-      for (const routePath of postRoutes) {
-        try {
-          const res = await apiClient.post(routePath, payload);
-          if (res.data) {
-            const confirmedMsg = typeof res.data === 'object' ? res.data : null;
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === optimisticId ? { ...(confirmedMsg || m), _optimistic: false } : m
-              )
-            );
-            break;
-          }
-        } catch (_) {
-          // Silent fallback attempt
-        }
-      }
-    } catch (err) {
-      console.warn('[Chat] Socket emit error:', err?.message);
-    } finally {
-      setIsSending(false);
-    }
+      senderId: user.id,
+      text: text,
+    });
   };
 
   const renderMessage = ({ item }) => {
-    const myId = String(user?.id || user?._id || '');
-    const msgSenderId = String(item.senderId?.id || item.senderId?._id || item.senderId || '');
-    const isMe = Boolean(myId && msgSenderId && myId === msgSenderId);
-
-    const timeString = item.createdAt
-      ? new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const isMe = item.senderId === user.id;
+    
+    let timeString = '';
+    if (item.createdAt) {
+      timeString = new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
 
     return (
-      <View style={{ flexDirection: 'row', marginBottom: 16, justifyContent: isMe ? 'flex-end' : 'flex-start' }}>
+      <View className={`flex-row mb-4 ${isMe ? 'justify-end' : 'justify-start'}`}>
         {!isMe && (
-          <View style={{
-            width: 34, height: 34, borderRadius: 17,
-            backgroundColor: '#EEF2FF',
-            alignItems: 'center', justifyContent: 'center',
-            marginRight: 8, marginTop: 'auto',
-          }}>
-            <Text style={{ fontSize: 13, fontWeight: '700', color: '#083281' }}>
-              {(otherUser?.name || 'O').charAt(0).toUpperCase()}
-            </Text>
+          <View className="bg-primary-50 w-8 h-8 rounded-full items-center justify-center mr-2 mt-auto">
+            <Text className="text-xs font-bold text-primary">{otherUser?.name?.charAt(0) || 'U'}</Text>
           </View>
         )}
-        <View style={{
-          maxWidth: '75%',
-          paddingHorizontal: 14, paddingVertical: 10,
-          borderRadius: 18,
-          borderBottomRightRadius: isMe ? 4 : 18,
-          borderBottomLeftRadius: isMe ? 18 : 4,
-          backgroundColor: isMe ? '#083281' : '#FFFFFF',
-          borderWidth: isMe ? 0 : 1,
-          borderColor: '#F1F5F9',
-          shadowColor: '#000',
-          shadowOpacity: 0.05,
-          shadowRadius: 4,
-          elevation: 2,
-        }}>
-          <Text style={{ fontSize: 14, color: isMe ? '#FFFFFF' : '#1E293B', lineHeight: 20 }}>
+        <View 
+          className={`max-w-[75%] px-4 py-3 rounded-2xl shadow-sm ${
+            isMe ? 'bg-primary rounded-br-sm' : 'bg-white border border-gray-100 rounded-bl-sm'
+          }`}
+        >
+          <Text className={`text-sm ${isMe ? 'text-white' : 'text-gray-800'}`}>
             {item.text}
           </Text>
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', marginTop: 4 }}>
-            <Text style={{ fontSize: 10, color: isMe ? 'rgba(255,255,255,0.75)' : '#94A3B8' }}>
-              {timeString}
-            </Text>
-          </View>
+          <Text className={`text-[10px] mt-1 text-right ${isMe ? 'text-white/70' : 'text-gray-400'}`}>
+            {timeString}
+          </Text>
         </View>
       </View>
     );
   };
 
-  if (!chatId) {
-    return (
-      <SafeAreaView style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F8FAFC' }}>
-        <Ionicons name="chatbubble-ellipses-outline" size={56} color="#CBD5E1" />
-        <Text style={{ color: '#94A3B8', marginTop: 16, fontWeight: '600' }}>Chat unavailable</Text>
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={{ marginTop: 20, paddingHorizontal: 24, paddingVertical: 10, backgroundColor: '#083281', borderRadius: 12 }}
-        >
-          <Text style={{ color: '#fff', fontWeight: '700' }}>Go Back</Text>
-        </TouchableOpacity>
-      </SafeAreaView>
-    );
-  }
-
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
+    <SafeAreaView style={{ flex: 1 }} className="bg-bg">
       <StatusBar style="dark" />
-
+      
       {/* Header */}
-      <View style={{
-        flexDirection: 'row', alignItems: 'center',
-        paddingHorizontal: 16, paddingVertical: 12,
-        backgroundColor: '#FFFFFF',
-        borderBottomWidth: 1, borderBottomColor: '#F1F5F9',
-        shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, elevation: 3,
-      }}>
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}
-        >
-          <Ionicons name="arrow-back" size={20} color="#1E293B" />
+      <View className="flex-row items-center px-5 py-4 border-b border-gray-100 shadow-sm z-10 bg-white">
+        <TouchableOpacity onPress={() => navigation.goBack()} className="mr-4 p-2 -ml-2 rounded-full active:bg-gray-50">
+          <LucideIcon name="ArrowLeft" size={24} color="#1e293b" />
         </TouchableOpacity>
-
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontWeight: '700', fontSize: 15, color: '#1E293B' }} numberOfLines={1}>
-            {otherUser?.name || 'Property Owner'}
-          </Text>
-          <Text style={{ fontSize: 12, color: '#083281', fontWeight: '600', marginTop: 1 }} numberOfLines={1}>
-            {property?.title || 'Property Inquiry'}
-          </Text>
-        </View>
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#F0FDF4', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, borderWidth: 1, borderColor: '#DCFCE7' }}>
-          <View style={{
-            width: 6, height: 6, borderRadius: 3,
-            backgroundColor: '#22C55E',
-            marginRight: 5,
-          }} />
-          <Text style={{ fontSize: 11, fontWeight: '700', color: '#15803D' }}>Active</Text>
+        <View className="flex-1">
+          <Text className="text-gray-800 font-bold text-base" numberOfLines={1}>{otherUser?.name || 'Loading...'}</Text>
+          <Text className="text-primary text-xs font-medium" numberOfLines={1}>{property?.title || 'Property Inquiry'}</Text>
         </View>
       </View>
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+      <KeyboardAvoidingView 
+        style={{ flex: 1 }} 
+        behavior={Platform.OS === 'ios' ? 'padding' : 'padding'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
       >
         {isLoading ? (
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <View className="flex-1 items-center justify-center">
             <ActivityIndicator size="large" color="#083281" />
           </View>
         ) : (
           <FlatList
             ref={flatListRef}
             data={messages}
-            keyExtractor={(item, idx) => item.id || item._id || `msg-${idx}`}
+            keyExtractor={(item, index) => item.id || `local-${index}`}
             renderItem={renderMessage}
-            contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 16, paddingBottom: 8 }}
+            contentContainerStyle={{ padding: 20, paddingBottom: 10 }}
             showsVerticalScrollIndicator={false}
-            onContentSizeChange={() => scrollToBottom(false)}
             ListEmptyComponent={
-              <View style={{ alignItems: 'center', marginTop: 60 }}>
-                <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: '#EEF2FF', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
-                  <Ionicons name="chatbubble-ellipses-outline" size={36} color="#083281" />
-                </View>
-                <Text style={{ color: '#64748B', fontWeight: '600', fontSize: 15 }}>Start the Conversation</Text>
-                <Text style={{ color: '#94A3B8', fontSize: 13, marginTop: 6, textAlign: 'center', paddingHorizontal: 32 }}>
-                  Introduce yourself and ask about the property
-                </Text>
+              <View className="items-center mt-10">
+                <Text className="text-gray-400 text-sm font-medium">Send a message to start inquiring about this property.</Text>
               </View>
             }
           />
         )}
 
-        {/* Input Bar */}
-        <View style={{
-          flexDirection: 'row', alignItems: 'flex-end',
-          paddingHorizontal: 16, paddingVertical: 10,
-          backgroundColor: '#FFFFFF',
-          borderTopWidth: 1, borderTopColor: '#F1F5F9',
-        }}>
-          <View style={{
-            flex: 1, flexDirection: 'row', alignItems: 'center',
-            backgroundColor: '#F8FAFC',
-            borderWidth: 1.5, borderColor: '#E2E8F0',
-            borderRadius: 24, paddingHorizontal: 16, paddingVertical: 6,
-            minHeight: 44, marginRight: 10,
-          }}>
+        {/* Input Area */}
+        <View className="bg-white px-5 py-3 border-t border-gray-100 flex-row items-center">
+          <View className="flex-1 bg-gray-50 border border-gray-200 rounded-full px-4 py-1.5 flex-row items-center">
             <TextInput
               value={inputText}
               onChangeText={setInputText}
-              placeholder="Type a message..."
-              placeholderTextColor="#94A3B8"
-              style={{ flex: 1, fontSize: 14, color: '#1E293B', maxHeight: 100 }}
+              placeholder="Type your message..."
+              placeholderTextColor="#9ca3af"
+              className="flex-1 text-gray-800 text-sm h-10"
               multiline
-              returnKeyType="default"
-              onSubmitEditing={sendMessage}
             />
           </View>
-          <TouchableOpacity
+          <TouchableOpacity 
             onPress={sendMessage}
-            disabled={!inputText.trim() || isSending}
-            style={{
-              width: 44, height: 44, borderRadius: 22,
-              backgroundColor: inputText.trim() ? '#083281' : '#E2E8F0',
-              alignItems: 'center', justifyContent: 'center',
-            }}
+            disabled={!inputText.trim()}
+            className={`ml-3 w-10 h-10 items-center justify-center rounded-full shadow-sm ${inputText.trim() ? 'bg-primary' : 'bg-gray-200'}`}
           >
-            {isSending ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <View style={{ marginLeft: 2 }}>
-                <Ionicons name="send" size={18} color={inputText.trim() ? '#FFFFFF' : '#94A3B8'} />
-              </View>
-            )}
+            <LucideIcon name="Send" size={16} color="#ffffff" />
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>

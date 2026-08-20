@@ -44,7 +44,7 @@ export const SubscriptionsScreen: React.FC<RootStackScreenProps<'Subscriptions'>
 
   const getStatusBgClass = (status?: string) => {
     const s = (status || '').toLowerCase();
-    if (s === 'active') return 'bg-[#eaf5e8] text-[#2CA01C] border border-[#2CA01C]/50';
+    if (s === 'active') return 'bg-[#eaf5e8] -[#2CA01C] border -[#2CA01C]/50';
     if (s === 'pending') return 'bg-amber-50 text-amber-600 border border-amber-100/50';
     return 'bg-slate-50 text-slate-500 border border-slate-200/50';
   };
@@ -106,15 +106,15 @@ export const SubscriptionsScreen: React.FC<RootStackScreenProps<'Subscriptions'>
                     <View className="flex-row items-center">
                       <Text className="text-slate-800 font-extrabold text-[15px]">{plan.name}</Text>
                       <View className={`ml-2 px-2.5 py-0.5 rounded-full ${getStatusBgClass(plan.status)}`}>
-                        <Text className="text-[9px] font-bold uppercase tracking-wider">{plan.status || 'Active'}</Text>
+                        <Text className="text-[9px] font-black uppercase tracking-wider">{plan.status || 'Active'}</Text>
                       </View>
                     </View>
                     <Text className="text-slate-400 text-xs font-bold mt-1.5">
-                      Subscribers: <Text className="text-slate-700 font-bold">{plan.subs || 0}</Text>
+                      Subscribers: <Text className="text-slate-700 font-black">{plan.subs || 0}</Text>
                     </Text>
                   </View>
                   <View className="items-end">
-                    <Text className="text-[#083281] font-bold text-lg">{plan.price}</Text>
+                    <Text className="text-[#083281] font-black text-lg">{plan.price}</Text>
                     <Text className="text-[9px] text-slate-400 font-bold uppercase mt-0.5">Recurring</Text>
                   </View>
                 </View>
@@ -145,7 +145,7 @@ export const SubscriptionsScreen: React.FC<RootStackScreenProps<'Subscriptions'>
                       <Text className="text-slate-400 text-xxs font-bold mt-0.5 uppercase tracking-wider">{company.industry || 'Enterprise'}</Text>
                     </View>
                     <View className={`px-2.5 py-0.5 rounded-full ${getStatusBgClass(company.status)}`}>
-                      <Text className="text-[9px] font-bold uppercase tracking-wider">{company.status || 'Active'}</Text>
+                      <Text className="text-[9px] font-black uppercase tracking-wider">{company.status || 'Active'}</Text>
                     </View>
                   </View>
 

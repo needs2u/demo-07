@@ -8,65 +8,12 @@ import { colors, globalStyles } from './b2bStyles';
 import { useStore } from '../../store/useStore';
 import apiClient, { uploadImage } from '../../api/client';
 import { ActivityIndicator } from 'react-native';
+import { SERVICE_IMAGES } from '../../constants/mockData';
 
-const mapIonIconToLucide = (name: string): string => {
-  if (!name) return 'Grid';
-  const n = name.toLowerCase();
-  if (n.includes('flask')) return 'FlaskConical';
-  if (n.includes('chip') || n.includes('hardware')) return 'Cpu';
-  if (n.includes('shirt')) return 'Shirt';
-  if (n.includes('leaf') || n.includes('sprout')) return 'Leaf';
-  if (n.includes('construct') || n.includes('hammer') || n.includes('wrench')) return 'Hammer';
-  if (n.includes('bed')) return 'Bed';
-  if (n.includes('sunny') || n.includes('sun')) return 'Sun';
-  if (n.includes('medkit') || n.includes('briefcase')) return 'Briefcase';
-  if (n.includes('diamond') || n.includes('gem')) return 'Gem';
-  if (n.includes('cube') || n.includes('box') || n.includes('package')) return 'Package';
-  if (n.includes('restaurant') || n.includes('utensils') || n.includes('food')) return 'Utensils';
-  if (n.includes('code') || n.includes('software')) return 'Code';
-  if (n.includes('fitness') || n.includes('activity')) return 'Activity';
-  if (n.includes('headset') || n.includes('phone') || n.includes('call')) return 'Headphones';
-  if (n.includes('bus') || n.includes('car') || n.includes('truck')) return 'Truck';
-  if (n.includes('scale')) return 'Scale';
-  if (n.includes('school') || n.includes('graduation')) return 'GraduationCap';
-  if (n.includes('briefcase')) return 'Briefcase';
-  if (n.includes('arrow-forward')) return 'ArrowRight';
-  if (n.includes('arrow-back')) return 'ArrowLeft';
-  if (n.includes('bell') || n.includes('notification')) return 'Bell';
-  if (n.includes('search')) return 'Search';
-  if (n.includes('mic')) return 'Mic';
-  if (n.includes('camera')) return 'Camera';
-  if (n.includes('close')) return 'X';
-  if (n.includes('trash')) return 'Trash2';
-  if (n.includes('document')) return 'FileText';
-  return 'Grid';
-};
-
-const fallbackB2bSubcategories = [
-  { id: 'b2b-pharmaceuticals', name: 'Pharmaceuticals', icon: 'flask-outline' },
-  { id: 'b2b-electronics', name: 'Electronics', icon: 'hardware-chip-outline' },
-  { id: 'b2b-textiles', name: 'Textiles', icon: 'shirt-outline' },
-  { id: 'b2b-agriculture', name: 'Agriculture', icon: 'leaf-outline' },
-  { id: 'b2b-machinery', name: 'Machinery', icon: 'construct-outline' },
-  { id: 'b2b-furniture', name: 'Furniture', icon: 'bed-outline' },
-  { id: 'b2b-solar-renewable', name: 'Solar & Renewable', icon: 'sunny-outline' },
-  { id: 'b2b-medical-equipment', name: 'Medical Equipment', icon: 'medkit-outline' },
-  { id: 'b2b-jewellery', name: 'Jewellery', icon: 'diamond-outline' },
-  { id: 'b2b-toys', name: 'Toys', icon: 'cube-outline' },
-  { id: 'b2b-packaging', name: 'Packaging', icon: 'cube' },
-  { id: 'b2b-food-processing', name: 'Food Processing', icon: 'restaurant-outline' },
-  { id: 'b2b-software-ai', name: 'Software & AI', icon: 'code-slash-outline' },
-  { id: 'b2b-healthcare', name: 'Healthcare', icon: 'fitness-outline' },
-  { id: 'b2b-medical-coding-bpo', name: 'Medical Coding / BPO', icon: 'headset-outline' },
-  { id: 'b2b-logistics-freight', name: 'Logistics & Freight', icon: 'bus-outline' },
-  { id: 'b2b-legal-ca', name: 'Legal & CA', icon: 'scale-outline' },
-  { id: 'b2b-education-training', name: 'Education & Training', icon: 'school-outline' }
-];
-
-const B2B_IMAGES: Record<string, any> = {
-  'b2b-pharmaceuticals': require('../../../assets/withnobg/pharma.png'),
-  'b2b-electronics': require('../../../assets/withnobg/ele.png'),
-  'b2b-textiles': require('../../../assets/withnobg/textile.png'),
+const B2B_CATEGORY_IMAGES: Record<string, any> = {
+  'b2b-pharmaceuticals': require('../../../assets/picsn/b2b_pharmaceuticals.png'),
+  'b2b-electronics': require('../../../assets/picsn/b2b_electronics.png'),
+  'b2b-textiles': require('../../../assets/picsn/b2b_textiles.png'),
   'b2b-agriculture': require('../../../assets/picsn/b2b_agriculture.png'),
   'b2b-machinery': require('../../../assets/picsn/b2b_machinery.png'),
   'b2b-furniture': require('../../../assets/picsn/b2b_furniture.png'),
@@ -82,76 +29,73 @@ const B2B_IMAGES: Record<string, any> = {
   'b2b-logistics-freight': require('../../../assets/n2pics/delivery.png'),
   'b2b-legal-ca': require('../../../assets/picsn/b2b_legal_ca.png'),
   'b2b-education-training': require('../../../assets/picsn/b2b_education_training.png'),
+
+  'Pharmaceuticals': require('../../../assets/picsn/b2b_pharmaceuticals.png'),
+  'Electronics': require('../../../assets/picsn/b2b_electronics.png'),
+  'Textiles': require('../../../assets/picsn/b2b_textiles.png'),
+  'Agriculture': require('../../../assets/picsn/b2b_agriculture.png'),
+  'Machinery': require('../../../assets/picsn/b2b_machinery.png'),
+  'Furniture': require('../../../assets/picsn/b2b_furniture.png'),
+  'Solar & Renewable': require('../../../assets/picsn/b2b_solar_renewable.png'),
+  'Medical Equipment': require('../../../assets/picsn/b2b_medical_equipment.png'),
+  'Jewellery': require('../../../assets/picsn/b2b_jewellery.png'),
+  'Toys': require('../../../assets/picsn/b2b_toys.png'),
+  'Packaging': require('../../../assets/withnobg/packunpack.png'),
+  'Food Processing': require('../../../assets/picsn/b2b_food_processing.png'),
+  'Software & AI': require('../../../assets/withnobg/mobilerepair.png'),
+  'Healthcare': require('../../../assets/picsn/b2b_healthcare.png'),
+  'Medical Coding / BPO': require('../../../assets/picsn/b2b_medical_coding_bpo.png'),
+  'Logistics & Freight': require('../../../assets/n2pics/delivery.png'),
+  'Legal & CA': require('../../../assets/picsn/b2b_legal_ca.png'),
+  'Education & Training': require('../../../assets/picsn/b2b_education_training.png'),
 };
 
-export default function B2BHomeScreen({ navigation }: any) {
+const fallbackB2bSubcategories = [
+  { id: 'b2b-pharmaceuticals', name: 'Pharmaceuticals', icon: 'FlaskConical', imageKey: 'b2b_pharmaceuticals' },
+  { id: 'b2b-electronics', name: 'Electronics', icon: 'Cpu', imageKey: 'b2b_electronics' },
+  { id: 'b2b-textiles', name: 'Textiles', icon: 'Shirt', imageKey: 'b2b_textiles' },
+  { id: 'b2b-agriculture', name: 'Agriculture', icon: 'Leaf', imageKey: 'b2b_agriculture' },
+  { id: 'b2b-machinery', name: 'Machinery', icon: 'Wrench', imageKey: 'b2b_machinery' },
+  { id: 'b2b-furniture', name: 'Furniture', icon: 'BedDouble', imageKey: 'b2b_furniture' },
+  { id: 'b2b-solar-renewable', name: 'Solar & Renewable', icon: 'Sun', imageKey: 'b2b_solar_renewable' },
+  { id: 'b2b-medical-equipment', name: 'Medical Equipment', icon: 'BriefcaseMedical', imageKey: 'b2b_medical_equipment' },
+  { id: 'b2b-jewellery', name: 'Jewellery', icon: 'Gem', imageKey: 'b2b_jewellery' },
+  { id: 'b2b-toys', name: 'Toys', icon: 'Box', imageKey: 'b2b_toys' },
+  { id: 'b2b-packaging', name: 'Packaging', icon: 'Box', imageKey: 'b2b_packaging' },
+  { id: 'b2b-food-processing', name: 'Food Processing', icon: 'Utensils', imageKey: 'b2b_food_processing' },
+  { id: 'b2b-software-ai', name: 'Software & AI', icon: 'Code', imageKey: 'b2b_software_ai' },
+  { id: 'b2b-healthcare', name: 'Healthcare', icon: 'Activity', imageKey: 'b2b_healthcare' },
+  { id: 'b2b-medical-coding-bpo', name: 'Medical Coding / BPO', icon: 'Headset', imageKey: 'b2b_medical_coding_bpo' },
+  { id: 'b2b-logistics-freight', name: 'Logistics & Freight', icon: 'Truck', imageKey: 'b2b_logistics_freight' },
+  { id: 'b2b-legal-ca', name: 'Legal & CA', icon: 'Scale', imageKey: 'b2b_legal_ca' },
+  { id: 'b2b-education-training', name: 'Education & Training', icon: 'GraduationCap', imageKey: 'b2b_education_training' }
+];
+
+export default function B2BHomeScreen({ navigation, route }: any) {
   const { subcategories, loadSubcategories, location } = useStore();
   const [showAddBusiness, setShowAddBusiness] = useState(false);
   const [images, setImages] = useState<string[]>([]);
   const [brochure, setBrochure] = useState<string | null>(null);
   const [brochureName, setBrochureName] = useState<string>('');
   const [isUploading, setIsUploading] = useState(false);
-  const [businesses, setBusinesses] = useState<any[]>([]);
 
   // Text inputs states
   const [bizName, setBizName] = useState('');
   const [bizCategory, setBizCategory] = useState('');
-  const [selectedDropdownCategory, setSelectedDropdownCategory] = useState('');
-  const [customCategoryText, setCustomCategoryText] = useState('');
-  const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [bizLocation, setBizLocation] = useState(location || '');
   const [bizEmail, setBizEmail] = useState('');
   const [bizPhone, setBizPhone] = useState('');
   const [bizDescription, setBizDescription] = useState('');
 
-  const fetchBusinesses = async () => {
-    try {
-      const res = await apiClient.get('/b2b');
-      if (res.data && Array.isArray(res.data)) {
-        setBusinesses(res.data);
-      }
-    } catch (error) {
-      console.warn('Failed to fetch businesses on B2B home:', error);
-    }
-  };
-
   useEffect(() => {
     loadSubcategories('b2b');
-    fetchBusinesses();
   }, []);
 
   const b2bSubcategories = subcategories.filter(s => s.categoryId === 'b2b');
   const activeB2bSubcats = b2bSubcategories.length > 0 ? b2bSubcategories : fallbackB2bSubcategories;
 
-  // Dynamically compute B2B categories list to include custom user categories
-  const getDynamicCategories = () => {
-    const list = [...activeB2bSubcats];
-    
-    businesses.forEach((biz) => {
-      if (!biz.category) return;
-      
-      const exists = list.some(s => 
-        s.name.toLowerCase().trim() === biz.category.toLowerCase().trim() ||
-        s.id.toLowerCase().trim() === biz.category.toLowerCase().trim().replace(/[^a-z0-9]/g, '-')
-      );
-      
-      if (!exists) {
-        const id = 'b2b-custom-' + biz.category.toLowerCase().trim().replace(/[^a-z0-9]/g, '-');
-        list.push({
-          id,
-          name: biz.category,
-          icon: 'briefcase',
-          categoryId: 'b2b'
-        } as any);
-      }
-    });
-    
-    return list;
-  };
-
-  const dynamicCategories = getDynamicCategories();
-  const mainCategories = dynamicCategories.slice(0, 12);
-  const pillCategories = dynamicCategories.slice(12);
+  const mainCategories = activeB2bSubcats.slice(0, 12);
+  const pillCategories = activeB2bSubcats.slice(12);
 
   const pickImages = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -200,18 +144,13 @@ export default function B2BHomeScreen({ navigation }: any) {
     setBrochureName('');
     setBizName('');
     setBizCategory('');
-    setSelectedDropdownCategory('');
-    setCustomCategoryText('');
-    setShowCategoryDropdown(false);
     setBizLocation(location || '');
     setBizEmail('');
     setBizDescription('');
   };
 
   const handleSubmit = async () => {
-    const categoryToSend = selectedDropdownCategory === 'Other' ? customCategoryText.trim() : selectedDropdownCategory;
-
-    if (!bizName.trim() || !categoryToSend || !bizLocation.trim() || !bizEmail.trim()) {
+    if (!bizName.trim() || !bizCategory.trim() || !bizLocation.trim() || !bizEmail.trim()) {
       alert('Please fill out all required fields marked with *');
       return;
     }
@@ -223,7 +162,7 @@ export default function B2BHomeScreen({ navigation }: any) {
 
       await apiClient.post('/b2b', {
         name: bizName,
-        category: categoryToSend,
+        category: bizCategory,
         location: bizLocation,
         email: bizEmail,
         phone: bizPhone,
@@ -233,8 +172,6 @@ export default function B2BHomeScreen({ navigation }: any) {
       });
       alert('Business listed successfully! It is now visible to buyers.');
       handleClose();
-      // Re-fetch businesses to update categories dynamically on B2B home page
-      fetchBusinesses();
     } catch (error) {
       console.error('Error listing business:', error);
       alert('Failed to list business. Please try again.');
@@ -243,48 +180,33 @@ export default function B2BHomeScreen({ navigation }: any) {
     }
   };
 
-  return (
-    <SafeAreaView style={globalStyles.container}>
-      {/* Top App Header */}
-      <View style={styles.topHeader}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <TouchableOpacity onPress={() => navigation.navigate('HomeTab')} style={styles.backBtn}>
-            <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
-          </TouchableOpacity>
-          <View style={styles.logoIcon}>
-            <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 20 }}>N</Text>
-          </View>
-          <Text style={{ fontSize: 22, fontWeight: 'bold', color: colors.textMain }}>Needs2u B2B</Text>
-        </View>
-        <View style={{ flexDirection: 'row', gap: 15, alignItems: 'center' }}>
-          <TouchableOpacity onPress={() => navigation.navigate('B2BDashboard')}>
-            <LucideIcon name="Briefcase" size={24} color={colors.textMain} />
-          </TouchableOpacity>
-          <TouchableOpacity>
-            <LucideIcon name="Bell" size={26} color={colors.textMain} />
-          </TouchableOpacity>
-        </View>
-      </View>
+  const isEmbedded = route?.params?.embedded;
+  const ContainerComponent = isEmbedded ? View : SafeAreaView;
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
-        
-        {/* Search Bar - IndiaMART/JustDial style */}
-        <View style={styles.searchSection}>
-          <View style={styles.searchBox}>
-            <View style={{ marginLeft: 10, marginRight: 4 }}>
-              <LucideIcon name="Search" size={22} color={colors.textMuted} />
-            </View>
-            <TextInput 
-              placeholder="Search products, businesses or services" 
-              style={styles.searchInput}
-              placeholderTextColor={colors.textMuted}
-              onTouchStart={() => navigation.navigate('B2BSearch')}
-            />
-            <TouchableOpacity style={styles.micBtn}>
-              <LucideIcon name="Mic" size={20} color="#fff" />
-            </TouchableOpacity>
-          </View>
+  return (
+    <ContainerComponent style={globalStyles.container}>
+      {/* Top Header Row with Back Button */}
+      {!isEmbedded && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, backgroundColor: '#ffffff' }}>
+          <TouchableOpacity 
+            onPress={() => {
+              if (navigation.canGoBack()) {
+                navigation.goBack();
+              } else {
+                navigation.navigate('Main', { screen: 'HomeTab' });
+              }
+            }}
+            style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: '#f8fafc', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#e2e8f0' }}
+            activeOpacity={0.7}
+          >
+            <LucideIcon name="ArrowLeft" size={20} color="#1e293b" />
+          </TouchableOpacity>
         </View>
+      )}
+
+      <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
+        
+
 
         {/* Prominent "Add Business" Banner */}
         <View style={styles.bannerContainer}>
@@ -300,39 +222,31 @@ export default function B2BHomeScreen({ navigation }: any) {
                 <LucideIcon name="ArrowRight" size={16} color={colors.primary} />
               </TouchableOpacity>
             </View>
-            <View style={{ position: 'absolute', right: -10, bottom: -10 } as any}>
-              <LucideIcon name="Briefcase" size={60} color="rgba(255,255,255,0.2)" />
-            </View>
+            <LucideIcon name="Briefcase" size={60} color="rgba(255,255,255,0.2)" style={{ position: 'absolute', right: -10, bottom: -10 }} />
           </View>
         </View>
 
-        {/* Categories Section */}
-        <View style={styles.titleSection}>
-          <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#0f172a' }}>Browse Categories</Text>
-          <TouchableOpacity onPress={() => navigation.navigate('B2BSearch')}>
-            <Text style={{ color: colors.primary, fontWeight: '600' }}>View All</Text>
-          </TouchableOpacity>
-        </View>
 
         {/* Main Categories Grid */}
         <View style={styles.gridContainer}>
           {mainCategories.map((cat, i) => {
-            const imageAsset = B2B_IMAGES[cat.id] || B2B_IMAGES[cat.id.replace(/-/g, '_')];
+            const catImg = B2B_CATEGORY_IMAGES[cat.id] ||
+                           B2B_CATEGORY_IMAGES[cat.name] ||
+                           SERVICE_IMAGES[cat.imageKey || ''] ||
+                           SERVICE_IMAGES[cat.id?.replace(/-/g, '_') || ''] ||
+                           SERVICE_IMAGES[cat.id] ||
+                           SERVICE_IMAGES[cat.name];
             return (
               <TouchableOpacity 
                 key={i} 
                 style={styles.gridItem}
-                onPress={() => navigation.navigate('B2BSearch', { category: cat.name })}
+                onPress={() => navigation.navigate('B2BTabs', { screen: 'B2BSearch', params: { category: cat.name } })}
               >
-                <View style={[styles.iconCircle, { overflow: 'hidden', backgroundColor: '#f8fafc', alignItems: 'center', justifyContent: 'center' }]}>
-                  {imageAsset ? (
-                    <Image 
-                      source={imageAsset} 
-                      style={{ width: '85%', height: '85%' }} 
-                      resizeMode="contain"
-                    />
+                <View style={styles.iconCircle}>
+                  {catImg ? (
+                    <Image source={typeof catImg === 'string' ? { uri: catImg } : catImg} style={{ width: 56, height: 56 }} resizeMode="contain" />
                   ) : (
-                    <LucideIcon name={mapIonIconToLucide(cat.icon)} size={28} color={colors.primary} />
+                    <LucideIcon name={(cat.icon || 'HelpCircle') as any} size={28} color={colors.primary} />
                   )}
                 </View>
                 <Text style={styles.gridText} numberOfLines={2}>{cat.name}</Text>
@@ -347,21 +261,24 @@ export default function B2BHomeScreen({ navigation }: any) {
         </View>
         <View style={styles.pillContainer}>
           {pillCategories.map((cat, i) => {
-            const imageAsset = B2B_IMAGES[cat.id] || B2B_IMAGES[cat.id.replace(/-/g, '_')];
+            const catImg = B2B_CATEGORY_IMAGES[cat.id] ||
+                           B2B_CATEGORY_IMAGES[cat.name] ||
+                           SERVICE_IMAGES[cat.imageKey || ''] ||
+                           SERVICE_IMAGES[cat.id?.replace(/-/g, '_') || ''] ||
+                           SERVICE_IMAGES[cat.id] ||
+                           SERVICE_IMAGES[cat.name];
             return (
               <TouchableOpacity 
                 key={i} 
                 style={styles.pillItem}
                 onPress={() => navigation.navigate('B2BSearch', { category: cat.name })}
               >
-                {imageAsset ? (
-                  <Image 
-                    source={imageAsset} 
-                    style={{ width: 22, height: 22, borderRadius: 11, marginRight: 6 }} 
-                    resizeMode="contain"
-                  />
+                {catImg ? (
+                  <View style={{ width: 22, height: 22, borderRadius: 6, overflow: 'hidden', marginRight: 2 }}>
+                    <Image source={typeof catImg === 'string' ? { uri: catImg } : catImg} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
+                  </View>
                 ) : (
-                  <LucideIcon name={mapIonIconToLucide(cat.icon)} size={16} color={colors.warning} />
+                  <LucideIcon name={(cat.icon || 'HelpCircle') as any} size={16} color={colors.warning} />
                 )}
                 <Text style={styles.pillText}>{cat.name}</Text>
               </TouchableOpacity>
@@ -381,12 +298,12 @@ export default function B2BHomeScreen({ navigation }: any) {
                 <Text style={globalStyles.textMuted}>Reach millions of B2B buyers today.</Text>
               </View>
               <TouchableOpacity onPress={handleClose}>
-                <LucideIcon name="X" size={32} color={colors.textMuted} />
+                <LucideIcon name="XCircle" size={32} color={colors.textMuted} />
               </TouchableOpacity>
             </View>
             
             <ScrollView showsVerticalScrollIndicator={false} style={{ marginTop: 10 }}>
-              <Text style={styles.label}>Business / Company Name <Text style={{color:"red"}}>*</Text></Text>
+              <Text style={styles.label}>Business / Company Name *</Text>
               <TextInput 
                 style={styles.input} 
                 placeholder="e.g. Apex Manufacturing Solutions" 
@@ -394,58 +311,15 @@ export default function B2BHomeScreen({ navigation }: any) {
                 onChangeText={setBizName}
               />
               
-              <Text style={styles.label}>Primary Industry / Category <Text style={{color:"red"}}>*</Text></Text>
-              <TouchableOpacity 
-                style={[styles.input, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}
-                onPress={() => setShowCategoryDropdown(!showCategoryDropdown)}
-              >
-                <Text style={{ color: selectedDropdownCategory ? colors.textMain : colors.textLight }}>
-                  {selectedDropdownCategory || 'Select a Category'}
-                </Text>
-                <LucideIcon name={showCategoryDropdown ? 'ChevronUp' : 'ChevronDown'} size={20} color={colors.textMuted} />
-              </TouchableOpacity>
-
-              {showCategoryDropdown && (
-                <View style={styles.dropdownContainer}>
-                  <ScrollView nestedScrollEnabled={true} style={{ maxHeight: 200 }}>
-                    {activeB2bSubcats.map((cat, idx) => (
-                      <TouchableOpacity 
-                        key={idx}
-                        style={styles.dropdownOption}
-                        onPress={() => {
-                          setSelectedDropdownCategory(cat.name);
-                          setShowCategoryDropdown(false);
-                        }}
-                      >
-                        <Text style={styles.dropdownOptionText}>{cat.name}</Text>
-                      </TouchableOpacity>
-                    ))}
-                    <TouchableOpacity 
-                      style={[styles.dropdownOption, { borderBottomWidth: 0 }]}
-                      onPress={() => {
-                        setSelectedDropdownCategory('Other');
-                        setShowCategoryDropdown(false);
-                      }}
-                    >
-                      <Text style={[styles.dropdownOptionText, { color: colors.primary, fontWeight: 'bold' }]}>Other (Custom Category)</Text>
-                    </TouchableOpacity>
-                  </ScrollView>
-                </View>
-              )}
-
-              {selectedDropdownCategory === 'Other' && (
-                <View style={{ marginTop: 5 }}>
-                  <Text style={styles.label}>Enter Custom Category Name <Text style={{color:"red"}}>*</Text></Text>
-                  <TextInput 
-                    style={styles.input} 
-                    placeholder="e.g. Space Tech, AI Consulting" 
-                    value={customCategoryText}
-                    onChangeText={setCustomCategoryText}
-                  />
-                </View>
-              )}
+              <Text style={styles.label}>Primary Industry / Category *</Text>
+              <TextInput 
+                style={styles.input} 
+                placeholder="e.g. Pharmaceuticals, Electronics" 
+                value={bizCategory}
+                onChangeText={setBizCategory}
+              />
               
-              <Text style={styles.label}>City & State <Text style={{color:"red"}}>*</Text></Text>
+              <Text style={styles.label}>City & State *</Text>
               <TextInput 
                 style={styles.input} 
                 placeholder="e.g. Mumbai, MH" 
@@ -453,7 +327,7 @@ export default function B2BHomeScreen({ navigation }: any) {
                 onChangeText={setBizLocation}
               />
 
-              <Text style={styles.label}>Business Email <Text style={{color:"red"}}>*</Text></Text>
+              <Text style={styles.label}>Business Email *</Text>
               <TextInput 
                 style={styles.input} 
                 placeholder="contact@company.com" 
@@ -462,7 +336,7 @@ export default function B2BHomeScreen({ navigation }: any) {
                 onChangeText={setBizEmail}
               />
 
-              <Text style={styles.label}>Mobile Number</Text>
+              <Text style={styles.label}>Contact Phone</Text>
               <TextInput 
                 style={styles.input} 
                 placeholder="+91 9876543210" 
@@ -537,7 +411,7 @@ export default function B2BHomeScreen({ navigation }: any) {
           </View>
         </KeyboardAvoidingView>
       </Modal>
-    </SafeAreaView>
+    </ContainerComponent>
   );
 }
 
@@ -572,16 +446,11 @@ const styles = StyleSheet.create({
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#ffffff',
-    borderRadius: 28,
-    height: 54,
-    borderWidth: 2,
-    borderColor: 'rgba(8, 50, 129, 0.3)',
-    shadowColor: '#0f172a',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 10,
-    elevation: 5,
+    backgroundColor: colors.background,
+    borderRadius: 12,
+    height: 52,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   searchInput: {
     flex: 1,
@@ -592,7 +461,7 @@ const styles = StyleSheet.create({
   micBtn: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: 8,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -652,30 +521,28 @@ const styles = StyleSheet.create({
   },
   gridItem: {
     width: '31%',
-    backgroundColor: colors.surface,
-    borderRadius: 16,
-    padding: 15,
+    backgroundColor: 'transparent',
+    borderRadius: 0,
+    padding: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 15,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 1,
+    marginBottom: 16,
+    shadowColor: 'transparent',
+    shadowOpacity: 0,
+    elevation: 0,
   },
   iconCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: colors.primaryLight,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
+    marginBottom: 6,
   },
   gridText: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '700',
     color: colors.textMain,
     textAlign: 'center',
   },
@@ -794,29 +661,5 @@ const styles = StyleSheet.create({
   },
   deleteBrochureBtn: {
     padding: 8,
-  },
-  dropdownContainer: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    marginTop: -5,
-    marginBottom: 15,
-    paddingHorizontal: 5,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  dropdownOption: {
-    paddingVertical: 12,
-    paddingHorizontal: 15,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
-  },
-  dropdownOptionText: {
-    fontSize: 14,
-    color: colors.textMain,
   },
 });

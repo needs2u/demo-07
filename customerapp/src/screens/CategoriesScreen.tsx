@@ -6,10 +6,11 @@ import {
   TouchableOpacity,
   TextInput,
   Alert,
-  Platform
+  Platform,
+  Dimensions
 } from 'react-native';
 import { Image } from 'expo-image';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useStore } from '../store/useStore';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
@@ -17,7 +18,6 @@ import { useTranslation } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
 import { Subcategory } from '../types';
 import { getServiceIcon } from '../constants/ServiceIcons';
-import { VoiceSearchModal } from '../components/VoiceSearchModal';
 const SERVICE_IMAGES: Record<string, any> = {
   hourly_bookings: require('../../assets/withnobg/householdhelper.png'),
   bathroom_cleaning: require('../../assets/withnobg/bathcleaning.png'),
@@ -90,17 +90,12 @@ const SERVICE_IMAGES: Record<string, any> = {
   plant_care: require('../../assets/withnobg/plantcare.png'),
   babysitter: require('../../assets/withnobg/babycare.png'),
   adult_care: require('../../assets/withnobg/adultcare.png'),
-  maid: require('../../assets/withnobg/maid.png'),
 
   // Newly Added Skilled Professionals Images
   cctv_security: require('../../assets/withnobg/cc.png'),
   home_automation: require('../../assets/withnobg/homeauto.png'),
   mason_tile: require('../../assets/withnobg/construction.png'),
   chimney_repair: require('../../assets/withnobg/kitchenchimney.png'),
-  pest_control_house: require('../../assets/withnobg/pest.png'),
-  pest_control_skilled: require('../../assets/withnobg/pest.png'),
-  pest_control_daily: require('../../assets/withnobg/pest.png'),
-  lift_maintenance: require('../../assets/withnobg/lift.png'),
 
   // B2B Services Mapping
   b2b_pharmaceuticals: require('../../assets/withnobg/pharma.png'),
@@ -133,18 +128,9 @@ const SERVICE_IMAGES: Record<string, any> = {
   rental_coworking: { uri: 'https://images.unsplash.com/photo-1527192491265-7e15c55b1ed2?auto=format&fit=crop&w=400&q=80' },
 
   // Apartment & Community Services Mapping
-  apt_maid: require('../../assets/withnobg/maid.png'),
-  apt_housekeeping: require('../../assets/withnobg/mopping.png'),
   apt_security: require('../../assets/withnobg/security.png'),
-  apt_plumbing: require('../../assets/withnobg/plumber.png'),
-  apt_electrician: require('../../assets/withnobg/electrian.png'),
-  apt_ac: require('../../assets/n2pics/ac.png'),
   apt_pest_control: require('../../assets/withnobg/pestfull.png'),
-  apt_laundry: require('../../assets/withnobg/laundary.png'),
-  apt_car_wash: require('../../assets/withnobg/carwash.png'),
   apt_care: require('../../assets/withnobg/babycare.png'),
-  apt_babysitter: require('../../assets/withnobg/babycare.png'),
-  apt_adult_care: require('../../assets/withnobg/adultcare.png'),
   apt_lift: require('../../assets/withnobg/lift.png'),
 };
 
@@ -176,18 +162,7 @@ const getCategoryImage = (categoryId: string) => {
 };
 
 export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
-  const insets = useSafeAreaInsets();
   const { width: screenWidth, spacing, layout, isTablet } = useResponsive();
-
-  // ==========================================
-  // --- MANUAL COLOR CONFIGURATION ---
-  // Change these hex codes to adjust text/background colors
-  const headerBgColor = '#57df6dff';       // Header background color
-  const activeTextColor = '#479237';     // Text color of the active chip (on white background)
-  const inactiveTextColor = '#1e1c1cff';   // Text color of inactive chips
-  const micIconColor = '#479237';        // Color of the search Mic icon
-  const exploreTextColor = '#479237';    // Color of the "Explore" link text
-  // ==========================================
   const {
     categories,
     subcategories,
@@ -197,9 +172,8 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     loadAllSubcategories,
   } = useStore();
 
-  const { t, language } = useTranslation();
+  const { t, language, getDisplayName } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
-  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [activeFilter, setActiveFilter] = useState('all');
   const filterScrollViewRef = useRef<ScrollView>(null);
 
@@ -213,14 +187,11 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     'b2b'
   ];
 
-  const sortedCategories = [...categories]
-    .filter(cat => categoryOrder.includes(cat.id))
+  const sortedCategories = categories
+    .filter(c => categoryOrder.includes(c.id))
     .sort((a, b) => {
       const idxA = categoryOrder.indexOf(a.id);
       const idxB = categoryOrder.indexOf(b.id);
-      if (idxA === -1 && idxB === -1) return 0;
-      if (idxA === -1) return 1;
-      if (idxB === -1) return -1;
       return idxA - idxB;
     });
 
@@ -257,69 +228,50 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   }, []);
 
   const handleSubcategoryBook = (subcat: Subcategory) => {
-    if (subcat.categoryId === 'rentals') {
-      navigation.navigate('RentalsHome', { activeCategory: subcat.id });
-      return;
-    }
-
-    if (subcat.categoryId === 'b2b') {
-      navigation.navigate('B2BMain');
-      return;
-    }
-
-    const isApartmentWorker = subcat.categoryId === 'apartment-community' && 
-      !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcat.id);
-
-    if (
-      subcat.categoryId === 'house-workers' || 
-      subcat.categoryId === 'daily-workers' ||
-      isApartmentWorker
-    ) {
-      navigation.navigate('HouseWorkerDetails', { subcategoryId: subcat.id });
-      return;
-    }
-
-    const needsForm = subcat.categoryId === 'skilled-professionals' ||
-      subcat.categoryId === 'delivery-logistics' ||
-      subcat.categoryId === 'apartment-community';
-
-    if (needsForm) {
-      if (subcat.categoryId === 'delivery-logistics') {
-        navigation.navigate('DeliveryFlow');
-      } else {
-        navigation.navigate('ServiceForm', { subcategoryId: subcat.id });
-      }
-    } else {
-      setSelectedSubcategory(subcat);
-      navigation.navigate('Booking', { workerId: 'broadcast' });
-    }
+    setSelectedSubcategory(subcat);
+    navigation.navigate('ServiceForm', { 
+      subcategoryId: subcat.id,
+      categoryId: subcat.categoryId 
+    });
   };
 
   const handleCategoryNavigation = (category: any) => {
-    if (category.id === 'rentals') {
-      navigation.navigate('RentalsHome');
-    } else if (category.id === 'delivery-logistics') {
-      setSelectedCategory(category);
-      navigation.navigate('DeliveryFlow');
-    } else if (category.id === 'b2b') {
-      navigation.navigate('B2BMain');
+    const catId = category.id;
+    if (catId === 'b2b') {
+      if (Platform.OS === 'web' && Dimensions.get('window').width >= 768) {
+        navigation.replace('ServiceForm', { categoryId: 'b2b', subcategoryId: 'b2b' });
+      } else {
+        navigation.navigate('B2BTabs');
+      }
+      return;
+    }
+    if (catId === 'rentals') {
+      navigation.navigate('ServiceForm', { categoryId: 'rentals', subcategoryId: 'rentals' });
+      return;
+    }
+    setSelectedCategory(category);
+    if (screenWidth < 768) {
+      navigation.navigate('Subcategory', { categoryId: catId });
     } else {
-      setSelectedCategory(category);
-      navigation.navigate('Subcategory', { categoryId: category.id });
+      const firstSubcat = subcategories.find(s => s.categoryId === catId);
+      navigation.navigate('ServiceForm', { 
+        subcategoryId: firstSubcat?.id || catId,
+        categoryId: catId
+      });
     }
   };
 
   const itemWidth = (screenWidth - 40 - 24) / 3;
 
   return (
-    <SafeAreaView className="flex-1 bg-white" edges={['left', 'right']}>
+    <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="light" />
 
       {/* HEADER SECTION - Solid Green Theme */}
-      <View style={{ backgroundColor: headerBgColor, paddingTop: insets.top + 8 }} className="px-5 pb-4 z-10">
+      <View style={{ backgroundColor: '#2ea01b' }} className="px-5 pb-4 pt-3 z-10">
         <View className="flex-row items-center justify-between mb-4">
-          <View className="bg-white flex-row items-center flex-1 px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
-            <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
+          <View className="flex-row items-center flex-1 bg-white rounded-full px-4 py-2 mr-3 shadow-sm">
+            <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2" />
             <TextInput
               placeholder="Search for services..."
               placeholderTextColor="#94a3b8"
@@ -332,16 +284,18 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                 <LucideIcon name="X" size={15} color="#94a3b8" />
               </TouchableOpacity>
             ) : (
-              <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 ml-1">
-                <LucideIcon name="Mic" size={16} color={micIconColor} />
+              <TouchableOpacity onPress={() => Alert.alert('Voice Search', 'Speak clearly...')} className="p-1 ml-1">
+                <LucideIcon name="Mic" size={16} color="#2ea01b" />
               </TouchableOpacity>
             )}
           </View>
-          <VoiceSearchModal
-            visible={voiceModalOpen}
-            onClose={() => setVoiceModalOpen(false)}
-            onSpeechResult={(result) => setSearchQuery(result)}
-          />
+          
+          <TouchableOpacity 
+            className="w-10 h-10 bg-white/20 rounded-full items-center justify-center border border-white/30"
+            onPress={() => Alert.alert('Menu', 'Opened menu options')}
+          >
+            <LucideIcon name="Menu" size={18} color="#ffffff" />
+          </TouchableOpacity>
         </View>
 
         {/* Filter Chips */}
@@ -357,7 +311,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
               onPress={() => setActiveFilter(chip.id)}
               className={`mr-3 px-5 py-2 rounded-full border ${activeFilter === chip.id ? 'bg-white border-white' : 'bg-transparent border-white/40'}`}
             >
-              <Text className="text-[11px] font-bold" style={activeFilter === chip.id ? { color: activeTextColor } : { color: inactiveTextColor }}>
+              <Text className="text-[11px] font-extrabold" style={activeFilter === chip.id ? { color: '#2ea01b' } : { color: '#ffffff' }}>
                 {chip.title}
               </Text>
             </TouchableOpacity>
@@ -375,11 +329,11 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
           return (
             <View key={cat.id} className="mb-8">
               <View className="flex-row justify-between items-center mb-5 px-5">
-                <Text className="text-slate-900 text-lg font-bold capitalize flex-1 pr-4">
-                  {language === 'en' ? cat.title : (t(cat.id) === cat.id ? cat.title : t(cat.id))}
+                <Text className="text-slate-900 text-lg font-black capitalize flex-1 pr-4">
+                  {t(cat.id) && t(cat.id) !== cat.id ? t(cat.id) : cat.title}
                 </Text>
                 <TouchableOpacity onPress={() => handleCategoryNavigation(cat)}>
-                  <Text style={{ color: exploreTextColor }} className="text-[11px] font-bold uppercase tracking-wider">
+                  <Text style={{ color: '#2ea01b' }} className="text-[11px] font-black uppercase tracking-wider">
                     Explore
                   </Text>
                 </TouchableOpacity>
@@ -387,8 +341,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
 
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
                 {catSubcats.map((subcat, index) => {
-                  const rawName = t(subcat.id);
-                  const nameResolved = rawName === subcat.id ? subcat.name : rawName;
+                  const nameResolved = getDisplayName(subcat, t);
                   const displayName = truncateText(nameResolved, 15);
 
                   return (
@@ -396,7 +349,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                       key={subcat.id}
                       activeOpacity={0.7}
                       className="items-center justify-start p-0 mb-6"
-                      style={{ width: '33.33%' }}
+                      style={{ width: isTablet ? '16.66%' : '33.33%' }}
                       onPress={() => handleSubcategoryBook(subcat)}
                     >
                       <View 
@@ -418,7 +371,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                         }}
                       >
                         <View style={{ width: '100%', height: 86, overflow: 'hidden', padding: 0 }}>
-                          <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%', marginTop: -6 }} contentFit="contain" />
+                          <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%' }} contentFit="contain" />
                         </View>
                         <View className="flex-1 justify-center items-center px-1.5 w-full">
                           <Text 

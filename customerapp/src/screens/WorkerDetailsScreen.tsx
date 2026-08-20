@@ -40,7 +40,13 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
       <View className="px-5 py-4 flex-row items-center justify-between border-b border-slate-100/80 bg-white">
         <TouchableOpacity 
           className="bg-slate-50 p-2.5 rounded-full border border-slate-100 active:scale-95"
-          onPress={() => navigation.goBack()}
+          onPress={() => {
+            if (navigation.canGoBack()) {
+              navigation.goBack();
+            } else {
+              navigation.navigate('Main', { screen: 'HomeTab' } as any);
+            }
+          }}
         >
           <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
         </TouchableOpacity>
@@ -56,8 +62,8 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
           >
             <LucideIcon name="ShoppingCart" size={18} color="#334155" />
             {cart.length > 0 && (
-              <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
-                <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
+              <View className="absolute -top-1 -right-1 -[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+                <Text className="text-white text-[9px] font-black">{cart.length}</Text>
               </View>
             )}
           </TouchableOpacity>
@@ -87,7 +93,7 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
           {/* Rating & Distance */}
           <View className="flex-row items-center justify-center mt-3.5 space-x-3">
             <View className="flex-row items-center bg-amber-50 px-3.5 py-1.5 rounded-full border border-amber-100">
-              <LucideIcon name="Star" size={13} color="#f59e0b" fill="#f59e0b" className="mr-1.5" />
+              <LucideIcon name="Star" size={13} color="#f59e0b" className="fill-amber-400 mr-1.5" />
               <Text className="text-amber-800 text-xs font-bold">{worker.rating}</Text>
               <Text className="text-amber-600 text-xxs font-bold ml-1">({worker.reviewsCount} {t('reviews')})</Text>
             </View>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, FlatList, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { LucideIcon } from '../../components/LucideIcon';
 import SearchBar from './components/SearchBar';
 import FilterChip from './components/FilterChip';
 import PropertyListCard from './components/PropertyListCard';
@@ -639,7 +639,7 @@ export default function SearchScreen({ navigation, route }) {
           ListEmptyComponent={
             <View className="items-center justify-center py-20 px-10">
               <View className="w-20 h-20 bg-primary/10 rounded-full items-center justify-center mb-4">
-                <Ionicons name="search" size={40} color="#083281" />
+                <LucideIcon name="Search" size={40} color="#083281" />
               </View>
               <Text className="text-lg font-bold text-text-primary text-center mb-1">No Properties Found</Text>
               <Text className="text-sm text-text-secondary text-center mb-6">

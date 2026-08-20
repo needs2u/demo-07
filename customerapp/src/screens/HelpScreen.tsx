@@ -21,7 +21,7 @@ const FAQS: FAQ[] = [
   { id: 4, question: 'Are helpers verified?', answer: 'Yes, every registered worker undergoes professional skill verification and a comprehensive third-party background and identity check for safety.' }
 ];
 
-export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation }) => {
+export const HelpScreen: React.FC<any> = ({ navigation }) => {
   const [expandedFaq, setExpandedFaq] = useState<number | null>(null);
   const { t } = useTranslation();
   const { user } = useStore();

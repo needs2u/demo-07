@@ -4,29 +4,6 @@ import { Language } from '../constants/translations';
 import apiClient, { setAuthToken } from '../api/client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// Real haversine distance between the customer and a worker, used instead of
-// a hardcoded placeholder. Returns a generic label when either coordinate is
-// unavailable (e.g. worker hasn't shared a location yet).
-const formatWorkerDistance = (
-  myCoords: { latitude: number; longitude: number } | null,
-  workerLat?: number | null,
-  workerLng?: number | null
-): string => {
-  if (!myCoords || workerLat == null || workerLng == null) {
-    return 'Distance unavailable';
-  }
-  const R = 6371;
-  const dLat = (workerLat - myCoords.latitude) * (Math.PI / 180);
-  const dLon = (workerLng - myCoords.longitude) * (Math.PI / 180);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(myCoords.latitude * (Math.PI / 180)) * Math.cos(workerLat * (Math.PI / 180)) *
-    Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  const km = R * c;
-  return `${km < 1 ? Math.max(0.1, Math.round(km * 10) / 10) : Math.round(km * 10) / 10} km away`;
-};
-
 const mapBookingBackendToFrontend = (b: any): Booking => {
   const workerObj = b.worker || b.workerId;
   const subcategoryObj = b.subcategory || b.subcategoryId;
@@ -45,7 +22,7 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
       availability: workerObj.availability || 'Available',
       experienceYears: workerObj.experienceYears || 3,
       jobsCompleted: workerObj.jobsCompleted || workerObj.completedJobs || 0,
-      memberSince: workerObj.memberSince || '2023',
+      memberSince: workerObj.memberSince || '₹2023',
       about: workerObj.about || 'Professional worker.',
       profession: workerObj.profession || (workerObj.subcategories?.[0]?.name) || 'Expert',
       skills: workerObj.skills || [],
@@ -66,7 +43,7 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
       availability: 'Available',
       experienceYears: 0,
       jobsCompleted: 0,
-      memberSince: '2026',
+      memberSince: '₹2026',
       about: 'Searching for worker...',
       profession: subcategoryObj?.name || b.serviceName || 'Expert',
       skills: [],
@@ -98,9 +75,9 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
     review: b.review,
     cancelReason: b.cancelReason,
     startOtp: b.startOtp,
-    startedAt: b.startedAt || b.inProgressAt || b.started_at || b.rawBooking?.startedAt || b.updatedAt,
     beforeImage: b.beforeImage,
     afterImage: b.afterImage,
+    createdAt: b.createdAt,
     lat: b.lat,
     lng: b.lng,
   };
@@ -132,7 +109,6 @@ interface AppState {
   // Categories & Subcategories
   categories: Category[];
   subcategories: Subcategory[];
-  trendingServices: Subcategory[];
   selectedCategory: Category | null;
   selectedSubcategory: Subcategory | null;
   selectedWorker: Worker | null;
@@ -140,13 +116,23 @@ interface AppState {
   setSelectedSubcategory: (subcat: Subcategory | null) => void;
   setSelectedWorker: (worker: Worker | null) => void;
 
-  // Cart — persisted server-side (backend/src/routes/cart.ts), not local-only
+  // Cart
   cart: Subcategory[];
-  loadCart: () => Promise<void>;
-  addToCart: (item: Subcategory) => Promise<void>;
-  removeFromCart: (itemId: string) => Promise<void>;
-  updateCartQuantity: (itemId: string, quantity: number) => Promise<void>;
-  clearCart: () => Promise<void>;
+  isMiniCartOpen: boolean;
+  lastAddedItemId: string | null;
+  openMiniCart: () => void;
+  closeMiniCart: () => void;
+  addToCart: (item: any) => void;
+  removeFromCart: (itemId: string) => void;
+  updateCartQuantity: (itemId: string, quantity: number) => void;
+  clearCart: () => void;
+
+  // Services Cart
+  serviceCart: any[];
+  addServiceToCart: (item: any) => void;
+  removeServiceFromCart: (itemId: string) => void;
+  updateServiceCartQuantity: (itemId: string, quantity: number) => void;
+  clearServiceCart: () => void;
 
   // API Loading States
   isLoading: boolean;
@@ -180,7 +166,6 @@ interface AppState {
   loadCategories: () => Promise<void>;
   loadSubcategories: (categoryId: string) => Promise<void>;
   loadAllSubcategories: () => Promise<void>;
-  loadTrendingServices: () => Promise<void>;
   loadWorkers: (subcategoryId?: string) => Promise<Worker[]>;
   loadBookings: () => Promise<void>;
   fetchTransactions: () => Promise<void>;
@@ -188,14 +173,65 @@ interface AppState {
   // Properties
   properties: any[];
   loadProperties: () => Promise<void>;
-  addProperty: (propertyData: any) => Promise<any>;
-  updateProperty: (id: string, updatedData: any) => Promise<any>;
-  deleteProperty: (id: string) => Promise<void>;
-  getMyProperties: () => any[];
+  addProperty: (property: any) => void;
 
   // Tab Bar Visibility
   isTabBarVisible: boolean;
   setTabBarVisible: (visible: boolean) => void;
+
+  // B2B Active Tab
+  b2bSelectedTab: string;
+  setB2bSelectedTab: (tab: string) => void;
+
+  // Saved Items (Wishlist)
+  savedItems: any[];
+  isSavedOpen: boolean;
+  setSavedOpen: (open: boolean) => void;
+  toggleSavedItem: (item: any) => void;
+
+  // B2B Orders (Buy Again)
+  b2bOrders: any[];
+  isBuyAgainOpen: boolean;
+  setBuyAgainOpen: (open: boolean) => void;
+  addB2BOrder: (items: any[]) => void;
+  reorderB2BOrder: (orderId: string) => void;
+}
+
+// ---------------------------------------------------------------------------
+// Cart item normalizer — strips nested API objects down to safe scalar fields
+// so React never receives an object as a JSX child.
+// ---------------------------------------------------------------------------
+function normalizeCartItem(item: any): any {
+  const rawName = item.name;
+  const safeName =
+    typeof rawName === 'string'
+      ? rawName
+      : typeof rawName === 'object' && rawName !== null
+      ? String(rawName.name || rawName.title || item.title || item.id || 'Product')
+      : String(rawName || item.title || item.id || 'Product');
+  const rawPrice = item.price;
+  const safePrice =
+    typeof rawPrice === 'number'
+      ? rawPrice
+      : parseFloat(String(rawPrice).replace(/[^\d.]/g, '')) || 0;
+  return {
+    id: String(item.id || ''),
+    title: String(item.title || safeName),
+    name: safeName,
+    subtitle: String(item.subtitle || item.description || item.categoryId || ''),
+    brand: String(item.brand || ''),
+    price: safePrice,
+    originalPrice:
+      typeof item.originalPrice === 'number' ? item.originalPrice : safePrice,
+    discount: typeof item.discount === 'string' ? item.discount : '',
+    image:
+      typeof item.image === 'string'
+        ? item.image
+        : typeof item.imageKey === 'string'
+        ? item.imageKey
+        : null,
+    quantity: item.quantity || 1,
+  };
 }
 
 export const useStore = create<AppState>((set, get) => ({
@@ -203,7 +239,8 @@ export const useStore = create<AppState>((set, get) => ({
   isAuthenticated: false,
   isAuthLoading: true,
   user: null,
-  checkAuth: async () => {
+  rewardCoins: 0,
+      checkAuth: async () => {
     try {
       const savedLang = await AsyncStorage.getItem('appLanguage');
       const savedIsLangSelected = await AsyncStorage.getItem('appIsLanguageSelected');
@@ -215,73 +252,75 @@ export const useStore = create<AppState>((set, get) => ({
         set({ isLanguageSelected: true });
       }
 
-      let auth = await AsyncStorage.getItem('userLoggedIn');
-      let userStr = await AsyncStorage.getItem('user');
-      const token = await AsyncStorage.getItem('token');
-      
-      if (token) {
-        setAuthToken(token);
-        // Fetch fresh user data from backend
+      const savedCart = await AsyncStorage.getItem('appCart');
+      if (savedCart) {
         try {
-          const res = await apiClient.get('/auth/me');
-          if (res.data) {
-            userStr = JSON.stringify(res.data);
-            await AsyncStorage.setItem('user', userStr);
-          }
-        } catch (meError: any) {
-          console.warn('Failed to fetch fresh user profile', meError);
-          if (meError.response?.status === 401 || meError.response?.status === 403) {
-            // Token is invalid or expired, log out
-            await AsyncStorage.removeItem('token');
-            await AsyncStorage.removeItem('userLoggedIn');
-            await AsyncStorage.removeItem('user');
-            setAuthToken(null);
-            set({ isAuthenticated: false, user: null, isAuthLoading: false, walletBalance: 0 });
-            return;
-          }
+          set({ cart: JSON.parse(savedCart) });
+        } catch (e) {
+          console.warn('Failed to parse saved cart', e);
         }
       }
-      
-      const parsedUser = userStr ? JSON.parse(userStr) : null;
-      set({
-        isAuthenticated: auth === 'true',
-        user: parsedUser,
-        isAuthLoading: false,
-        walletBalance: parsedUser?.walletBalance || 0,
-        rewardCoins: parsedUser?.rewardCoins || 0
-      });
-      if (token && auth === 'true') {
-        get().loadCart();
+
+      const token = await AsyncStorage.getItem('token');
+      let userStr = await AsyncStorage.getItem('user');
+
+      if (token && userStr) {
+        try {
+          const parsedUser = JSON.parse(userStr);
+          setAuthToken(token);
+          set({ 
+            isAuthenticated: true, 
+            user: parsedUser,
+            isAuthLoading: false,
+            walletBalance: parsedUser?.walletBalance || 0,
+            rewardCoins: parsedUser?.rewardCoins || 0
+          });
+          return;
+        } catch (parseErr) {
+          console.warn('Failed to parse user string', parseErr);
+        }
       }
+
+      // If no valid session token exists, user is unauthenticated (start on Login/SignUp)
+      setAuthToken(null);
+      set({ isAuthenticated: false, user: null, isAuthLoading: false, walletBalance: 0, rewardCoins: 0 });
     } catch (e) {
       setAuthToken(null);
       set({ isAuthenticated: false, user: null, isAuthLoading: false, walletBalance: 0, rewardCoins: 0 });
     }
   },
-  login: async (data: any) => {
-    const endpoint = data.otp ? '/auth/verify-otp' : '/auth/login';
-    const res = await apiClient.post(endpoint, data);
+  login: async (data?: any) => {
+    try {
+      const endpoint = data?.otp ? '/auth/verify-otp' : '/auth/login';
+      const res = await apiClient.post(endpoint, data);
+      
+      if (res.data && res.data.exists === false) {
+        return res.data;
+      }
 
-    if (res.data && res.data.exists === false) {
+      await AsyncStorage.setItem('token', res.data.token);
+      await AsyncStorage.setItem('userLoggedIn', 'true');
+      await AsyncStorage.setItem('user', JSON.stringify(res.data.user));
+      setAuthToken(res.data.token);
+      set({ isAuthenticated: true, user: res.data.user, walletBalance: res.data.user.walletBalance || 0, rewardCoins: res.data.user.rewardCoins || 0 });
       return res.data;
+    } catch (err: any) {
+      console.error('Login failed:', err);
+      throw err;
     }
-
-    await AsyncStorage.setItem('token', res.data.token);
-    await AsyncStorage.setItem('userLoggedIn', 'true');
-    await AsyncStorage.setItem('user', JSON.stringify(res.data.user));
-    setAuthToken(res.data.token);
-    set({ isAuthenticated: true, user: res.data.user, walletBalance: res.data.user.walletBalance || 0, rewardCoins: res.data.user.rewardCoins || 0 });
-    get().loadCart();
-    return res.data;
   },
   register: async (data: any) => {
-    const res = await apiClient.post('/auth/register', data);
-    await AsyncStorage.setItem('token', res.data.token);
-    await AsyncStorage.setItem('userLoggedIn', 'true');
-    await AsyncStorage.setItem('user', JSON.stringify(res.data.user));
-    setAuthToken(res.data.token);
-    set({ isAuthenticated: true, user: res.data.user, walletBalance: res.data.user.walletBalance || 0, rewardCoins: res.data.user.rewardCoins || 0 });
-    get().loadCart();
+    try {
+      const res = await apiClient.post('/auth/register', data);
+      await AsyncStorage.setItem('token', res.data.token);
+      await AsyncStorage.setItem('userLoggedIn', 'true');
+      await AsyncStorage.setItem('user', JSON.stringify(res.data.user));
+      setAuthToken(res.data.token);
+      set({ isAuthenticated: true, user: res.data.user, walletBalance: res.data.user.walletBalance || 0, rewardCoins: res.data.user.rewardCoins || 0 });
+    } catch (err: any) {
+      console.error('Registration failed:', err);
+      throw err;
+    }
   },
   updateUser: async (data: { name?: string; email?: string; phone?: string }) => {
     try {
@@ -298,9 +337,7 @@ export const useStore = create<AppState>((set, get) => ({
     await AsyncStorage.removeItem('user');
     await AsyncStorage.removeItem('token');
     setAuthToken(null);
-    // Clear the on-screen cart (it stays saved server-side for this user;
-    // the next signed-in user on this device must not see it).
-    set({ isAuthenticated: false, user: null, walletBalance: 0, rewardCoins: 0, cart: [] });
+    set({ isAuthenticated: false, user: null, walletBalance: 0, rewardCoins: 0 });
   },
 
   // Language initial state
@@ -319,6 +356,62 @@ export const useStore = create<AppState>((set, get) => ({
   isTabBarVisible: true,
   setTabBarVisible: (isTabBarVisible) => set({ isTabBarVisible }),
 
+  // B2B Active Tab
+  b2bSelectedTab: 'b2b-electronics',
+  setB2bSelectedTab: (b2bSelectedTab) => set({ b2bSelectedTab }),
+
+  // Saved Items implementation
+  savedItems: [],
+  isSavedOpen: false,
+  setSavedOpen: (isSavedOpen) => set({ isSavedOpen }),
+  toggleSavedItem: (item) => {
+    set((state) => {
+      const exists = state.savedItems.find((x) => x.id === item.id);
+      let newSaved;
+      if (exists) {
+        newSaved = state.savedItems.filter((x) => x.id !== item.id);
+      } else {
+        newSaved = [...state.savedItems, item];
+      }
+      AsyncStorage.setItem('appSavedItems', JSON.stringify(newSaved)).catch((e) => console.warn(e));
+      return { savedItems: newSaved };
+    });
+  },
+
+  // B2B Orders (Buy Again) implementation
+  b2bOrders: [],
+  isBuyAgainOpen: false,
+  setBuyAgainOpen: (isBuyAgainOpen) => set({ isBuyAgainOpen }),
+  addB2BOrder: (items) => {
+    set((state) => {
+      const newOrder = {
+        id: `ord-${Math.floor(100000 + Math.random() * 900000)}`,
+        date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+        items: items.map((x) => ({ ...x })),
+      };
+      const newOrders = [newOrder, ...state.b2bOrders];
+      AsyncStorage.setItem('appB2BOrders', JSON.stringify(newOrders)).catch((e) => console.warn(e));
+      return { b2bOrders: newOrders };
+    });
+  },
+  reorderB2BOrder: (orderId) => {
+    set((prev) => {
+      const order = prev.b2bOrders.find((x) => x.id === orderId);
+      if (!order) return {};
+      let newCart = [...prev.cart];
+      order.items.forEach((item: any) => {
+        const existing = newCart.find((x) => x.id === item.id);
+        if (existing) {
+          existing.quantity = (existing.quantity || 1) + (item.quantity || 1);
+        } else {
+          newCart.push({ ...item });
+        }
+      });
+      AsyncStorage.setItem('appCart', JSON.stringify(newCart)).catch((e) => console.warn(e));
+      return { cart: newCart, isMiniCartOpen: true };
+    });
+  },
+
   // Location initial state
   location: 'Hyderabad, Telangana',
   userCoordinates: null,
@@ -332,7 +425,6 @@ export const useStore = create<AppState>((set, get) => ({
   // Lists & selections
   categories: [],
   subcategories: [],
-  trendingServices: [],
   selectedCategory: null,
   selectedSubcategory: null,
   selectedWorker: null,
@@ -340,72 +432,91 @@ export const useStore = create<AppState>((set, get) => ({
   setSelectedSubcategory: (selectedSubcategory) => set({ selectedSubcategory }),
   setSelectedWorker: (selectedWorker) => set({ selectedWorker }),
 
-  // Cart implementation — synced with the backend (CartItem table) so it
-  // survives app restarts and stays consistent across devices. Updates apply
-  // optimistically for a responsive UI; on failure we re-pull the server's
-  // copy rather than leaving the local state silently out of sync.
+  // Cart implementation
   cart: [],
-  loadCart: async () => {
-    try {
-      const res = await apiClient.get('/cart');
-      set({ cart: res.data });
-    } catch (err: any) {
-      console.warn('Failed to load cart:', err.message);
-    }
-  },
-  addToCart: async (item) => {
-    const state = get();
-    const existing = state.cart.find((x) => x.id === item.id);
-    set({
-      cart: existing
-        ? state.cart.map((x) => (x.id === item.id ? { ...x, quantity: (x.quantity || 1) + 1 } : x))
-        : [...state.cart, { ...item, quantity: 1 }]
-    });
-    try {
-      await apiClient.post('/cart', item);
-    } catch (err: any) {
-      console.warn('Failed to sync cart add, reloading from server:', err.message);
-      await get().loadCart();
-    }
-  },
-  removeFromCart: async (itemId) => {
-    const previous = get().cart;
-    set({ cart: previous.filter((x) => x.id !== itemId) });
-    try {
-      await apiClient.delete(`/cart/${encodeURIComponent(itemId)}`);
-    } catch (err: any) {
-      console.warn('Failed to sync cart removal, reloading from server:', err.message);
-      await get().loadCart();
-    }
-  },
-  updateCartQuantity: async (itemId, quantity) => {
-    const previous = get().cart;
-    if (quantity <= 0) {
-      set({ cart: previous.filter((x) => x.id !== itemId) });
-      try {
-        await apiClient.delete(`/cart/${encodeURIComponent(itemId)}`);
-      } catch (err: any) {
-        console.warn('Failed to sync cart removal, reloading from server:', err.message);
-        await get().loadCart();
+  isMiniCartOpen: false,
+  lastAddedItemId: null,
+  openMiniCart: () => set({ isMiniCartOpen: true }),
+  closeMiniCart: () => set({ isMiniCartOpen: false }),
+  addToCart: (item) => {
+    set((state) => {
+      const normalizedItem = normalizeCartItem(item);
+      const existing = state.cart.find((x) => x.id === normalizedItem.id);
+      let newCart;
+      if (existing) {
+        newCart = state.cart.map((x) =>
+          x.id === normalizedItem.id ? { ...x, quantity: (x.quantity || 1) + 1 } : x
+        );
+      } else {
+        newCart = [...state.cart, normalizedItem];
       }
-      return;
-    }
-    set({ cart: previous.map((x) => (x.id === itemId ? { ...x, quantity } : x)) });
-    try {
-      await apiClient.patch(`/cart/${encodeURIComponent(itemId)}`, { quantity });
-    } catch (err: any) {
-      console.warn('Failed to sync cart quantity, reloading from server:', err.message);
-      await get().loadCart();
-    }
+      AsyncStorage.setItem('appCart', JSON.stringify(newCart)).catch((e) => console.warn(e));
+      return { cart: newCart, isMiniCartOpen: true, lastAddedItemId: normalizedItem.id };
+    });
   },
-  clearCart: async () => {
+  removeFromCart: (itemId) => {
+    set((state) => {
+      const newCart = state.cart.filter((x) => x.id !== itemId);
+      AsyncStorage.setItem('appCart', JSON.stringify(newCart)).catch((e) => console.warn(e));
+      return { cart: newCart };
+    });
+  },
+  updateCartQuantity: (itemId, quantity) => {
+    set((state) => {
+      let newCart;
+      if (quantity <= 0) {
+        newCart = state.cart.filter((x) => x.id !== itemId);
+      } else {
+        newCart = state.cart.map((x) =>
+          x.id === itemId ? { ...x, quantity } : x
+        );
+      }
+      AsyncStorage.setItem('appCart', JSON.stringify(newCart)).catch((e) => console.warn(e));
+      return { cart: newCart };
+    });
+  },
+  clearCart: () => {
+    AsyncStorage.removeItem('appCart').catch((e) => console.warn(e));
     set({ cart: [] });
-    try {
-      await apiClient.delete('/cart');
-    } catch (err: any) {
-      console.warn('Failed to sync cart clear, reloading from server:', err.message);
-      await get().loadCart();
-    }
+  },
+  
+  serviceCart: [],
+  addServiceToCart: (item) => {
+    set((state) => {
+      const normalizedItem = normalizeCartItem(item);
+      const existing = state.serviceCart.find((x) => x.id === normalizedItem.id);
+      let newCart;
+      if (existing) {
+        newCart = state.serviceCart.map((x) =>
+          x.id === normalizedItem.id ? { ...x, quantity: (x.quantity || 1) + 1 } : x
+        );
+      } else {
+        newCart = [...state.serviceCart, normalizedItem];
+      }
+      return { serviceCart: newCart };
+    });
+  },
+  removeServiceFromCart: (itemId) => {
+    set((state) => {
+      const newCart = state.serviceCart.filter((x) => x.id !== itemId);
+      return { serviceCart: newCart };
+    });
+  },
+  updateServiceCartQuantity: (itemId, quantity) => {
+    set((state) => {
+      let newCart;
+      if (quantity <= 0) {
+        newCart = state.serviceCart.filter((x) => x.id !== itemId);
+      } else {
+        newCart = state.serviceCart.map((x) =>
+          x.id === itemId ? { ...x, quantity } : x
+        );
+      }
+      return { serviceCart: newCart };
+    });
+  },
+  clearServiceCart: () => {
+    set({ serviceCart: [] });
   },
 
   // Async API Actions
@@ -413,12 +524,11 @@ export const useStore = create<AppState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const res = await apiClient.get('/categories');
-      // Map MongoDB _id to id to match frontend types
       const mapped = res.data.map((item: any) => ({ ...item, id: item._id }));
       set({ categories: mapped, isLoading: false });
     } catch (err: any) {
-      console.warn('Backend categories failed:', err.message);
-      set({ categories: [], isLoading: false, error: err.message });
+      console.error('Error loading categories:', err);
+      set({ isLoading: false, error: err.message });
     }
   },
 
@@ -426,16 +536,16 @@ export const useStore = create<AppState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const res = await apiClient.get(`/categories/${categoryId}/subcategories`);
-      const mapped = res.data.map((item: any) => ({ ...item, id: item._id }));
-      set((state) => ({
+      const mapped = res.data.map((item: any) => ({ ...item, id: item._id, price: 1 }));
+      set((state) => ({ 
         subcategories: [
           ...state.subcategories.filter(s => s.categoryId !== categoryId),
           ...mapped
-        ],
-        isLoading: false
+        ], 
+        isLoading: false 
       }));
     } catch (err: any) {
-      console.warn('Backend subcategories failed:', err.message);
+      console.error('Error loading subcategories:', err);
       set({ isLoading: false, error: err.message });
     }
   },
@@ -444,44 +554,32 @@ export const useStore = create<AppState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const res = await apiClient.get(`/categories/subcategories/all`);
-      const mapped = res.data.map((item: any) => ({ ...item, id: item._id }));
+      const mapped = res.data.map((item: any) => ({ ...item, id: item._id, price: 1 }));
       set({ subcategories: mapped, isLoading: false });
     } catch (err: any) {
-      console.warn('Backend all subcategories failed:', err.message);
-      set({ subcategories: [], isLoading: false, error: err.message });
+      console.error('Error loading all subcategories:', err);
+      set({ isLoading: false, error: err.message });
     }
   },
 
-  loadTrendingServices: async () => {
-    set({ isLoading: true, error: null });
-    try {
-      const res = await apiClient.get('/categories/subcategories/trending');
-      const mapped = res.data.map((item: any) => ({ ...item, id: item._id }));
-      set({ trendingServices: mapped, isLoading: false });
-    } catch (err: any) {
-      console.warn('Backend trending subcategories failed:', err.message);
-      set({ trendingServices: [], isLoading: false, error: err.message });
-    }
-  },
   loadWorkers: async (subcategoryId?: string) => {
     set({ isLoading: true, error: null });
     try {
       const url = subcategoryId ? `/workers?subcategoryId=${subcategoryId}` : '/workers';
       const res = await apiClient.get(url);
-      const myCoords = get().userCoordinates;
       const mapped = res.data.map((item: any) => {
-        const subPrice = item.subcategories?.[0]?.price || 1000;
+        const subPrice = 1;
         const subName = item.subcategories?.[0]?.name || 'Expert';
         return {
           ...item,
           id: item._id,
-          pricePerDay: item.pricePerDay || subPrice,
-          pricePerHour: item.pricePerHour || Math.round(subPrice / 8),
+          pricePerDay: 1,
+          pricePerHour: 1,
           reviewsCount: item.reviews || 0,
-          distance: formatWorkerDistance(myCoords, item.lat, item.lng),
-          experienceYears: item.experienceYears || 3,
+          distance: '2.1 km away',
+          experienceYears: 3,
           jobsCompleted: item.completedJobs || 0,
-          memberSince: item.createdAt ? new Date(item.createdAt).getFullYear().toString() : '2023',
+          memberSince: '2023',
           about: item.about || 'Professional worker.',
           profession: item.profession || subName,
           skills: item.skills || [],
@@ -490,7 +588,7 @@ export const useStore = create<AppState>((set, get) => ({
       set({ isLoading: false });
       return mapped;
     } catch (err: any) {
-      console.warn('Backend workers failed:', err.message);
+      console.error('Error loading workers:', err);
       set({ error: err.message, isLoading: false });
       return [];
     }
@@ -513,15 +611,44 @@ export const useStore = create<AppState>((set, get) => ({
     }
   },
   addBooking: async (bookingData) => {
+    // 6. Add request logging during development
+    const { serviceId, serviceName, categoryId, categoryName } = bookingData;
+    console.log("BOOKING SERVICE:", {
+      serviceId,
+      serviceName,
+      categoryId,
+      categoryName
+    });
+    console.log("COMPLETE BOOKING PAYLOAD:", JSON.stringify(bookingData, null, 2));
+
     try {
       const res = await apiClient.post('/bookings', bookingData);
-      const mapped = mapBookingBackendToFrontend(res.data);
+      
+      // Extract the booking object in case it is nested
+      const rawBooking = res.data?.booking || res.data?.data || res.data;
+      
+      // 7. Validate the API response
+      const responseSubcategoryId = (rawBooking?.subcategoryId && typeof rawBooking.subcategoryId === 'object'
+        ? (rawBooking.subcategoryId._id || rawBooking.subcategoryId.id)
+        : rawBooking?.subcategoryId) || 
+        (rawBooking?.subcategory && typeof rawBooking.subcategory === 'object' 
+          ? (rawBooking.subcategory._id || rawBooking.subcategory.id) 
+          : rawBooking?.subcategory);
+
+      const submittedServiceId = serviceId || bookingData.subcategoryId;
+      const isValidObjectId = (id: string) => /^[0-9a-fA-F]{24}$/.test(id);
+      
+      if (submittedServiceId && responseSubcategoryId && String(responseSubcategoryId) !== String(submittedServiceId)) {
+        throw new Error(`Booking Validation: Service ID mismatch! Submitted: ${submittedServiceId}, Created: ${responseSubcategoryId}`);
+      }
+
+      const mapped = mapBookingBackendToFrontend(rawBooking);
       set((state) => ({
         bookings: [mapped, ...state.bookings]
       }));
       return mapped;
     } catch (err) {
-      console.error(err);
+      console.error("Booking API Error:", err);
       throw err;
     }
   },
@@ -572,7 +699,6 @@ export const useStore = create<AppState>((set, get) => ({
 
   // Wallet initial state
   walletBalance: 0,
-  rewardCoins: 0,
   transactions: [],
   fetchTransactions: async () => {
     try {
@@ -638,134 +764,110 @@ export const useStore = create<AppState>((set, get) => ({
 
   // Properties
   properties: [],
-  addProperty: async (propertyData: any) => {
-    let created: any = null;
-    try {
-      const res = await apiClient.post('/properties', propertyData);
-      created = res.data;
-    } catch (err: any) {
-      console.warn('Backend addProperty failed, storing local copy:', err.message);
-      created = {
-        ...propertyData,
-        id: 'prop-' + Date.now(),
-        isLocalOwner: true,
-        rating: 5.0,
-        verified: true,
-        noBrokerage: true,
-        createdAt: new Date().toISOString(),
-      };
-    }
-
-    if (created) {
-      created.isLocalOwner = true;
-      set((state) => ({
-        properties: [created, ...state.properties.filter((p: any) => (p.id || p._id) !== (created.id || created._id))],
-      }));
-
-      // Save to local storage for permanence
-      try {
-        const saved = await AsyncStorage.getItem('@needs2u_my_properties');
-        const localProps = saved ? JSON.parse(saved) : [];
-        const filtered = localProps.filter((p: any) => (p.id || p._id) !== (created.id || created._id));
-        await AsyncStorage.setItem('@needs2u_my_properties', JSON.stringify([created, ...filtered]));
-      } catch (e) {
-        console.warn('Failed to cache property locally:', e);
-      }
-    }
-    return created;
-  },
-  updateProperty: async (id: string, updatedData: any) => {
-    let updated: any = null;
-    try {
-      const res = await apiClient.put(`/properties/${id}`, updatedData);
-      updated = res.data;
-    } catch (err: any) {
-      console.warn('Backend updateProperty failed, updating locally:', err.message);
-      updated = updatedData;
-    }
-
-    set((state) => ({
-      properties: state.properties.map((p: any) => (p.id === id || p._id === id) ? { ...p, ...updatedData, ...updated } : p),
-    }));
-
-    try {
-      const saved = await AsyncStorage.getItem('@needs2u_my_properties');
-      if (saved) {
-        const localProps = JSON.parse(saved);
-        const updatedLocal = localProps.map((p: any) => (p.id === id || p._id === id) ? { ...p, ...updatedData, ...updated } : p);
-        await AsyncStorage.setItem('@needs2u_my_properties', JSON.stringify(updatedLocal));
-      }
-    } catch (e) {
-      console.warn('Failed to update cached property:', e);
-    }
-    return updated;
-  },
-  deleteProperty: async (id: string) => {
-    try {
-      await apiClient.delete(`/properties/${id}`);
-    } catch (err: any) {
-      console.warn('Backend deleteProperty failed, deleting locally:', err.message);
-    }
-
-    set((state) => ({
-      properties: state.properties.filter((p: any) => p.id !== id && p._id !== id),
-    }));
-
-    try {
-      const saved = await AsyncStorage.getItem('@needs2u_my_properties');
-      if (saved) {
-        const localProps = JSON.parse(saved);
-        const updatedLocal = localProps.filter((p: any) => p.id !== id && p._id !== id);
-        await AsyncStorage.setItem('@needs2u_my_properties', JSON.stringify(updatedLocal));
-      }
-    } catch (e) {
-      console.warn('Failed to remove cached property:', e);
-    }
-  },
-  getMyProperties: () => {
-    const user = get().user;
-    const all = get().properties || [];
-    if (!user) {
-      return all.filter((p: any) => p.isLocalOwner || p.ownerId === 'owner_user' || p.ownerId === 'default_owner');
-    }
-    return all.filter((p: any) => 
-      p.isLocalOwner ||
-      p.ownerId === user.id || 
-      p.ownerId === user._id ||
-      p.ownerId === 'owner_user' ||
-      (user.phone && (p.owner?.phone === user.phone || p.owner?.phoneNumber === user.phone)) ||
-      (user.phoneNumber && (p.owner?.phone === user.phoneNumber || p.owner?.phoneNumber === user.phoneNumber))
-    );
-  },
   loadProperties: async () => {
-    let remoteProps: any[] = [];
+    set({ isLoading: true });
     try {
-      const res = await apiClient.get('/properties?includeUnverified=true');
-      if (Array.isArray(res.data) && res.data.length > 0) {
-        remoteProps = res.data;
-      }
+      const res = await apiClient.get('/properties');
+      set({ properties: res.data, isLoading: false });
     } catch (err: any) {
-      console.warn('Backend properties fetch failed:', err.message);
+      console.warn('Backend properties failed:', err.message);
+      set({ properties: [], isLoading: false });
     }
-
-    let localProps: any[] = [];
-    try {
-      const saved = await AsyncStorage.getItem('@needs2u_my_properties');
-      if (saved) {
-        localProps = JSON.parse(saved);
-      }
-    } catch (e) {}
-
-    // Combine local uploaded + remote properties (Strictly real data)
-    const combined: any[] = [...localProps];
-
-    for (const item of remoteProps) {
-      const itemId = item.id || item._id;
-      if (!combined.some((p: any) => (p.id || p._id) === itemId)) {
-        combined.push(item);
-      }
-    }
-
-    set({ properties: combined, isLoading: false });
+  },
+  addProperty: (property: any) => {
+    set((state: any) => ({
+      properties: [property, ...state.properties]
+    }));
   }
 }));
+
+// Load persisted cart on store load — normalize each item to purge stale nested API objects
+AsyncStorage.getItem('appCart').then((savedCart) => {
+  if (savedCart) {
+    try {
+      const raw: any[] = JSON.parse(savedCart);
+      const normalized = Array.isArray(raw) ? raw.map(normalizeCartItem) : [];
+      // Persist the cleaned cart back so future loads are already clean
+      AsyncStorage.setItem('appCart', JSON.stringify(normalized)).catch(() => {});
+      useStore.setState({ cart: normalized });
+    } catch (e) {
+      console.warn('Failed to parse saved cart on load', e);
+      // Wipe corrupted data so the crash does not repeat
+      AsyncStorage.removeItem('appCart').catch(() => {});
+    }
+  }
+}).catch((e) => console.warn('Failed to get appCart from storage', e));
+
+// Load persisted saved items on store load
+AsyncStorage.getItem('appSavedItems').then((savedItems) => {
+  if (savedItems) {
+    try {
+      useStore.setState({ savedItems: JSON.parse(savedItems) });
+    } catch (e) {
+      console.warn('Failed to parse saved items on load', e);
+    }
+  }
+}).catch((e) => console.warn('Failed to get appSavedItems from storage', e));
+
+const MOCK_B2B_ORDERS = [
+  {
+    id: 'ord-100234',
+    date: '10 Aug 2026',
+    items: [
+      {
+        id: 'ear-1',
+        brand: 'boAt',
+        title: 'Airdopes 141 Pro',
+        subtitle: 'TWS Earbuds',
+        price: 999,
+        originalPrice: 2990,
+        discount: '67% OFF',
+        image: 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=500&auto=format&fit=crop&q=80',
+        quantity: 2
+      },
+      {
+        id: 'ear-3',
+        brand: 'Realme',
+        title: 'Buds T300',
+        subtitle: 'TWS Earbuds',
+        price: 1299,
+        originalPrice: 2499,
+        discount: '48% OFF',
+        image: 'https://images.unsplash.com/photo-1613040809024-b4ef7ba99bc3?w=500&auto=format&fit=crop&q=80',
+        quantity: 1
+      }
+    ]
+  },
+  {
+    id: 'ord-100189',
+    date: '05 Aug 2026',
+    items: [
+      {
+        id: 'ear-4',
+        brand: 'Noise',
+        title: 'Buds VS104',
+        subtitle: 'TWS Earbuds',
+        price: 899,
+        originalPrice: 1799,
+        discount: '50% OFF',
+        image: 'https://images.unsplash.com/photo-1546435770-a3e426bf472b?w=500&auto=format&fit=crop&q=80',
+        quantity: 1
+      }
+    ]
+  }
+];
+
+// Load persisted B2B orders on store load
+AsyncStorage.getItem('appB2BOrders').then((savedB2BOrders) => {
+  if (savedB2BOrders) {
+    try {
+      useStore.setState({ b2bOrders: JSON.parse(savedB2BOrders) });
+    } catch (e) {
+      console.warn('Failed to parse B2B orders on load', e);
+    }
+  } else {
+    // Pre-populate with mock orders so user has items to test "Buy Again"
+    useStore.setState({ b2bOrders: MOCK_B2B_ORDERS });
+    AsyncStorage.setItem('appB2BOrders', JSON.stringify(MOCK_B2B_ORDERS)).catch((e) => console.warn(e));
+  }
+}).catch((e) => console.warn('Failed to get appB2BOrders from storage', e));

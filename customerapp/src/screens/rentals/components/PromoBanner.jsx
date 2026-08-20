@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, Image } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
+import { LucideIcon } from '../../../components/LucideIcon';
 
 export default function PromoBanner({ onExplore }) {
   return (
@@ -10,7 +10,7 @@ export default function PromoBanner({ onExplore }) {
         colors={['#083281', '#8B5CF6', '#A78BFA']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={{ padding: 20, flexDirection: 'row' }}
+        className="p-5 flex-row"
       >
         <View className="flex-1" style={{ marginRight: 115 }}>
           <Text className="text-white text-lg font-bold mb-3">
@@ -40,7 +40,7 @@ export default function PromoBanner({ onExplore }) {
             className="bg-white self-start px-5 py-2.5 rounded-xl flex-row items-center"
           >
             <Text className="text-primary font-bold text-sm mr-1">Explore Now</Text>
-            <Ionicons name="arrow-forward" size={16} color="#083281" />
+            <LucideIcon name="ArrowRight" size={16} color="#083281" />
           </TouchableOpacity>
         </View>
 
@@ -51,7 +51,7 @@ export default function PromoBanner({ onExplore }) {
             resizeMode="cover"
           />
           <View className="absolute top-3 right-3 w-7 h-7 rounded-full bg-white items-center justify-center shadow-sm">
-            <Ionicons name="shield-checkmark" size={16} color="#083281" />
+            <LucideIcon name="ShieldCheck" size={16} color="#083281" />
           </View>
         </View>
       </LinearGradient>

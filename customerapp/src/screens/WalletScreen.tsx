@@ -59,8 +59,8 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
         >
           <LucideIcon name="ShoppingCart" size={18} color="#334155" />
           {cart.length > 0 && (
-            <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
-              <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
+            <View className="absolute -top-1 -right-1 -[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+              <Text className="text-white text-[9px] font-black">{cart.length}</Text>
             </View>
           )}
         </TouchableOpacity>

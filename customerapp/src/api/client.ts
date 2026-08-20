@@ -11,32 +11,17 @@ export const SOCKET_URL = getBaseURL();
 const BASE_URL = `${SOCKET_URL}/api`;
 
 export const resolveImageUrl = (url?: string | null) => {
-  if (!url) return null;
-  let resolved = String(url).trim().replace(/\\/g, '/');
-  if (!resolved || resolved === 'null' || resolved === 'undefined') return null;
-
-  if (resolved.startsWith('data:') || resolved.startsWith('file:') || resolved.startsWith('content:')) {
-    return resolved;
+  if (!url || url.startsWith('blob:')) {
+    return 'https://images.unsplash.com/photo-1564013799919-ab600027ffc6?w=600';
   }
-
-  if (resolved.includes('uploads/')) {
-    const relativePath = resolved.substring(resolved.indexOf('uploads/'));
-    return `${SOCKET_URL}/${relativePath}`;
+  let resolved = url;
+  if (url.includes('localhost')) {
+    const host = SOCKET_URL.replace('http://', '').split(':')[0];
+    resolved = url.replace('localhost', host);
   }
-
-  if (!resolved.startsWith('http://') && !resolved.startsWith('https://')) {
-    const cleanPath = resolved.startsWith('/') ? resolved : `/${resolved}`;
-    return `${SOCKET_URL}${cleanPath}`;
-  }
-
-  if (resolved.includes('localhost') || resolved.includes('127.0.0.1') || resolved.includes('10.0.2.2')) {
-    resolved = resolved.replace(/http:\/\/[^/]+/g, SOCKET_URL);
-  }
-
-  if (SOCKET_URL.startsWith('https://') && resolved.startsWith('http://') && !resolved.includes('192.168.')) {
+  if (SOCKET_URL.startsWith('https://') && resolved.startsWith('http://')) {
     resolved = resolved.replace('http://', 'https://');
   }
-
   return resolved;
 };
 
@@ -47,6 +32,23 @@ const apiClient = axios.create({
     'Content-Type': 'application/json',
   },
 });
+
+// Response interceptor to catch invalid/expired tokens and auto-logout
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    if (error.response && (error.response.status === 401 || error.response.status === 403)) {
+      console.warn('[API Interceptor] Token is invalid or expired. Triggering auto-logout...');
+      try {
+        const { useStore } = require('../store/useStore');
+        useStore.getState().logout();
+      } catch (e) {
+        console.error('Failed to execute auto-logout in interceptor:', e);
+      }
+    }
+    return Promise.reject(error);
+  }
+);
 
 export const setAuthToken = (token: string | null) => {
   if (token) {
@@ -68,19 +70,23 @@ export const uploadImage = async (uri: string): Promise<string> => {
     const match = /\.(\w+)$/.exec(filename);
     const type = match ? `image/${match[1]}` : 'image/jpeg';
 
-    // @ts-ignore
-    formData.append('image', {
-      uri: Platform.OS === 'android' ? uri : uri.replace('file://', ''),
-      name: filename,
-      type,
-    });
+    if (Platform.OS === 'web') {
+      const response = await fetch(uri);
+      const blob = await response.blob();
+      const file = new File([blob], filename, { type });
+      formData.append('image', file);
+    } else {
+      // @ts-ignore
+      formData.append('image', {
+        uri: Platform.OS === 'android' ? uri : uri.replace('file://', ''),
+        name: filename,
+        type,
+      });
+    }
 
     const res = await fetch(`${SOCKET_URL}/api/upload`, {
       method: 'POST',
       body: formData,
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
     });
 
     if (!res.ok) {

@@ -1,14 +1,10 @@
-import React, { useState } from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
-import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
+import React from 'react';
+import { View, Text, TouchableOpacity, Image } from 'react-native';
+import { LucideIcon } from '../../../components/LucideIcon';
 import Badge from './Badge';
-import { getPropertyImage, DEFAULT_RENTAL_IMAGES } from '../utils/imageUtils';
+import { resolveImageUrl } from '../../../api/client';
 
 export default function PropertyListCard({ property, onPress, onFavorite, isFavorited = false }) {
-  const [imgError, setImgError] = useState(false);
-  const imageUrl = imgError ? DEFAULT_RENTAL_IMAGES.default : getPropertyImage(property);
-
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -22,13 +18,11 @@ export default function PropertyListCard({ property, onPress, onFavorite, isFavo
         elevation: 3,
       }}
     >
-      <View style={{ width: 120, height: 140 }} className="relative bg-slate-100">
+      <View style={{ width: 120, height: 140 }} className="relative">
         <Image
-          source={{ uri: imageUrl }}
+          source={{ uri: resolveImageUrl(property.images?.[0]) }}
           style={{ width: '100%', height: '100%' }}
-          contentFit="cover"
-          transition={200}
-          onError={() => setImgError(true)}
+          resizeMode="cover"
         />
         {property.verified && (
           <View className="absolute top-2 left-2">
@@ -43,16 +37,17 @@ export default function PropertyListCard({ property, onPress, onFavorite, isFavo
             {property.title}
           </Text>
           <TouchableOpacity onPress={onFavorite} activeOpacity={0.7}>
-            <Ionicons
-              name={isFavorited ? 'heart' : 'heart-outline'}
+            <LucideIcon
+              name="Heart"
               size={20}
               color={isFavorited ? '#EF4444' : '#6B7280'}
+              {...(isFavorited ? { fill: '#EF4444' } : {})}
             />
           </TouchableOpacity>
         </View>
 
         <View className="flex-row items-center mt-1">
-          <Ionicons name="location-outline" size={12} color="#6B7280" />
+          <LucideIcon name="MapPin" size={12} color="#6B7280" />
           <Text className="text-xs text-text-secondary ml-1" numberOfLines={1}>
             {property.location}
           </Text>
@@ -65,11 +60,11 @@ export default function PropertyListCard({ property, onPress, onFavorite, isFavo
 
         <View className="flex-row mt-2 gap-3">
           <View className="flex-row items-center">
-            <Ionicons name="resize-outline" size={12} color="#6B7280" />
+            <LucideIcon name="Maximize" size={12} color="#6B7280" />
             <Text className="text-xs text-text-secondary ml-1">{property.area}</Text>
           </View>
           <View className="flex-row items-center">
-            <Ionicons name="bed-outline" size={12} color="#6B7280" />
+            <LucideIcon name="BedDouble" size={12} color="#6B7280" />
             <Text className="text-xs text-text-secondary ml-1">{property.furnishing}</Text>
           </View>
         </View>
@@ -77,7 +72,7 @@ export default function PropertyListCard({ property, onPress, onFavorite, isFavo
         <View className="flex-row mt-2 gap-2">
           {property.noBrokerage && <Badge label="No Brokerage" variant="info" small />}
           <View className="flex-row items-center bg-warning/10 px-1.5 py-0.5 rounded">
-            <Ionicons name="star" size={10} color="#F59E0B" />
+            <LucideIcon name="Star" size={10} color="#F59E0B" />
             <Text className="text-[10px] font-bold text-warning ml-0.5">{property.rating}</Text>
           </View>
         </View>

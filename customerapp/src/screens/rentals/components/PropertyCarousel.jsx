@@ -1,24 +1,14 @@
 import React, { useRef, useState } from 'react';
-import { View, Dimensions, FlatList } from 'react-native';
-import { Image } from 'expo-image';
+import { View, Image, Dimensions, FlatList } from 'react-native';
 import { resolveImageUrl } from '../../../api/client';
-import { DEFAULT_RENTAL_IMAGES } from '../utils/imageUtils';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
-export default function PropertyCarousel({ images }) {
+export default function PropertyCarousel({ images, style }) {
+  const [layout, setLayout] = useState(() => ({
+    width: Dimensions.get('window').width,
+    height: 280,
+  }));
   const [activeIndex, setActiveIndex] = useState(0);
   const flatListRef = useRef(null);
-
-  const imageList =
-    Array.isArray(images) && images.length > 0
-      ? images
-          .map((img) => (typeof img === 'object' && img?.uri ? img.uri : img))
-          .map((u) => (typeof u === 'string' ? (resolveImageUrl(u) || u) : null))
-          .filter(Boolean)
-      : [DEFAULT_RENTAL_IMAGES.default];
-
-  const finalImages = imageList.length > 0 ? imageList : [DEFAULT_RENTAL_IMAGES.default];
 
   const onViewableItemsChanged = useRef(({ viewableItems }) => {
     if (viewableItems.length > 0) {
@@ -31,27 +21,36 @@ export default function PropertyCarousel({ images }) {
   }).current;
 
   return (
-    <View className="relative bg-slate-100">
+    <View 
+      className="relative"
+      style={style}
+      onLayout={(e) => {
+        const { width: w, height: h } = e.nativeEvent.layout;
+        if (w > 0 && h > 0) {
+          setLayout({ width: w, height: h });
+        }
+      }}
+    >
       <FlatList
         ref={flatListRef}
-        data={finalImages}
+        data={images}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={viewabilityConfig}
         keyExtractor={(_, index) => index.toString()}
+        extraData={layout}
         renderItem={({ item }) => (
           <Image
-            source={{ uri: item }}
-            style={{ width: SCREEN_WIDTH, height: 280 }}
-            contentFit="cover"
-            transition={200}
+            source={{ uri: resolveImageUrl(item) }}
+            style={{ width: layout.width, height: layout.height, backgroundColor: '#ffffff' }}
+            resizeMode="contain"
           />
         )}
       />
       <View className="absolute bottom-4 left-0 right-0 flex-row justify-center gap-1.5">
-        {finalImages.map((_, index) => (
+        {images.map((_, index) => (
           <View
             key={index}
             className={`h-2 rounded-full ${

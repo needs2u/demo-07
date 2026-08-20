@@ -1,11 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert } from 'react-native';
-import { Image } from 'expo-image';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Ionicons } from '@expo/vector-icons';
+import { LucideIcon } from '../../components/LucideIcon';
 import { useStore } from '../../store/useStore';
-import { getPropertyImage } from './utils/imageUtils';
+import { resolveImageUrl } from '../../api/client';
 
 // 27 slots = 9:00 AM to 10:00 PM in 30-min intervals
 const TIME_SLOTS = Array.from({ length: 27 }, (_, i) => {
@@ -14,8 +13,8 @@ const TIME_SLOTS = Array.from({ length: 27 }, (_, i) => {
   const minute = totalMinutes % 60;
   const period = hour >= 12 ? "PM" : "AM";
   const h12 = hour % 12 || 12; // Convert 24h to 12h format
-  const label = `${h12}:${String(minute).padStart(2, "0")} ${period}`;
-  return { id: `${hour}:${String(minute).padStart(2, "0")}`, hour, minute, label };
+  const label = `${h12}:${String(minute).padStart(2, '₹0')} ${period}`;
+  return { id: `${hour}:${String(minute).padStart(2, '₹0')}`, hour, minute, label };
 });
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -77,7 +76,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
   const [selectedTimeSlot, setSelectedTimeSlot] = useState(TIME_SLOTS[4]); // Defaults to 11:00 AM
   const [visitors, setVisitors] = useState(1);
   const [name, setName] = useState('Rahul Sharma');
-  const [mobile, setMobile] = useState('9876543210');
+  const [mobile, setMobile] = useState('₹9876543210');
   
   // Calendar UI states
   const [showCalendar, setShowCalendar] = useState(false);
@@ -146,7 +145,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
           onPress={() => navigation.goBack()}
           className="w-10 h-10 rounded-full bg-gray-50 items-center justify-center mr-3"
         >
-          <Ionicons name="arrow-back" size={20} color="#111827" />
+          <LucideIcon name="ArrowLeft" size={20} color="#111827" />
         </TouchableOpacity>
         <Text className="text-lg font-bold text-text-primary">Schedule Visit</Text>
       </View>
@@ -155,16 +154,16 @@ export default function ScheduleVisitScreen({ navigation, route }) {
         {/* Property Summary Card */}
         <View className="bg-gray-50 rounded-2xl p-3 flex-row mb-6 border border-gray-100">
           <Image
-            source={{ uri: getPropertyImage(property) }}
+            source={{ uri: resolveImageUrl(property.images?.[0]) }}
             style={{ width: 80, height: 80, borderRadius: 12 }}
-            contentFit="cover"
+            resizeMode="cover"
           />
           <View className="flex-1 ml-3.5 justify-center">
             <Text className="text-sm font-bold text-text-primary" numberOfLines={1}>
               {property.title}
             </Text>
             <View className="flex-row items-center mt-1">
-              <Ionicons name="location-outline" size={12} color="#6B7280" />
+              <LucideIcon name="MapPin" size={12} color="#6B7280" />
               <Text className="text-xs text-text-secondary ml-1" numberOfLines={1}>
                 {property.location}
               </Text>
@@ -184,8 +183,8 @@ export default function ScheduleVisitScreen({ navigation, route }) {
           activeOpacity={0.7}
         >
           <View className="flex-row items-center">
-            <Ionicons name="calendar-outline" size={20} color="#083281" />
-            <Text className="text-base text-text-primary font-semibold ml-3">
+            <LucideIcon name="Calendar" size={20} color="#083281" style={{ marginRight: 12 }} />
+            <Text className="text-base text-text-primary font-semibold">
               {selectedDate.toDateString() === new Date().toDateString()
                 ? "Today, "
                 : selectedDate.toDateString() === new Date(Date.now() + 86400000).toDateString()
@@ -194,7 +193,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
               {selectedDate.getDate()} {MONTHS[selectedDate.getMonth()]} {selectedDate.getFullYear()}
             </Text>
           </View>
-          <Ionicons name={showCalendar ? "chevron-up" : "chevron-down"} size={20} color="#6B7280" />
+          <LucideIcon name={showCalendar ? "ChevronUp" : "ChevronDown"} size={20} color="#6B7280" />
         </TouchableOpacity>
 
         {showCalendar && (
@@ -205,7 +204,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
                 onPress={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1))}
                 className="p-2 rounded-full bg-gray-50"
               >
-                <Ionicons name="chevron-back" size={16} color="#111827" />
+                <LucideIcon name="ChevronLeft" size={16} color="#111827" />
               </TouchableOpacity>
               <Text className="text-base font-bold text-text-primary">
                 {MONTHS[viewDate.getMonth()]} {viewDate.getFullYear()}
@@ -214,7 +213,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
                 onPress={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1))}
                 className="p-2 rounded-full bg-gray-50"
               >
-                <Ionicons name="chevron-forward" size={16} color="#111827" />
+                <LucideIcon name="ChevronRight" size={16} color="#111827" />
               </TouchableOpacity>
             </View>
 
@@ -310,14 +309,14 @@ export default function ScheduleVisitScreen({ navigation, route }) {
               onPress={decrementVisitors}
               className="w-10 h-10 rounded-xl bg-white border border-gray-200 items-center justify-center"
             >
-              <Ionicons name="remove" size={18} color="#111827" />
+              <LucideIcon name="Minus" size={18} color="#111827" />
             </TouchableOpacity>
             <Text className="text-base font-bold text-text-primary mx-4">{visitors}</Text>
             <TouchableOpacity
               onPress={incrementVisitors}
               className="w-10 h-10 rounded-xl bg-white border border-gray-200 items-center justify-center"
             >
-              <Ionicons name="add" size={18} color="#111827" />
+              <LucideIcon name="Plus" size={18} color="#111827" />
             </TouchableOpacity>
           </View>
         </View>

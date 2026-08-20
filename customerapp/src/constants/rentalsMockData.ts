@@ -22,19 +22,19 @@ export interface Property {
 }
 
 export const categories = [
-  { id: '1', name: 'House', icon: 'Home', color: '#5B3DF5' },
-  { id: '2', name: 'Apartment', icon: 'Building2', color: '#7C5DFA' },
-  { id: '3', name: 'PG/Hostel', icon: 'BedDouble', color: '#9B7DFF' },
-  { id: '4', name: 'Villa', icon: 'Home', color: '#EA580C' },
-  { id: '5', name: 'Commercial Space', icon: 'Briefcase', color: '#8B5CF6' },
-  { id: '7', name: 'Warehouse', icon: 'Boxes', color: '#7E69E0' },
-  { id: '8', name: 'Coworking', icon: 'Laptop', color: '#6D5BD0' },
-  { id: '9', name: 'Add Property', icon: 'PlusCircle', color: '#2CA01C' },
+  { id: '₹1', name: 'House', icon: 'Home', color: '#5B3DF5' },
+  { id: '₹2', name: 'Apartment', icon: 'Building2', color: '#7C5DFA' },
+  { id: '₹3', name: 'PG/Hostel', icon: 'BedDouble', color: '#9B7DFF' },
+  { id: '₹4', name: 'Villa', icon: 'Home', color: '#EA580C' },
+  { id: '₹5', name: 'Commercial Space', icon: 'Briefcase', color: '#8B5CF6' },
+  { id: '₹7', name: 'Warehouse', icon: 'Boxes', color: '#7E69E0' },
+  { id: '₹8', name: 'Coworking', icon: 'Laptop', color: '#6D5BD0' },
+  { id: '₹9', name: 'Add Property', icon: 'PlusCircle', color: '#2CA01C' },
 ];
 
 export const featuredProperties: Property[] = [
   {
-    id: '1',
+    id: '₹1',
     title: 'Luxury Villa in Whitefield',
     location: 'Whitefield, Bangalore',
     price: 45000,
@@ -60,7 +60,7 @@ export const featuredProperties: Property[] = [
     },
   },
   {
-    id: '2',
+    id: '₹2',
     title: 'Modern 2BHK Apartment',
     location: 'Koramangala, Bangalore',
     price: 28000,
@@ -86,7 +86,7 @@ export const featuredProperties: Property[] = [
     },
   },
   {
-    id: '3',
+    id: '₹3',
     title: 'Cozy PG in HSR Layout',
     location: 'HSR Layout, Bangalore',
     price: 8500,
@@ -111,7 +111,7 @@ export const featuredProperties: Property[] = [
     },
   },
   {
-    id: '4',
+    id: '₹4',
     title: 'Spacious Office in MG Road',
     location: 'MG Road, Bangalore',
     price: 75000,
@@ -136,7 +136,7 @@ export const featuredProperties: Property[] = [
     },
   },
   {
-    id: '5',
+    id: '₹5',
     title: 'Premium 3BHK in Indiranagar',
     location: 'Indiranagar, Bangalore',
     price: 55000,
@@ -162,7 +162,7 @@ export const featuredProperties: Property[] = [
     },
   },
   {
-    id: '6',
+    id: '₹6',
     title: 'Retail Shop in Jayanagar',
     location: 'Jayanagar, Bangalore',
     price: 35000,
@@ -189,16 +189,16 @@ export const featuredProperties: Property[] = [
 ];
 
 export const amenitiesList = [
-  { id: '1', name: 'Parking', icon: 'Car' },
-  { id: '2', name: 'Lift', icon: 'ArrowUpCircle' },
-  { id: '3', name: 'Security', icon: 'Shield' },
-  { id: '4', name: 'Power Backup', icon: 'Zap' },
-  { id: '5', name: 'Water Supply', icon: 'Droplet' },
-  { id: '7', name: 'Gym', icon: 'Dumbbell' },
-  { id: '9', name: 'Wi-Fi', icon: 'Wifi' },
-  { id: '12', name: 'Meals', icon: 'Utensils' },
-  { id: '13', name: 'Hot Water', icon: 'Flame' },
-  { id: '14', name: 'Locker', icon: 'Lock' },
+  { id: '₹1', name: 'Parking', icon: 'Car' },
+  { id: '₹2', name: 'Lift', icon: 'ArrowUpCircle' },
+  { id: '₹3', name: 'Security', icon: 'Shield' },
+  { id: '₹4', name: 'Power Backup', icon: 'Zap' },
+  { id: '₹5', name: 'Water Supply', icon: 'Droplet' },
+  { id: '₹7', name: 'Gym', icon: 'Dumbbell' },
+  { id: '₹9', name: 'Wi-Fi', icon: 'Wifi' },
+  { id: '₹12', name: 'Meals', icon: 'Utensils' },
+  { id: '₹13', name: 'Hot Water', icon: 'Flame' },
+  { id: '₹14', name: 'Locker', icon: 'Lock' },
 ];
 
 export const filterOptions = {
@@ -207,7 +207,7 @@ export const filterOptions = {
   bedroomOptions: ['1 RK', '1 BHK', '2 BHK', '3 BHK', '4+ BHK'],
   tenantOptions: ['Family', 'Bachelor Boys', 'Bachelor Girls'],
   parkingOptions: ['2 Wheeler', '4 Wheeler'],
-  sharingOptions: ['1', '2', '3', '4', '5'],
+  sharingOptions: ['₹1', '₹2', '₹3', '₹4', '₹5'],
   bathroomOptions: ['Common', 'Attached'],
   furnishingOptions: ['Any', 'Furnished', 'Semi Furnished', 'None'],
   availabilityOptions: ['Immediate', 'Within 7 Days', 'Within 30 Days'],

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, Image, TextInput, ActivityIndicator, Modal } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, Image, TextInput, ActivityIndicator, Modal, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MainTabScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -135,6 +135,16 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
   }, [loadBookings, user]);
 
   const handleLogout = () => {
+    if (Platform.OS === 'web') {
+      const confirmLogout = window.confirm(t('logout_confirm_msg') === 'logout_confirm_msg' ? 'Are you sure you want to log out?' : t('logout_confirm_msg'));
+      if (confirmLogout) {
+        logout().then(() => {
+          navigation.navigate('Splash');
+        });
+      }
+      return;
+    }
+
     Alert.alert(
       t('log_out'),
       t('logout_confirm_msg'),
@@ -221,7 +231,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
           <LucideIcon name="ShoppingCart" size={20} color="#0F172A" />
           {cart.length > 0 && (
             <View className="absolute -top-0.5 -right-0.5 -[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
-              <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
+              <Text className="text-white text-[9px] font-black">{cart.length}</Text>
             </View>
           )}
         </TouchableOpacity>
@@ -240,7 +250,8 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
           colors={['#2CA01C', '#059669']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          style={[styles.heroCard, { padding: 20, borderRadius: 28, marginBottom: 24 }]}
+          style={styles.heroCard}
+          className="p-5 rounded-[28px] mb-6 shadow-md shadow-emerald-200/50 relative overflow-hidden"
         >
           {/* Edit Profile floating button */}
           <TouchableOpacity
@@ -326,15 +337,15 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
           <View className="flex-row justify-between items-center mt-5 pt-4 border-t border-white/10 w-full">
             <View className="bg-white/15 border border-white/20 rounded-2xl p-2.5 items-center flex-1 mr-2.5">
               <Text className="-[#2CA01C] font-extrabold text-[9px] uppercase tracking-wider">Wallet</Text>
-              <Text className="text-white font-bold text-sm mt-0.5">₹{walletBalance}</Text>
+              <Text className="text-white font-black text-sm mt-0.5">₹{walletBalance}</Text>
             </View>
             <View className="bg-white/15 border border-white/20 rounded-2xl p-2.5 items-center flex-1 mr-2.5">
               <Text className="-[#2CA01C] font-extrabold text-[9px] uppercase tracking-wider">Rewards</Text>
-              <Text className="text-white font-bold text-sm mt-0.5">{rewardCoins} pts</Text>
+              <Text className="text-white font-black text-sm mt-0.5">{rewardCoins} pts</Text>
             </View>
             <View className="bg-white/15 border border-white/20 rounded-2xl p-2.5 items-center flex-1">
               <Text className="-[#2CA01C] font-extrabold text-[9px] uppercase tracking-wider">Tier</Text>
-              <Text className="text-white font-bold text-[12px] mt-0.5">Gold Member</Text>
+              <Text className="text-white font-black text-[12px] mt-0.5">Gold Member</Text>
             </View>
           </View>
         </LinearGradient>
@@ -343,9 +354,9 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         {/* <View className="flex-row justify-between mb-6 px-1">
           {[
             { value: bookings.length.toString(), label: 'Bookings', icon: 'Calendar', color: '#2CA01C', bg: '#ECFDF5' },
-            { value: '1', label: 'Address', icon: 'MapPin', color: '#083281', bg: '#EFF6FF' },
+            { value: '₹1', label: 'Address', icon: 'MapPin', color: '#083281', bg: '#EFF6FF' },
             { value: '1,250', label: 'Points', icon: 'Gift', color: '#F59E0B', bg: '#FFFBEB' },
-            { value: '12', label: 'Reviews', icon: 'Star', color: '#EC4899', bg: '#FDF2F8' }
+            { value: '₹12', label: 'Reviews', icon: 'Star', color: '#EC4899', bg: '#FDF2F8' }
           ].map((stat, idx) => (
             <View key={idx} className="bg-white border border-slate-100/50 rounded-[20px] p-3 items-center flex-1 mr-2 shadow-sm" style={{ shadowOpacity: 0.02 }}>
               <View style={{ backgroundColor: stat.bg }} className="w-8 h-8 rounded-full items-center justify-center mb-1.5">
@@ -358,13 +369,13 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         </View> */}
 
         {/* Quick Actions Grid */}
-        <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mb-3 px-1">Quick Actions</Text>
+        <Text className="text-slate-400 text-xs font-black uppercase tracking-wider mb-3 px-1">Quick Actions</Text>
         <View className="flex-row flex-wrap justify-between mb-5">
           {[
             { title: 'Wallet', subtitle: 'Add & manage money', icon: 'Wallet', color: '#083281', bg: '#EFF6FF', action: () => navigation.navigate('Wallet') },
             { title: 'Saved Address', subtitle: 'Manage locations', icon: 'MapPin', color: '#06B6D4', bg: '#ECFEFF', action: () => navigation.navigate('Address') },
             { title: 'Bookings', subtitle: 'Active & past services', icon: 'History', color: '#6366F1', bg: '#EEF2FF', action: () => navigation.navigate('Bookings') },
-            { title: 'Rewards & Tier', subtitle: 'View benefits', icon: 'Gift', color: '#D97706', bg: '#FFFBEB', action: () => navigation.navigate('Rewards') },
+            { title: 'Rewards & Tier', subtitle: 'View benefits', icon: 'Gift', color: '#D97706', bg: '#FFFBEB', action: () => navigation.navigate('Subscriptions') },
             { title: 'Coupons', subtitle: 'Discounts & offers', icon: 'Tag', color: '#EC4899', bg: '#FDF2F8', action: () => Alert.alert('Coupons', 'No active coupons available at the moment.') },
             { title: 'Support Help', subtitle: 'FAQs & support tickets', icon: 'HelpCircle', color: '#2CA01C', bg: '#ECFDF5', action: () => navigation.navigate('Help') }
           ].map((action, index) => (
@@ -386,19 +397,17 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         </View>
 
         {/* Account Details & Settings Section */}
-        <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mb-3 px-1">{t('account_details')}</Text>
+        <Text className="text-slate-400 text-xs font-black uppercase tracking-wider mb-3 px-1">{t('account_details')}</Text>
         <View className="mb-6">
           {renderProfileCard('Wallet', t('wallet_balance'), 'Manage your money & checkout faster', 'bg-primary-50/50', '#083281', () => navigation.navigate('Wallet'))}
-          {renderProfileCard('Gift', 'My Rewards', 'View Milestones and Coins', 'bg-amber-50/50', '#d97706', () => navigation.navigate('Rewards'))}
           {renderProfileCard('MapPin', t('saved_address'), location.split(',')[0] || 'Configure delivery address', 'bg-cyan-50/50', '#0891b2', () => navigation.navigate('Address'))}
           {renderProfileCard('History', t('bookings_history'), 'Track active, resolved & past bookings', 'bg-primary-50/50', '#083281', () => navigation.navigate('Bookings'))}
-          {renderProfileCard('Home', 'My Rental Properties', 'Manage your posted properties & tenant leads', 'bg-blue-50/50', '#083281', () => navigation.navigate('RentalsMyProperties'))}
           {renderProfileCard('Repeat', 'Subscriptions', 'Manage active membership subscriptions', 'bg-violet-50/50', '#7c3aed', () => navigation.navigate('Subscriptions'))}
           {renderProfileCard('CreditCard', 'Payment Methods', 'Manage saved cards, wallets & UPI details', 'bg-rose-50/50', '#e11d48', () => Alert.alert('Payment Methods', 'Manage card & UPI preferences during checkout.'))}
         </View>
 
         {/* App Preferences Settings */}
-        <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mb-3 px-1">{t('notifications')}</Text>
+        <Text className="text-slate-400 text-xs font-black uppercase tracking-wider mb-3 px-1">{t('notifications')}</Text>
         <View className="bg-white rounded-[28px] p-5 border border-slate-100 shadow-sm mb-6 space-y-2">
           {renderPreferenceToggle('Bell', t('push_notifications'), pushNotifications, setPushNotifications, '#6366F1', 'bg-primary-50/50')}
           <View className="h-[1px] bg-slate-50 w-full my-1" />
@@ -431,7 +440,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         </View>
 
         {/* Support & Legal settings */}
-        <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mb-3 px-1">Help & Support</Text>
+        <Text className="text-slate-400 text-xs font-black uppercase tracking-wider mb-3 px-1">Help & Support</Text>
         <View className="mb-6">
           {renderProfileCard('MessageSquare', 'Live Chat Support', 'Chat live with our support desk', 'bg-[#eaf5e8]/50', '#059669', () => navigation.navigate('LiveChat'))}
           {renderProfileCard('ShieldAlert', t('privacy_safety'), 'Privacy guidelines & account security policies', 'bg-slate-100/50', '#475569', () => navigation.navigate('PrivacySafety'))}
@@ -507,10 +516,10 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
               {isSubmitting ? (
                 <ActivityIndicator color="#ffffff" />
               ) : (
-                <View className="flex-row items-center justify-center">
+                <>
                   <LucideIcon name="Send" size={16} color="#ffffff" className="mr-2" />
                   <Text className="text-white font-extrabold text-sm">{t('submit_ticket')}</Text>
-                </View>
+                </>
               )}
             </TouchableOpacity>
           </View>
@@ -569,7 +578,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         <View style={styles.modalBackdrop}>
           <View style={styles.modalContent}>
             <View className="items-center mb-4">
-              <Text className="text-base font-bold text-slate-800 text-center uppercase tracking-wider">
+              <Text className="text-base font-black text-slate-800 text-center uppercase tracking-wider">
                 {t('select_language')}
               </Text>
               <Text className="text-[10px] text-slate-400 font-bold text-center mt-1 uppercase">

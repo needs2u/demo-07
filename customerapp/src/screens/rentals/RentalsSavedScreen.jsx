@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { LucideIcon } from '../../components/LucideIcon';
 import PropertyListCard from './components/PropertyListCard';
 import { useStore } from '../../store/useStore';
 
@@ -36,7 +36,7 @@ export default function SavedScreen({ navigation }) {
       ) : (
         <View className="flex-1 items-center justify-center px-10">
           <View className="w-20 h-20 rounded-full bg-primary/10 items-center justify-center mb-4">
-            <Ionicons name="heart-outline" size={40} color="#083281" />
+            <LucideIcon name="Heart" size={40} color="#083281" />
           </View>
           <Text className="text-lg font-bold text-text-primary text-center">No Saved Properties</Text>
           <Text className="text-sm text-text-secondary text-center mt-2">

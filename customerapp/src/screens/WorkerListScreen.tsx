@@ -9,13 +9,11 @@ import { useTranslation } from '../constants/translations';
 
 export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({ route, navigation }) => {
   const { subcategoryId, formRequirements } = route.params;
-  const { subcategories, setSelectedWorker, setSelectedSubcategory, loadWorkers, isLoading, cart } = useStore();
+  const { subcategories, setSelectedWorker, loadWorkers, isLoading, cart } = useStore();
   const { t } = useTranslation();
 
   const currentSubcat = subcategories.find((s) => s.id === subcategoryId);
-  const isSkilled = currentSubcat?.categoryId === 'skilled-professionals' || 
-                    (currentSubcat?.categoryId === 'apartment-community' && 
-                     ['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(currentSubcat.id));
+  const isSkilled = currentSubcat?.categoryId === 'skilled-professionals';
   
   const [workersList, setWorkersList] = useState<any[]>([]);
 
@@ -67,7 +65,13 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
         <View className="flex-row items-center flex-1">
           <TouchableOpacity 
             className="bg-slate-50 p-2.5 rounded-full mr-4 border border-slate-100 active:scale-95"
-            onPress={() => navigation.goBack()}
+            onPress={() => {
+              if (navigation.canGoBack()) {
+                navigation.goBack();
+              } else {
+                navigation.navigate('Main', { screen: 'HomeTab' } as any);
+              }
+            }}
           >
             <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
           </TouchableOpacity>
@@ -82,8 +86,8 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
         >
           <LucideIcon name="ShoppingCart" size={18} color="#334155" />
           {cart.length > 0 && (
-            <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
-              <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
+            <View className="absolute -top-1 -right-1 -[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+              <Text className="text-white text-[9px] font-black">{cart.length}</Text>
             </View>
           )}
         </TouchableOpacity>
@@ -94,7 +98,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
         <View className="bg-primary-50/30 border-b -[#083281]/50 px-5 py-3.5 flex-row items-center justify-between">
           <View className="flex-1 pr-3 flex-row flex-wrap items-center">
             {formRequirements.numWorkers !== undefined ? (
-              <View className="flex-row flex-wrap items-center">
+              <>
                 <View className="bg-primary-50 border -[#083281] px-2.5 py-1 rounded-full mr-2 mb-1 flex-row items-center">
                   <LucideIcon name="Users" size={11} color="#083281" className="mr-1" />
                   <Text className="-[#083281] text-xxs font-bold">
@@ -107,9 +111,9 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
                     {formRequirements.durationValue} {t(formRequirements.durationType || 'days')}
                   </Text>
                 </View>
-              </View>
+              </>
             ) : (
-              <View className="flex-row flex-wrap items-center">
+              <>
                 {formRequirements.flatType ? (
                   <View className="bg-primary-50 border -[#083281] px-2.5 py-1 rounded-full mr-2 mb-1 flex-row items-center">
                     <LucideIcon name="Home" size={11} color="#083281" className="mr-1" />
@@ -132,7 +136,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
                   <LucideIcon name="Heart" size={11} color="#083281" className="mr-1" />
                   <Text className="-[#083281] text-xxs font-bold">{t('pets')}: {formRequirements.pets ? (t(formRequirements.pets) || formRequirements.pets) : ''}</Text>
                 </View>
-              </View>
+              </>
             )}
           </View>
           <TouchableOpacity 
@@ -158,7 +162,6 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
           style={styles.broadcastCard}
           onPress={() => {
             setSelectedWorker(null);
-            if (currentSubcat) setSelectedSubcategory(currentSubcat);
             navigation.navigate('Booking', { workerId: 'broadcast', formRequirements });
           }}
         >
@@ -188,10 +191,10 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
             {isLoading ? (
               <Text className="text-slate-400 font-bold">{t('loading') || 'Loading helpers...'}</Text>
             ) : (
-              <View className="items-center">
+              <>
                 <LucideIcon name="Users" size={48} color="#94a3b8" className="mb-4" />
                 <Text className="text-slate-400 font-bold">{t('no_helpers_nearby')}</Text>
-              </View>
+              </>
             )}
           </View>
         }
@@ -220,7 +223,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
               
               {/* Rating */}
               <View className="flex-row items-center mt-1">
-                <LucideIcon name="Star" size={13} color="#f59e0b" fill="#f59e0b" className="mr-1" />
+                <LucideIcon name="Star" size={13} color="#f59e0b" className="fill-amber-400 mr-1" />
                 <Text className="text-slate-700 text-xs font-bold">{item.rating}</Text>
                 <Text className="text-slate-400 text-xs font-medium ml-1">({item.reviewsCount} {t('reviews') || 'reviews'})</Text>
               </View>
@@ -235,7 +238,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
             {/* Price & Availability Badge */}
             <View className="items-end justify-between h-16">
               <View>
-                <Text className="text-[#083281] font-extrabold text-sm text-right">
+                <Text className="-[#083281] font-extrabold text-sm text-right">
                   ₹{item.pricePerDay}
                 </Text>
                 <Text className="text-slate-400 text-xxs font-semibold text-right">
@@ -243,8 +246,8 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
                 </Text>
               </View>
 
-              <View className="bg-[#eaf5e8] px-2.5 py-1 rounded-full border border-[#2CA01C]">
-                <Text className="text-[#2CA01C] text-xxs font-bold uppercase tracking-wider">
+              <View className="bg-[#eaf5e8] px-2.5 py-1 rounded-full border -[#2CA01C]">
+                <Text className="-[#2CA01C] text-xxs font-bold uppercase tracking-wider">
                   {t(item.availability) || item.availability}
                 </Text>
               </View>

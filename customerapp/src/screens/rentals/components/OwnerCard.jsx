@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, Image, TouchableOpacity, Linking } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { LucideIcon } from '../../../components/LucideIcon';
 
 export default function OwnerCard({ owner }) {
   const handleCall = () => {
@@ -44,7 +44,7 @@ export default function OwnerCard({ owner }) {
           activeOpacity={0.8}
           className="flex-1 bg-primary py-3.5 rounded-xl flex-row items-center justify-center"
         >
-          <Ionicons name="call" size={18} color="#FFFFFF" />
+          <LucideIcon name="Phone" size={18} color="#FFFFFF" />
           <Text className="text-white font-bold text-sm ml-2">Call Owner</Text>
         </TouchableOpacity>
 
@@ -53,7 +53,7 @@ export default function OwnerCard({ owner }) {
           activeOpacity={0.8}
           className="flex-1 bg-success py-3.5 rounded-xl flex-row items-center justify-center"
         >
-          <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
+          <LucideIcon name="MessageCircle" size={18} color="#FFFFFF" />
           <Text className="text-white font-bold text-sm ml-2">WhatsApp</Text>
         </TouchableOpacity>
       </View>
@@ -62,7 +62,7 @@ export default function OwnerCard({ owner }) {
         activeOpacity={0.8}
         className="bg-primary-light py-3.5 rounded-xl flex-row items-center justify-center mt-3"
       >
-        <Ionicons name="mail" size={18} color="#083281" />
+        <LucideIcon name="Mail" size={18} color="#083281" />
         <Text className="text-primary font-bold text-sm ml-2">Send Inquiry</Text>
       </TouchableOpacity>
     </View>

@@ -1,12 +1,12 @@
 import React from 'react';
 import { View, TextInput, TouchableOpacity } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { LucideIcon } from '../../../components/LucideIcon';
 
 export default function SearchBar({ value, onChangeText, placeholder = 'Search properties, locations...', onPress, onFilterPress, editable = true }) {
 
   return (
-    <View className="mx-5 mb-4 bg-white flex-row items-center px-4 py-2 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
-      <Ionicons name="search" size={20} color="#6B7280" />
+    <View className="mx-5 mb-4 flex-row items-center bg-gray-50 rounded-2xl px-4 py-3.5 border border-gray-100">
+      <LucideIcon name="Search" size={20} color="#6B7280" />
       {onPress ? (
         <TouchableOpacity
           onPress={onPress}
@@ -20,6 +20,11 @@ export default function SearchBar({ value, onChangeText, placeholder = 'Search p
             placeholderTextColor="#9CA3AF"
             editable={false}
             pointerEvents="none"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+            importantForAutofill="no"
             className="text-base text-text-primary"
             style={{ padding: 0 }}
           />
@@ -31,6 +36,11 @@ export default function SearchBar({ value, onChangeText, placeholder = 'Search p
           placeholder={placeholder}
           placeholderTextColor="#9CA3AF"
           editable={editable}
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect={false}
+          spellCheck={false}
+          importantForAutofill="no"
           className="flex-1 ml-3 text-base text-text-primary"
           style={{ padding: 0 }}
         />
@@ -38,10 +48,10 @@ export default function SearchBar({ value, onChangeText, placeholder = 'Search p
       
       <TouchableOpacity 
         onPress={onFilterPress || (() => {})}
-        className="w-9 h-9 rounded-full bg-primary items-center justify-center ml-2"
+        className="w-9 h-9 rounded-xl bg-primary items-center justify-center ml-2"
         activeOpacity={0.7}
       >
-        <Ionicons name="options" size={18} color="#FFFFFF" />
+        <LucideIcon name="SlidersHorizontal" size={18} color="#FFFFFF" />
       </TouchableOpacity>
     </View>
   );

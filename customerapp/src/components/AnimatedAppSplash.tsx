@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Dimensions, View } from 'react-native';
+import { StyleSheet, Dimensions, Text } from 'react-native';
 import Reanimated, { 
   useSharedValue, 
   useAnimatedStyle, 
@@ -65,7 +65,7 @@ export const AnimatedAppSplash: React.FC<AnimatedAppSplashProps> = ({ children }
   }));
 
   return (
-    <View style={{ flex: 1 }}>
+    <>
       <Reanimated.View style={[styles.contentContainer, contentAnimatedStyle]}>
         {children}
       </Reanimated.View>
@@ -73,13 +73,13 @@ export const AnimatedAppSplash: React.FC<AnimatedAppSplashProps> = ({ children }
       {!isAnimationComplete && (
         <Reanimated.View style={[styles.overlay, bgAnimatedStyle]} pointerEvents="none">
           <Reanimated.View style={[styles.logoContainer, logoAnimatedStyle]}>
-            <Reanimated.Text style={styles.logoText}>
-              Needs<Reanimated.Text style={styles.logoHighlight1}>2</Reanimated.Text><Reanimated.Text style={styles.logoHighlight2}>U</Reanimated.Text>
-            </Reanimated.Text>
+            <Text style={styles.logoText}>
+              Needs<Text style={styles.logoHighlight1}>2</Text><Text style={styles.logoHighlight2}>U</Text>
+            </Text>
           </Reanimated.View>
         </Reanimated.View>
       )}
-    </View>
+    </>
   );
 };
 

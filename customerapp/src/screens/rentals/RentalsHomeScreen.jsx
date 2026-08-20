@@ -1,7 +1,6 @@
-import React, { useState, useCallback } from 'react';
-import { View, Text, ScrollView, FlatList, TouchableOpacity, RefreshControl } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, ScrollView, FlatList, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import Header from './components/Header';
 import SearchBar from './components/SearchBar';
 import PromoBanner from './components/PromoBanner';
@@ -13,19 +12,8 @@ import { categories as mockCategories } from '../../constants/rentalsMockData';
 import { useFocusEffect } from '@react-navigation/native';
 
 export default function HomeScreen({ navigation, route }) {
-  const { location, subcategories, properties, loadProperties, loadAllSubcategories } = useStore();
-  const [refreshing, setRefreshing] = useState(false);
-
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      await loadProperties();
-      if (loadAllSubcategories) await loadAllSubcategories();
-    } finally {
-      setRefreshing(false);
-    }
-  }, []);
-
+  const { subcategories, properties, loadProperties, loadAllSubcategories, location, setLocation } = useStore();
+  
   useFocusEffect(
     React.useCallback(() => {
       loadProperties();
@@ -47,71 +35,52 @@ export default function HomeScreen({ navigation, route }) {
 
   const categoryStyles = {
     'House': {
-      icon: 'home',
-      iconFamily: 'Ionicons',
+      icon: 'Home',
       color: '#083281',
       bgLight: '#F3F0FF',
-      image: { uri: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=400&q=80' }
     },
     'Apartment': {
-      icon: 'business',
-      iconFamily: 'Ionicons',
+      icon: 'Building',
       color: '#083281',
       bgLight: '#EFF6FF',
-      image: { uri: 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=400&q=80' }
     },
     'PG/Hostel': {
-      icon: 'bed',
-      iconFamily: 'Ionicons',
+      icon: 'BedDouble',
       color: '#2CA01C',
       bgLight: '#ECFDF5',
-      image: { uri: 'https://images.unsplash.com/photo-1555854877-bab0e564b8d5?auto=format&fit=crop&w=400&q=80' }
     },
     'PG / Hostel': {
-      icon: 'bed',
-      iconFamily: 'Ionicons',
+      icon: 'BedDouble',
       color: '#2CA01C',
       bgLight: '#ECFDF5',
-      image: { uri: 'https://images.unsplash.com/photo-1555854877-bab0e564b8d5?auto=format&fit=crop&w=400&q=80' }
     },
     'Villa': {
-      icon: 'home-variant',
-      iconFamily: 'MaterialCommunityIcons',
+      icon: 'Home',
       color: '#EA580C',
       bgLight: '#FFF7ED',
-      image: { uri: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=400&q=80' }
     },
     'Commercial Space': {
-      icon: 'storefront',
-      iconFamily: 'Ionicons',
+      icon: 'Store',
       color: '#DB2777',
       bgLight: '#FDF2F8',
-      image: { uri: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=400&q=80' }
     },
     'Commercial': {
-      icon: 'storefront',
-      iconFamily: 'Ionicons',
+      icon: 'Store',
       color: '#DB2777',
       bgLight: '#FDF2F8',
-      image: { uri: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=400&q=80' }
     },
     'Warehouse': {
-      icon: 'warehouse',
-      iconFamily: 'MaterialCommunityIcons',
+      icon: 'Warehouse',
       color: '#083281',
       bgLight: '#EEF2FF',
-      image: { uri: 'https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?auto=format&fit=crop&w=400&q=80' }
     },
     'Coworking': {
-      icon: 'chair-rolling',
-      iconFamily: 'MaterialCommunityIcons',
+      icon: 'Briefcase',
       color: '#8B5CF6',
       bgLight: '#F5F3FF',
-      image: { uri: 'https://images.unsplash.com/photo-1527192491265-7e15c55b1ed2?auto=format&fit=crop&w=400&q=80' }
     },
     'Add Property': {
-      icon: 'add',
-      iconFamily: 'Ionicons',
+      icon: 'PlusCircle',
       color: '#083281',
       bgLight: '#FFFFFF',
       dashed: true,
@@ -132,8 +101,8 @@ export default function HomeScreen({ navigation, route }) {
       color: '#083281'
     }));
     
-  let baseCategories = dbCategories.length > 0
-    ? [...dbCategories]
+  const finalDbCategories = dbCategories.length > 0
+    ? dbCategories
     : mockCategories
         .filter(c => c.name !== 'Add Property')
         .map(c => ({
@@ -143,12 +112,12 @@ export default function HomeScreen({ navigation, route }) {
           color: c.color || '#083281'
         }));
 
-  // Ensure 'Villa' is always included in the categories list
-  if (!baseCategories.some(c => c.name === 'Villa' || c.name === 'Villas')) {
-    const insertIdx = baseCategories.findIndex(c => c.name === 'PG/Hostel' || c.name === 'PG / Hostel') + 1;
-    const targetIdx = insertIdx > 0 ? insertIdx : 2;
-    baseCategories.splice(targetIdx, 0, {
-      id: 'villa-cat',
+  const hasVilla = finalDbCategories.some(c => c.name.toLowerCase() === 'villa');
+  const finalCategoriesWithVilla = [...finalDbCategories];
+  if (!hasVilla) {
+    const insertIdx = finalCategoriesWithVilla.findIndex(c => c.name.toLowerCase().includes('pg') || c.name.toLowerCase().includes('hostel'));
+    finalCategoriesWithVilla.splice(insertIdx !== -1 ? insertIdx + 1 : 3, 0, {
+      id: 'rental-villa',
       name: 'Villa',
       icon: 'home',
       color: '#EA580C'
@@ -156,7 +125,7 @@ export default function HomeScreen({ navigation, route }) {
   }
 
   const categories = [
-    ...baseCategories,
+    ...finalCategoriesWithVilla,
     { id: 'add-property', name: 'Add Property', icon: 'add-circle', color: '#2CA01C' }
   ];
 
@@ -179,74 +148,76 @@ export default function HomeScreen({ navigation, route }) {
     ? categories.find(c => c.id === activeCategory)?.name
     : null;
 
-  const matchesCategory = (propertyType, catName) => {
-    if (!catName) return true;
-    if (propertyType === catName) return true;
-    if ((catName === 'Villa' || catName === 'Villas') && (propertyType === 'Villa' || propertyType === 'Villas')) return true;
-    if ((catName === 'PG / Hostel' || catName === 'PG/Hostel') && (propertyType === 'PG/Hostel' || propertyType === 'PG / Hostel')) return true;
-    if ((catName === 'Commercial' || catName === 'Commercial Space') && (propertyType === 'Commercial' || propertyType === 'Commercial Space')) return true;
-    return false;
-  };
-
   const filteredFeatured = activeCategoryName
-    ? properties.filter(p => matchesCategory(p.type, activeCategoryName))
+    ? properties.filter(p => p.type === activeCategoryName)
     : properties;
 
   const filteredRecommended = activeCategoryName
-    ? [...properties].reverse().filter(p => matchesCategory(p.type, activeCategoryName))
-    : [...properties].reverse().slice(0, 6);
+    ? [...properties].reverse().filter(p => p.type === activeCategoryName)
+    : [...properties].reverse().slice(0, 4);
+
+  const isEmbedded = route?.params?.embedded;
+  const ContainerComponent = isEmbedded ? View : SafeAreaView;
 
   return (
-    <SafeAreaView style={{ flex: 1 }} className="bg-bg">
-      <ScrollView
-        style={{ flex: 1 }}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            colors={['#083281']}
-            tintColor="#083281"
+    <ContainerComponent style={{ flex: 1 }} className="bg-bg">
+      <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+        {!isEmbedded && (
+          <Header
+            location={location}
+            onSavedPress={() => navigation.navigate('RentalsSaved')}
+            onLocationPress={async () => {
+              if (Platform.OS === 'web') {
+                const choice = window.confirm("Would you like to automatically detect your current location? (Cancel to enter manually)");
+                if (choice) {
+                  if (navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition(async (position) => {
+                      try {
+                        const { latitude, longitude } = position.coords;
+                        const response = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${latitude}&lon=${longitude}&format=json`);
+                        const data = await response.json();
+                        const city = data.address.city || data.address.town || data.address.village || data.address.suburb || data.address.state || 'Unknown Location';
+                        const country = data.address.country || 'India';
+                        setLocation(`${city}, ${country}`);
+                      } catch (err) {
+                        alert("Could not detect location automatically. Please enter it manually.");
+                        const newLoc = window.prompt("Enter your location:", location);
+                        if (newLoc !== null && newLoc.trim() !== '') setLocation(newLoc.trim());
+                      }
+                    }, () => {
+                      alert("Permission to access location was denied. Please enter it manually.");
+                      const newLoc = window.prompt("Enter your location:", location);
+                      if (newLoc !== null && newLoc.trim() !== '') setLocation(newLoc.trim());
+                    });
+                  } else {
+                    alert("Geolocation is not supported by your browser.");
+                  }
+                } else {
+                  const newLoc = window.prompt("Enter your current location:", location);
+                  if (newLoc !== null && newLoc.trim() !== '') {
+                    setLocation(newLoc.trim());
+                  }
+                }
+              } else {
+                const newLoc = window.prompt ? window.prompt("Enter your current location:", location) : null;
+                if (newLoc && newLoc.trim() !== '') setLocation(newLoc.trim());
+              }
+            }}
+            onBackPress={() => {
+              if (navigation.canGoBack()) {
+                navigation.goBack();
+              } else {
+                navigation.navigate('Main', { screen: 'HomeTab' });
+              }
+            }}
           />
-        }
-      >
-        <Header
-          location={location || 'Select Location'}
-          onLocationPress={() => navigation.navigate('Address')}
-          onMyPropertiesPress={() => navigation.navigate('RentalsMyProperties')}
-          onChatsPress={() => navigation.navigate('RentalsChats')}
-          onSavedPress={() => navigation.navigate('RentalsSaved')}
-          onBackPress={() => navigation.navigate('HomeTab')}
-        />
+        )}
 
         <SearchBar
           onPress={() => navigation.navigate('RentalsSearch', { openFilters: 'false' })}
           onFilterPress={() => navigation.navigate('RentalsSearch', { openFilters: 'true' })}
           editable={false}
         />
-
-        {/* Landlord Quick Access Hub */}
-        <View className="px-5 mb-3">
-          <TouchableOpacity
-            onPress={() => navigation.navigate('RentalsMyProperties')}
-            className="bg-[#083281] rounded-2xl p-3.5 flex-row items-center justify-between shadow-sm"
-            activeOpacity={0.85}
-          >
-            <View className="flex-row items-center flex-1 mr-2">
-              <View className="w-10 h-10 rounded-xl bg-white/15 items-center justify-center mr-3">
-                <Ionicons name="key" size={20} color="#FFFFFF" />
-              </View>
-              <View className="flex-1">
-                <Text className="text-white font-black text-sm">Landlord & Owner Hub</Text>
-                <Text className="text-blue-100 text-xs font-medium">Manage your properties & leads</Text>
-              </View>
-            </View>
-            <View className="bg-white/20 px-3 py-1.5 rounded-full flex-row items-center">
-              <Text className="text-white text-xs font-bold mr-1">My Properties</Text>
-              <Ionicons name="chevron-forward" size={12} color="#FFFFFF" />
-            </View>
-          </TouchableOpacity>
-        </View>
 
         <PromoBanner onExplore={() => navigation.navigate('RentalsListing')} />
 
@@ -261,7 +232,7 @@ export default function HomeScreen({ navigation, route }) {
               Clear
             </Text>
           </View>
-          <View className="flex-row flex-wrap justify-between">
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, rowGap: 10 }}>
             {categories.map((cat) => {
               const styleConfig = categoryStyles[cat.name] || {
                 icon: cat.icon || 'home',
@@ -275,8 +246,6 @@ export default function HomeScreen({ navigation, route }) {
                 <CategoryCard
                   key={cat.id}
                   icon={styleConfig.icon}
-                  iconFamily={styleConfig.iconFamily}
-                  image={styleConfig.image}
                   label={displayLabel}
                   color={styleConfig.color}
                   bgLight={styleConfig.bgLight}
@@ -286,7 +255,7 @@ export default function HomeScreen({ navigation, route }) {
                     if (cat.name === 'Add Property') {
                       navigation.navigate('RentalsPost');
                     } else {
-                      navigation.navigate('RentalsListing', { selectedType: cat.name });
+                      setActiveCategory(activeCategory === cat.id ? null : cat.id);
                     }
                   }}
                 />
@@ -311,13 +280,13 @@ export default function HomeScreen({ navigation, route }) {
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={filteredFeatured.length === 0 ? { paddingHorizontal: 0 } : { paddingHorizontal: 20 }}
-            keyExtractor={(item) => String(item.id || item._id || Math.random())}
+            keyExtractor={(item) => item.id}
             renderItem={({ item }) => (
               <PropertyCard
                 property={item}
-                isFavorited={favorites.includes(item.id || item._id)}
-                onFavorite={() => toggleFavorite(item.id || item._id)}
-                onPress={() => navigation.navigate('RentalsPropertyDetail', { id: item.id || item._id, property: item })}
+                isFavorited={favorites.includes(item.id)}
+                onFavorite={() => toggleFavorite(item.id)}
+                onPress={() => navigation.navigate('RentalsPropertyDetail', { id: item.id })}
               />
             )}
             ListEmptyComponent={
@@ -334,20 +303,20 @@ export default function HomeScreen({ navigation, route }) {
         <View className="mb-8">
           <View className="flex-row items-center justify-between px-5 mb-3">
             <Text className="text-lg font-bold text-text-primary">Recommended Near You</Text>
-            <Text className="text-sm font-semibold text-primary" onPress={() => navigation.navigate('RentalsListing')}>See All</Text>
+            <Text className="text-sm font-semibold text-primary">See All</Text>
           </View>
           <FlatList
             data={filteredRecommended}
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={filteredRecommended.length === 0 ? { paddingHorizontal: 0 } : { paddingHorizontal: 20 }}
-            keyExtractor={(item) => `rec-${item.id || item._id || Math.random()}`}
+            keyExtractor={(item) => `rec-${item.id}`}
             renderItem={({ item }) => (
               <PropertyCard
                 property={item}
-                isFavorited={favorites.includes(item.id || item._id)}
-                onFavorite={() => toggleFavorite(item.id || item._id)}
-                onPress={() => navigation.navigate('RentalsPropertyDetail', { id: item.id || item._id, property: item })}
+                isFavorited={favorites.includes(item.id)}
+                onFavorite={() => toggleFavorite(item.id)}
+                onPress={() => navigation.navigate('RentalsPropertyDetail', { id: item.id })}
               />
             )}
             ListEmptyComponent={
@@ -360,6 +329,6 @@ export default function HomeScreen({ navigation, route }) {
           />
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </ContainerComponent>
   );
 }
