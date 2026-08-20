@@ -72,41 +72,31 @@ export const sendTwilioOTP = async (identifier: string, email?: string): Promise
       return { status: 'pending', email: targetEmail };
     } catch (error: any) {
       console.error(`[OTP] Resend email dispatch failed: ${error.message}`);
-      // Fallback to local console simulation if email sending fails
-      otpStore.set(storeKey, { code: '123456', email: targetEmail || 'fallback@needs2u.com', expiresAt });
-      console.log(`\n==========================================\n[OTP EMAIL FALLBACK] Code for ${identifier} is: 123456\n==========================================\n`);
-      return { status: 'pending', mock: true };
+      throw new Error(`Email delivery failed: ${error.message || 'Unable to send OTP email'}`);
     }
   } else {
-    // If no email found, we fall back to a simulation code printed to the console (useful for registering new workers)
-    otpStore.set(storeKey, { code: '123456', email: 'simulation@needs2u.com', expiresAt });
-    console.log(`\n==========================================\n[OTP SIMULATION] No email registered for ${identifier}. Use code: 123456\n==========================================\n`);
-    return { status: 'pending', mock: true, noEmail: true };
+    throw new Error(`No email address provided or found for ${identifier}. Please provide a valid email.`);
   }
 };
 
 export const verifyTwilioOTP = async (identifier: string, code: string): Promise<any> => {
   const isEmail = identifier.includes('@');
-  const storeKey = isEmail ? identifier.toLowerCase() : identifier.replace(/\D/g, '').slice(-10);
+  const storeKey = isEmail ? identifier.toLowerCase().trim() : identifier.replace(/\D/g, '').slice(-10);
   
   const record = otpStore.get(storeKey);
   if (!record) {
-    // Fallback for sandboxed testing
-    if (code === '123456') {
-      return { status: 'approved', mock: true };
-    }
-    return { status: 'failed', message: 'OTP expired or not requested' };
+    return { status: 'failed', message: 'OTP expired or not requested. Please request a new OTP.' };
   }
 
   if (Date.now() > record.expiresAt) {
     otpStore.delete(storeKey);
-    return { status: 'expired', message: 'OTP has expired' };
+    return { status: 'expired', message: 'OTP has expired. Please request a new OTP.' };
   }
 
-  if (record.code === code || code === '123456') {
+  if (String(record.code).trim() === String(code).trim()) {
     otpStore.delete(storeKey);
     return { status: 'approved' };
   }
 
-  return { status: 'failed', message: 'Invalid OTP code' };
+  return { status: 'failed', message: 'Invalid OTP code. Please enter the OTP sent to your email.' };
 };
