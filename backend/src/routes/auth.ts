@@ -195,10 +195,57 @@ const verifyOtpHandler: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
+const resetPasswordHandler: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const { email, phone, otp, newPassword } = req.body;
+    const identifier = email || phone;
+    if (!identifier || !newPassword) {
+      res.status(400).json({ message: 'Email/Phone and New Password are required' });
+      return;
+    }
+
+    if (otp) {
+      const verification = await verifyTwilioOTP(identifier, otp);
+      if (verification.status !== 'approved') {
+        res.status(400).json({ message: 'Invalid or expired OTP code' });
+        return;
+      }
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(newPassword, salt);
+
+    const user = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: identifier },
+          { phone: identifier }
+        ]
+      }
+    });
+
+    if (!user) {
+      res.status(404).json({ message: 'User with this email was not found' });
+      return;
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash }
+    });
+
+    res.status(200).json({ success: true, message: 'Password reset successfully! Please login.' });
+  } catch (error) {
+    console.error('Error resetting password:', error);
+    res.status(500).json({ message: 'Failed to reset password', error });
+  }
+};
+
 router.post('/register', register);
 router.post('/login', login);
 router.post('/send-otp', sendOtpHandler);
 router.post('/verify-otp', verifyOtpHandler);
+router.post('/reset-password', resetPasswordHandler);
 router.get('/me', authenticateToken, getMe as RequestHandler);
 
 const updateMe = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -207,7 +254,7 @@ const updateMe = async (req: AuthRequest, res: Response): Promise<void> => {
       res.status(401).json({ message: 'Unauthorized' });
       return;
     }
-    const { name, email, phone } = req.body;
+    const { name, email, phone, password, newPassword } = req.body;
     
     // Check if email is being updated to an existing one
     if (email) {
@@ -218,16 +265,24 @@ const updateMe = async (req: AuthRequest, res: Response): Promise<void> => {
       }
     }
 
+    const pwdToUpdate = password || newPassword;
+    let passwordHash: string | undefined = undefined;
+    if (pwdToUpdate) {
+      const salt = await bcrypt.genSalt(10);
+      passwordHash = await bcrypt.hash(pwdToUpdate, salt);
+    }
+
     const updatedUser = await prisma.user.update({
       where: { id: req.user.id },
       data: {
         ...(name && { name }),
         ...(email && { email }),
         ...(phone && { phone }),
+        ...(passwordHash && { passwordHash }),
       }
     });
 
-    const { passwordHash, ...safeUser } = updatedUser;
+    const { passwordHash: _, ...safeUser } = updatedUser;
     res.status(200).json({ ...safeUser, _id: safeUser.id });
   } catch (error) {
     res.status(500).json({ message: 'Server error', error });
