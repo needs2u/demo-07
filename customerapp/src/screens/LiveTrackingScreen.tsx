@@ -43,7 +43,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     fetchSpecificBooking();
   }, [bookingId]);
 
-  const initialBooking = (route.params as any)?.initialBooking;
+  const initialBooking = route.params?.initialBooking;
   const booking = fetchedBooking || initialBooking || bookings.find((b) => b.id === bookingId);
 
   // If booking not found, create a fallback so the screen renders
@@ -540,7 +540,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
                   <View style={{ width: '100%', backgroundColor: '#f8fafc', borderRadius: 16, padding: 14, marginTop: 12, borderWidth: 1, borderColor: '#e2e8f0' }}>
                     {/* Location Row */}
                     <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10 }}>
-                      <LucideIcon name="MapPin" size={14} color="#64748b" style={{ marginTop: 2, marginRight: 8 }} />
+                      <LucideIcon name="MapPin" size={14} color="#64748b" className="mt-0.5 mr-2" />
                       <Text style={{ flex: 1, fontSize: 12, fontWeight: '600', color: '#334155', lineHeight: 17 }} numberOfLines={2}>
                         {displayAddress}
                       </Text>
@@ -548,7 +548,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
                     {/* Date & Time Row */}
                     <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
-                      <LucideIcon name="Calendar" size={14} color="#64748b" style={{ marginRight: 8 }} />
+                      <LucideIcon name="Calendar" size={14} color="#64748b" className="mr-2" />
                       <Text style={{ fontSize: 12, fontWeight: '600', color: '#334155' }}>
                         {displayDateTime}
                       </Text>
@@ -734,14 +734,14 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
                     {showDetails && (
                       <View style={{ width: '100%', backgroundColor: '#f8fafc', borderRadius: 16, padding: 14, marginTop: 12, borderWidth: 1, borderColor: '#e2e8f0' }}>
                         <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10 }}>
-                          <LucideIcon name="MapPin" size={14} color="#64748b" style={{ marginTop: 2, marginRight: 8 }} />
+                          <LucideIcon name="MapPin" size={14} color="#64748b" className="mt-0.5 mr-2" />
                           <Text style={{ flex: 1, fontSize: 12, fontWeight: '600', color: '#334155', lineHeight: 17 }} numberOfLines={2}>
                             {displayAddress}
                           </Text>
                         </View>
 
                         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
-                          <LucideIcon name="Calendar" size={14} color="#64748b" style={{ marginRight: 8 }} />
+                          <LucideIcon name="Calendar" size={14} color="#64748b" className="mr-2" />
                           <Text style={{ fontSize: 12, fontWeight: '600', color: '#334155' }}>
                             {displayDateTime}
                           </Text>

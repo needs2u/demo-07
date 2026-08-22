@@ -1835,6 +1835,45 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#ffffff',
   },
+  // Desktop/web two-column layout: form cards on the left, checkout summary
+  // pinned to a fixed-width right column — only rendered when isDesktop.
+  desktopGrid: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 24,
+  },
+  desktopLeftCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 20,
+  },
+  desktopRightCol: {
+    width: 400,
+  },
+  webFormCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#f1f5f9',
+    padding: 24,
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 12,
+    elevation: 1,
+  },
+  webSummaryCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#f1f5f9',
+    padding: 20,
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 12,
+    elevation: 1,
+  },
   bottomBar: {
     paddingBottom: 32,
   },

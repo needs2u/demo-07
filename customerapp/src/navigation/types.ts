@@ -40,7 +40,9 @@ export type RootStackParamList = {
     workerId: string; 
     formRequirements?: RootStackParamList['WorkerList']['formRequirements'];
   };
-  LiveTracking: { bookingId: string };
+  // initialBooking lets the caller pass the just-created booking directly so
+  // LiveTracking can render instantly instead of waiting on a server refetch.
+  LiveTracking: { bookingId: string; initialBooking?: any };
   BookingCompleted: { bookingId: string };
   EditProfile: undefined;
   PrivacySafety: undefined;

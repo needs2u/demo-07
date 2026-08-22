@@ -33,6 +33,13 @@ yarn-error.*
 # local env files
 .env*.local
 
+# Firebase credentials — service account private keys must never be
+# committed. google-services.json is excluded too since it's still
+# project-identifying; EAS Build needs it uploaded separately (eas secret
+# or an EAS environment file), not committed to git.
+google-services.json
+*firebase-adminsdk*.json
+
 # typescript
 *.tsbuildinfo
 

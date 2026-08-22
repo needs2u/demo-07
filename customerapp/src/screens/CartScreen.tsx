@@ -483,6 +483,7 @@ export const CartScreen: React.FC<any> = ({ navigation, route }) => {
     categories,
     addBooking,
     clearCart,
+    clearServiceCart,
     location,
     rewardCoins,
     validateCoupon,
