@@ -218,6 +218,99 @@ function Catalog() {
   const [catDialogOpen, setCatDialogOpen] = useState(false);
   const [srvDialogOpen, setSrvDialogOpen] = useState(false);
 
+  // Sub-services (leaf-level items within a subcategory, e.g. "Gas Refilling" under "AC & Cooling Services")
+  const [subServiceCounts, setSubServiceCounts] = useState<Record<string, number>>({});
+  const [subServiceDialogOpen, setSubServiceDialogOpen] = useState(false);
+  const [activeSubServiceParent, setActiveSubServiceParent] = useState<Service | null>(null);
+  const [subServiceList, setSubServiceList] = useState<any[]>([]);
+  const [subServiceListLoading, setSubServiceListLoading] = useState(false);
+  const [editingSubService, setEditingSubService] = useState<any>({ name: "", price: "", imageUrl: "" });
+  const [subServiceUploading, setSubServiceUploading] = useState(false);
+
+  useEffect(() => {
+    if (!expandedCat) return;
+    const catServices = services.filter(s => s.categoryId === expandedCat);
+    let cancelled = false;
+    Promise.all(catServices.map(s =>
+      api.getSubServices(expandedCat, s.id).then((list: any[]) => [s.id, list.length] as const).catch(() => [s.id, 0] as const)
+    )).then(entries => {
+      if (cancelled) return;
+      setSubServiceCounts(prev => ({ ...prev, ...Object.fromEntries(entries) }));
+    });
+    return () => { cancelled = true; };
+  }, [expandedCat, services]);
+
+  const openManageSubServices = async (srv: Service) => {
+    setActiveSubServiceParent(srv);
+    setEditingSubService({ name: "", price: "", imageUrl: "" });
+    setSubServiceDialogOpen(true);
+    setSubServiceListLoading(true);
+    try {
+      const list = await api.getSubServices(srv.categoryId, srv.id);
+      setSubServiceList(list);
+    } catch (e) {
+      toast.error("Failed to load sub-services");
+    } finally {
+      setSubServiceListLoading(false);
+    }
+  };
+
+  const refreshSubServiceList = async () => {
+    if (!activeSubServiceParent) return;
+    const list = await api.getSubServices(activeSubServiceParent.categoryId, activeSubServiceParent.id);
+    setSubServiceList(list);
+    setSubServiceCounts(prev => ({ ...prev, [activeSubServiceParent.id]: list.length }));
+  };
+
+  const handleSaveSubService = async () => {
+    if (!activeSubServiceParent) return;
+    if (!editingSubService.name?.trim()) return toast.error("Name is required");
+    try {
+      const payload = {
+        name: editingSubService.name.trim(),
+        price: editingSubService.price === "" || editingSubService.price === undefined ? null : Number(editingSubService.price),
+        imageUrl: editingSubService.imageUrl || null,
+      };
+      if (editingSubService.id) {
+        await api.updateSubService(activeSubServiceParent.categoryId, activeSubServiceParent.id, editingSubService.id, payload);
+        toast.success("Sub-service updated");
+      } else {
+        await api.createSubService(activeSubServiceParent.categoryId, activeSubServiceParent.id, { ...payload, sortOrder: subServiceList.length });
+        toast.success("Sub-service added");
+      }
+      setEditingSubService({ name: "", price: "", imageUrl: "" });
+      await refreshSubServiceList();
+    } catch (e) {
+      toast.error("Error saving sub-service");
+    }
+  };
+
+  const handleDeleteSubService = async (id: string) => {
+    if (!activeSubServiceParent) return;
+    if (!confirm("Delete this sub-service?")) return;
+    try {
+      await api.deleteSubService(activeSubServiceParent.categoryId, activeSubServiceParent.id, id);
+      toast.success("Sub-service deleted");
+      await refreshSubServiceList();
+    } catch (e) {
+      toast.error("Error deleting sub-service");
+    }
+  };
+
+  const handleUploadSubServiceImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSubServiceUploading(true);
+    try {
+      const { url } = await api.uploadImage(file);
+      setEditingSubService((s: any) => ({ ...s, imageUrl: url }));
+    } catch (err) {
+      toast.error("Failed to upload image");
+    } finally {
+      setSubServiceUploading(false);
+    }
+  };
+
   // Form states
   const [editingCat, setEditingCat] = useState<Partial<Category>>({});
   const [editingSrv, setEditingSrv] = useState<Partial<Service>>({});
@@ -579,6 +672,12 @@ function Catalog() {
                             <button onClick={() => openEditService(srv)} className="rounded border border-input bg-muted/50 px-2 py-1 text-[10px] hover:bg-accent transition-colors flex-1 flex items-center justify-center gap-1"><Pencil className="h-3 w-3" /> Edit</button>
                             <button onClick={() => handleDeleteService(srv.id, srv.categoryId)} className="rounded border border-input bg-red-500/10 text-red-500 px-2 py-1 text-[10px] hover:bg-red-500/20 transition-colors"><Trash2 className="h-3 w-3" /></button>
                           </div>
+                          <button
+                            onClick={() => openManageSubServices(srv)}
+                            className="mt-2 w-full rounded border border-dashed border-input bg-muted/20 px-2 py-1.5 text-[10px] hover:bg-accent transition-colors flex items-center justify-center gap-1 text-muted-foreground"
+                          >
+                            {subServiceCounts[srv.id] ?? "…"} sub-services · Manage
+                          </button>
                         </div>
                       ))}
                     </div>
@@ -899,6 +998,64 @@ function Catalog() {
           <DialogFooter>
             <Button variant="ghost" onClick={() => setSrvDialogOpen(false)}>Cancel</Button>
             <Button onClick={handleSaveService}>Save Service</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Manage Sub-Services Modal */}
+      <Dialog open={subServiceDialogOpen} onOpenChange={setSubServiceDialogOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Sub-Services — {activeSubServiceParent?.name}</DialogTitle>
+            <DialogDescription>
+              Individual bookable items shown to customers under this service (e.g. "Gas Refilling" under "AC & Cooling Services"). Leave price blank to inherit this service's price (₹{activeSubServiceParent?.price}).
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            {subServiceListLoading ? (
+              <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+            ) : subServiceList.length === 0 ? (
+              <div className="text-center py-4 text-sm text-muted-foreground">No sub-services yet.</div>
+            ) : (
+              <div className="space-y-2">
+                {subServiceList.map((ss) => (
+                  <div key={ss.id} className="flex items-center gap-3 rounded-md border border-border p-2">
+                    <div className="w-10 h-10 rounded bg-muted/50 flex items-center justify-center overflow-hidden shrink-0">
+                      {ss.imageUrl ? <img src={ss.imageUrl} className="w-full h-full object-cover" alt={ss.name} /> : <Icons.Wrench className="w-4 h-4 text-muted-foreground" />}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium truncate">{ss.name}</div>
+                      <div className="text-[11px] text-muted-foreground">{ss.price != null ? `₹${ss.price}` : `Inherits ₹${activeSubServiceParent?.price}`}</div>
+                    </div>
+                    <button onClick={() => setEditingSubService({ id: ss.id, name: ss.name, price: ss.price ?? "", imageUrl: ss.imageUrl || "" })} className="rounded border border-input bg-muted/50 px-2 py-1 text-[10px] hover:bg-accent transition-colors"><Pencil className="h-3 w-3" /></button>
+                    <button onClick={() => handleDeleteSubService(ss.id)} className="rounded border border-input bg-red-500/10 text-red-500 px-2 py-1 text-[10px] hover:bg-red-500/20 transition-colors"><Trash2 className="h-3 w-3" /></button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="rounded-lg border border-border p-3 space-y-3">
+              <Label className="text-xs">{editingSubService.id ? "Edit sub-service" : "Add a sub-service"}</Label>
+              <div className="grid grid-cols-2 gap-3">
+                <Input placeholder="Name (e.g. Gas Refilling)" value={editingSubService.name || ""} onChange={e => setEditingSubService((s: any) => ({ ...s, name: e.target.value }))} />
+                <Input type="number" placeholder={`Price (optional, default ₹${activeSubServiceParent?.price})`} value={editingSubService.price ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, price: e.target.value }))} />
+              </div>
+              <div className="flex items-center gap-3">
+                <Input type="file" accept="image/*" onChange={handleUploadSubServiceImage} disabled={subServiceUploading} />
+                {editingSubService.imageUrl && <img src={editingSubService.imageUrl} className="h-10 w-10 object-cover rounded border shrink-0" alt="Preview" />}
+              </div>
+              <div className="flex justify-end gap-2">
+                {editingSubService.id && (
+                  <Button variant="ghost" size="sm" onClick={() => setEditingSubService({ name: "", price: "", imageUrl: "" })}>Cancel Edit</Button>
+                )}
+                <Button size="sm" onClick={handleSaveSubService}>{editingSubService.id ? "Update" : "Add"} Sub-Service</Button>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setSubServiceDialogOpen(false)}>Close</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

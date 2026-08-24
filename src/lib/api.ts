@@ -91,6 +91,12 @@ export const api = {
   updateSubcategory: (categoryId: string, subId: string, data: any) => apiClient.put(`/categories/${categoryId}/subcategories/${subId}`, data).then(res => res.data),
   deleteSubcategory: (categoryId: string, subId: string) => apiClient.delete(`/categories/${categoryId}/subcategories/${subId}`).then(res => res.data),
 
+  // Sub-services (leaf-level items within a subcategory, e.g. "Gas Refilling" under "AC & Cooling Services")
+  getSubServices: (categoryId: string, subId: string) => apiClient.get(`/categories/${categoryId}/subcategories/${subId}/services`).then(res => res.data),
+  createSubService: (categoryId: string, subId: string, data: any) => apiClient.post(`/categories/${categoryId}/subcategories/${subId}/services`, data).then(res => res.data),
+  updateSubService: (categoryId: string, subId: string, serviceId: string, data: any) => apiClient.put(`/categories/${categoryId}/subcategories/${subId}/services/${serviceId}`, data).then(res => res.data),
+  deleteSubService: (categoryId: string, subId: string, serviceId: string) => apiClient.delete(`/categories/${categoryId}/subcategories/${subId}/services/${serviceId}`).then(res => res.data),
+
   // Workers
   getWorkers: () => apiClient.get('/workers').then(res => res.data),
   updateWorkerKycStatus: (id: string, status: string) => apiClient.patch(`/workers/${id}/kyc/status`, { status }).then(res => res.data),
