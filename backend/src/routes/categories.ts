@@ -93,6 +93,46 @@ const deleteSubcategory: RequestHandler = async (req, res): Promise<void> => {
   } catch (error) { res.status(500).json({ message: 'Error deleting subcategory' }); }
 };
 
+const getSubServices: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const subServices = await prisma.subService.findMany({
+      where: { subcategoryId: req.params.subId as string },
+      orderBy: { sortOrder: 'asc' }
+    });
+    res.json(subServices.map((s: any) => ({ ...s, _id: s.id })));
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+const createSubService: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const data = { ...req.body, subcategoryId: req.params.subId as string };
+    const subService = await prisma.subService.create({ data });
+    res.status(201).json({ ...subService, _id: subService.id });
+  } catch (error) {
+    res.status(500).json({ message: 'Error creating sub-service' });
+  }
+};
+
+const updateSubService: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const subService = await prisma.subService.update({ where: { id: req.params.serviceId as string }, data: req.body });
+    res.json({ ...subService, _id: subService.id });
+  } catch (error) {
+    res.status(500).json({ message: 'Error updating sub-service' });
+  }
+};
+
+const deleteSubService: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    await prisma.subService.delete({ where: { id: req.params.serviceId as string } });
+    res.json({ message: 'Deleted' });
+  } catch (error) {
+    res.status(500).json({ message: 'Error deleting sub-service' });
+  }
+};
+
 router.get('/', getCategories);
 router.post('/', createCategory);
 router.put('/:id', updateCategory);
@@ -102,6 +142,11 @@ router.get('/:categoryId/subcategories', getSubcategories);
 router.post('/:categoryId/subcategories', createSubcategory);
 router.put('/:categoryId/subcategories/:subId', updateSubcategory);
 router.delete('/:categoryId/subcategories/:subId', deleteSubcategory);
+
+router.get('/:categoryId/subcategories/:subId/services', getSubServices);
+router.post('/:categoryId/subcategories/:subId/services', createSubService);
+router.put('/:categoryId/subcategories/:subId/services/:serviceId', updateSubService);
+router.delete('/:categoryId/subcategories/:subId/services/:serviceId', deleteSubService);
 
 const getTrendingSubcategories: RequestHandler = async (req, res): Promise<void> => {
   try {
