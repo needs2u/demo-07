@@ -58,16 +58,32 @@ const deleteCategory: RequestHandler = async (req, res): Promise<void> => {
 
 const createSubcategory: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const subcategory = await prisma.subcategory.create({ data: { ...req.body, categoryId: req.params.categoryId as string } });
+    const data = { ...req.body, categoryId: req.params.categoryId as string };
+    if (typeof data.serviceCode === 'string' && data.serviceCode.trim() === '') data.serviceCode = null;
+    const subcategory = await prisma.subcategory.create({ data });
     res.status(201).json({ ...subcategory, _id: subcategory.id });
-  } catch (error) { res.status(500).json({ message: 'Error creating subcategory' }); }
+  } catch (error: any) {
+    if (error?.code === 'P2002' && error?.meta?.target?.includes?.('serviceCode')) {
+      res.status(400).json({ message: 'That service code is already in use by another service.' });
+      return;
+    }
+    res.status(500).json({ message: 'Error creating subcategory' });
+  }
 };
 
 const updateSubcategory: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const subcategory = await prisma.subcategory.update({ where: { id: req.params.subId as string }, data: req.body });
+    const data = { ...req.body };
+    if (typeof data.serviceCode === 'string' && data.serviceCode.trim() === '') data.serviceCode = null;
+    const subcategory = await prisma.subcategory.update({ where: { id: req.params.subId as string }, data });
     res.json({ ...subcategory, _id: subcategory.id });
-  } catch (error) { res.status(500).json({ message: 'Error updating subcategory' }); }
+  } catch (error: any) {
+    if (error?.code === 'P2002' && error?.meta?.target?.includes?.('serviceCode')) {
+      res.status(400).json({ message: 'That service code is already in use by another service.' });
+      return;
+    }
+    res.status(500).json({ message: 'Error updating subcategory' });
+  }
 };
 
 const deleteSubcategory: RequestHandler = async (req, res): Promise<void> => {

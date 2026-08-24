@@ -1,6 +1,6 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
-import { authenticateToken, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
 import { getDistanceFromLatLonInKm } from '../utils/geo';
 import { sanitizeWorker } from '../utils/sanitizeWorker';
 
@@ -10,7 +10,7 @@ const router = express.Router();
 const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const bookings = await prisma.booking.findMany({
-      where: req.user?.role === 'admin' ? undefined : { 
+      where: req.user?.role === 'admin' ? undefined : {
         OR: [
           { userId: req.user?.id },
           { propertyOwnerId: req.user?.id }
@@ -34,7 +34,7 @@ const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): P
       workerId: b.worker ? { ...sanitizeWorker(b.worker), _id: b.worker.id } : null,
       subcategoryId: b.subcategory ? { ...b.subcategory, _id: b.subcategory.id } : null,
       serviceName: b.property ? `Property Visit - ${b.property.title}` : (b.subcategory?.name || 'General Service'),
-      customerId: b.user ? { name: b.user.name, _id: b.user.id } : null,
+      customerId: b.user ? { name: b.user.name, phone: b.user.phone, _id: b.user.id } : null,
       propertyId: b.property ? { ...b.property, _id: b.property.id } : null,
       propertyOwnerId: b.propertyOwner ? { name: b.propertyOwner.name, _id: b.propertyOwner.id } : null,
     }));
@@ -210,70 +210,78 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       subcategoryId: booking.subcategory ? { ...booking.subcategory, _id: booking.subcategory.id } : null
     });
 
-    // Notify workers via Socket.io
-    const ioInstance = req.app.get('io');
-    if (ioInstance) {
-      ioInstance.emit('new_job_request', {
-        bookingId: booking.id,
-        subcategoryId: booking.subcategoryId,
-        serviceName: booking.subcategory?.name || 'Service Request',
-        address: booking.address,
-        totalAmount: booking.totalAmount,
-        date: booking.date,
-        time: booking.time,
-        message: 'New job available in your area!'
-      });
-    } else {
-      console.warn('Socket.io instance not found on app!');
-    }
+    // A property-visit booking always routes to the property owner (set above
+    // via propertyOwnerId), and a service explicitly marked "Our Team" routes
+    // to admin for manual call + assignment — neither should page workers.
+    const isPropertyBooking = !!propertyId;
+    const isOurTeam = !isPropertyBooking && subcategory?.serviceRequestType === 'Our Team';
 
-    // Send Expo Push Notifications
-    if (booking.subcategoryId) {
-      try {
-        const eligibleWorkers = await prisma.worker.findMany({
-          where: {
-            onlineStatus: true,
-            expoPushToken: { not: null },
-            subcategories: {
-              some: { id: booking.subcategoryId }
-            }
-          }
+    if (!isPropertyBooking && !isOurTeam) {
+      // Notify workers via Socket.io
+      const ioInstance = req.app.get('io');
+      if (ioInstance) {
+        ioInstance.emit('new_job_request', {
+          bookingId: booking.id,
+          subcategoryId: booking.subcategoryId,
+          serviceName: booking.subcategory?.name || 'Service Request',
+          address: booking.address,
+          totalAmount: booking.totalAmount,
+          date: booking.date,
+          time: booking.time,
+          message: 'New job available in your area!'
         });
+      } else {
+        console.warn('Socket.io instance not found on app!');
+      }
 
-        let finalWorkers = eligibleWorkers;
-        if (lat !== undefined && lng !== undefined) {
-          finalWorkers = eligibleWorkers.filter(w => {
-            if (w.lat === null || w.lng === null) return false;
-            const dist = getDistanceFromLatLonInKm(lat, lng, w.lat, w.lng);
-            return dist <= 5;
+      // Send Expo Push Notifications
+      if (booking.subcategoryId) {
+        try {
+          const eligibleWorkers = await prisma.worker.findMany({
+            where: {
+              onlineStatus: true,
+              expoPushToken: { not: null },
+              subcategories: {
+                some: { id: booking.subcategoryId }
+              }
+            }
           });
-        }
 
-        const messages = finalWorkers.map(worker => ({
-          to: worker.expoPushToken,
-          sound: 'default',
-          title: 'New Job Request!',
-          body: `A customer requested ${booking.subcategory?.name || 'a service'} nearby. Tap to view.`,
-          data: { bookingId: booking.id, type: 'new_job' },
-        }));
+          let finalWorkers = eligibleWorkers;
+          if (lat !== undefined && lng !== undefined) {
+            finalWorkers = eligibleWorkers.filter(w => {
+              if (w.lat === null || w.lng === null) return false;
+              const dist = getDistanceFromLatLonInKm(lat, lng, w.lat, w.lng);
+              return dist <= 5;
+            });
+          }
 
-        if (messages.length > 0) {
-          await fetch('https://exp.host/--/api/v2/push/send', {
-            method: 'POST',
-            headers: {
-              'Accept': 'application/json',
-              'Accept-encoding': 'gzip, deflate',
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(messages),
-          });
-          console.log(`Sent push notifications to ${messages.length} workers.`);
+          const messages = finalWorkers.map(worker => ({
+            to: worker.expoPushToken,
+            sound: 'default',
+            title: 'New Job Request!',
+            body: `A customer requested ${booking.subcategory?.name || 'a service'} nearby. Tap to view.`,
+            data: { bookingId: booking.id, type: 'new_job' },
+          }));
+
+          if (messages.length > 0) {
+            await fetch('https://exp.host/--/api/v2/push/send', {
+              method: 'POST',
+              headers: {
+                'Accept': 'application/json',
+                'Accept-encoding': 'gzip, deflate',
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify(messages),
+            });
+            console.log(`Sent push notifications to ${messages.length} workers.`);
+          }
+        } catch (pushError) {
+          console.error('Error sending push notifications:', pushError);
         }
-      } catch (pushError) {
-        console.error('Error sending push notifications:', pushError);
       }
     }
-    
+
   } catch (error: any) {
     console.error('Error creating booking:', error);
     res.status(500).json({ message: 'Server error', error: error.message, stack: error.stack });
@@ -287,7 +295,14 @@ const updateBookingStatus: RequestHandler = async (req: AuthRequest, res: Respon
 
     const whereClause: any = { id: req.params.id as string };
     if (!isAdmin) {
-      whereClause.userId = req.user?.id;
+      // A property-visit booking's propertyOwnerId also needs to reach this
+      // booking (to accept/decline the visit below) — they're neither the
+      // customer (userId) nor an admin, so the plain userId match would 404
+      // them out entirely.
+      whereClause.OR = [
+        { userId: req.user?.id },
+        { propertyOwnerId: req.user?.id }
+      ];
     }
 
     const existing = await prisma.booking.findFirst({
@@ -299,14 +314,23 @@ const updateBookingStatus: RequestHandler = async (req: AuthRequest, res: Respon
       return;
     }
 
+    const isOwnerAction = !isAdmin && existing.propertyOwnerId === req.user?.id;
+
     // This route is the customer-facing status endpoint — its only legitimate
     // non-admin use is cancelling a booking. Without this check a customer
     // could PATCH their own still-Pending booking straight to 'Completed',
     // farming reward coins and milestones for work that was never done (the
     // real worker-driven Accepted/InProgress/Completed transitions go through
     // the separate, OTP-gated endpoint in workers.ts).
-    if (!isAdmin && status !== 'Cancelled') {
+    if (!isAdmin && !isOwnerAction && status !== 'Cancelled') {
       res.status(403).json({ message: 'Only admins can set this status. Customers may only cancel a booking.' });
+      return;
+    }
+
+    // A property owner may only confirm or decline the visit request itself,
+    // not drive it through the worker-side lifecycle.
+    if (isOwnerAction && !['Accepted', 'Cancelled'].includes(status)) {
+      res.status(403).json({ message: 'Property owners may only accept or decline a visit request.' });
       return;
     }
 
@@ -452,6 +476,91 @@ const updateBookingStatus: RequestHandler = async (req: AuthRequest, res: Respon
   }
 };
 
+// Admin-only: manually assign a worker to an "Our Team"-routed booking, once
+// the admin has called the customer. Mirrors the worker self-accept endpoint
+// (POST /workers/:id/jobs/:bookingId/accept in workers.ts) so the assignment
+// reaches the worker's app the same way a self-accepted job would.
+const assignWorkerToBooking: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const bookingId = req.params.id as string;
+    const { workerId } = req.body;
+    if (!workerId) {
+      res.status(400).json({ message: 'workerId is required' });
+      return;
+    }
+
+    const worker = await prisma.worker.findUnique({ where: { id: workerId } });
+    if (!worker) {
+      res.status(404).json({ message: 'Worker not found' });
+      return;
+    }
+
+    const updateResult = await prisma.booking.updateMany({
+      where: { id: bookingId, status: 'Pending' },
+      data: {
+        workerId,
+        status: 'Accepted',
+        workerStartLat: worker.lat || null,
+        workerStartLng: worker.lng || null,
+        workerStartAddress: 'Location Unknown'
+      }
+    });
+
+    if (updateResult.count === 0) {
+      res.status(400).json({ message: 'Booking not available for assignment' });
+      return;
+    }
+
+    const updated = await prisma.booking.findUnique({
+      where: { id: bookingId },
+      include: { user: true, subcategory: true, worker: true }
+    });
+    if (!updated) {
+      res.status(404).json({ message: 'Booking not found' });
+      return;
+    }
+
+    const io = req.app.get('io');
+    if (io) {
+      io.emit(`booking_status_updated_${updated.id}`, { status: 'Accepted', worker: updated.worker });
+      io.emit('update_booking_status', { bookingId: updated.id, status: 'Accepted', worker: updated.worker });
+      io.emit('job_taken', { bookingId: updated.id });
+    }
+
+    if (worker.expoPushToken) {
+      try {
+        await fetch('https://exp.host/--/api/v2/push/send', {
+          method: 'POST',
+          headers: {
+            'Accept': 'application/json',
+            'Accept-encoding': 'gzip, deflate',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify([{
+            to: worker.expoPushToken,
+            sound: 'default',
+            title: 'New Job Assigned!',
+            body: `You've been assigned a ${updated.subcategory?.name || 'service'} job by the team. Tap to view.`,
+            data: { bookingId: updated.id, type: 'new_job' },
+          }]),
+        });
+      } catch (pushError) {
+        console.error('Error sending assignment push notification:', pushError);
+      }
+    }
+
+    res.json({
+      ...updated,
+      _id: updated.id,
+      worker: updated.worker ? sanitizeWorker(updated.worker) : null,
+      workerId: updated.worker ? { ...sanitizeWorker(updated.worker), _id: updated.worker.id } : null
+    });
+  } catch (error) {
+    console.error('Assign worker error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
 const addTip: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const id = req.params.id as string;
@@ -549,6 +658,7 @@ router.get('/all', getAllBookings as RequestHandler);
 router.get('/', authenticateToken as RequestHandler, getMyBookings as RequestHandler);
 router.post('/', authenticateToken as RequestHandler, createBooking as RequestHandler);
 router.patch('/:id/status', authenticateToken as RequestHandler, updateBookingStatus as RequestHandler);
+router.patch('/:id/assign-worker', authenticateToken as RequestHandler, requireAdmin as RequestHandler, assignWorkerToBooking as RequestHandler);
 router.patch('/:id/tip', authenticateToken as RequestHandler, addTip as RequestHandler);
 router.patch('/:id/review', authenticateToken as RequestHandler, addReview as RequestHandler);
 
