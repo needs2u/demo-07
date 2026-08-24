@@ -26,7 +26,24 @@ function BookingsPage() {
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>("all");
+  const [assignWorkerId, setAssignWorkerId] = useState<string>("");
+  const [isAssigning, setIsAssigning] = useState(false);
   const queryClient = useQueryClient();
+
+  const handleAssignWorker = async (bookingId: string) => {
+    if (!assignWorkerId) return;
+    setIsAssigning(true);
+    try {
+      await api.assignWorkerToBooking(bookingId, assignWorkerId);
+      toast.success("Worker assigned");
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      setAssignWorkerId("");
+    } catch (e) {
+      toast.error("Failed to assign worker");
+    } finally {
+      setIsAssigning(false);
+    }
+  };
 
   const handleUpdateStatus = async (status: string, reason?: string) => {
     if (!selectedBooking) return;
@@ -72,6 +89,11 @@ function BookingsPage() {
     queryFn: api.getAllSubcategories,
   });
 
+  const { data: workers = [] } = useQuery({
+    queryKey: ['workers'],
+    queryFn: api.getWorkers,
+  });
+
   const filteredBookings = bookings.filter((b: any) => {
     let matchCat = true;
     let matchSub = true;
@@ -105,6 +127,13 @@ function BookingsPage() {
     { key: "serviceName", label: "Service" },
     { key: "customerId", label: "Customer", render: (r) => r.customerId?.name || 'Guest' },
     { key: "workerId", label: "Partner", render: (r) => r.workerId?.name || r.propertyOwnerId?.name || 'Unassigned' },
+    { key: "routing", label: "Routing", render: (r) => {
+      if (r.propertyId) return <span className="text-[10px] bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full font-medium">Property Owner</span>;
+      const isOurTeam = r.subcategoryId?.serviceRequestType === 'Our Team';
+      if (isOurTeam && !r.workerId) return <span className="text-[10px] bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full font-medium">Our Team — Needs Assignment</span>;
+      if (isOurTeam) return <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-full font-medium">Our Team</span>;
+      return <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full font-medium">Direct Worker</span>;
+    } },
     { key: "status", label: "Status", status: true, render: (r) => (
       <div className="flex flex-col gap-1 items-start">
         <StatusBadge value={r.status} />
@@ -333,7 +362,7 @@ function BookingsPage() {
                 <div className="space-y-4">
                   <h4 className="font-semibold text-sm border-b pb-2">People</h4>
                   <div className="space-y-2 text-sm">
-                    <p><span className="text-muted-foreground inline-block w-24">Customer:</span> <span className="font-medium">{selectedBooking.customerId?.name || 'Guest'}</span></p>
+                    <p><span className="text-muted-foreground inline-block w-24">Customer:</span> <span className="font-medium">{selectedBooking.customerId?.name || 'Guest'}</span> {selectedBooking.customerId?.phone && <span className="text-muted-foreground">({selectedBooking.customerId.phone})</span>}</p>
                     <p><span className="text-muted-foreground inline-block w-24">Partner:</span> <span className="font-medium">{selectedBooking.workerId?.name || selectedBooking.propertyOwnerId?.name || 'Unassigned'}</span></p>
                   </div>
                   {selectedBooking.rating && (
@@ -341,6 +370,33 @@ function BookingsPage() {
                       <p className="text-sm font-semibold mb-1">Customer Review</p>
                       <p className="text-sm">⭐ {selectedBooking.rating}/5</p>
                       {selectedBooking.review && <p className="text-xs text-muted-foreground mt-1 italic">"{selectedBooking.review}"</p>}
+                    </div>
+                  )}
+                  {!selectedBooking.propertyId && !selectedBooking.workerId && selectedBooking.subcategoryId?.serviceRequestType === 'Our Team' && (
+                    <div className="mt-4 p-3 bg-amber-50 rounded-lg border border-amber-200 space-y-2">
+                      <p className="text-sm font-semibold text-amber-800">Assign Worker (Our Team)</p>
+                      <p className="text-xs text-amber-700">Call the customer first, then assign a worker below.</p>
+                      <div className="flex gap-2">
+                        <select
+                          className="flex-1 h-9 rounded-md border border-input bg-background px-2 text-sm"
+                          value={assignWorkerId}
+                          onChange={(e) => setAssignWorkerId(e.target.value)}
+                        >
+                          <option value="">Select a worker...</option>
+                          {workers
+                            .filter((w: any) => (w.subcategories || []).some((s: any) => (s.id || s._id) === (selectedBooking.subcategoryId?._id || selectedBooking.subcategoryId?.id)))
+                            .map((w: any) => (
+                              <option key={w.id || w._id} value={w.id || w._id}>{w.name} ({w.phone})</option>
+                            ))}
+                        </select>
+                        <button
+                          onClick={() => handleAssignWorker(selectedBooking._id)}
+                          disabled={!assignWorkerId || isAssigning}
+                          className="text-xs bg-amber-600 text-white px-3 py-1.5 rounded-md font-medium disabled:opacity-50 whitespace-nowrap"
+                        >
+                          {isAssigning ? "Assigning..." : "Assign"}
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
