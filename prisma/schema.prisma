@@ -106,6 +106,23 @@ model Subcategory {
   updatedAt     DateTime @updatedAt
   workers       Worker[]
   bookings      Booking[]
+  subServices   SubService[]
+}
+
+// A leaf-level bookable item within a Subcategory (e.g. "Gas Refilling" under
+// the "AC & Cooling Services" subcategory). Previously existed only as a
+// hardcoded array in the customer app; see SubserviceListScreen.tsx.
+model SubService {
+  id            String   @id @default(uuid())
+  subcategoryId String
+  subcategory   Subcategory @relation(fields: [subcategoryId], references: [id], onDelete: Cascade)
+  name          String
+  imageUrl      String?
+  price         Float?   // null = inherit the parent Subcategory's price
+  active        Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }
 
 model Worker {
