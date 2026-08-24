@@ -48,7 +48,9 @@ type Service = {
   deliveryBasePrice?: number;
   deliveryBaseKm?: number;
   deliveryPerKmRate?: number;
-  active: boolean; 
+  serviceRequestType?: "Direct Worker" | "Our Team";
+  serviceCode?: string | null;
+  active: boolean;
   cities: string[];
   isTrending: boolean;
   whatsIncluded?: string[];
@@ -191,6 +193,8 @@ function Catalog() {
         estimatedTime: s.estimatedTime || "1 hr",
         active: true,
         isTrending: s.isTrending || false,
+        serviceRequestType: s.serviceRequestType || "Direct Worker",
+        serviceCode: s.serviceCode || null,
         cities: [],
         whatsIncluded: s.whatsIncluded?.length ? s.whatsIncluded : DEFAULT_WHATS_INCLUDED,
         whatsNotIncluded: s.whatsNotIncluded?.length ? s.whatsNotIncluded : DEFAULT_WHATS_NOT_INCLUDED,
@@ -276,7 +280,9 @@ function Catalog() {
         chargesType: editingSrv.chargesType || "Inclusive",
         freeVisitsPerUser: Number(editingSrv.freeVisitsPerUser) || 0,
         estimatedTime: editingSrv.estimatedTime || "1 hr",
-        isTrending: Boolean(editingSrv.isTrending)
+        isTrending: Boolean(editingSrv.isTrending),
+        serviceRequestType: editingSrv.serviceRequestType || "Direct Worker",
+        serviceCode: (editingSrv.serviceCode || "").trim() || null
       };
 
       if (isFourCategory(editingSrv.categoryId)) {
@@ -329,8 +335,8 @@ function Catalog() {
       }
       setSrvDialogOpen(false);
       loadData();
-    } catch (e) {
-      toast.error("Error saving service");
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || "Error saving service");
     }
   };
 
@@ -371,8 +377,8 @@ function Catalog() {
       name: "", description: "", icon: "Tools", imageKey: "", 
       categoryId: catId, price: 0, discount: 0, discountType: "percent", 
       gstRate: 18, convenienceRate: 10, insuranceFee: 0, insuranceType: "flat", 
-      chargesType: "Inclusive", freeVisitsPerUser: 0, estimatedTime: "1 hr", 
-      cities: [], isTrending: false,
+      chargesType: "Inclusive", freeVisitsPerUser: 0, estimatedTime: "1 hr",
+      cities: [], isTrending: false, serviceRequestType: "Direct Worker", serviceCode: "",
       whatsIncludedStr: DEFAULT_WHATS_INCLUDED.join('\n'),
       whatsNotIncludedStr: DEFAULT_WHATS_NOT_INCLUDED.join('\n'),
       whyChooseUsStr: DEFAULT_WHY_CHOOSE_US.join('\n'),
@@ -516,6 +522,12 @@ function Catalog() {
                                 }} />
                               </div>
                               <div className="text-[11px] text-muted-foreground line-clamp-1 mt-1" title={srv.description}>{srv.description}</div>
+                              <div className="text-[10px] font-mono mt-0.5">
+                                <span className={srv.serviceCode ? "text-foreground font-semibold" : "text-muted-foreground/70 italic"}>
+                                  Code: {srv.serviceCode || "Not set — click Edit to add one"}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-muted-foreground/70 font-mono mt-0.5" title={srv.id}>Service ID: {srv.id}</div>
                               {cat.title.toLowerCase().includes('delivery') || cat.id.toLowerCase().includes('delivery') ? (
                                 (() => {
                                   const dPricing = getDeliveryPricingForService(srv.name);
@@ -637,7 +649,39 @@ function Catalog() {
               <Label>Description</Label>
               <Input value={editingSrv.description || ""} onChange={e => setEditingSrv(s => ({...s, description: e.target.value}))} placeholder="Short description" />
             </div>
-            
+
+            <div className="space-y-1.5">
+              <Label>Service Code</Label>
+              <Input
+                className="font-mono"
+                value={editingSrv.serviceCode || ""}
+                onChange={e => setEditingSrv(s => ({...s, serviceCode: e.target.value}))}
+                placeholder="e.g. electrician-fan-install"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Your own reference for this service. Must be unique across all services; leave blank if not needed.
+              </p>
+            </div>
+
+            {!isB2BCategory && !isRentalsCategory && (
+              <div className="space-y-1.5">
+                <Label>Service Request</Label>
+                <select
+                  className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm"
+                  value={editingSrv.serviceRequestType || "Direct Worker"}
+                  onChange={e => setEditingSrv(s => ({...s, serviceRequestType: e.target.value as "Direct Worker" | "Our Team"}))}
+                >
+                  <option value="Direct Worker">Direct Worker</option>
+                  <option value="Our Team">Our Team</option>
+                </select>
+                <p className="text-[11px] text-muted-foreground">
+                  {editingSrv.serviceRequestType === "Our Team"
+                    ? "New requests go to admin first (call the customer, then assign a worker)."
+                    : "New requests broadcast directly to matching workers, as today."}
+                </p>
+              </div>
+            )}
+
             {isDeliveryCategory && (
               <div className="rounded-lg border border-emerald-500/30 bg-emerald-50/60 p-4 space-y-3">
                 <div className="text-xs font-bold text-emerald-800 flex items-center justify-between">
@@ -781,7 +825,25 @@ function Catalog() {
               <div className="space-y-2">
                 <Input type="file" accept="image/*" onChange={e => handleUploadImage(e, false)} />
               </div>
-              {editingSrv.imageKey && editingSrv.imageKey.startsWith('http') && <img src={editingSrv.imageKey} className="h-20 w-32 object-cover mt-2 rounded-md border" alt="Preview" />}
+              <div className="mt-2 flex items-center gap-2">
+                <div className="h-20 w-32 rounded-md border bg-muted/50 flex items-center justify-center overflow-hidden shrink-0">
+                  {editingSrv.imageKey?.startsWith('http') ? (
+                    <img src={editingSrv.imageKey} className="h-full w-full object-cover" alt="Preview" />
+                  ) : editingSrv.imageKey && SERVICE_IMAGES[editingSrv.imageKey] ? (
+                    <img src={SERVICE_IMAGES[editingSrv.imageKey]} className="h-full w-full object-cover" alt="Preview" />
+                  ) : (() => {
+                    const Icon = (Icons as any)[editingSrv.icon || "Tools"] || Icons.HelpCircle;
+                    return <Icon className="h-6 w-6 text-muted-foreground" />;
+                  })()}
+                </div>
+                <span className="text-[11px] text-muted-foreground">
+                  {editingSrv.imageKey?.startsWith('http')
+                    ? "Uploaded image"
+                    : editingSrv.imageKey && SERVICE_IMAGES[editingSrv.imageKey]
+                      ? "Using bundled image — upload a file to replace it"
+                      : "No image set — showing icon fallback"}
+                </span>
+              </div>
             </div>
 
             {isFourCategory(editingSrv.categoryId) && (

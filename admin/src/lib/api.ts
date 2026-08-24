@@ -101,6 +101,7 @@ export const api = {
   getBookings: () => apiClient.get('/bookings/all').then(res => res.data),
   getBooking: (id: string) => apiClient.get(`/bookings/${id}`).then(res => res.data),
   updateBookingStatus: (id: string, status: string) => apiClient.patch(`/bookings/${id}/status`, { status }).then(res => res.data),
+  assignWorkerToBooking: (id: string, workerId: string) => apiClient.patch(`/bookings/${id}/assign-worker`, { workerId }).then(res => res.data),
   getBookingChat: (id: string) => apiClient.get(`/chat/booking/${id}`).then(res => res.data),
   
   // Payments
