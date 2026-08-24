@@ -17,6 +17,7 @@ model User {
   role           String   @default("customer")
   walletBalance  Float    @default(0)
   rewardCoins    Float    @default(0)
+  expoPushToken  String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   bookings       Booking[]
@@ -99,6 +100,8 @@ model Subcategory {
   whatsNotIncluded   String[] @default([])
   whyChooseUs        String[] @default([])
   trustSafety        String[] @default([])
+  serviceRequestType String?  @default("Direct Worker") // "Direct Worker" | "Our Team"
+  serviceCode   String?  @unique // Admin-editable reference code, independent of the internal id
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   workers       Worker[]
@@ -211,6 +214,7 @@ model Booking {
   workerStartAddress String?
   beforeImage    String?
   afterImage     String?
+  quantity       Int?     @default(1)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   messages       BookingMessage[]
@@ -353,6 +357,7 @@ model Property {
   description String?
   amenities   String[]
   hostelType  String?
+  isRented    Boolean? @default(false)
   ownerId     String
   owner       User     @relation("UserProperties", fields: [ownerId], references: [id])
   bookings    Booking[]
