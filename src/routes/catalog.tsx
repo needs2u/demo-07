@@ -1,3 +1,4 @@
+// Categories & Services catalog management route.
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
