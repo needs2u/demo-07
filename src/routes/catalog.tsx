@@ -63,34 +63,6 @@ type Service = {
   trustSafetyStr?: string;
 };
 
-const DEFAULT_WHATS_INCLUDED = [
-  "General Wiping & Dusting",
-  "Organizer & Setup Support",
-  "Sanitization & Deep Cleaning",
-  "Professional Quality Check"
-];
-
-const DEFAULT_WHATS_NOT_INCLUDED = [
-  "Deep stain removal & restoration",
-  "Moving heavy furniture",
-  "Outer window & facade scaling",
-  "Construction waste disposal"
-];
-
-const DEFAULT_WHY_CHOOSE_US = [
-  "Trained & Background Verified Professionals",
-  "Safe & Eco-Friendly Products & Equipment",
-  "100% Satisfaction Guarantee",
-  "On-Time Arrival & Prompt Servicing"
-];
-
-const DEFAULT_TRUST_SAFETY = [
-  "Background Verified Workers",
-  "Damage Protection Assured",
-  "Secure & Encrypted Payments",
-  "100% Satisfaction Guarantee"
-];
-
 const FOUR_CATEGORIES = [
   'house-workers',
   'skilled-professionals',
@@ -196,10 +168,10 @@ function Catalog() {
         serviceRequestType: s.serviceRequestType || "Direct Worker",
         serviceCode: s.serviceCode || null,
         cities: [],
-        whatsIncluded: s.whatsIncluded?.length ? s.whatsIncluded : DEFAULT_WHATS_INCLUDED,
-        whatsNotIncluded: s.whatsNotIncluded?.length ? s.whatsNotIncluded : DEFAULT_WHATS_NOT_INCLUDED,
-        whyChooseUs: s.whyChooseUs?.length ? s.whyChooseUs : DEFAULT_WHY_CHOOSE_US,
-        trustSafety: s.trustSafety?.length ? s.trustSafety : DEFAULT_TRUST_SAFETY
+        whatsIncluded: s.whatsIncluded || [],
+        whatsNotIncluded: s.whatsNotIncluded || [],
+        whyChooseUs: s.whyChooseUs || [],
+        trustSafety: s.trustSafety || []
       })));
     } catch (error) {
       toast.error("Failed to load catalog from server");
@@ -518,27 +490,27 @@ function Catalog() {
       gstRate: 18, convenienceRate: 10, insuranceFee: 0, insuranceType: "flat", 
       chargesType: "Inclusive", freeVisitsPerUser: 0, estimatedTime: "1 hr",
       cities: [], isTrending: false, serviceRequestType: "Direct Worker", serviceCode: "",
-      whatsIncludedStr: DEFAULT_WHATS_INCLUDED.join('\n'),
-      whatsNotIncludedStr: DEFAULT_WHATS_NOT_INCLUDED.join('\n'),
-      whyChooseUsStr: DEFAULT_WHY_CHOOSE_US.join('\n'),
-      trustSafetyStr: DEFAULT_TRUST_SAFETY.join('\n')
-    }); 
-    setSrvDialogOpen(true); 
+      whatsIncludedStr: "",
+      whatsNotIncludedStr: "",
+      whyChooseUsStr: "",
+      trustSafetyStr: ""
+    });
+    setSrvDialogOpen(true);
   };
 
-  const openEditService = (srv: Service) => { 
+  const openEditService = (srv: Service) => {
     const pricing = getDeliveryPricingForService(srv.name);
     setEditingSrv({
       ...srv,
       deliveryBasePrice: pricing.basePrice,
       deliveryPerKmRate: pricing.perKm,
       deliveryBaseKm: pricing.baseKm,
-      whatsIncludedStr: (srv.whatsIncluded && srv.whatsIncluded.length > 0 ? srv.whatsIncluded : DEFAULT_WHATS_INCLUDED).join('\n'),
-      whatsNotIncludedStr: (srv.whatsNotIncluded && srv.whatsNotIncluded.length > 0 ? srv.whatsNotIncluded : DEFAULT_WHATS_NOT_INCLUDED).join('\n'),
-      whyChooseUsStr: (srv.whyChooseUs && srv.whyChooseUs.length > 0 ? srv.whyChooseUs : DEFAULT_WHY_CHOOSE_US).join('\n'),
-      trustSafetyStr: (srv.trustSafety && srv.trustSafety.length > 0 ? srv.trustSafety : DEFAULT_TRUST_SAFETY).join('\n')
-    }); 
-    setSrvDialogOpen(true); 
+      whatsIncludedStr: (srv.whatsIncluded || []).join('\n'),
+      whatsNotIncludedStr: (srv.whatsNotIncluded || []).join('\n'),
+      whyChooseUsStr: (srv.whyChooseUs || []).join('\n'),
+      trustSafetyStr: (srv.trustSafety || []).join('\n')
+    });
+    setSrvDialogOpen(true);
   };
 
   const activeCategory = categories.find(c => c.id === editingSrv.categoryId);
