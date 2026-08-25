@@ -117,8 +117,27 @@ model SubService {
   subcategoryId String
   subcategory   Subcategory @relation(fields: [subcategoryId], references: [id], onDelete: Cascade)
   name          String
+  description   String?
   imageUrl      String?
-  price         Float?   // null = inherit the parent Subcategory's price
+  // All fields below are nullable and, when null, inherit the parent
+  // Subcategory's value of the same name — mirrors `price`'s existing
+  // inherit-if-null behavior. Only set when this sub-service should
+  // genuinely differ from its parent.
+  price         Float?
+  discount      Float?
+  discountType  String?  // percent or flat
+  gstRate       Float?
+  convenienceRate Float?
+  insuranceFee  Float?
+  insuranceType String?  // percent or flat
+  chargesType   String?  // Inclusive or Exclusive
+  estimatedTime String?
+  serviceCode   String?  @unique
+  isTrending    Boolean  @default(false)
+  whatsIncluded      String[] @default([])
+  whatsNotIncluded   String[] @default([])
+  whyChooseUs        String[] @default([])
+  trustSafety        String[] @default([])
   active        Boolean  @default(true)
   sortOrder     Int      @default(0)
   createdAt     DateTime @default(now())
