@@ -159,7 +159,17 @@ const getTrendingSubcategories: RequestHandler = async (req, res): Promise<void>
   }
 };
 
+const getAllSubServices: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const subServices = await prisma.subService.findMany({ orderBy: { sortOrder: 'asc' } });
+    res.json(subServices.map((s: any) => ({ ...s, _id: s.id })));
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
 router.get('/subcategories/trending', getTrendingSubcategories);
 router.get('/subcategories/all', getAllSubcategories);
+router.get('/subcategories/services/all', getAllSubServices);
 
 export default router;

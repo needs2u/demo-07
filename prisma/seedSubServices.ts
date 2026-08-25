@@ -48,6 +48,26 @@ const SUB_SERVICE_FILTERS: Record<string, string[]> = {
   'solar-system': ['Panel Installation', 'Panel Cleaning', 'Inverter Repair', 'Battery Service', 'Wiring Inspection', 'Performance Check', 'Annual Maintenance', 'Fault Diagnosis'],
 };
 
+// Sourced from customerapp/src/screens/ServiceFormScreen.tsx's own, separate
+// SUB_SERVICE_FILTERS — that file's House Workers entries never had a
+// SubserviceListScreen.tsx equivalent, so this is their first migration into
+// the database. Unlike the Skilled Professionals list above, these options
+// carry no 'book an advisor' pseudo-entry to strip out.
+const HOUSE_WORKER_SUB_SERVICES: Record<string, string[]> = {
+  'bathroom-cleaning': ['Standard Wipe', 'Deep Scrubbing & Sanitization (+₹50)'],
+  'fridge-cleaning': ['Shelves clean only', 'Odor Removal & Sanitization'],
+  'packing-unpacking': ['General Items', 'Fragile & Glassware (+₹100)'],
+  'utensils': ['Standard Daily Load', 'Heavy Party/Festival Load'],
+  'kitchen-prep': ['Vegetarian Prep Only', 'Veg & Non-Veg Allowed'],
+  'dusting-wiping': ['High Surface Wiping', 'Full House Deep Dusting'],
+  'sweeping-mopping': ['Standard Mopping', 'Disinfectant Floor Scrubbing'],
+  'laundry': ['Daily Wear Only', 'Delicate Silks & Wool separator'],
+  'ironing-folding': ['Standard Neat Fold', 'Steam Ironing Press (+₹30)'],
+  'kitchen-cleaning': ['Platform Slab Polish', 'Heavy Chimney Degreasing'],
+  'balcony-cleaning': ['Floor scrubbing', 'Railing dusting & Plant area clean'],
+  'hourly-bookings': ['General Cleaning', 'Errands & Outdoor Help'],
+};
+
 // Only entries from SUB_SERVICE_IMAGES that are plain hosted URLs (not a
 // require()'d local bundled asset, which can't be represented as a runtime
 // URL) carry over. Rows without an entry here fall back to the parent
@@ -88,11 +108,11 @@ function slugify(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 }
 
-async function main() {
+async function seedFrom(catalog: Record<string, string[]>) {
   let created = 0;
   let skippedNoParent = 0;
 
-  for (const subcategoryId of Object.keys(SUB_SERVICE_FILTERS)) {
+  for (const subcategoryId of Object.keys(catalog)) {
     const parent = await prisma.subcategory.findUnique({ where: { id: subcategoryId } });
     if (!parent) {
       console.warn(`Skipping "${subcategoryId}" — no matching Subcategory row found.`);
@@ -100,7 +120,7 @@ async function main() {
       continue;
     }
 
-    const options = SUB_SERVICE_FILTERS[subcategoryId];
+    const options = catalog[subcategoryId];
     for (let i = 0; i < options.length; i++) {
       const name = options[i];
       const id = `${subcategoryId}-${slugify(name)}`;
@@ -115,9 +135,20 @@ async function main() {
     }
   }
 
-  console.log(`Upserted ${created} sub-services across ${Object.keys(SUB_SERVICE_FILTERS).length - skippedNoParent} subcategories.`);
-  if (skippedNoParent > 0) {
-    console.warn(`${skippedNoParent} subcategory key(s) had no matching Subcategory row in the database.`);
+  return { created, skippedNoParent, total: Object.keys(catalog).length };
+}
+
+async function main() {
+  const skilled = await seedFrom(SUB_SERVICE_FILTERS);
+  console.log(`Skilled Professionals: upserted ${skilled.created} sub-services across ${skilled.total - skilled.skippedNoParent} subcategories.`);
+  if (skilled.skippedNoParent > 0) {
+    console.warn(`${skilled.skippedNoParent} Skilled Professionals key(s) had no matching Subcategory row.`);
+  }
+
+  const houseWorkers = await seedFrom(HOUSE_WORKER_SUB_SERVICES);
+  console.log(`House Workers: upserted ${houseWorkers.created} sub-services across ${houseWorkers.total - houseWorkers.skippedNoParent} subcategories.`);
+  if (houseWorkers.skippedNoParent > 0) {
+    console.warn(`${houseWorkers.skippedNoParent} House Workers key(s) had no matching Subcategory row.`);
   }
 }
 
