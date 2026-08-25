@@ -224,7 +224,8 @@ function Catalog() {
   const [activeSubServiceParent, setActiveSubServiceParent] = useState<Service | null>(null);
   const [subServiceList, setSubServiceList] = useState<any[]>([]);
   const [subServiceListLoading, setSubServiceListLoading] = useState(false);
-  const [editingSubService, setEditingSubService] = useState<any>({ name: "", price: "", imageUrl: "" });
+  const [subServiceFormOpen, setSubServiceFormOpen] = useState(false);
+  const [editingSubService, setEditingSubService] = useState<any>({});
   const [subServiceUploading, setSubServiceUploading] = useState(false);
 
   useEffect(() => {
@@ -242,7 +243,6 @@ function Catalog() {
 
   const openManageSubServices = async (srv: Service) => {
     setActiveSubServiceParent(srv);
-    setEditingSubService({ name: "", price: "", imageUrl: "" });
     setSubServiceDialogOpen(true);
     setSubServiceListLoading(true);
     try {
@@ -262,14 +262,60 @@ function Catalog() {
     setSubServiceCounts(prev => ({ ...prev, [activeSubServiceParent.id]: list.length }));
   };
 
+  const openNewSubService = () => {
+    setEditingSubService({
+      name: "", description: "", imageUrl: "",
+      price: "", discount: "", discountType: "percent",
+      gstRate: "", convenienceRate: "", insuranceFee: "", insuranceType: "flat",
+      chargesType: "Inclusive", estimatedTime: "", serviceCode: "", isTrending: false,
+      whatsIncludedStr: "", whatsNotIncludedStr: "", whyChooseUsStr: "", trustSafetyStr: "",
+    });
+    setSubServiceFormOpen(true);
+  };
+
+  const openEditSubService = (ss: any) => {
+    setEditingSubService({
+      ...ss,
+      price: ss.price ?? "", discount: ss.discount ?? "", discountType: ss.discountType || "percent",
+      gstRate: ss.gstRate ?? "", convenienceRate: ss.convenienceRate ?? "",
+      insuranceFee: ss.insuranceFee ?? "", insuranceType: ss.insuranceType || "flat",
+      chargesType: ss.chargesType || "Inclusive", estimatedTime: ss.estimatedTime || "",
+      serviceCode: ss.serviceCode || "", isTrending: !!ss.isTrending,
+      whatsIncludedStr: (ss.whatsIncluded || []).join('\n'),
+      whatsNotIncludedStr: (ss.whatsNotIncluded || []).join('\n'),
+      whyChooseUsStr: (ss.whyChooseUs || []).join('\n'),
+      trustSafetyStr: (ss.trustSafety || []).join('\n'),
+    });
+    setSubServiceFormOpen(true);
+  };
+
+  // Blank/empty on any of these means "inherit the parent service's value" —
+  // only send a real value when the admin actually set one.
+  const numOrNull = (v: any) => (v === "" || v === undefined || v === null ? null : Number(v));
+
   const handleSaveSubService = async () => {
     if (!activeSubServiceParent) return;
     if (!editingSubService.name?.trim()) return toast.error("Name is required");
     try {
       const payload = {
         name: editingSubService.name.trim(),
-        price: editingSubService.price === "" || editingSubService.price === undefined ? null : Number(editingSubService.price),
+        description: editingSubService.description || null,
         imageUrl: editingSubService.imageUrl || null,
+        price: numOrNull(editingSubService.price),
+        discount: numOrNull(editingSubService.discount),
+        discountType: editingSubService.discountType || null,
+        gstRate: numOrNull(editingSubService.gstRate),
+        convenienceRate: numOrNull(editingSubService.convenienceRate),
+        insuranceFee: numOrNull(editingSubService.insuranceFee),
+        insuranceType: editingSubService.insuranceType || null,
+        chargesType: editingSubService.chargesType || null,
+        estimatedTime: editingSubService.estimatedTime || null,
+        serviceCode: (editingSubService.serviceCode || "").trim() || null,
+        isTrending: Boolean(editingSubService.isTrending),
+        whatsIncluded: (editingSubService.whatsIncludedStr || '').split('\n').map((s: string) => s.trim()).filter(Boolean),
+        whatsNotIncluded: (editingSubService.whatsNotIncludedStr || '').split('\n').map((s: string) => s.trim()).filter(Boolean),
+        whyChooseUs: (editingSubService.whyChooseUsStr || '').split('\n').map((s: string) => s.trim()).filter(Boolean),
+        trustSafety: (editingSubService.trustSafetyStr || '').split('\n').map((s: string) => s.trim()).filter(Boolean),
       };
       if (editingSubService.id) {
         await api.updateSubService(activeSubServiceParent.categoryId, activeSubServiceParent.id, editingSubService.id, payload);
@@ -278,10 +324,10 @@ function Catalog() {
         await api.createSubService(activeSubServiceParent.categoryId, activeSubServiceParent.id, { ...payload, sortOrder: subServiceList.length });
         toast.success("Sub-service added");
       }
-      setEditingSubService({ name: "", price: "", imageUrl: "" });
+      setSubServiceFormOpen(false);
       await refreshSubServiceList();
-    } catch (e) {
-      toast.error("Error saving sub-service");
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || "Error saving sub-service");
     }
   };
 
@@ -1002,17 +1048,19 @@ function Catalog() {
         </DialogContent>
       </Dialog>
 
-      {/* Manage Sub-Services Modal */}
+      {/* Manage Sub-Services Modal — list view */}
       <Dialog open={subServiceDialogOpen} onOpenChange={setSubServiceDialogOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto max-w-xl">
           <DialogHeader>
             <DialogTitle>Sub-Services — {activeSubServiceParent?.name}</DialogTitle>
             <DialogDescription>
-              Individual bookable items shown to customers under this service (e.g. "Gas Refilling" under "AC & Cooling Services"). Leave price blank to inherit this service's price (₹{activeSubServiceParent?.price}).
+              Individual bookable items shown to customers under this service (e.g. "Gas Refilling" under "AC & Cooling Services"). Any field left blank inherits this service's value.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
+            <Button size="sm" onClick={openNewSubService}><Plus className="h-3.5 w-3.5 mr-1.5" /> Add sub-service</Button>
+
             {subServiceListLoading ? (
               <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
             ) : subServiceList.length === 0 ? (
@@ -1028,34 +1076,170 @@ function Catalog() {
                       <div className="text-sm font-medium truncate">{ss.name}</div>
                       <div className="text-[11px] text-muted-foreground">{ss.price != null ? `₹${ss.price}` : `Inherits ₹${activeSubServiceParent?.price}`}</div>
                     </div>
-                    <button onClick={() => setEditingSubService({ id: ss.id, name: ss.name, price: ss.price ?? "", imageUrl: ss.imageUrl || "" })} className="rounded border border-input bg-muted/50 px-2 py-1 text-[10px] hover:bg-accent transition-colors"><Pencil className="h-3 w-3" /></button>
+                    <button onClick={() => openEditSubService(ss)} className="rounded border border-input bg-muted/50 px-2 py-1 text-[10px] hover:bg-accent transition-colors"><Pencil className="h-3 w-3" /></button>
                     <button onClick={() => handleDeleteSubService(ss.id)} className="rounded border border-input bg-red-500/10 text-red-500 px-2 py-1 text-[10px] hover:bg-red-500/20 transition-colors"><Trash2 className="h-3 w-3" /></button>
                   </div>
                 ))}
               </div>
             )}
-
-            <div className="rounded-lg border border-border p-3 space-y-3">
-              <Label className="text-xs">{editingSubService.id ? "Edit sub-service" : "Add a sub-service"}</Label>
-              <div className="grid grid-cols-2 gap-3">
-                <Input placeholder="Name (e.g. Gas Refilling)" value={editingSubService.name || ""} onChange={e => setEditingSubService((s: any) => ({ ...s, name: e.target.value }))} />
-                <Input type="number" placeholder={`Price (optional, default ₹${activeSubServiceParent?.price})`} value={editingSubService.price ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, price: e.target.value }))} />
-              </div>
-              <div className="flex items-center gap-3">
-                <Input type="file" accept="image/*" onChange={handleUploadSubServiceImage} disabled={subServiceUploading} />
-                {editingSubService.imageUrl && <img src={editingSubService.imageUrl} className="h-10 w-10 object-cover rounded border shrink-0" alt="Preview" />}
-              </div>
-              <div className="flex justify-end gap-2">
-                {editingSubService.id && (
-                  <Button variant="ghost" size="sm" onClick={() => setEditingSubService({ name: "", price: "", imageUrl: "" })}>Cancel Edit</Button>
-                )}
-                <Button size="sm" onClick={handleSaveSubService}>{editingSubService.id ? "Update" : "Add"} Sub-Service</Button>
-              </div>
-            </div>
           </div>
 
           <DialogFooter>
             <Button variant="ghost" onClick={() => setSubServiceDialogOpen(false)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add/Edit Sub-Service Modal — mirrors the main "Edit Service" form's fields */}
+      <Dialog open={subServiceFormOpen} onOpenChange={setSubServiceFormOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{editingSubService.id ? "Edit Sub-Service" : "New Sub-Service"}</DialogTitle>
+            <DialogDescription className="sr-only">Make changes to your sub-service here. Click save when you're done.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label>Sub-Service Name</Label>
+              <Input value={editingSubService.name || ""} onChange={e => setEditingSubService((s: any) => ({ ...s, name: e.target.value }))} placeholder="e.g. Gas Refilling" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Description</Label>
+              <Input value={editingSubService.description || ""} onChange={e => setEditingSubService((s: any) => ({ ...s, description: e.target.value }))} placeholder="Short description" />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Sub-Service Code</Label>
+              <Input className="font-mono" value={editingSubService.serviceCode || ""} onChange={e => setEditingSubService((s: any) => ({ ...s, serviceCode: e.target.value }))} placeholder="Your own reference (optional)" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label>Price (₹)</Label>
+                <Input type="number" value={editingSubService.price ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, price: e.target.value }))} placeholder={`Blank = inherit ₹${activeSubServiceParent?.price}`} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Estimated Time</Label>
+                <Input value={editingSubService.estimatedTime || ""} onChange={e => setEditingSubService((s: any) => ({ ...s, estimatedTime: e.target.value }))} placeholder={`Blank = inherit "${activeSubServiceParent?.estimatedTime}"`} />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label>Discount</Label>
+                <Input type="number" value={editingSubService.discount ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, discount: e.target.value }))} placeholder="e.g. 10" />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Discount Type</Label>
+                <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSubService.discountType || "percent"} onChange={e => setEditingSubService((s: any) => ({ ...s, discountType: e.target.value }))}>
+                  <option value="percent">Percentage (%)</option>
+                  <option value="flat">Flat Amount (₹)</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label>GST Tax Rate (%)</Label>
+                <Input type="number" value={editingSubService.gstRate ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, gstRate: e.target.value }))} placeholder={`Blank = inherit ${activeSubServiceParent?.gstRate ?? 0}%`} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Convenience Fee Rate (%)</Label>
+                <Input type="number" value={editingSubService.convenienceRate ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, convenienceRate: e.target.value }))} placeholder={`Blank = inherit ${activeSubServiceParent?.convenienceRate ?? 0}%`} />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5 flex flex-col">
+                <Label>Insurance Fee</Label>
+                <div className="flex gap-2">
+                  <Input type="number" className="flex-1" value={editingSubService.insuranceFee ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, insuranceFee: e.target.value }))} placeholder="e.g. 50" />
+                  <select className="w-24 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSubService.insuranceType || "flat"} onChange={e => setEditingSubService((s: any) => ({ ...s, insuranceType: e.target.value }))}>
+                    <option value="flat">₹ Flat</option>
+                    <option value="percent">% Pcnt</option>
+                  </select>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Charges Type</Label>
+                <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSubService.chargesType || "Inclusive"} onChange={e => setEditingSubService((s: any) => ({ ...s, chargesType: e.target.value }))}>
+                  <option value="Inclusive">Inclusive (GST in price)</option>
+                  <option value="Exclusive">Exclusive (GST added on top)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 flex flex-col justify-center">
+              <Label>Is Trending?</Label>
+              <div className="flex items-center gap-2 mt-1">
+                <Switch checked={!!editingSubService.isTrending} onCheckedChange={v => setEditingSubService((s: any) => ({ ...s, isTrending: v }))} />
+                <span className="text-sm text-muted-foreground">Show in Trending section</span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 mt-2">
+              <Label>Sub-Service Image</Label>
+              <div className="space-y-2">
+                <Input type="file" accept="image/*" onChange={handleUploadSubServiceImage} disabled={subServiceUploading} />
+              </div>
+              <div className="mt-2 flex items-center gap-2">
+                <div className="h-20 w-32 rounded-md border bg-muted/50 flex items-center justify-center overflow-hidden shrink-0">
+                  {editingSubService.imageUrl ? (
+                    <img src={editingSubService.imageUrl} className="h-full w-full object-cover" alt="Preview" />
+                  ) : (
+                    <Icons.Wrench className="h-6 w-6 text-muted-foreground" />
+                  )}
+                </div>
+                <span className="text-[11px] text-muted-foreground">
+                  {editingSubService.imageUrl ? "Uploaded image" : `No image set — inherits "${activeSubServiceParent?.name}"'s image`}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-4 border-t border-border pt-4 mt-4">
+              <div className="space-y-1">
+                <h4 className="font-semibold text-sm text-foreground">Service Details Sections (Preloaded Default Content)</h4>
+                <p className="text-xs text-muted-foreground">Same detail sections shown on the main service — leave blank to show none for this specific sub-service.</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>What's Included (1 item per line)</Label>
+                <textarea
+                  className="w-full min-h-[90px] p-2.5 rounded-md border border-input bg-background text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+                  value={editingSubService.whatsIncludedStr || ''}
+                  onChange={e => setEditingSubService((s: any) => ({ ...s, whatsIncludedStr: e.target.value }))}
+                  placeholder="Enter each included feature on a new line..."
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>What's Not Included (1 item per line)</Label>
+                <textarea
+                  className="w-full min-h-[90px] p-2.5 rounded-md border border-input bg-background text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+                  value={editingSubService.whatsNotIncludedStr || ''}
+                  onChange={e => setEditingSubService((s: any) => ({ ...s, whatsNotIncludedStr: e.target.value }))}
+                  placeholder="Enter each excluded feature on a new line..."
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Why Choose Needs2U? (1 item per line)</Label>
+                <textarea
+                  className="w-full min-h-[90px] p-2.5 rounded-md border border-input bg-background text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+                  value={editingSubService.whyChooseUsStr || ''}
+                  onChange={e => setEditingSubService((s: any) => ({ ...s, whyChooseUsStr: e.target.value }))}
+                  placeholder="Enter each reason on a new line..."
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Trust & Safety (1 item per line)</Label>
+                <textarea
+                  className="w-full min-h-[90px] p-2.5 rounded-md border border-input bg-background text-sm font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+                  value={editingSubService.trustSafetyStr || ''}
+                  onChange={e => setEditingSubService((s: any) => ({ ...s, trustSafetyStr: e.target.value }))}
+                  placeholder="Enter each trust point on a new line..."
+                />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setSubServiceFormOpen(false)}>Cancel</Button>
+            <Button onClick={handleSaveSubService}>{editingSubService.id ? "Update" : "Add"} Sub-Service</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
