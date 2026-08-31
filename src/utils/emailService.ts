@@ -50,8 +50,7 @@ export const sendInvoiceToCustomer = async (booking: any) => {
             <h3 style="color: #1a1a1a; border-bottom: 2px solid #edf2f7; padding-bottom: 12px; margin-top: 40px;">Payment Summary</h3>
             <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
               ${baseAmount ? `<tr><td style="padding: 12px 0; color: #4a5568; border-bottom: 1px solid #edf2f7;">Base Amount</td><td style="text-align: right; font-weight: 500; border-bottom: 1px solid #edf2f7;">₹${baseAmount}</td></tr>` : ''}
-              ${gstAmount ? `<tr><td style="padding: 12px 0; color: #4a5568; border-bottom: 1px solid #edf2f7;">GST</td><td style="text-align: right; font-weight: 500; border-bottom: 1px solid #edf2f7;">₹${gstAmount}</td></tr>` : ''}
-              ${convenienceFee ? `<tr><td style="padding: 12px 0; color: #4a5568; border-bottom: 1px solid #edf2f7;">Convenience Fee</td><td style="text-align: right; font-weight: 500; border-bottom: 1px solid #edf2f7;">₹${convenienceFee}</td></tr>` : ''}
+              ${((gstAmount || 0) + (convenienceFee || 0)) ? `<tr><td style="padding: 12px 0; color: #4a5568; border-bottom: 1px solid #edf2f7;">Taxes and Fees</td><td style="text-align: right; font-weight: 500; border-bottom: 1px solid #edf2f7;">₹${(gstAmount || 0) + (convenienceFee || 0)}</td></tr>` : ''}
               ${booking.insuranceFee ? `<tr><td style="padding: 12px 0; color: #4a5568; border-bottom: 1px solid #edf2f7;">Insurance Fee</td><td style="text-align: right; font-weight: 500; border-bottom: 1px solid #edf2f7;">₹${booking.insuranceFee}</td></tr>` : ''}
               <tr>
                 <td style="padding: 20px 0 10px 0; font-weight: bold; font-size: 18px; color: #1a1a1a;">Total Paid</td>
@@ -126,8 +125,7 @@ export const sendEarningStatementToWorker = async (booking: any) => {
               
               <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
                 ${baseAmount ? `<tr><td style="padding: 8px 0; color: #4a5568; border-bottom: 1px solid #bbf7d0;">Base Amount</td><td style="text-align: right; font-weight: 500; border-bottom: 1px solid #bbf7d0;">₹${baseAmount}</td></tr>` : ''}
-                ${gstAmount ? `<tr><td style="padding: 8px 0; color: #4a5568; border-bottom: 1px solid #bbf7d0;">GST</td><td style="text-align: right; font-weight: 500; border-bottom: 1px solid #bbf7d0;">₹${gstAmount}</td></tr>` : ''}
-                ${convenienceFee ? `<tr><td style="padding: 8px 0; color: #4a5568; border-bottom: 1px solid #bbf7d0;">Convenience Fee</td><td style="text-align: right; font-weight: 500; border-bottom: 1px solid #bbf7d0;">₹${convenienceFee}</td></tr>` : ''}
+                ${((gstAmount || 0) + (convenienceFee || 0)) ? `<tr><td style="padding: 8px 0; color: #4a5568; border-bottom: 1px solid #bbf7d0;">Taxes and Fees</td><td style="text-align: right; font-weight: 500; border-bottom: 1px solid #bbf7d0;">₹${(gstAmount || 0) + (convenienceFee || 0)}</td></tr>` : ''}
                 ${insuranceFee ? `<tr><td style="padding: 8px 0; color: #4a5568; border-bottom: 1px solid #bbf7d0;">Insurance Fee</td><td style="text-align: right; font-weight: 500; border-bottom: 1px solid #bbf7d0;">₹${insuranceFee}</td></tr>` : ''}
               </table>
 

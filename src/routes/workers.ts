@@ -318,14 +318,19 @@ router.get('/:id/bookings', async (req, res): Promise<void> => {
 // Update booking status
 router.patch('/:id/bookings/:bookingId/status', async (req, res): Promise<void> => {
   try {
-    const { status, otp, startedAt, beforeImage, afterImage, customerRating } = req.body;
-    
+    const { status, otp, startedAt, beforeImage, afterImage, customerRating, cancelReason } = req.body;
+
     const bookingRecord = await prisma.booking.findUnique({ where: { id: req.params.bookingId } });
     if (!bookingRecord) {
       res.status(404).json({ message: 'Booking not found' });
       return;
     }
-    
+
+    if (bookingRecord.workerId !== req.params.id) {
+      res.status(403).json({ message: 'You are not assigned to this booking.' });
+      return;
+    }
+
     if (bookingRecord.status === 'Cancelled') {
       res.status(400).json({ message: 'Cannot update a cancelled booking' });
       return;
@@ -337,24 +342,35 @@ router.patch('/:id/bookings/:bookingId/status', async (req, res): Promise<void> 
         return;
       }
     }
-    
+
+    // A worker can only back out before they've actually started the job —
+    // the same cutoff the customer-facing cancel endpoint uses (see
+    // updateBookingStatus in bookings.ts). Once InProgress/Completed/
+    // PaymentPending, cancelling needs a real refund/dispute flow, not a
+    // silent status flip.
+    if (status === 'Cancelled' && ['InProgress', 'Completed', 'PaymentPending'].includes(bookingRecord.status)) {
+      res.status(400).json({ message: `Cannot cancel a booking that is already ${bookingRecord.status}.` });
+      return;
+    }
+
     const booking = await prisma.booking.update({
       where: { id: req.params.bookingId },
-      data: { 
+      data: {
         status,
         ...(startedAt && { startedAt }),
         ...(status === 'Completed' && { completedAt: new Date() }),
         ...(beforeImage && { beforeImage }),
         ...(afterImage && { afterImage }),
         ...(customerRating !== undefined && { customerRating }),
+        ...(status === 'Cancelled' && { cancelReason: cancelReason || null }),
       },
       include: { worker: true, user: true, subcategory: true }
     });
-    
+
     if (status === 'Completed') {
       sendInvoiceToCustomer(booking).catch(console.error);
       sendEarningStatementToWorker(booking).catch(console.error);
-      
+
       // Increment completedJobs
       if (booking.workerId) {
         await prisma.worker.update({
@@ -363,23 +379,51 @@ router.patch('/:id/bookings/:bookingId/status', async (req, res): Promise<void> 
         });
       }
     }
-    
+
     // Notify customer app
     const io = req.app.get('io');
     if (io) {
-      io.emit(`booking_status_updated_${booking.id}`, { 
+      io.emit(`booking_status_updated_${booking.id}`, {
         status: booking.status,
         startedAt: booking.startedAt,
-        worker: booking.worker
+        worker: booking.worker,
+        ...(status === 'Cancelled' && { cancelledBy: 'Worker', cancelReason: booking.cancelReason })
       });
-      io.emit('update_booking_status', { 
-        bookingId: booking.id, 
+      io.emit('update_booking_status', {
+        bookingId: booking.id,
         status: booking.status,
         startedAt: booking.startedAt,
         worker: booking.worker
       });
     }
-    
+
+    // Push notification so a backgrounded/closed customer app still finds
+    // out — the socket event above only reaches an app that's currently
+    // connected.
+    if (status === 'Cancelled' && booking.user?.expoPushToken) {
+      try {
+        await fetch('https://exp.host/--/api/v2/push/send', {
+          method: 'POST',
+          headers: {
+            'Accept': 'application/json',
+            'Accept-encoding': 'gzip, deflate',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify([{
+            to: booking.user.expoPushToken,
+            sound: 'default',
+            title: 'Booking Cancelled',
+            body: booking.cancelReason
+              ? `Your assigned professional has cancelled the ${booking.subcategory?.name || 'service'} booking. Reason: ${booking.cancelReason}`
+              : `Your assigned professional has cancelled the ${booking.subcategory?.name || 'service'} booking.`,
+            data: { type: 'BOOKING_CANCELLED', bookingId: booking.id, cancelReason: booking.cancelReason || null },
+          }]),
+        });
+      } catch (pushError) {
+        console.error('Error sending worker-cancellation push notification:', pushError);
+      }
+    }
+
     res.json(sanitizeBookingWorker({ ...booking, _id: booking.id }));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });

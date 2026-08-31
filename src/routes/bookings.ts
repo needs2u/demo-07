@@ -76,7 +76,7 @@ const getAllBookings: RequestHandler = async (req: Request, res: Response): Prom
 
 const createBooking: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, totalAmount, paymentMethod, priorityFee, lat, lng, baseAmount, gstAmount, convenienceFee, insuranceFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount } = req.body;
+    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, totalAmount, paymentMethod, priorityFee, lat, lng, baseAmount, gstAmount, convenienceFee, insuranceFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity } = req.body;
     
     // Ensure user exists before connecting
     if (!req.user?.id) {
@@ -182,6 +182,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         chargesType: chargesType || 'Inclusive',
         paymentMethod: paymentMethod || 'UPI',
         priorityFee: priorityFee || 0,
+        quantity: quantity || 1,
         subServicePreference,
         lat,
         lng,
@@ -228,6 +229,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
           totalAmount: booking.totalAmount,
           date: booking.date,
           time: booking.time,
+          quantity: booking.quantity,
           message: 'New job available in your area!'
         });
       } else {
@@ -356,14 +358,26 @@ const updateBookingStatus: RequestHandler = async (req: AuthRequest, res: Respon
       console.log(`Booking cancellation: id=${booking.id} by=${cancelledBy} previousStatus=${existing.status} workerId=${booking.workerId || 'none'}`);
 
       const ioInstance = req.app.get('io');
-      if (ioInstance && booking.workerId) {
-        ioInstance.to(`tracking_${booking.id}`).emit(`booking_status_updated_${booking.id}`, { status: booking.status, cancelledBy });
-        ioInstance.emit('update_booking_status', { bookingId: booking.id, status: booking.status, cancelledBy });
+      if (ioInstance) {
+        if (booking.workerId) {
+          // A worker is already assigned/tracking this job — tell them
+          // directly, on the room their LiveTracking-equivalent screen joins.
+          ioInstance.to(`tracking_${booking.id}`).emit(`booking_status_updated_${booking.id}`, { status: booking.status, cancelledBy, cancelReason: booking.cancelReason });
+          ioInstance.emit('update_booking_status', { bookingId: booking.id, status: booking.status, cancelledBy, cancelReason: booking.cancelReason });
+        } else {
+          // Still Pending — no worker has accepted yet, so nobody is in a
+          // tracking room for it. Broadcast so any worker currently seeing
+          // this job (Dashboard's available-jobs list, or an open
+          // IncomingJobModal popup) drops it, the same way 'job_taken' does
+          // when another worker accepts it first.
+          ioInstance.emit('job_cancelled', { bookingId: booking.id, cancelReason: booking.cancelReason, cancelledBy });
+        }
       }
 
       // Push notification so a backgrounded/closed worker app still finds
       // out — the socket events above only reach an app that's currently
-      // connected.
+      // connected. Only relevant once a worker is actually assigned; a
+      // still-Pending booking was never pushed to any specific worker.
       if (booking.workerId && booking.worker?.expoPushToken) {
         try {
           await fetch('https://exp.host/--/api/v2/push/send', {
@@ -377,8 +391,10 @@ const updateBookingStatus: RequestHandler = async (req: AuthRequest, res: Respon
               to: booking.worker.expoPushToken,
               sound: 'default',
               title: 'Booking Cancelled',
-              body: `The customer has cancelled the ${booking.subcategory?.name || 'service'} booking.`,
-              data: { type: 'BOOKING_CANCELLED', bookingId: booking.id },
+              body: booking.cancelReason
+                ? `The customer has cancelled the ${booking.subcategory?.name || 'service'} booking. Reason: ${booking.cancelReason}`
+                : `The customer has cancelled the ${booking.subcategory?.name || 'service'} booking.`,
+              data: { type: 'BOOKING_CANCELLED', bookingId: booking.id, cancelReason: booking.cancelReason || null },
             }]),
           });
         } catch (pushError) {

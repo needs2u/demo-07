@@ -1,8 +1,41 @@
 import { Router } from 'express';
+import jwt from 'jsonwebtoken';
 import prisma from '../prismaClient';
 import { sendRentalVerificationEmail } from '../utils/emailService';
 
 const router = Router();
+
+// These routes are intentionally public (no authenticateToken) so any customer
+// can browse listings, but decode the token when one is present so we know
+// who's asking — needed to decide whether to reveal the owner's phone/email.
+const getRequester = (req: any): { id: string | null; isAdmin: boolean } => {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  if (!token) return { id: null, isAdmin: false };
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id: string; role?: string };
+    return { id: decoded.id, isAdmin: decoded.role === 'admin' };
+  } catch {
+    return { id: null, isAdmin: false };
+  }
+};
+
+// Owner contact details (phone/email) should only be visible to the property's
+// own owner, admins, or a customer who has an actual paid booking for that
+// specific property — otherwise a customer could see the number on any
+// listing and contact the owner directly, bypassing the visit-booking payment.
+const redactOwnerContact = <T extends { ownerId?: string | null; owner?: any }>(
+  property: T,
+  requester: { id: string | null; isAdmin: boolean },
+  paidPropertyIds: Set<string>,
+  propertyIdKey: 'id' | '_id' = 'id'
+): T => {
+  if (!property.owner) return property;
+  const isOwner = requester.id && property.ownerId === requester.id;
+  const hasPaidBooking = paidPropertyIds.has((property as any)[propertyIdKey]);
+  if (isOwner || requester.isAdmin || hasPaidBooking) return property;
+  return { ...property, owner: { ...property.owner, phone: null, email: null } };
+};
 
 
 // Get all verified properties (for customer app)
@@ -34,7 +67,18 @@ router.get('/', async (req, res) => {
       },
       orderBy: { createdAt: 'desc' }
     });
-    res.json(properties);
+
+    const requester = getRequester(req);
+    let paidPropertyIds = new Set<string>();
+    if (requester.id && !requester.isAdmin) {
+      const paidBookings = await prisma.booking.findMany({
+        where: { userId: requester.id, propertyId: { not: null }, paymentStatus: 'Paid' },
+        select: { propertyId: true }
+      });
+      paidPropertyIds = new Set(paidBookings.map((b) => b.propertyId as string));
+    }
+
+    res.json(properties.map((p) => redactOwnerContact(p, requester, paidPropertyIds)));
   } catch (error) {
     console.error('Error fetching properties:', error);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -62,7 +106,17 @@ router.get('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Property not found' });
     }
 
-    res.json(property);
+    const requester = getRequester(req);
+    let paidPropertyIds = new Set<string>();
+    if (requester.id && !requester.isAdmin) {
+      const paidBooking = await prisma.booking.findFirst({
+        where: { userId: requester.id, propertyId: property.id, paymentStatus: 'Paid' },
+        select: { propertyId: true }
+      });
+      if (paidBooking?.propertyId) paidPropertyIds.add(paidBooking.propertyId);
+    }
+
+    res.json(redactOwnerContact(property, requester, paidPropertyIds));
   } catch (error) {
     console.error('Error fetching property:', error);
     res.status(500).json({ error: 'Internal Server Error' });
