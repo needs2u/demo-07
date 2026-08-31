@@ -153,7 +153,7 @@ function CategoryBookingsPage() {
       <div className="flex flex-col gap-1 items-start">
         <span className="font-medium">₹{r.totalAmount}</span>
         <span className="text-[10px] text-muted-foreground whitespace-nowrap">
-          (GST: {r.subcategoryId?.gstRate ?? 18}%, Conv: {r.subcategoryId?.convenienceRate ?? 10}%)
+          (Taxes & Fees: {(r.subcategoryId?.gstRate ?? 18) + (r.subcategoryId?.convenienceRate ?? 10)}%)
         </span>
       </div>
     ) },
@@ -555,12 +555,8 @@ function CategoryBookingsPage() {
                           </div>
                           ` : ''}
                           <div class="row" style="padding: 5px 10px; font-size: 14px; color: #666; border: none;">
-                            <span>${chargesType === 'Exclusive' ? 'Add GST & Tax' : 'Includes GST & Tax'} (${gstRate}%)</span>
-                            <span>₹${taxAmount}</span>
-                          </div>
-                          <div class="row" style="padding: 5px 10px; font-size: 14px; color: #666; border: none;">
-                            <span>${chargesType === 'Exclusive' ? 'Add Convenience & Charges' : 'Includes Convenience & Charges'} (${convenienceRate}%)</span>
-                            <span>₹${convenienceAmount}</span>
+                            <span>${chargesType === 'Exclusive' ? 'Add Taxes and Fees' : 'Includes Taxes and Fees'} (${gstRate}% + ${convenienceRate}%)</span>
+                            <span>₹${(Number(taxAmount) + Number(convenienceAmount)).toFixed(2)}</span>
                           </div>
                           
                           <div class="row total" style="padding: 15px 10px;">
@@ -657,12 +653,8 @@ function CategoryBookingsPage() {
                             <span>₹${total}</span>
                           </div>
                           <div class="row deduction">
-                            <span>Platform Tax & GST (${gstRate}%)</span>
-                            <span>- ₹${gstAmount}</span>
-                          </div>
-                          <div class="row deduction">
-                            <span>Convenience Charges (${convenienceRate}%)</span>
-                            <span>- ₹${convenienceAmount}</span>
+                            <span>Taxes and Fees (${gstRate}% + ${convenienceRate}%)</span>
+                            <span>- ₹${(Number(gstAmount) + Number(convenienceAmount)).toFixed(2)}</span>
                           </div>
                           ${Number(insuranceAmount) > 0 ? `
                           <div class="row deduction">
