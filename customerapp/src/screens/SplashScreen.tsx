@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image, Animated, Modal } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Image, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
@@ -7,58 +7,6 @@ import { StatusBar } from 'expo-status-bar';
 import { useStore } from '../store/useStore';
 import { TRANSLATIONS } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
-
-// Reusable Animated Floating Wrapper Component
-const FloatingIcon: React.FC<{
-  delay: number;
-  duration?: number;
-  style: any;
-  className?: string;
-  children: React.ReactNode;
-}> = ({ delay, duration = 2000, style, className, children }) => {
-  const animatedValue = React.useRef(new Animated.Value(0)).current;
-
-  React.useEffect(() => {
-    const startAnimation = () => {
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(animatedValue, {
-            toValue: 1,
-            duration: duration,
-            useNativeDriver: true,
-          }),
-          Animated.timing(animatedValue, {
-            toValue: 0,
-            duration: duration,
-            useNativeDriver: true,
-          }),
-        ])
-      ).start();
-    };
-
-    const timeout = setTimeout(startAnimation, delay);
-    return () => clearTimeout(timeout);
-  }, [animatedValue, delay, duration]);
-
-  const translateY = animatedValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -10], // floating distance
-  });
-
-  return (
-    <Animated.View
-      style={[
-        style,
-        {
-          transform: [{ translateY }],
-        },
-      ]}
-      className={className}
-    >
-      {children}
-    </Animated.View>
-  );
-};
 
 export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
@@ -112,125 +60,28 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
 
       {/* Header section */}
       <View className="items-center mt-4">
-        <Text className="text-4xl font-extrabold text-primary-brand tracking-tight">
-          Needs<Text className="-[#2CA01C]">2</Text><Text className="-[#083281]">U</Text>
-        </Text>
-        <Text className="text-slate-500 font-medium text-base mt-2 text-center">
+        <Image
+          source={require('../../assets/n2pics/logo-full-color.png')}
+          style={{ width: 176, height: 176 }}
+          resizeMode="contain"
+        />
+        <Text className="text-slate-500 font-medium text-base -mt-2 text-center">
           {t.slogan}
         </Text>
       </View>
 
-      {/* Illustration Area */}
-      <View className="items-center justify-center my-6 relative" style={[styles.illustrationContainer, { height: Math.min(380, screenWidth * 0.8) }]}>
-        {/* Abstract Skyline Backdrop */}
-        {/* <View className="absolute bottom-0 w-full h-40 bg-slate-50 rounded-3xl flex-row items-end justify-around px-4 pb-2 opacity-80">
-          <View className="w-10 h-28 bg-slate-200 rounded-t-lg" />
-          <View className="w-12 h-36 bg-slate-100 rounded-t-lg" />
-          <View className="w-8 h-20 bg-slate-200 rounded-t-lg" />
-          <View className="w-14 h-32 bg-slate-100 rounded-t-lg" />
-          <View className="w-10 h-24 bg-slate-200 rounded-t-lg" />
-        </View> */}
-
-        {/* Floating Icons representing services */}
-        <FloatingIcon 
-          delay={0}
-          duration={2200}
-          style={{ width: 72, height: 72, borderRadius: 36, position: 'absolute', top: 10, left: 24 }} 
-          className="bg-primary-50 shadow-sm justify-center items-center overflow-hidden"
-        >
-          <Image 
-            source={require('../../assets/n2pics/utensilscleaning.png')} 
-            style={{ width: 72, height: 72, borderRadius: 36, resizeMode: 'cover' }} 
-          />
-        </FloatingIcon>
-        <FloatingIcon 
-          delay={400}
-          duration={2500}
-          style={{ width: 72, height: 72, borderRadius: 36, position: 'absolute', top: 76, alignSelf: 'center' }} 
-          className="bg-indigo-55 shadow-sm justify-center items-center overflow-hidden"
-        >
-          <Image 
-            source={require('../../assets/n2pics/bike.png')} 
-            style={{ width: 72, height: 72, borderRadius: 36, resizeMode: 'cover' }} 
-          />
-        </FloatingIcon>
-        <FloatingIcon 
-          delay={800}
-          duration={2000}
-          style={{ width: 72, height: 72, borderRadius: 36, position: 'absolute', top: 15, right: 24 }} 
-          className="bg-[#eaf5e8] shadow-sm justify-center items-center overflow-hidden"
-        >
-          <Image 
-            source={require('../../assets/n2pics/homecleaning.png')} 
-            style={{ width: 72, height: 72, borderRadius: 36, resizeMode: 'cover' }} 
-          />
-        </FloatingIcon>
-        <FloatingIcon 
-          delay={1200}
-          duration={2700}
-          style={{ width: 72, height: 72, borderRadius: 36, position: 'absolute', top: 120, left: 10 }} 
-          className="bg-primary-50 shadow-sm justify-center items-center overflow-hidden"
-        >
-          <Image 
-            source={require('../../assets/n2pics/plumber.png')} 
-            style={{ width: 72, height: 72, borderRadius: 36, resizeMode: 'cover' }} 
-          />
-        </FloatingIcon>
-        <FloatingIcon 
-          delay={1600}
-          duration={2400}
-          style={{ width: 72, height: 72, borderRadius: 36, position: 'absolute', top: 124, right: 10 }} 
-          className="bg-pink-50 shadow-sm justify-center items-center overflow-hidden"
-        >
-          <Image 
-            source={require('../../assets/n2pics/ironing.png')} 
-            style={{ width: 72, height: 72, borderRadius: 36, resizeMode: 'cover' }} 
-          />
-        </FloatingIcon>
-
-        {/* Main worker silhouettes / characters simulated with modern iconography */}
-        <View 
-          style={{ position: 'absolute', bottom: -36, left: 0, right: 0 }} 
-          className="flex-row items-end justify-center space-x-6 z-10"
-        >
-          {/* Worker 1: Delivery Partner */}
-          <View className="items-center">
-            <View 
-              style={{ width: 140, height: 140, borderRadius: 70 }} 
-              className="bg-primary-brand shadow-lg overflow-hidden justify-center items-center"
-            >
-              <Image 
-                source={require('../../assets/n2pics/delivery.png')} 
-                style={{ width: 140, height: 140, borderRadius: 70, resizeMode: 'cover' }} 
-              />
-            </View>
-            <View className="-[#083281] px-3 py-1 rounded-full mt-2">
-              <Text className="text-white text-xs font-bold">{t.delivery}</Text>
-            </View>
-          </View>
-          
-          {/* Worker 2: Household Helper */}
-          <View className="items-center">
-            <View 
-              style={{ width: 140, height: 140, borderRadius: 70 }} 
-              className="bg-amber-500 shadow-lg overflow-hidden justify-center items-center"
-            >
-              <Image 
-                source={require('../../assets/n2pics/householdhelper.png')} 
-                style={{ width: 140, height: 140, borderRadius: 70, resizeMode: 'cover' }} 
-              />
-            </View>
-            <View className="bg-amber-600 px-3 py-1 rounded-full mt-2">
-              <Text className="text-white text-xs font-bold">{t.services}</Text>
-            </View>
-          </View>
-        </View>
+      {/* Illustration Area — Welcome image */}
+      <View className="items-center justify-center my-6" style={[styles.illustrationContainer, { height: Math.min(380, screenWidth * 0.8) }]}>
+        <Image
+          source={require('../../assets/1.jpeg')}
+          style={{ width: '100%', height: '100%', resizeMode: 'contain' }}
+        />
       </View>
 
       {/* Action Buttons Section */}
-      <View className="w-full space-y-4 mb-4" style={{ minHeight: 120, justifyContent: 'flex-end' }}>
+      <View className="w-full mb-4" style={{ minHeight: 120, justifyContent: 'flex-end' }}>
         {!(isAuthLoading || isAuthenticated) && (
-          <>
+          <View className="w-full space-y-4">
             {/* Get Started Button */}
             <TouchableOpacity 
               className="w-full bg-primary-brand py-4 rounded-xl items-center shadow-md active:bg-primary-700"
@@ -247,7 +98,7 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
             >
               <Text className="text-slate-700 font-semibold text-base">{t.login_signup}</Text>
             </TouchableOpacity>
-          </>
+          </View>
         )}
       </View>
 
@@ -283,8 +134,8 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
                       setModalVisible(false);
                     }}
                     className={`flex-row items-center justify-between p-3.5 rounded-2xl border mb-2.5 ${
-                      isSelected 
-                        ? '-[#083281] bg-primary-50/50' 
+                      isSelected
+                        ? 'border-[#083281] bg-primary-50/50'
                         : 'border-slate-100 bg-white'
                     }`}
                   >

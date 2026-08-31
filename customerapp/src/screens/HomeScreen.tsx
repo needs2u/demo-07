@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, Platform, Dimensions } from 'react-native';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, KeyboardAvoidingView, Platform } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MainTabScreenProps } from '../navigation/types';
@@ -17,8 +17,8 @@ import { useResponsive } from '../lib/useResponsive';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
 import { getServiceIcon } from '../constants/ServiceIcons';
-import { WebHomeScreen } from '../components/WebHomeScreen';
-import { reverseGeocodeCoords } from '../lib/locationHelper';
+import { VoiceSearchModal } from '../components/VoiceSearchModal';
+import { saveOrUpdateAddress, deduplicateAddresses } from '../utils/addressManager';
 
 // Utility to fix localhost image URLs for physical devices
 const getImageUrl = (url?: string) => {
@@ -104,14 +104,14 @@ const HELP_SLIDES = [
 
 
 const RECOMMENDED_SERVICES = [
-  { id: 'rec1', title: 'Plumbing Checkup', rating: '4.9', price: '249', image: require('../../assets/n2pics/plumber.png'), catId: 'skilled-professionals', subcatId: 'plumber' },
-  { id: 'rec2', title: 'House Deep Clean', rating: '4.8', price: '399', image: require('../../assets/n2pics/homecleaning.png'), catId: 'house-workers', subcatId: 'sweeping-mopping' },
-  { id: 'rec3', title: 'Electrical Setup', rating: '4.9', price: '149', image: require('../../assets/n2pics/electrian.png'), catId: 'skilled-professionals', subcatId: 'electrician' },
-  { id: 'rec4', title: 'Shifting Truck', rating: '4.7', price: '999', image: require('../../assets/n2pics/delivery.png'), catId: 'delivery-logistics', subcatId: 'delivery-trolley' },
+  { id: 'rec1', title: 'Plumbing Checkup', rating: '4.9', price: '₹249', image: require('../../assets/n2pics/plumber.png'), catId: 'skilled-professionals', subcatId: 'plumber' },
+  { id: 'rec2', title: 'House Deep Clean', rating: '4.8', price: '₹399', image: require('../../assets/n2pics/homecleaning.png'), catId: 'house-workers', subcatId: 'sweeping-mopping' },
+  { id: 'rec3', title: 'Electrical Setup', rating: '4.9', price: '₹149', image: require('../../assets/n2pics/electrian.png'), catId: 'skilled-professionals', subcatId: 'electrician' },
+  { id: 'rec4', title: 'Shifting Truck', rating: '4.7', price: '₹999', image: require('../../assets/n2pics/delivery.png'), catId: 'delivery-logistics', subcatId: 'delivery-trolley' },
 ];
 
 const TRENDING_SERVICES = [
-  { id: 'tr1', title: 'AC Filter Cleaning', rating: '4.9', price: '499', image: require('../../assets/n2pics/ac.png'), catId: 'skilled-professionals', subcatId: 'ac-cooling' },
+  { id: 'tr1', title: 'AC Filter Cleaning', rating: '4.9', price: '₹499', image: require('../../assets/n2pics/ac.png'), catId: 'skilled-professionals', subcatId: 'ac-cooling' },
   { id: 'tr2', title: 'Fan Install & Setup', rating: '4.8', price: '₹99', image: require('../../assets/n2pics/fanclean.png'), catId: 'skilled-professionals', subcatId: 'electrician' },
   { id: 'tr3', title: 'Switchboard Repair', rating: '4.9', price: '₹79', image: require('../../assets/n2pics/ele1.png'), catId: 'skilled-professionals', subcatId: 'electrician' },
 ];
@@ -125,11 +125,11 @@ const NEARBY_WORKERS = [
 const TOP_CATEGORIES_DATA = [
   {
     id: 'house-workers',
-    title: 'House Helpers',
+    title: 'House Workers',
     bgColor: '#EFF6FF', // light blue
     iconColor: '#2563EB', // blue
     iconType: 'house',
-    image: require('../../assets/n2pics/hou_hd.png'),
+    image: require('../../assets/picsn/hou.png'),
     rating: '4.8'
   },
   {
@@ -138,16 +138,16 @@ const TOP_CATEGORIES_DATA = [
     bgColor: '#EFF6FF', // light blue
     iconColor: '#2563EB', // blue
     iconType: 'skilled',
-    image: require('../../assets/n2pics/skill_hd.png'),
+    image: require('../../assets/picsn/skill.png'),
     rating: '4.9'
   },
   {
     id: 'daily-workers',
-    title: 'Daily Helpers',
+    title: 'Daily Workers',
     bgColor: '#ECFDF5', // light green
     iconColor: '#10B981', // green
     iconType: 'daily',
-    image: require('../../assets/n2pics/daily_hd.png'),
+    image: require('../../assets/n2pics/dailymain.png'),
     rating: '4.8'
   },
   {
@@ -156,7 +156,7 @@ const TOP_CATEGORIES_DATA = [
     bgColor: '#FFF7ED', // light orange
     iconColor: '#F97316', // orange
     iconType: 'apartment',
-    image: require('../../assets/n2pics/aprt_hd.png'),
+    image: require('../../assets/picsn/aprt.png'),
     rating: '4.7'
   },
   {
@@ -165,7 +165,7 @@ const TOP_CATEGORIES_DATA = [
     bgColor: '#F5F3FF', // light purple
     iconColor: '#7C3AED', // purple
     iconType: 'rentals',
-    image: require('../../assets/n2pics/rentals_hd.png'),
+    image: require('../../assets/n2pics/welcome1.png'),
     rating: '4.8'
   },
   {
@@ -174,103 +174,103 @@ const TOP_CATEGORIES_DATA = [
     bgColor: '#FFFBEB', // light yellow/orange
     iconColor: '#D97706', // orange/yellow
     iconType: 'delivery',
-    image: require('../../assets/n2pics/del_hd.png'),
+    image: require('../../assets/picsn/del.png'),
     rating: '4.7'
   },
   {
     id: 'b2b',
     title: 'B2B',
-    bgColor: '#EFF6FF', // light blue
-    iconColor: '#2563EB', // blue
+    bgColor: '#F0F9FF', // light sky
+    iconColor: '#0369A1', // sky/blue
     iconType: 'briefcase',
-    image: require('../../assets/n2pics/b2b_hd.png'),
-    rating: '4.8'
+    image: require('../../assets/n2pics/b2b.jpeg'),
+    rating: '4.7'
   }
 ];
 
-const CategorySvgIcon: React.FC<{ type: string; color: string }> = ({ type, color }) => {
+const CategorySvgIcon: React.FC<{ type: string; color: string; size?: number }> = ({ type, color, size = 32 }) => {
   switch (type) {
     case 'house':
       return (
-        <Svg width={32} height={32} viewBox="0 0 48 48">
-          <Path d="M12,22 C12,13 36,13 36,22" fill="none" stroke={color} strokeWidth={2.5} strokeLinecap="round" />
+        <Svg width={size} height={size} viewBox="0 0 48 48">
+          <Path d="M12,22 C12,13 36,13 36,22" fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" />
           <Path d="M28,14 L34,14 L32,22 L26,22 Z" fill="#94A3B8" />
           <Path d="M30,14 L32,10 L35,12 L33,14 Z" fill="#64748B" />
-          <Path d="M29,12 L26,14" stroke="#64748B" strokeWidth={2} strokeLinecap="round" />
+          <Path d="M29,12 L26,14" stroke="#64748B" strokeWidth="2" strokeLinecap="round" />
           <Path d="M15,22 L33,22 L30,40 L18,40 Z" fill={color} />
-          <Ellipse cx={24} cy={22} rx={9} ry={2.2} fill="#D97706" />
-          <Circle cx={16} cy={16} r={2.5} fill="#38BDF8" opacity={0.7} />
-          <Circle cx={22} cy={14} r={1.5} fill="#38BDF8" opacity={0.6} />
+          <Ellipse cx="24" cy="22" rx="9" ry="2.2" fill="#D97706" />
+          <Circle cx="16" cy="16" r="2.5" fill="#38BDF8" opacity="0.7" />
+          <Circle cx="22" cy="14" r="1.5" fill="#38BDF8" opacity="0.6" />
         </Svg>
       );
     case 'skilled':
       return (
-        <Svg width={32} height={32} viewBox="0 0 48 48">
+        <Svg width={size} height={size} viewBox="0 0 48 48">
           <G transform="rotate(45 24 24)">
-            <Rect x={8} y={21} width={14} height={6} rx={2} fill="#1E293B" />
-            <Rect x={22} y={23} width={14} height={2} fill="#94A3B8" />
+            <Rect x="8" y="21" width="14" height="6" rx="2" fill="#1E293B" />
+            <Rect x="22" y="23" width="14" height="2" fill="#94A3B8" />
             <Path d="M36,22.5 L38,24 L36,25.5 Z" fill="#475569" />
           </G>
           <G transform="rotate(-45 24 24)">
-            <Rect x={12} y={22.5} width={24} height={3} rx={1} fill={color} />
-            <Circle cx={12} cy={24} r={5.5} fill={color} />
-            <Rect x={8} y={22} width={4} height={4} fill="#EFF6FF" />
-            <Circle cx={36} cy={24} r={4.5} fill={color} />
+            <Rect x="12" y="22.5" width="24" height="3" rx="1" fill={color} />
+            <Circle cx="12" cy="24" r="5.5" fill={color} />
+            <Rect x="8" y="22" width="4" height="4" fill="#EFF6FF" />
+            <Circle cx="36" cy="24" r="4.5" fill={color} />
           </G>
         </Svg>
       );
     case 'daily':
       return (
-        <Svg width={32} height={32} viewBox="0 0 48 48">
+        <Svg width={size} height={size} viewBox="0 0 48 48">
           <Path d="M12,42 C12,33 16,31 24,31 C32,31 36,33 36,42" fill={color} />
-          <Rect x={22} y={27} width={4} height={4} fill="#FDBA74" />
-          <Circle cx={24} cy={22} r={7} fill="#FDBA74" />
+          <Rect x="22" y="27" width="4" height="4" fill="#FDBA74" />
+          <Circle cx="24" cy="22" r="7" fill="#FDBA74" />
           <Path d="M15,18 C15,10 20,9 24,9 C28,9 33,10 33,18 Z" fill="#F59E0B" />
           <Path d="M12,18 C12,17.5 36,17.5 36,18 C36,19 12,19 12,18 Z" fill="#D97706" />
-          <Rect x={22} y={10} width={4} height={4} rx={0.5} fill="#D97706" />
+          <Rect x="22" y="10" width="4" height="4" rx="0.5" fill="#D97706" />
         </Svg>
       );
     case 'apartment':
       return (
-        <Svg width={32} height={32} viewBox="0 0 48 48">
-          <Rect x={12} y={20} width={10} height={20} rx={1.5} fill="#94A3B8" />
-          <Rect x={24} y={12} width={12} height={28} rx={2} fill={color} />
-          <Rect x={15} y={24} width={4} height={2} rx={0.5} fill="#FFFFFF" />
-          <Rect x={15} y={28} width={4} height={2} rx={0.5} fill="#FFFFFF" />
-          <Rect x={15} y={32} width={4} height={2} rx={0.5} fill="#FFFFFF" />
-          <Rect x={28} y={17} width={4} height={3.5} rx={0.5} fill="#FFFFFF" />
-          <Rect x={28} y={23} width={4} height={3.5} rx={0.5} fill="#FFFFFF" />
-          <Rect x={28} y={29} width={4} height={3.5} rx={0.5} fill="#FFFFFF" />
-          <Rect x={28} y={35} width={4} height={3.5} rx={0.5} fill="#FFFFFF" />
+        <Svg width={size} height={size} viewBox="0 0 48 48">
+          <Rect x="12" y="20" width="10" height="20" rx="1.5" fill="#94A3B8" />
+          <Rect x="24" y="12" width="12" height="28" rx="2" fill={color} />
+          <Rect x="15" y="24" width="4" height="2" rx="0.5" fill="#FFFFFF" />
+          <Rect x="15" y="28" width="4" height="2" rx="0.5" fill="#FFFFFF" />
+          <Rect x="15" y="32" width="4" height="2" rx="0.5" fill="#FFFFFF" />
+          <Rect x="28" y="17" width="4" height="3.5" rx="0.5" fill="#FFFFFF" />
+          <Rect x="28" y="23" width="4" height="3.5" rx="0.5" fill="#FFFFFF" />
+          <Rect x="28" y="29" width="4" height="3.5" rx="0.5" fill="#FFFFFF" />
+          <Rect x="28" y="35" width="4" height="3.5" rx="0.5" fill="#FFFFFF" />
         </Svg>
       );
     case 'rentals':
       return (
-        <Svg width={32} height={32} viewBox="0 0 48 48">
+        <Svg width={size} height={size} viewBox="0 0 48 48">
           <Path d="M14,24 L24,14 L34,24 L34,40 L14,40 Z" fill={color} />
-          <Path d="M11,24 L24,11 L37,24" fill="none" stroke="#7C3AED" strokeWidth={3} strokeLinecap="round" />
-          <Rect x={21} y={30} width={6} height={10} rx={1} fill="#FFFFFF" />
-          <Rect x={22} y={20} width={4} height={4} rx={0.5} fill="#FFFFFF" />
+          <Path d="M11,24 L24,11 L37,24" fill="none" stroke="#7C3AED" strokeWidth="3" strokeLinecap="round" />
+          <Rect x="21" y="30" width="6" height="10" rx="1" fill="#FFFFFF" />
+          <Rect x="22" y="20" width="4" height="4" rx="0.5" fill="#FFFFFF" />
         </Svg>
       );
     case 'delivery':
       return (
-        <Svg width={32} height={32} viewBox="0 0 48 48">
+        <Svg width={size} height={size} viewBox="0 0 48 48">
           <Path d="M30,22 L37,25 L37,34 L30,34 Z" fill="#047857" />
-          <Rect x={30} y={25} width={5} height={4} fill="#E2E8F0" />
-          <Rect x={10} y={18} width={22} height={16} rx={2} fill={color} />
-          <Circle cx={16} cy={34} r={3.5} fill="#1E293B" />
-          <Circle cx={31} cy={34} r={3.5} fill="#1E293B" />
-          <Path d="M6,22 L8,22" stroke="#94A3B8" strokeWidth={2} strokeLinecap="round" />
-          <Path d="M4,27 L7,27" stroke="#94A3B8" strokeWidth={2} strokeLinecap="round" />
+          <Rect x="30" y="25" width="5" height="4" fill="#E2E8F0" />
+          <Rect x="10" y="18" width="22" height="16" rx="2" fill={color} />
+          <Circle cx="16" cy="34" r="3.5" fill="#1E293B" />
+          <Circle cx="31" cy="34" r="3.5" fill="#1E293B" />
+          <Path d="M6,22 L8,22" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
+          <Path d="M4,27 L7,27" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
         </Svg>
       );
     case 'briefcase':
       return (
-        <Svg width={32} height={32} viewBox="0 0 48 48">
-          <Rect x={10} y={16} width={28} height={20} rx={3} fill={color} />
-          <Path d="M18,16 L18,12 C18,10.5 19.5,9 21,9 L27,9 C28.5,9 30,10.5 30,12 L30,16" fill="none" stroke={color} strokeWidth={3} />
-          <Rect x={21} y={24} width={6} height={4} rx={1} fill="#FFFFFF" />
+        <Svg width={size} height={size} viewBox="0 0 48 48">
+          <Rect x="10" y="16" width="28" height="20" rx="3" fill={color} />
+          <Path d="M18,16 L18,12 C18,10.5 19.5,9 21,9 L27,9 C28.5,9 30,10.5 30,12 L30,16" fill="none" stroke={color} strokeWidth="3" />
+          <Rect x="21" y="24" width="6" height="4" rx="1" fill="#FFFFFF" />
         </Svg>
       );
     default:
@@ -303,80 +303,8 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   const insets = useSafeAreaInsets();
   const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet, isLargeTablet } = useResponsive();
   const handleScroll = useTabBarScrollHandler();
-
-  const [isListening, setIsListening] = useState(false);
-  const [recognition, setRecognition] = useState<any>(null);
-  const [isSearchFocused, setIsSearchFocused] = useState(false);
-
-  const autoNavigateRef = useRef<(txt: string) => void>(() => {});
-  useEffect(() => {
-    autoNavigateRef.current = handleAutoNavigateSearch;
-  });
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      if (SpeechRecognition) {
-        const rec = new SpeechRecognition();
-        rec.continuous = false;
-        rec.interimResults = false;
-        rec.lang = 'en-IN';
-
-        rec.onstart = () => {
-          setIsListening(true);
-        };
-
-        rec.onresult = (event: any) => {
-          const transcript = event.results[0][0].transcript;
-          if (transcript) {
-            const cleaned = transcript.replace(/\.$/, '').trim();
-            setSearchQuery(cleaned);
-            setIsListening(false);
-            autoNavigateRef.current(cleaned);
-          }
-        };
-
-        rec.onerror = (e: any) => {
-          console.warn('Speech recognition error:', e.error);
-          setIsListening(false);
-        };
-
-        rec.onend = () => {
-          setIsListening(false);
-        };
-
-        setRecognition(rec);
-      }
-    }
-  }, []);
-
-  const startSpeechRecognition = () => {
-    if (recognition) {
-      try {
-        recognition.start();
-      } catch (err) {
-        console.warn('Speech recognition failed to start: ', err);
-      }
-    } else {
-      setIsListening(true);
-      setTimeout(() => {
-        const simulatedWords = ['Plumber', 'AC & Cooling', 'House Helpers', 'Carpenter'];
-        const randomWord = simulatedWords[Math.floor(Math.random() * simulatedWords.length)];
-        setSearchQuery(randomWord);
-        setIsListening(false);
-        Alert.alert('Voice Search (Simulated)', `You spoke: "${randomWord}"`);
-        autoNavigateRef.current(randomWord);
-      }, 2500);
-    }
-  };
-
-  const POPULAR_SUGGESTIONS = [
-    { name: 'Plumber', subcatId: 'plumber', categoryId: 'skilled-professionals', isGranular: false, subcatName: 'Plumber' },
-    { name: 'Electrician', subcatId: 'electrician', categoryId: 'skilled-professionals', isGranular: false, subcatName: 'Electrician' },
-    { name: 'AC & Cooling', subcatId: 'ac-cooling', categoryId: 'skilled-professionals', isGranular: false, subcatName: 'AC & Cooling' },
-    { name: 'House Helpers', subcatId: 'maid', categoryId: 'house-helpers', isGranular: false, subcatName: 'House Helpers' },
-    { name: 'Carpenter', subcatId: 'carpenter', categoryId: 'skilled-professionals', isGranular: false, subcatName: 'Carpenter' },
-  ];
+  const [searchBarY, setSearchBarY] = useState(200);
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
   const getGreeting = () => {
     const hr = new Date().getHours();
@@ -386,14 +314,13 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   };
 
   useEffect(() => {
-    setSearchQuery('');
     loadCategories();
     loadAllSubcategories();
-  }, []);
+    loadBookings();
+  }, [loadBookings]);
 
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', () => {
-      setSearchQuery('');
       loadBookings();
     });
     return unsubscribe;
@@ -402,54 +329,8 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   const activeBooking = useMemo(() => {
     return bookings.find(b => {
       if (!b || !b.status) return false;
-      const s = b.status.toLowerCase().trim();
-      const isActive = [
-        'pending',
-        'assigned',
-        'accepted',
-        'enroute',
-        'en route',
-        'arrived',
-        'inprogress',
-        'in progress',
-        'started',
-        'ongoing'
-      ].includes(s);
-
-      if (!isActive) return false;
-
-      // Filter out stale bookings where the scheduled slot is in the past by more than 6 hours
-      // and not currently in progress or started.
-      if (b.date && b.time) {
-        try {
-          const scheduledDate = new Date(`${b.date} ${b.time}`);
-          if (!isNaN(scheduledDate.getTime())) {
-            const ageHours = (Date.now() - scheduledDate.getTime()) / (1000 * 60 * 60);
-            if (ageHours > 6 && !['inprogress', 'in progress', 'started', 'ongoing'].includes(s)) {
-              return false;
-            }
-          }
-        } catch (e) {
-          console.warn('Failed to parse scheduled date/time:', e);
-        }
-      }
-
-      // Safeguard: Filter out bookings created more than 12 hours ago that are not in progress.
-      if (b.createdAt) {
-        try {
-          const createdDate = new Date(b.createdAt);
-          if (!isNaN(createdDate.getTime())) {
-            const ageHours = (Date.now() - createdDate.getTime()) / (1000 * 60 * 60);
-            if (ageHours > 12 && !['inprogress', 'in progress', 'started', 'ongoing'].includes(s)) {
-              return false;
-            }
-          }
-        } catch (e) {
-          console.warn('Failed to parse creation date/time:', e);
-        }
-      }
-
-      return true;
+      const s = String(b.status).toLowerCase().replace(/_/g, ' ').replace(/-/g, ' ').trim();
+      return ['pending', 'accepted', 'assigned', 'en route', 'enroute', 'arrived', 'in progress', 'inprogress', 'started', 'ongoing', 'payment pending'].includes(s);
     });
   }, [bookings]);
 
@@ -491,7 +372,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   }, []);
 
   const [searchPlaceholder, setSearchPlaceholder] = useState("What do you need today?");
-  const placeholderSuggestions = ['Electrician', 'Painter', 'Cleaning', 'Delivery', 'Daily Helpers'];
+  const placeholderSuggestions = ['Electrician', 'Painter', 'Cleaning', 'Delivery', 'Daily Workers'];
 
   useEffect(() => {
     let index = 0;
@@ -530,27 +411,46 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     const loadAddresses = async () => {
       try {
         const saved = await AsyncStorage.getItem('saved_addresses');
-        if (saved) {
+        if (saved && JSON.parse(saved).length > 0) {
           setAddresses(JSON.parse(saved));
         } else {
-          const defaults = [
-            {
-              id: '₹1',
-              title: 'Home',
-              subtitle: 'Flat No. 302, Green Residency, Madhapur, Hyderabad',
-              type: 'home',
-              isDefault: true
-            },
-            {
-              id: '₹2',
-              title: 'Office',
-              subtitle: 'Building 14, Mindspace IT Park, Hitech City, Hyderabad',
-              type: 'work',
-              isDefault: false
+          // Auto-fetch live GPS location on app start
+          try {
+            const { status } = await Location.requestForegroundPermissionsAsync();
+            if (status === 'granted') {
+              const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+              const coords = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
+              setUserCoordinates(coords);
+              const geocode = await Location.reverseGeocodeAsync(coords);
+              if (geocode && geocode.length > 0) {
+                const item = geocode[0];
+                const streetPart = [item.name, item.street, item.subregion || item.district].filter(Boolean).join(', ');
+                const cityPart = [item.city, item.postalCode].filter(Boolean).join(' - ');
+                const fullAddr = [streetPart, cityPart].filter(Boolean).join(', ');
+
+                if (fullAddr && fullAddr.trim().length > 0) {
+                  setLocation(fullAddr);
+                  setSelectedFullAddress(fullAddr);
+                  await AsyncStorage.setItem('selected_full_address', fullAddr);
+                  const gpsAddrList = [
+                    {
+                      id: 'current-gps',
+                      title: 'Current Location',
+                      subtitle: fullAddr,
+                      type: 'home',
+                      isDefault: true,
+                    }
+                  ];
+                  setAddresses(gpsAddrList);
+                  await AsyncStorage.setItem('saved_addresses', JSON.stringify(gpsAddrList));
+                  return;
+                }
+              }
             }
-          ];
-          setAddresses(defaults);
-          await AsyncStorage.setItem('saved_addresses', JSON.stringify(defaults));
+          } catch (locErr) {
+            console.log('Error auto-fetching GPS address in HomeScreen:', locErr);
+          }
+          setAddresses([]);
         }
       } catch (e) {
         console.log('Failed to load saved addresses in HomeScreen: ', e);
@@ -624,21 +524,6 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     ).slice(0, 10);
   }, [searchQuery, searchableItems]);
 
-  const handleAutoNavigateSearch = (queryText: string) => {
-    const query = queryText.toLowerCase().trim();
-    if (!query) return;
-
-    // Find first searchable item that matches
-    const match = searchableItems.find(item => 
-      item.name.toLowerCase().includes(query) || 
-      item.subcatName.toLowerCase().includes(query)
-    );
-
-    if (match) {
-      handleSubserviceSelect(match);
-    }
-  };
-
   const handleSubserviceSelect = (item: any) => {
     setSearchQuery('');
     const category = categories.find((c) => c.id === item.categoryId);
@@ -647,32 +532,32 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     const subcat = subcategories.find((s) => s.id === item.subcatId);
     if (subcat) setSelectedSubcategory(subcat);
 
-    if (screenWidth < 768) {
-      if (item.subcatId) {
-        navigation.navigate('ServiceDetail', { subcategoryId: item.subcatId });
-      } else {
-        navigation.navigate('Subcategory', { categoryId: item.categoryId });
-      }
-    } else {
+    if (item.categoryId === 'delivery-logistics') {
+      navigation.navigate('DeliveryFlow');
+    } else if (
+      item.categoryId === 'house-workers' ||
+      item.categoryId === 'daily-workers' ||
+      (item.categoryId === 'apartment-community' && 
+       !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(item.subcatId))
+    ) {
+      navigation.navigate('HouseWorkerDetails', { subcategoryId: item.subcatId });
+    } else if (
+      item.categoryId === 'skilled-professionals' ||
+      (item.categoryId === 'apartment-community' && 
+       ['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(item.subcatId))
+    ) {
       navigation.navigate('ServiceForm', {
-        subcategoryId: item.subcatId || item.categoryId,
-        categoryId: item.categoryId,
+        subcategoryId: item.subcatId,
         preselectedOption: item.isGranular ? item.name : undefined
       });
+    } else {
+      navigation.navigate('Booking', { workerId: 'broadcast' });
     }
   };
 
   useEffect(() => {
     setAddressModalVisible(true);
   }, []);
-
-  const handleGPSLocate = () => {
-    setFlatNo('Flat 405, Block B');
-    setLocality('Hitech City, Hyderabad');
-    setLandmark('Near Cyber Towers');
-    setPinCode('₹500081');
-    setUserCoordinates({ latitude: 17.4400, longitude: 78.3800 });
-  };
 
   const handleGPSGrant = async () => {
     try {
@@ -682,16 +567,32 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
         return;
       }
 
-      let loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      if (!loc) loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-      if (!loc) loc = await Location.getLastKnownPositionAsync({});
+      let loc: any = null;
+      try {
+        loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+        if (!loc) loc = await Location.getLastKnownPositionAsync({});
+        if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      } catch (posErr) {
+        console.warn('Could not read current position directly:', posErr);
+      }
 
       if (!loc) {
-        Alert.alert('Error', 'Could not detect GPS signal. Please check your device location settings or enter manually.');
+        Alert.alert('Location Unavailable', 'Please enable Location / GPS services on your device or select an address manually.');
         return;
       }
 
-      const { city: currentCity, fullAddress } = await reverseGeocodeCoords(loc.coords.latitude, loc.coords.longitude);
+      let geocode: any = [];
+      try {
+        geocode = await Location.reverseGeocodeAsync({
+          latitude: loc.coords.latitude,
+          longitude: loc.coords.longitude
+        });
+      } catch (geoErr) {
+        console.warn('Reverse geocode failed:', geoErr);
+      }
+
+      const currentCity = geocode[0]?.city || geocode[0]?.district || geocode[0]?.region || 'Bangalore';
+      const fullAddress = geocode[0] ? `${geocode[0]?.street || ''} ${geocode[0]?.name || ''}, ${currentCity}, ${geocode[0]?.postalCode || ''}`.trim() : currentCity;
 
       const gpsAddress = {
         id: 'gps-' + Date.now().toString(),
@@ -700,17 +601,16 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
         type: 'recent' as const
       };
 
-      const updatedAddresses = [gpsAddress, ...addresses.filter(a => !a.id.startsWith('gps-'))];
-      setAddresses(updatedAddresses);
-      await AsyncStorage.setItem('saved_addresses', JSON.stringify(updatedAddresses));
+      const updatedAddresses = await saveOrUpdateAddress(gpsAddress as any, addresses as any);
+      setAddresses(updatedAddresses as any);
       setLocation(currentCity);
       await AsyncStorage.setItem('selected_full_address', fullAddress);
       setSelectedFullAddress(fullAddress);
       setUserCoordinates({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
       setAddressModalVisible(false);
-    } catch (error) {
-      console.error("GPS Grant Error: ", error);
-      Alert.alert('Error', 'Failed to get location. Please try entering it manually.');
+    } catch (error: any) {
+      console.warn("GPS Grant Error: ", error?.message || error);
+      Alert.alert('Location Services', 'Current location is unavailable. Please ensure GPS is turned on or pick your location manually.');
     }
   };
 
@@ -727,14 +627,9 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
       type: addressType || 'recent'
     };
 
-    const updatedAddresses = [newAddress, ...addresses];
-    setAddresses(updatedAddresses);
-    try {
-      await AsyncStorage.setItem('saved_addresses', JSON.stringify(updatedAddresses));
-    } catch (e) {
-      console.log('Failed to save manual address: ', e);
-    }
-
+    const updatedAddresses = await saveOrUpdateAddress(newAddress as any, addresses as any);
+    setAddresses(updatedAddresses as any);
+    
     setLocation(locality.split(',')[0].trim());
     await AsyncStorage.setItem('selected_full_address', locality);
     setSelectedFullAddress(locality);
@@ -757,44 +652,19 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   };
 
   const handleCategoryPress = (category: any) => {
-    const catId = category.id;
-    if (catId === 'b2b') {
-      if (Platform.OS === 'web' && Dimensions.get('window').width >= 768) {
-        navigation.replace('ServiceForm', { categoryId: 'b2b', subcategoryId: 'b2b' });
-      } else {
-        navigation.navigate('B2BTabs');
-      }
-      return;
-    }
-    if (catId === 'rentals') {
-      navigation.navigate('ServiceForm', { categoryId: 'rentals', subcategoryId: 'rentals' });
-      return;
-    }
     setSelectedCategory(category);
-    if (screenWidth < 768) {
-      navigation.navigate('Subcategory', { categoryId: catId });
+    if (category.id === 'rentals') {
+      navigation.navigate('RentalsHome');
+    } else if (category.id === 'delivery-logistics') {
+      navigation.navigate('DeliveryFlow');
+    } else if (category.id === 'b2b') {
+      navigation.navigate('B2BMain');
     } else {
-      const firstSubcat = subcategories.find(s => s.categoryId === catId);
-      navigation.navigate('ServiceForm', { 
-        subcategoryId: firstSubcat?.id || catId,
-        categoryId: catId
-      });
+      navigation.navigate('Subcategory', { categoryId: category.id });
     }
   };
 
   const handleTopCategoryPress = (catId: string) => {
-    if (catId === 'b2b') {
-      if (Platform.OS === 'web' && Dimensions.get('window').width >= 768) {
-        navigation.replace('ServiceForm', { categoryId: 'b2b', subcategoryId: 'b2b' });
-      } else {
-        navigation.navigate('B2BTabs');
-      }
-      return;
-    }
-    if (catId === 'rentals') {
-      navigation.navigate('ServiceForm', { categoryId: 'rentals', subcategoryId: 'rentals' });
-      return;
-    }
     const category = categories.find(c => c.id === catId);
     if (category) {
       handleCategoryPress(category);
@@ -818,38 +688,48 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     const subcat = subcategories.find((s) => s.id === item.subcatId);
     if (subcat) setSelectedSubcategory(subcat);
 
-    if (screenWidth < 768) {
-      navigation.navigate('ServiceDetail', { subcategoryId: item.subcatId });
+    if (item.catId === 'delivery-logistics') {
+      navigation.navigate('DeliveryFlow');
+    } else if (
+      item.catId === 'house-workers' ||
+      item.catId === 'daily-workers' ||
+      (item.catId === 'apartment-community' && 
+       !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(item.subcatId))
+    ) {
+      navigation.navigate('HouseWorkerDetails', { subcategoryId: item.subcatId });
+    } else if (
+      item.catId === 'skilled-professionals' ||
+      (item.catId === 'apartment-community' && 
+       ['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(item.subcatId))
+    ) {
+      navigation.navigate('ServiceForm', { subcategoryId: item.subcatId });
     } else {
-      navigation.navigate('ServiceForm', { subcategoryId: item.subcatId, categoryId: item.catId });
+      navigation.navigate('Booking', { workerId: 'broadcast' });
     }
   };
-
-  if (Platform.OS === 'web' && screenWidth >= 768) {
-    return <WebHomeScreen navigation={navigation} />;
-  }
 
   return (
     <View className="flex-1 bg-slate-50">
       <StatusBar style="dark" translucent backgroundColor="transparent" />
-      <View style={{ height: insets.top, backgroundColor: '#FFFFFF' }} />
+      <View style={{ height: insets.top, backgroundColor: '#BAE6FD' }} />
 
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
       <ReanimatedAnimated.ScrollView
         showsVerticalScrollIndicator={false}
         className="flex-1"
         contentContainerStyle={{ paddingBottom: 110 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#5B5CEB" />}
+        refreshControl={searchQuery.trim().length > 0 && filteredItems.length > 0 ? undefined : <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#5B5CEB" />}
         keyboardShouldPersistTaps="handled"
         onScroll={handleScroll}
         scrollEventThrottle={16}
+        scrollEnabled={searchQuery.trim().length === 0 || filteredItems.length === 0}
       >
         {/* Top Header Background with LinearGradient */}
         <LinearGradient
           colors={['#BAE6FD', '#E0F2FE', '#FFFFFF']}
           start={{ x: 0, y: 0 }}
           end={{ x: 0, y: 1 }}
-          style={{ paddingTop: 10 }}
-          className="px-5 pb-1.5"
+          style={{ paddingTop: 10, paddingHorizontal: 20, paddingBottom: 6 }}
         >
           {/* Location Picker and Cart Header Row */}
           <View className="flex-row justify-between items-center pb-1">
@@ -880,7 +760,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
               <LucideIcon name="ShoppingCart" size={20} color="#0F172A" />
               {cart.length > 0 && (
                 <View className="absolute -top-0.5 -right-0.5 bg-blue-600 w-5 h-5 rounded-full items-center justify-center border-2 border-white">
-                  <Text className="text-white text-[9px] font-black">{cart.length}</Text>
+                  <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
                 </View>
               )}
             </TouchableOpacity>
@@ -893,12 +773,12 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
               <Text style={{
                 fontSize: 14,
                 color: "#3b3b3dff",
-                fontFamily: "Inter-SemiBold",
+                fontFamily: "Montserrat_600SemiBold",
                 letterSpacing: 0.3,
               }}>
                 {getGreeting()}, {user?.name || 'Guest'}! 👋
               </Text>
-              <Text className="text-gray-600 text-[26px] font-bold leading-[32px] tracking-[-0.5px]">
+              <Text className="text-gray-600 text-[26px] font-extrabold leading-[32px] tracking-[-0.5px]">
                 {/* <Text
                 style={{
                   fontSize: 25,
@@ -912,15 +792,21 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
               </Text>
             </View>
             <Image
-              source={require('../../assets/withnobg/entro.png')}
+              source={require('../../assets/n2pics/help.png')}
               style={{ width: 155, height: 155, marginRight: -12, marginTop: -15 }}
               contentFit="contain"
             />
           </View>
 
           {/* Search Bar Container */}
-          <View style={{ zIndex: 100, position: 'relative', alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : '100%' }}>
-            <View className="bg-white flex-row items-center px-5 py-3.5 rounded-[28px] border border-slate-100 shadow-md shadow-sky-100/50">
+          <View 
+            onLayout={(event) => {
+              const { y, height } = event.nativeEvent.layout;
+              setSearchBarY(y + height + 10);
+            }}
+            style={{ zIndex: 100, position: 'relative', alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : '100%' }}
+          >
+            <View className="bg-white flex-row items-center px-5 py-3.5 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
               <LucideIcon name="Search" size={18} color="#475569" className="mr-3" />
               <TextInput
                 placeholder="Search services..."
@@ -928,130 +814,27 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                 className="flex-1 text-slate-800 font-bold text-sm p-0"
                 value={searchQuery}
                 onChangeText={setSearchQuery}
-                onFocus={() => setIsSearchFocused(true)}
-                onBlur={() => setTimeout(() => setIsSearchFocused(false), 200)}
-                autoComplete="off"
-                autoCapitalize="none"
-                autoCorrect={false}
-                spellCheck={false}
-                // @ts-ignore
-                importantForAutofill="no"
-                // @ts-ignore
-                data-lpignore="true"
               />
               {searchQuery.length > 0 ? (
-                <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1 active:scale-90">
+                <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1 active:scale-90 mr-1">
                   <LucideIcon name="X" size={16} color="#94a3b8" />
                 </TouchableOpacity>
-              ) : (
-                <TouchableOpacity onPress={startSpeechRecognition} className="p-1 active:scale-90 ml-1">
-                  <LucideIcon name="Mic" size={16} color="#083281" />
-                </TouchableOpacity>
-              )}
+              ) : null}
+              {/* Mic (voice search) button disabled — kept commented, not deleted.
+              <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1.5 bg-slate-100 rounded-full active:scale-95">
+                <LucideIcon name="Mic" size={16} color="#083281" />
+              </TouchableOpacity>
+              */}
             </View>
-
-            {/* Dropdown search suggestion items overlay */}
-            {filteredItems.length > 0 && (
-              <View
-                style={{
-                  position: 'absolute',
-                  top: 58,
-                  left: 0,
-                  right: 0,
-                  zIndex: 9999,
-                  maxHeight: 260,
-                  elevation: 10,
-                  shadowColor: '#0f172a',
-                  shadowOffset: { width: 0, height: 6 },
-                  shadowOpacity: 0.1,
-                  shadowRadius: 16
-                }}
-                className="bg-white border border-slate-100 rounded-[24px] overflow-hidden"
-              >
-                <ScrollView keyboardShouldPersistTaps="handled">
-                  {filteredItems.map((item, index) => (
-                    <TouchableOpacity
-                      key={index}
-                      onPress={() => handleSubserviceSelect(item)}
-                      className="flex-row items-center justify-between px-5 py-4 border-b border-slate-50 last:border-b-0 active:bg-slate-50"
-                    >
-                      <View className="flex-row items-center flex-1">
-                        <LucideIcon
-                          name={item.isGranular ? 'CornerDownRight' : 'Search'}
-                          size={15}
-                          color={item.isGranular ? '#94a3b8' : '#5B5CEB'}
-                          className="mr-3.5"
-                        />
-                        <View className="flex-1 flex-row flex-wrap items-center">
-                          <Text className="text-slate-800 font-extrabold text-sm">
-                            {item.name}
-                          </Text>
-                          {item.subcatName && (
-                            <Text className="text-slate-400 text-xxs ml-2 font-bold uppercase tracking-wider">
-                              in {item.subcatName}
-                            </Text>
-                          )}
-                        </View>
-                      </View>
-                      <LucideIcon name="ChevronRight" size={14} color="#cbd5e1" />
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
-            )}
-
-            {/* Suggested services dropdown when query is empty but focused */}
-            {searchQuery.length === 0 && isSearchFocused && (
-              <View
-                style={{
-                  position: 'absolute',
-                  top: 58,
-                  left: 0,
-                  right: 0,
-                  zIndex: 9999,
-                  maxHeight: 260,
-                  elevation: 10,
-                  shadowColor: '#0f172a',
-                  shadowOffset: { width: 0, height: 6 },
-                  shadowOpacity: 0.1,
-                  shadowRadius: 16
-                }}
-                className="bg-white border border-slate-100 rounded-[24px] overflow-hidden p-4"
-              >
-                <Text style={{ fontSize: 11, fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10, marginLeft: 4 }}>
-                  Suggested Services
-                </Text>
-                <ScrollView keyboardShouldPersistTaps="handled">
-                  {POPULAR_SUGGESTIONS.map((item, index) => (
-                    <TouchableOpacity
-                      key={index}
-                      onPress={() => handleSubserviceSelect(item)}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        paddingHorizontal: 12,
-                        paddingVertical: 10,
-                        borderBottomWidth: 1,
-                        borderBottomColor: '#f8fafc',
-                        borderRadius: 12
-                      }}
-                      className="active:bg-slate-50"
-                    >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                        <LucideIcon name="Sparkles" size={14} color="#083281" />
-                        <Text style={{ fontSize: 13, fontWeight: '700', color: '#334155' }}>
-                          {item.name}
-                        </Text>
-                      </View>
-                      <LucideIcon name="ArrowUpRight" size={14} color="#cbd5e1" />
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
-            )}
           </View>
         </LinearGradient>
+        {/*
+        <VoiceSearchModal
+          visible={voiceModalOpen}
+          onClose={() => setVoiceModalOpen(false)}
+          onSpeechResult={(result) => setSearchQuery(result)}
+        />
+        */}
         <View className="bg-white px-5 pt-1.5 flex-1">
           {/* Active Booking Banner */}
           {activeBooking && (
@@ -1078,9 +861,9 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
           {/* Top Categories Section (Premium Horizontal Carousel) */}
           <View className="mb-6">
             <View className="flex-row justify-between items-center mb-4 px-1">
-              <Text className="text-slate-900 text-xl font-extrabold flex-1 mr-4">{t.explore_categories || 'Top Services'}</Text>
+              <Text className="text-slate-900 text-xl font-extrabold flex-1 mr-4">{t.top_services || 'Top Services'}</Text>
               <TouchableOpacity onPress={() => navigation.navigate('Categories')} className="active:opacity-75 flex-shrink-0">
-                <Text className="text-[#2563EB] text-xs font-black uppercase tracking-wider" numberOfLines={1}>
+                <Text className="text-[#2563EB] text-xs font-bold uppercase tracking-wider" numberOfLines={1}>
                   VIEW ALL &gt;
                 </Text>
               </TouchableOpacity>
@@ -1089,30 +872,28 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
               {TOP_CATEGORIES_DATA.map((cat) => {
                 return (
-                  <TouchableOpacity
-                    key={cat.id}
-                    activeOpacity={0.7}
-                    className="active:scale-[0.98] items-center justify-start p-1 mb-6"
-                    style={{ width: isTablet ? '16.66%' : '33.33%' }}
-                    onPress={() => handleTopCategoryPress(cat.id)}
+                <TouchableOpacity
+                  key={cat.id}
+                  activeOpacity={0.7}
+                  className="active:scale-[0.98] items-center justify-start p-1 mb-6"
+                  style={{ width: '33.33%' }}
+                  onPress={() => handleTopCategoryPress(cat.id)}
+                >
+                  <View 
+                    className="items-center justify-center mb-2" 
+                    style={{ 
+                      width: 64, 
+                      height: 64, 
+                      backgroundColor: 'transparent',
+                    }}
                   >
-                    <View
-                      className="items-center justify-center mb-1 shadow-sm"
-                      style={{
-                        width: 68,
-                        height: 68,
-                        borderRadius: 34,
-                        backgroundColor: cat.bgColor,
-                      }}
-                    >
-                      <CategorySvgIcon type={cat.iconType} color={cat.iconColor} />
-                    </View>
-                    <Text style={{ fontSize: 11 }} className="text-slate-900 font-extrabold text-center leading-3" numberOfLines={2}>
-                      {t[cat.id] || cat.title}
-                    </Text>
-                  </TouchableOpacity>
-                )
-              })}
+                    <CategorySvgIcon type={cat.iconType} color={cat.iconColor} size={48} />
+                  </View>
+                  <Text style={{ fontSize: 11 }} className="text-slate-900 font-extrabold text-center leading-3" numberOfLines={2}>
+                    {language === 'en' ? cat.title : (t[cat.id] || cat.title)}
+                  </Text>
+                </TouchableOpacity>
+              )})}
             </View>
           </View>
 
@@ -1138,7 +919,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
                     {/* Rating Badge (Top Right) */}
                     <View className="absolute top-2.5 right-2.5 bg-white/95 px-2 py-0.5 rounded-full flex-row items-center border border-slate-100 shadow-sm">
-                      <LucideIcon name="Star" size={layout.iconSize(10)} color="#F59E0B" className="mr-0.5 fill-[#F59E0B]" />
+                      <LucideIcon name="Star" size={layout.iconSize(10)} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
                       <Text style={{ fontSize: typography.small }} className="text-slate-800 font-extrabold">{item.rating}</Text>
                     </View>
                   </View>
@@ -1150,11 +931,11 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     </Text>
 
                     <View className="flex-row justify-between items-center mt-1">
-                      <Text style={{ fontSize: typography.headline }} className="text-slate-900 font-black">
+                      <Text style={{ fontSize: typography.headline }} className="text-slate-900 font-bold">
                         {item.price}
                       </Text>
                       <View style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.xs }} className="bg-indigo-50 rounded-full border border-indigo-100/30">
-                        <Text style={{ fontSize: typography.caption }} className="text-indigo-600 font-black uppercase tracking-wider">Book</Text>
+                        <Text style={{ fontSize: typography.caption }} className="text-indigo-600 font-bold uppercase tracking-wider">Book</Text>
                       </View>
                     </View>
                   </View>
@@ -1171,25 +952,25 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                 <TouchableOpacity
                   key={item.id}
                   activeOpacity={0.9}
-                  className="bg-transparent mr-4 active:scale-[0.98]"
-                  style={{ width: isTablet ? 300 : 270, paddingRight: 8 }}
+                  className="bg-white/80 border border-slate-200/50 shadow-md shadow-slate-100/30 mr-4 active:scale-[0.98]"
+                  style={{ width: isTablet ? 280 : 240, padding: spacing.md, borderRadius: layout.borderRadius(28) }}
                   onPress={() => handleRecommendPress(item)}
                 >
-                  <View className="flex-row items-center">
+                  <View className="flex-row">
                     <Image
                       source={item.image}
-                      style={{ width: isTablet ? 100 : 95, height: isTablet ? 100 : 95, borderRadius: layout.borderRadius(16) }}
+                      style={{ width: isTablet ? 80 : 70, height: isTablet ? 80 : 70, borderRadius: layout.borderRadius(16) }}
                       contentFit="cover"
                     />
                     <View className="flex-1 ml-3.5 justify-center">
-                      <Text style={{ fontSize: 16 }} className="text-slate-800 font-extrabold" numberOfLines={2}>
+                      <Text style={{ fontSize: typography.headline }} className="text-slate-800 font-extrabold" numberOfLines={1}>
                         {item.title}
                       </Text>
                       <View className="flex-row items-center mt-1">
-                        <LucideIcon name="Star" size={14} color="#f59e0b" className="mr-1 fill-amber-400" />
-                        <Text style={{ fontSize: 13 }} className="text-slate-600 font-bold">{item.rating}</Text>
+                        <LucideIcon name="Star" size={layout.iconSize(10)} color="#f59e0b" fill="#f59e0b" className="mr-0.5" />
+                        <Text style={{ fontSize: typography.small }} className="text-slate-600 font-bold">{item.rating}</Text>
                       </View>
-                      <Text style={{ fontSize: 16 }} className="text-emerald-600 font-black mt-1.5">{item.price}</Text>
+                      <Text style={{ fontSize: typography.subheadline }} className="text-indigo-600 font-extrabold mt-1.5">{item.price}</Text>
                     </View>
                   </View>
                 </TouchableOpacity>
@@ -1204,13 +985,15 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                 colors={translatedSlides[currentHelpSlideIndex].gradient as any}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
-                style={{
-                  paddingLeft: isTablet ? spacing.xl : 28,
-                  paddingRight: isTablet ? spacing.lg : 20,
-                  paddingTop: isTablet ? spacing.lg : 22,
-                  paddingBottom: isTablet ? spacing.lg : 22
+                style={{ 
+                  paddingLeft: isTablet ? spacing.xl : 28, 
+                  paddingRight: isTablet ? spacing.lg : 20, 
+                  paddingTop: isTablet ? spacing.lg : 22, 
+                  paddingBottom: isTablet ? spacing.lg : 22,
+                  flexDirection: 'row',
+                  flex: 1,
+                  position: 'relative',
                 }}
-                className="flex-row flex-1 relative"
               >
                 <View className="flex-1 justify-between pr-2 z-10">
                   <View>
@@ -1223,7 +1006,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                   </View>
                   <TouchableOpacity
                     onPress={() => handleTopCategoryPress(translatedSlides[currentHelpSlideIndex].catId)}
-                    style={{
+                    style={{ 
                       backgroundColor: translatedSlides[currentHelpSlideIndex].bgColor,
                       paddingHorizontal: isTablet ? spacing.lg : 22,
                       paddingVertical: isTablet ? spacing.md : 10
@@ -1238,12 +1021,12 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
                 <Image
                   source={translatedSlides[currentHelpSlideIndex].image}
-                  style={{
-                    width: isTablet ? 220 : 175,
-                    height: isTablet ? 200 : 175,
-                    position: 'absolute',
-                    bottom: isTablet ? -25 : -20,
-                    right: isTablet ? -20 : -20
+                  style={{ 
+                    width: isTablet ? 220 : 175, 
+                    height: isTablet ? 200 : 175, 
+                    position: 'absolute', 
+                    bottom: isTablet ? -25 : -20, 
+                    right: isTablet ? -20 : -20 
                   }}
                   contentFit="contain"
                 />
@@ -1289,6 +1072,63 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
         </View>
       </ReanimatedAnimated.ScrollView>
+      </KeyboardAvoidingView>
+
+      {/* Dropdown search suggestion items overlay */}
+      {searchQuery.trim().length > 0 && filteredItems.length > 0 && (
+        <View
+          pointerEvents="auto"
+          style={{
+            position: 'absolute',
+            top: insets.top + searchBarY,
+            left: 20,
+            right: 20,
+            zIndex: 99999,
+            maxHeight: 260,
+            elevation: 999,
+            alignSelf: isTablet ? 'center' : 'stretch',
+            width: isTablet ? layout.maxContentWidth : screenWidth - 40,
+            shadowColor: '#0f172a',
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: 0.1,
+            shadowRadius: 16
+          }}
+          className="bg-white border border-slate-100 rounded-[24px] overflow-hidden"
+        >
+          <FlatList
+            data={filteredItems}
+            keyboardShouldPersistTaps="handled"
+            keyExtractor={(item: any, index: number) => index.toString()}
+            style={{ maxHeight: 260 }}
+            renderItem={({ item }: { item: any }) => (
+              <TouchableOpacity
+                onPress={() => handleSubserviceSelect(item)}
+                className="flex-row items-center justify-between px-5 py-4 border-b border-slate-50 last:border-b-0 active:bg-slate-50"
+              >
+                <View className="flex-row items-center flex-1">
+                  <LucideIcon
+                    name={item.isGranular ? 'CornerDownRight' : 'Search'}
+                    size={15}
+                    color={item.isGranular ? '#94a3b8' : '#5B5CEB'}
+                    className="mr-3.5"
+                  />
+                  <View className="flex-1 flex-row flex-wrap items-center">
+                    <Text className="text-slate-800 font-extrabold text-sm">
+                      {item.name}
+                    </Text>
+                    {item.subcatName && (
+                      <Text className="text-slate-400 text-xxs ml-2 font-bold uppercase tracking-wider">
+                        in {item.subcatName}
+                      </Text>
+                    )}
+                  </View>
+                </View>
+                <LucideIcon name="ChevronRight" size={14} color="#cbd5e1" />
+              </TouchableOpacity>
+            )}
+          />
+        </View>
+      )}
 
       {/* Custom Bottom Sheet Address Selector Modal */}
       <Modal
@@ -1324,21 +1164,21 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
               <View className="w-12 h-1.5 bg-slate-200 rounded-full" />
             </View>
 
+            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
               {/* Location Permission Hero Card */}
               <LinearGradient
                 colors={['#10B981', '#059669']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
-                style={{ borderRadius: 30 }}
-                className="px-6 py-5 flex-row items-center justify-between mx-5 mt-1 border border-emerald-500/20 shadow-md shadow-emerald-100/30"
+                style={{ borderRadius: 30, paddingHorizontal: 24, paddingVertical: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: 20, marginTop: 4, borderWidth: 1, borderColor: 'rgba(16,185,129,0.2)' }}
               >
                 <View className="flex-1 pr-4">
                   <View className="flex-row items-center">
                     <View className="mr-2">
                       <LucideIcon name="Navigation" size={15} color="#ffffff" />
                     </View>
-                    <Text className="text-white text-xs font-black uppercase tracking-wider">Enable Location</Text>
+                    <Text className="text-white text-xs font-bold uppercase tracking-wider">Enable Location</Text>
                   </View>
                   <Text className="text-emerald-100 text-[10px] font-bold mt-1">
                     Allow location access to automatically detect your address and provide faster, more accurate service.
@@ -1349,21 +1189,21 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                   onPress={handleGPSGrant}
                   className="bg-white px-5 py-2.5 rounded-xl active:scale-95 shadow-sm"
                 >
-                  <Text className="text-emerald-600 text-xs font-black uppercase">Enable</Text>
+                  <Text className="text-emerald-600 text-xs font-bold uppercase">Enable</Text>
                 </TouchableOpacity>
               </LinearGradient>
 
               {/* Delivery Address Section Header */}
               <View className="px-6 pt-6 pb-3 flex-row items-center justify-between">
                 <View>
-                  <Text className="text-slate-800 text-sm font-black uppercase tracking-wider">Delivery Address</Text>
+                  <Text className="text-slate-800 text-sm font-bold uppercase tracking-wider">Delivery Address</Text>
                   <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Choose where you want our professional to arrive.</Text>
                 </View>
                 <TouchableOpacity onPress={() => {
                   setAddressModalVisible(false);
                   navigation.navigate('Address');
                 }} className="active:opacity-75">
-                  <Text className="text-emerald-600 text-xs font-black uppercase">View All →</Text>
+                  <Text className="text-emerald-600 text-xs font-bold uppercase">View All →</Text>
                 </TouchableOpacity>
               </View>
 
@@ -1385,7 +1225,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                       }}
                       className="bg-[#10B981] px-5 py-2 rounded-xl mt-4 active:scale-95 shadow-sm"
                     >
-                      <Text className="text-white text-xs font-black">+ Add Address</Text>
+                      <Text className="text-white text-xs font-bold">+ Add Address</Text>
                     </TouchableOpacity>
                   </View>
                 ) : (
@@ -1399,8 +1239,9 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                           setSelectedFullAddress(item.subtitle);
                           setAddressModalVisible(false);
                         }}
-                        className={`flex-row items-center p-4 active:bg-slate-50 ${index < addresses.length - 1 ? 'border-b border-slate-100/60' : ''
-                          }`}
+                        className={`flex-row items-center p-4 active:bg-slate-50 ${
+                          index < addresses.length - 1 ? 'border-b border-slate-100/60' : ''
+                        }`}
                       >
                         <View className="bg-emerald-50 p-2.5 rounded-full mr-3.5 border border-emerald-100/30">
                           <LucideIcon
@@ -1432,7 +1273,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                       <View className="bg-blue-50 p-2 rounded-full mr-2.5 border border-blue-100/30">
                         <LucideIcon name="Navigation" size={14} color="#3B82F6" />
                       </View>
-                      <Text className="text-slate-800 text-xs font-black flex-1" numberOfLines={1}>Use Location</Text>
+                      <Text className="text-slate-800 text-xs font-bold flex-1" numberOfLines={1}>Use Location</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -1445,7 +1286,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                       <View className="bg-emerald-50 p-2 rounded-full mr-2.5 border border-emerald-100/30">
                         <LucideIcon name="Plus" size={14} color="#10B981" />
                       </View>
-                      <Text className="text-slate-800 text-xs font-black flex-1" numberOfLines={1}>Add Address</Text>
+                      <Text className="text-slate-800 text-xs font-bold flex-1" numberOfLines={1}>Add Address</Text>
                     </TouchableOpacity>
                   </View>
                 ) : (
@@ -1495,6 +1336,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
               </View>
 
             </ScrollView>
+            </KeyboardAvoidingView>
           </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
@@ -1509,7 +1351,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
         <View style={styles.modalBackdrop}>
           <View style={styles.modalContent}>
             <View className="items-center mb-4">
-              <Text className="text-base font-black text-slate-800 text-center uppercase tracking-wider">
+              <Text className="text-base font-bold text-slate-800 text-center uppercase tracking-wider">
                 {t.select_language}
               </Text>
               <Text className="text-[10px] text-slate-400 font-bold text-center mt-1 uppercase">
@@ -1569,34 +1411,6 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
           </View>
         </View>
       </Modal>
-
-      {/* Voice Search Listening Modal */}
-      {isListening && (
-        <Modal transparent animationType="fade" visible={isListening}>
-          <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.85)', justifyContent: 'center', alignItems: 'center' }}>
-            <View style={{ backgroundColor: '#ffffff', borderRadius: 28, padding: 32, alignItems: 'center', shadowColor: '#0f172a', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.15, shadowRadius: 24, elevation: 12, width: 280 }}>
-              <View style={{ backgroundColor: '#EEF2FF', padding: 24, borderRadius: 999, marginBottom: 16 }}>
-                <LucideIcon name="Mic" size={40} color="#083281" />
-              </View>
-              <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a' }}>Listening...</Text>
-              <Text style={{ fontSize: 13, color: '#64748b', marginTop: 8, textAlign: 'center', fontWeight: '500' }}>
-                Say "Plumber", "AC & Cooling", or "House Helpers"
-              </Text>
-              <TouchableOpacity 
-                onPress={() => {
-                  if (recognition) {
-                    try { recognition.stop(); } catch(e){}
-                  }
-                  setIsListening(false);
-                }}
-                style={{ marginTop: 24, backgroundColor: '#f1f5f9', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12 }}
-              >
-                <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569' }}>Cancel</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </Modal>
-      )}
     </View>
   );
 };

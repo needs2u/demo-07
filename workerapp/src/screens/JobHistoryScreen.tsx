@@ -111,15 +111,11 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
               <h3 style="margin-top: 25px;">Earnings Breakdown</h3>
               <div class="row">
                 <span>Amount Collected from Customer</span>
-                <span>₹${total}</span>
+                <span>₹${Number(total || 0).toFixed(2)}</span>
               </div>
               <div class="row deduction">
-                <span>Platform Tax & GST (${gstRate}%)</span>
-                <span>- ₹${gstAmount}</span>
-              </div>
-              <div class="row deduction">
-                <span>Convenience Charges (${convenienceRate}%)</span>
-                <span>- ₹${convenienceAmount}</span>
+                <span>Taxes and Fees (${gstRate}% + ${convenienceRate}%)</span>
+                <span>- ₹${(Number(gstAmount) + Number(convenienceAmount)).toFixed(2)}</span>
               </div>
               ${Number(insuranceAmount) > 0 ? `
               <div class="row deduction">
@@ -134,7 +130,7 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
               </div>
               
               <div class="settlement">
-                ${isCash ? `Partner collected ₹${total} in cash. Please remit ₹${totalDeductions} to Needs2U.` : `Amount of ₹${finalPayout} has been credited to your wallet.`}
+                ${isCash ? `Partner collected ₹${Number(total || 0).toFixed(2)} in cash. Please remit ₹${totalDeductions} to Needs2U.` : `Amount of ₹${finalPayout} has been credited to your wallet.`}
               </div>
             </div>
           </body>
@@ -216,9 +212,9 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
                   </View>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={styles.amountText}>₹{getNetWorkerPayout(job)}</Text>
+                  <Text style={styles.amountText}>₹{Number(getNetWorkerPayout(job) || 0).toFixed(2)}</Text>
                   <Text style={{ fontSize: 10, color: COLORS.textMuted, fontWeight: '600', marginBottom: 2 }}>
-                    Gross Total: ₹{job.totalAmount || job.amount || 0}
+                    Gross Total: ₹{Number(job.totalAmount || job.amount || 0).toFixed(2)}
                   </Text>
                   <Badge 
                     label={job.status} 

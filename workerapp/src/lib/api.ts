@@ -77,6 +77,11 @@ export const registerWorker = async (data: any) => {
   return response.data;
 };
 
+export const checkWorkerExists = async (email: string, phone: string): Promise<{ emailExists: boolean; phoneExists: boolean }> => {
+  const response = await api.get('/api/workers/check-exists', { params: { email, phone } });
+  return response.data;
+};
+
 export const loginWorker = async (phone: string) => {
   const response = await api.post('/api/workers/login', { phone });
   return response.data;

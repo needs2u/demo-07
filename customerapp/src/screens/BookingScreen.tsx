@@ -1,29 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet, Alert, Modal, Image, Platform, useWindowDimensions, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, ActivityIndicator, Image, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import apiClient from '../api/client';
-import { SERVICE_IMAGES, SUB_SERVICES_METADATA } from '../constants/mockData';
-import { Image as ExpoImage } from 'expo-image';
-import { getCartItemImage } from './CartScreen';
-
-let WebViewComponent: any = null;
-if (Platform.OS !== 'web') {
-  try {
-    WebViewComponent = require('react-native-webview').WebView;
-  } catch (err) {
-    console.warn('react-native-webview loading failed:', err);
-  }
-} else {
-  try {
-    WebViewComponent = require('../shims/WebView.web').WebView;
-  } catch (err) {}
-}
+import * as Location from 'expo-location';
+import { loadAddressesFromStorage } from '../utils/addressManager';
+import { SERVICE_IMAGES } from '../constants/mockData';
 
 const TIME_SLOTS = [
   '08:00 AM',
@@ -41,30 +28,12 @@ const TIME_SLOTS = [
   '08:00 PM'
 ];
 
-// Returns true if the slot time has already passed today
-const isSlotInPast = (slotStr: string, isTodaySelected: boolean): boolean => {
-  if (!isTodaySelected) return false;
-  try {
-    const now = new Date();
-    const match = slotStr.match(/^(\d+):(\d+)\s*(AM|PM)$/i);
-    if (!match) return false;
-    let hour = parseInt(match[1], 10);
-    const minute = parseInt(match[2], 10);
-    const ampm = match[3].toUpperCase();
-    if (ampm === 'PM' && hour !== 12) hour += 12;
-    else if (ampm === 'AM' && hour === 12) hour = 0;
-    if (now.getHours() > hour) return true;
-    if (now.getHours() === hour && now.getMinutes() >= minute) return true;
-    return false;
-  } catch { return false; }
-};
-
 const BOOKING_TIME_SLOTS = [
   '7:00 AM', '7:30 AM', '8:00 AM', '8:30 AM', '9:00 AM', '9:30 AM',
   '10:00 AM', '10:30 AM', '11:00 AM', '11:30 AM', '12:00 PM', '12:30 PM',
   '1:00 PM', '1:30 PM', '2:00 PM', '2:30 PM', '3:00 PM', '3:30 PM',
   '4:00 PM', '4:30 PM', '5:00 PM', '5:30 PM', '6:00 PM', '6:30 PM',
-  '7:00 PM', '7:30 PM', '8:00 PM', '8:30 PM', '9:00 PM'
+  '7:00 PM', '7:30 PM', '8:00 PM'
 ];
 
 const getInitialDateStr = () => {
@@ -78,18 +47,41 @@ const getInitialTimeStr = () => {
   let hours = d.getHours() + 1; // Default to next hour
   const ampm = hours >= 12 ? 'PM' : 'AM';
   hours = hours % 12;
-  hours = hours ? hours : 12; // the hour '₹0' should be '₹12'
+  hours = hours ? hours : 12; // the hour '0' should be '12'
   return `${hours}:00 ${ampm}`;
+};
+
+const isTimeInPast = (slotStr: string) => {
+  const match = slotStr.match(/^(\d+):(\d+)\s*(AM|PM)$/i);
+  if (!match) return false;
+  
+  let hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  const ampm = match[3].toUpperCase();
+  
+  if (ampm === 'PM' && hours < 12) {
+    hours += 12;
+  } else if (ampm === 'AM' && hours === 12) {
+    hours = 0;
+  }
+  
+  const now = new Date();
+  const currentHours = now.getHours();
+  const currentMinutes = now.getMinutes();
+  
+  if (hours < currentHours) {
+    return true;
+  } else if (hours === currentHours) {
+    return minutes < currentMinutes;
+  }
+  return false;
 };
 
 export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route, navigation }) => {
   const params = (route.params || {}) as any;
-  const scrollViewRef = useRef<ScrollView>(null);
   const { workerId, formRequirements } = params;
-  const { selectedWorker, addBooking, deductWalletFunds, walletBalance, location, userCoordinates, selectedSubcategory, categories, cart, clearServiceCart, serviceCart, updateServiceCartQuantity, user } = useStore();
+  const { user, selectedWorker, addBooking, deductWalletFunds, walletBalance, rewardCoins, location, userCoordinates, setUserCoordinates, selectedSubcategory, cart, coupons, loadCoupons, validateCoupon } = useStore();
   const { t } = useTranslation();
-  const { width } = useWindowDimensions();
-  const isDesktop = Platform.OS === 'web' && width >= 768;
 
   const worker = workerId === 'broadcast' ? null : selectedWorker;
 
@@ -139,97 +131,167 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       }
       return passed;
     }
-    return '';
+    return getInitialTimeStr();
   });
-  const [address, setAddress] = useState(location || 'Madhapur, Hyderabad, Telangana');
+  const [address, setAddress] = useState(location || '');
   const initialDuration = formRequirements?.durationValue 
     ? `${formRequirements.durationValue} ${t(formRequirements.durationType || 'days') || formRequirements.durationType}`
     : '8 Hours';
   const [duration, setDuration] = useState(initialDuration);
-  const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'Wallet' | 'Cash'>('UPI');
-
-  // Booking flow modals
-  const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
-  const [showSuccessModal, setShowSuccessModal] = useState(false);
-  const [bookingError, setBookingError] = useState<string | null>(null);
-  const [showWebViewPayment, setShowWebViewPayment] = useState(false);
-  const [webViewUrl, setWebViewUrl] = useState('');
-  const [showSlotError, setShowSlotError] = useState(false);
-  const [showSlotErrorModal, setShowSlotErrorModal] = useState(false);
-  const [placedBookingId, setPlacedBookingId] = useState<string>('');
-  const [isLocating, setIsLocating] = useState(false);
-
-  const handleSelectTime = (selectedTime: string) => {
-    setTime(selectedTime);
-    setShowSlotError(false);
-  };
+  const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'Wallet'>('UPI');
 
   const [priorityFee, setPriorityFee] = useState<number>(0);
   const [customFee, setCustomFee] = useState<string>('');
   const [isCustomFeeFocus, setIsCustomFeeFocus] = useState(false);
-
-  const [quantity, setQuantity] = useState(1);
-  const [couponCode, setCouponCode] = useState('');
-  const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
-  const [couponError, setCouponError] = useState<string | null>(null);
+  const [serviceQuantity, setServiceQuantity] = useState(1);
 
   // Modal Dialog states
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
   const [isTimePickerOpen, setIsTimePickerOpen] = useState(false);
-  const [isPriceDetailsOpen, setIsPriceDetailsOpen] = useState(false);
   const [currentMonthDate, setCurrentMonthDate] = useState(new Date());
+
+  // Payment states
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+
+  // Coupon State
+  const [couponCode, setCouponCode] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<any | null>(null);
+  const [couponError, setCouponError] = useState('');
+  const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
+
+  // Reward Coins State
+  const [useCoins, setUseCoins] = useState(false);
+
+  // If the user selects today, ensure the selected time slot is not in the past.
+  // If it is, auto-select the first available future slot.
+  useEffect(() => {
+    const isToday = date.replace(/,/g, '').trim() === getInitialDateStr().replace(/,/g, '').trim();
+    if (isToday && isTimeInPast(time)) {
+      const firstAvailable = BOOKING_TIME_SLOTS.find(slot => !isTimeInPast(slot));
+      if (firstAvailable) {
+        setTime(firstAvailable);
+      }
+    }
+  }, [date]);
+
+  useEffect(() => {
+    if (coupons.length === 0) {
+      loadCoupons();
+    }
+  }, []);
+
+  const handleApplyCoupon = async (codeToApply?: string) => {
+    const code = codeToApply || couponCode;
+    if (!code.trim()) return;
+    setIsApplyingCoupon(true);
+    setCouponError('');
+    try {
+      const categoryId = worker?.subcategories?.[0]?.categoryId || selectedSubcategory?.categoryId;
+      const subcategoryId = worker?.subcategories?.[0]?.id || selectedSubcategory?.id;
+      
+      const workersFactor = formRequirements?.numWorkers || 1;
+      const baseWorkerRate = (worker && worker.pricePerDay) ? worker.pricePerDay : (selectedSubcategory?.price || 500);
+      const originalBaseAmount = baseWorkerRate * (formRequirements?.durationType === 'months' ? 30 : (formRequirements?.durationType === 'weeks' ? 7 : (formRequirements?.durationValue || 1))) * workersFactor;
+      
+      const res = await validateCoupon(code, originalBaseAmount, categoryId, subcategoryId);
+      setAppliedCoupon({ ...res, code: code });
+      setCouponCode(code);
+    } catch (err: any) {
+      setCouponError(err?.message || 'Invalid coupon');
+      setAppliedCoupon(null);
+    } finally {
+      setIsApplyingCoupon(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setCouponCode('');
+    setAppliedCoupon(null);
+    setCouponError('');
+  };
+
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'UPI' | 'Wallet'>('UPI');
+  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [paymentStep, setPaymentStep] = useState<'init' | 'processing' | 'success'>('init');
+
+  // The booking's lat/lng (what the worker sees pinned on their map) must match
+  // whichever address text ends up being shown here — otherwise the worker can
+  // get a marker at the customer's last unrelated GPS fix while the text says
+  // a completely different area (e.g. address reads "Kukatpally" but the pin
+  // sits wherever userCoordinates was last set, such as a stale/default fix).
+  const resolveCoordsForAddress = async (addr: string) => {
+    try {
+      const results = await Location.geocodeAsync(addr);
+      if (results && results.length > 0) {
+        setUserCoordinates({ latitude: results[0].latitude, longitude: results[0].longitude });
+      }
+    } catch (e) {
+      console.log('Error geocoding selected address in BookingScreen: ', e);
+    }
+  };
+
+  const addressEditTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleAddressChange = (text: string) => {
+    setAddress(text);
+    if (addressEditTimeoutRef.current) clearTimeout(addressEditTimeoutRef.current);
+    // Skip tiny/partial input — avoid geocoding on every keystroke of a short edit.
+    if (!text || text.trim().length < 8) return;
+    addressEditTimeoutRef.current = setTimeout(() => resolveCoordsForAddress(text), 800);
+  };
 
   useEffect(() => {
     const loadFullAddress = async () => {
       try {
+        const saved = await loadAddressesFromStorage();
         const fullAddr = await AsyncStorage.getItem('selected_full_address');
-        if (fullAddr) {
+
+        if (fullAddr && fullAddr.trim().length > 0) {
           setAddress(fullAddr);
-        } else {
-          const savedStr = await AsyncStorage.getItem('saved_addresses');
-          if (savedStr) {
-            const saved = JSON.parse(savedStr);
-            const def = saved.find((a: any) => a.isDefault) || saved[0];
-            if (def) {
-              setAddress(def.subtitle);
+          const match = saved.find(a => a.subtitle === fullAddr);
+          if (match?.lat != null && match?.lng != null) {
+            setUserCoordinates({ latitude: match.lat, longitude: match.lng });
+          } else {
+            await resolveCoordsForAddress(fullAddr);
+          }
+          return;
+        }
+
+        if (saved.length > 0) {
+          const def = saved.find(a => a.isDefault) || saved[0];
+          if (def && def.subtitle) {
+            setAddress(def.subtitle);
+            if (def.lat != null && def.lng != null) {
+              setUserCoordinates({ latitude: def.lat, longitude: def.lng });
+            } else {
+              await resolveCoordsForAddress(def.subtitle);
+            }
+            return;
+          }
+        }
+
+        // Live GPS Auto-fetch
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status === 'granted') {
+          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          setUserCoordinates({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+          const geocode = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+          if (geocode && geocode.length > 0) {
+            const item = geocode[0];
+            const streetPart = [item.name, item.street, item.subregion || item.district].filter(Boolean).join(', ');
+            const cityPart = [item.city, item.postalCode].filter(Boolean).join(' - ');
+            const liveAddr = [streetPart, cityPart].filter(Boolean).join(', ');
+            if (liveAddr) {
+              setAddress(liveAddr);
+              return;
             }
           }
         }
       } catch (e) {
-        console.log('Error loading full address: ', e);
+        console.log('Error loading full address in BookingScreen: ', e);
       }
     };
     loadFullAddress();
   }, []);
-
-  const handleGetCurrentLocation = () => {
-    setIsLocating(true);
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const { latitude, longitude } = pos.coords;
-          try {
-            const res = await fetch(
-              `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&addressdetails=1`
-            );
-            const data = await res.json();
-            const addr = data?.display_name || `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
-            setAddress(addr);
-          } catch {
-            setAddress(`${latitude.toFixed(4)}, ${longitude.toFixed(4)}`);
-          }
-          setIsLocating(false);
-        },
-        () => {
-          setIsLocating(false);
-        },
-        { enableHighAccuracy: true, timeout: 10000 }
-      );
-    } else {
-      setIsLocating(false);
-    }
-  };
 
   if (!worker && workerId !== 'broadcast') {
     return (
@@ -242,36 +304,53 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const durationFactor = formRequirements?.durationValue || 1;
   const workersFactor = formRequirements?.numWorkers || 1;
   
-  const baseWorkerRate = (worker && worker.pricePerDay) ? worker.pricePerDay : (params.price || selectedSubcategory?.price || 500);
-  let discountVal = 0;
+  const baseWorkerRate = (worker && worker.pricePerDay) ? worker.pricePerDay : (selectedSubcategory?.price || 500);
+  let discountAmount = 0;
   if (selectedSubcategory?.discount) {
     if (selectedSubcategory.discountType === 'flat') {
-      discountVal = selectedSubcategory.discount;
+      discountAmount = selectedSubcategory.discount;
     } else {
-      discountVal = (baseWorkerRate * selectedSubcategory.discount) / 100;
+      discountAmount = (baseWorkerRate * selectedSubcategory.discount) / 100;
     }
   }
-  const effectiveWorkerRate = Math.max(0, baseWorkerRate - discountVal);
+  const effectiveWorkerRate = Math.max(0, baseWorkerRate - discountAmount);
+  
+  const originalBaseAmount = baseWorkerRate * durationFactor * workersFactor * serviceQuantity;
+  const baseAmount = effectiveWorkerRate * durationFactor * workersFactor * serviceQuantity;
+  const totalDiscount = discountAmount * durationFactor * workersFactor * serviceQuantity;
   
   const subcategory = worker?.subcategories?.[0] || selectedSubcategory;
-  const isSkilled = subcategory?.categoryId === 'skilled-professionals';
-  
-  const baseAmount = baseWorkerRate * quantity;
-  const gstAmount = Math.round(baseAmount * 0.18);
-  const convenienceFeeAmount = Math.round(baseAmount * 0.10);
-  const discountAmount = (appliedCoupon === 'N2U_1' && baseAmount >= 200) ? 22 : 0;
-  
-  const finalAmount = Math.max(0, baseAmount + gstAmount + convenienceFeeAmount + priorityFee - discountAmount);
-  const totalAmount = finalAmount;
-  const originalBaseAmount = baseAmount;
-  const totalDiscount = discountAmount;
+  const isSkilled = subcategory?.categoryId === 'skilled-professionals' || 
+                    (subcategory?.categoryId === 'apartment-community' && 
+                     ['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcategory.id));
+  const gstRate = subcategory?.gstRate ?? 18;
+  const convenienceRate = subcategory?.convenienceRate ?? 10;
+  const insuranceFeeVal = subcategory?.insuranceFee ?? 0;
+  const insuranceType = subcategory?.insuranceType ?? 'flat';
+  const chargesType = subcategory?.chargesType ?? 'Inclusive';
 
-  const gstRate = 18;
-  const convenienceRate = 10;
-  const insuranceFeeVal = 0;
-  const insuranceType = 'flat';
-  const chargesType = 'Exclusive';
-  const insuranceFeeAmount = 0;
+  let convenienceFeeAmount = 0;
+  let gstAmount = 0;
+  let insuranceFeeAmount = 0;
+  let finalAmount = 0;
+
+  if (chargesType === 'Exclusive') {
+    convenienceFeeAmount = baseAmount * (convenienceRate / 100);
+    insuranceFeeAmount = insuranceType === 'percent' ? baseAmount * (insuranceFeeVal / 100) : insuranceFeeVal;
+    const subtotal = baseAmount + convenienceFeeAmount + insuranceFeeAmount;
+    gstAmount = subtotal * (gstRate / 100);
+    finalAmount = subtotal + gstAmount + priorityFee;
+  } else {
+    convenienceFeeAmount = baseAmount * (convenienceRate / 100);
+    insuranceFeeAmount = insuranceType === 'percent' ? baseAmount * (insuranceFeeVal / 100) : insuranceFeeVal;
+    gstAmount = baseAmount * (gstRate / 100);
+    finalAmount = baseAmount + convenienceFeeAmount + insuranceFeeAmount + gstAmount + priorityFee;
+  }
+
+  const couponDiscountAmount = appliedCoupon?.discountAmount || 0;
+  // Deduct coins if toggled
+  const coinsDiscount = useCoins ? (rewardCoins || 0) : 0;
+  finalAmount = Math.max(0, finalAmount - couponDiscountAmount - coinsDiscount);
 
   // Calendar Math Helpers
   const year = currentMonthDate.getFullYear();
@@ -306,1232 +385,621 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     setIsDatePickerOpen(false);
   };
 
-  const handleConfirmBooking = async () => {
-    if (!time) {
-      setShowSlotError(true);
-      setShowSlotErrorModal(true);
-      return;
-    }
-    // Show payment selection modal first
-    setShowPaymentModal(true);
+  const handleConfirmBooking = () => {
+    // Open the payment modal instead of directly booking
+    setIsPaymentModalOpen(true);
   };
 
-  const handleProceedToPay = async () => {
-    if (isSubmittingBooking) return;
+  const handleProceedPayment = async () => {
+    setIsPaymentModalOpen(false);
+    setPaymentMethod(selectedPaymentMethod);
 
-    if (paymentMethod === 'Wallet' && walletBalance < finalAmount) {
-      Alert.alert(
-        t('insufficient_funds'),
-        t('insufficient_funds_msg')
-          .replace('{balance}', walletBalance.toString())
-          .replace('{fee}', finalAmount.toString()),
-        [{ text: t('ok') }]
-      );
+    if (selectedPaymentMethod === 'Wallet') {
+      const success = deductWalletFunds(finalAmount);
+      if (!success) {
+        Alert.alert(
+          t('insufficient_funds'),
+          t('insufficient_funds_msg')
+            .replace('{balance}', Number(walletBalance || 0).toFixed(2))
+            .replace('{fee}', Number(finalAmount || 0).toFixed(2)),
+          [{ text: t('ok') }]
+        );
+        return;
+      }
+      await executeFinalBooking(selectedPaymentMethod);
+    } else if (selectedPaymentMethod === 'UPI') {
+      const orderId = `order_${Date.now()}`;
+      const subscription = import('react-native').then(({ DeviceEventEmitter }) => {
+        const sub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${orderId}`, async (paymentId: string) => {
+          await executeFinalBooking('UPI');
+          sub.remove();
+        });
+      });
+      navigation.navigate('RazorpayCheckout', {
+        amount: finalAmount * 100,
+        bookingId: orderId,
+      });
+    }
+  };
+
+  const executeFinalBooking = async (method: 'UPI' | 'Wallet') => {
+    const resolvedSubcategoryId = worker?.subcategories?.[0]?.id || selectedSubcategory?.id;
+    if (!resolvedSubcategoryId) {
+      Alert.alert('Error', 'Could not determine the service for this booking. Please go back and select a service again.');
       return;
     }
 
-    const optimisticId = 'bk-' + Date.now();
     const newBooking = {
-      subcategoryId: selectedSubcategory?.id || worker?.subcategories?.[0]?.id || 'plumber',
-      serviceId: selectedSubcategory?.id || worker?.subcategories?.[0]?.id || 'plumber',
-      serviceName: selectedSubcategory?.name || 'Home Service',
-      categoryId: selectedSubcategory?.categoryId || 'house-workers',
-      categoryName: categories.find(c => c.id === (selectedSubcategory?.categoryId || 'house-workers'))?.title || 'House Workers',
-      subcategoryName: selectedSubcategory?.name || 'Home Service',
-      serviceType: selectedSubcategory?.name || 'Home Service',
+      subcategoryId: resolvedSubcategoryId,
       workerId: worker?.id || null,
       date: date,
       time: time,
       address: address,
       totalAmount: finalAmount,
+      couponCode: appliedCoupon?.code,
+      discountAmount: appliedCoupon?.discountAmount,
+      coinsUsed: coinsDiscount,
       baseAmount: baseAmount,
       gstAmount: gstAmount,
       convenienceFee: convenienceFeeAmount,
       insuranceFee: insuranceFeeAmount,
       chargesType: chargesType,
       priorityFee: priorityFee,
-      lat: userCoordinates?.latitude || 17.4400,
-      lng: userCoordinates?.longitude || 78.3800,
+      quantity: serviceQuantity,
+      lat: userCoordinates?.latitude,
+      lng: userCoordinates?.longitude,
       subServicePreference: formRequirements?.subServicePreference || null,
-      paymentMethod: paymentMethod,
-      duration: duration || '1 - 2 Hours',
+      paymentMethod: method,
     };
 
-    if (paymentMethod === 'Cash' || paymentMethod === 'Wallet') {
-      // 1. Instant zero-latency navigation
-      setShowPaymentModal(false);
-      clearServiceCart();
-      navigation.navigate('LiveTracking', { 
-        bookingId: optimisticId,
-        initialBooking: {
-          id: optimisticId,
-          ...newBooking,
-          status: 'Pending',
-        }
-      });
-
-      // 2. Fire backend booking creation in background
-      addBooking(newBooking).catch((err) => {
-        console.error('Background booking creation failed:', err);
-      });
-      return;
-    }
-
-    // UPI / Online Payment Flow
-    setIsSubmittingBooking(true);
     try {
       const createdBooking = await addBooking(newBooking);
-      if (!createdBooking) {
-        throw new Error('Unable to create booking on the server. Please try again.');
-      }
-      const bookingId = createdBooking.id || (createdBooking as any)._id || optimisticId;
-
-      const activeKeyId = 'rzp_live_TO3EluKLEiEPVb';
-      const amountInPaise = Math.round(finalAmount * 100);
-
-      // 1. Create order on backend
-      const orderRes = await apiClient.post('/razorpay/create-order', {
-        amount: amountInPaise,
-        currency: 'INR',
-        receipt: bookingId
-      });
-      const order = orderRes.data;
-
-      // Close modal before opening Razorpay
-      setShowPaymentModal(false);
-      setIsSubmittingBooking(false);
-
-      // 2. Open checkout
-      if (Platform.OS === 'web') {
-        if (!(window as any).Razorpay) {
-          await new Promise((resolve) => {
-            const script = document.createElement('script');
-            script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-            script.onload = () => resolve(true);
-            script.onerror = () => resolve(false);
-            document.body.appendChild(script);
-          });
-        }
-
-        const options = {
-          key: activeKeyId,
-          amount: order.amount,
-          currency: order.currency,
-          name: 'Needs2U',
-          description: 'Payment for Service',
-          order_id: order.id,
-          handler: async function (response: any) {
-            try {
-              await apiClient.post('/razorpay/verify-payment', {
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_signature: response.razorpay_signature,
-                bookingId: bookingId,
-              });
-              clearServiceCart();
-              navigation.navigate('LiveTracking', { 
-                bookingId: bookingId,
-                initialBooking: {
-                  id: bookingId,
-                  ...newBooking,
-                  status: 'Pending',
-                }
-              });
-            } catch (verifyErr: any) {
-              Alert.alert('Payment Verification Failed', verifyErr.response?.data?.message || verifyErr.message);
-            }
-          },
-          modal: {
-            ondismiss: function() {
-              Alert.alert('Payment Cancelled', 'You cancelled the booking payment.');
-            }
-          },
-          prefill: {
-            name: user?.name || 'Customer',
-            email: user?.email || 'customer@example.com',
-            contact: user?.phone || '9999999999',
-          },
-          theme: { color: '#083281' }
-        };
-        const rzp = new (window as any).Razorpay(options);
-        rzp.open();
+      if (createdBooking) {
+        navigation.navigate('LiveTracking', { bookingId: createdBooking.id });
       } else {
-        // WebView flow on native
-        const htmlContent = `
-          <!DOCTYPE html>
-          <html>
-          <head>
-            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-            <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
-          </head>
-          <body>
-            <script>
-              var options = {
-                key: '${activeKeyId}',
-                amount: ${order.amount},
-                currency: '${order.currency}',
-                name: 'Needs2U',
-                description: 'Payment for Service',
-                order_id: '${order.id}',
-                handler: function(response) {
-                  window.ReactNativeWebView.postMessage(JSON.stringify({
-                    event: 'payment.success',
-                    paymentId: response.razorpay_payment_id,
-                    orderId: response.razorpay_order_id,
-                    signature: response.razorpay_signature
-                  }));
-                },
-                modal: {
-                  ondismiss: function() {
-                    window.ReactNativeWebView.postMessage(JSON.stringify({
-                      event: 'payment.cancelled'
-                    }));
-                  }
-                },
-                prefill: {
-                  name: '${user?.name || 'Customer'}',
-                  email: '${user?.email || 'customer@example.com'}',
-                  contact: '${user?.phone || '9999999999'}'
-                },
-                theme: { color: '#083281' }
-              };
-              var rzp = new Razorpay(options);
-              rzp.on('payment.failed', function(resp) {
-                window.ReactNativeWebView.postMessage(JSON.stringify({
-                  event: 'payment.failed',
-                  error: resp.error.description
-                }));
-              });
-              rzp.open();
-            </script>
-          </body>
-          </html>
-        `;
-        setPlacedBookingId(bookingId);
-        setWebViewUrl(htmlContent);
-        setShowWebViewPayment(true);
+        Alert.alert('Error', 'Failed to create booking. Please try again.');
       }
-    } catch (err: any) {
-      setIsSubmittingBooking(false);
-      setShowPaymentModal(false);
-      console.error('Error creating booking:', err);
-      const errMsg = err.response?.data?.message || err.message || 'Unknown error';
-      setBookingError(errMsg);
+    } catch (err) {
+      Alert.alert('Error', 'Server error creating booking. Please try again.');
     }
   };
-
-  if (showSuccessModal) {
-    return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#ffffff', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
-        <StatusBar style="dark" />
-        
-        {/* Green Circle with White Tick */}
-        <View style={{
-          width: 80,
-          height: 80,
-          borderRadius: 40,
-          backgroundColor: '#10B981',
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginBottom: 24,
-        }}>
-          <LucideIcon name="Check" size={44} color="#ffffff" />
-        </View>
-
-        <Text style={{ fontSize: 22, fontWeight: '700', color: '#0f172a', marginBottom: 12, textAlign: 'center' }}>
-          {t('payment_successful') || 'Payment Successful!'}
-        </Text>
-
-        <Text style={{ fontSize: 14, color: '#64748b', textAlign: 'center', lineHeight: 20 }}>
-          {t('booking_being_confirmed') || 'Your booking is being confirmed...'}
-        </Text>
-      </SafeAreaView>
-    );
-  }
-
-  if (bookingError) {
-    return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#ffffff', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
-        <StatusBar style="dark" />
-        
-        {/* Red Circle with X Cross */}
-        <View style={{
-          width: 80,
-          height: 80,
-          borderRadius: 40,
-          backgroundColor: '#EF4444',
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginBottom: 24,
-        }}>
-          <LucideIcon name="X" size={32} color="#ffffff" />
-        </View>
-
-        <Text style={{ fontSize: 20, fontWeight: '800', color: '#0f172a', marginBottom: 10, textAlign: 'center' }}>
-          Booking Failed
-        </Text>
-
-        <Text style={{ fontSize: 13, color: '#64748b', textAlign: 'center', lineHeight: 18, marginBottom: 24, maxWidth: 360 }}>
-          {bookingError}
-        </Text>
-
-        <TouchableOpacity
-          onPress={async () => {
-            const isAuthErr = bookingError.toLowerCase().includes('token') || 
-                              bookingError.toLowerCase().includes('denied') || 
-                              bookingError.toLowerCase().includes('auth') ||
-                              bookingError.toLowerCase().includes('unauthorized');
-            if (isAuthErr) {
-              try {
-                const { useStore } = require('../store/useStore');
-                await useStore.getState().logout();
-              } catch (e) {
-                console.error('Manual logout from error screen failed:', e);
-              }
-            }
-            setBookingError(null);
-          }}
-          activeOpacity={0.8}
-          style={{
-            backgroundColor: '#083281',
-            paddingVertical: 12,
-            paddingHorizontal: 24,
-            borderRadius: 12,
-            alignItems: 'center',
-          }}
-        >
-          <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '700' }}>
-            {bookingError.toLowerCase().includes('token') || 
-             bookingError.toLowerCase().includes('denied') || 
-             bookingError.toLowerCase().includes('auth') ||
-             bookingError.toLowerCase().includes('unauthorized')
-              ? 'Log Out & Log In Again'
-              : 'Try Again'}
-          </Text>
-        </TouchableOpacity>
-      </SafeAreaView>
-    );
-  }
 
   return (
     <SafeAreaView className="flex-1 bg-slate-50" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="bg-white border-b border-slate-100/80">
-        <View 
-          style={{
-            maxWidth: 1200,
-            width: '100%',
-            alignSelf: 'center',
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingHorizontal: isDesktop ? 24 : 20,
-            paddingVertical: 16,
-          }}
-        >
-          <View className="flex-row items-center flex-1">
-            <TouchableOpacity 
-              className="bg-slate-50 p-2.5 rounded-full mr-4 border border-slate-100 active:scale-95"
-              onPress={() => {
-                if (navigation.canGoBack()) {
-                  navigation.goBack();
-                } else {
-                  navigation.navigate('Main', { screen: 'HomeTab' } as any);
-                }
-              }}
-            >
-              <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
-            </TouchableOpacity>
-            <Text className="text-slate-800 font-semibold text-lg">{t('booking_details')}</Text>
-          </View>
-
+      <View className="bg-white px-5 py-4 border-b border-slate-100/80 flex-row items-center justify-between">
+        <View className="flex-row items-center flex-1">
           <TouchableOpacity 
-            onPress={() => navigation.navigate('Cart')}
-            className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95 ml-2"
+            className="bg-slate-50 p-2.5 rounded-full mr-4 border border-slate-100 active:scale-95"
+            onPress={() => navigation.goBack()}
           >
-            <LucideIcon name="ShoppingCart" size={18} color="#334155" />
-            {cart.length > 0 && (
-              <View 
-                style={{ backgroundColor: '#083281' }}
-                className="absolute -top-1 -right-1 w-5 h-5 rounded-full items-center justify-center border-2 border-white"
-              >
-                <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
-              </View>
-            )}
+            <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
           </TouchableOpacity>
+          <Text className="text-slate-800 font-extrabold text-lg">{t('booking_details') === 'booking_details' ? 'Booking Details' : t('booking_details')}</Text>
         </View>
+
+        <TouchableOpacity 
+          onPress={() => navigation.navigate('Cart')}
+          className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95 ml-2"
+        >
+          <LucideIcon name="ShoppingCart" size={18} color="#334155" />
+          {cart.length > 0 && (
+            <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+              <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
       </View>
 
-      {isDesktop ? (
-        <ScrollView ref={scrollViewRef} showsVerticalScrollIndicator={false} className="flex-1 pt-6 pb-12">
-          <View style={{ maxWidth: 1200, width: '100%', alignSelf: 'center', paddingHorizontal: 24 }}>
-            <View style={styles.desktopGrid}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
+      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-4 pb-28">
+
+        {/* Booking Form Card */}
+        <View className="bg-white rounded-[28px] overflow-hidden border border-slate-100 shadow-sm mb-6">
+          
+          {/* Service name with Image (Touches top, bottom, and left sides of the card header zone) */}
+          {(() => {
+            const subcatId = selectedSubcategory?.id || '';
+            const imageKey = selectedSubcategory?.imageKey || '';
+            const displayName = worker ? t(worker.profession || '') : (selectedSubcategory?.name || 'General Service');
+            let serviceImg = (imageKey && SERVICE_IMAGES[imageKey])
+              || SERVICE_IMAGES[subcatId]
+              || SERVICE_IMAGES[subcatId.replace(/-/g, '_')];
+
+            if (!serviceImg) {
+              // Smart keyword matching for fallback illustrations — matched
+              // against whichever name is actually shown below (the worker's
+              // profession when a specific worker is assigned, since that's
+              // what selectedSubcategory alone won't reflect), not just the
+              // subcategory, so the picture never contradicts the label.
+              const nameLower = (displayName || selectedSubcategory?.name || '').toLowerCase();
+              const idLower = subcatId.toLowerCase();
               
-              {/* Left Column: Form Section */}
-              <View style={styles.desktopLeftCol}>
-                
-                {/* 1. SELECT DATE */}
-                <View style={styles.webFormCard}>
-                  <View className="flex-row items-center mb-3">
-                    <LucideIcon name="Calendar" size={16} color="#083281" className="mr-2" />
-                    <Text className="text-slate-800 text-sm font-semibold uppercase tracking-wider">{t('select_date') || 'Select Date'}</Text>
+              if (nameLower.includes('electric') || idLower.includes('electric')) {
+                serviceImg = SERVICE_IMAGES['electrician'];
+              } else if (nameLower.includes('plumb') || idLower.includes('plumb')) {
+                serviceImg = SERVICE_IMAGES['plumber'];
+              } else if (nameLower.includes('carpent') || idLower.includes('carpent')) {
+                serviceImg = SERVICE_IMAGES['carpenter'];
+              } else if (nameLower.includes('cleaning') || idLower.includes('cleaning')) {
+                serviceImg = SERVICE_IMAGES['sweeping_mopping'] || require('../../assets/withnobg/householdhelper.png');
+              } else if (nameLower.includes('ac') || idLower.includes('ac') || nameLower.includes('cool') || idLower.includes('cool')) {
+                serviceImg = SERVICE_IMAGES['ac_cooling'];
+              } else if (nameLower.includes('appliance') || idLower.includes('appliance') || nameLower.includes('repair') || idLower.includes('repair')) {
+                serviceImg = SERVICE_IMAGES['appliance_repair'];
+              } else if (nameLower.includes('delivery') || idLower.includes('delivery') || nameLower.includes('logistic') || idLower.includes('logistic')) {
+                serviceImg = SERVICE_IMAGES['delivery_bike'];
+              }
+            }
+
+            if (!serviceImg) {
+              serviceImg = require('../../assets/withnobg/householdhelper.png');
+            }
+
+            const serviceName = displayName;
+            const subService = formRequirements?.subServicePreference;
+
+            return (
+              <View className="bg-slate-50/50 flex-row border-b border-slate-100/70 min-h-[96px] overflow-hidden">
+                {/* Service Image (Direct flex layout touching top, bottom, and left sides) */}
+                <Image 
+                  source={typeof serviceImg === 'string' || (serviceImg && serviceImg.uri) ? (typeof serviceImg === 'string' ? { uri: serviceImg } : serviceImg) : serviceImg} 
+                  style={{ width: 100, height: '100%', borderTopLeftRadius: 28 }}
+                  resizeMode="cover" 
+                />
+
+                {/* Service Details Row */}
+                <View className="flex-1 pl-4 pr-4 py-3 flex-row items-center justify-between">
+                  {/* Service Details Stack */}
+                  <View className="flex-1 mr-2">
+                    {/* Service Title */}
+                    <Text className="text-slate-800 font-extrabold text-[16px] leading-5">
+                      {serviceName}
+                    </Text>
+
+                    {/* Subservice preference text */}
+                    {(subService && subService !== '') ? (
+                      <Text className="text-slate-500 text-[13px] font-medium mt-1">
+                        {subService}
+                      </Text>
+                    ) : null}
                   </View>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row py-1">
-                    {getNext7Days().map((item) => {
-                      const isSelected = date.replace(/,/g, '').trim() === item.formattedDate.replace(/,/g, '').trim();
+
+                  {/* Quantity Counter Control */}
+                  <View className="flex-row items-center border border-slate-200/80 bg-white rounded-xl px-1.5 py-1.5 shadow-sm shadow-slate-100/5">
+                    <TouchableOpacity 
+                      onPress={() => setServiceQuantity(q => Math.max(1, q - 1))}
+                      activeOpacity={0.7}
+                      className="p-1 rounded-md active:scale-95"
+                    >
+                      <LucideIcon name="Minus" size={13} color={serviceQuantity > 1 ? "#ef4444" : "#cbd5e1"} />
+                    </TouchableOpacity>
+                    
+                    <Text className="text-slate-800 font-black text-sm px-2 text-center min-w-[20px]">
+                      {serviceQuantity}
+                    </Text>
+                    
+                    <TouchableOpacity 
+                      onPress={() => setServiceQuantity(q => q + 1)}
+                      activeOpacity={0.7}
+                      className="p-1 rounded-md active:scale-95"
+                    >
+                      <LucideIcon name="Plus" size={13} color="#083281" />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+            );
+          })()}
+
+          {/* Form Content Zone with side padding */}
+          <View className="px-5 pb-5 space-y-5 pt-1">
+            
+            {/* Worker Info (If selected) or General Request */}
+            {worker && (
+              <View className="flex-row items-center pt-2">
+                {worker.avatar && worker.avatar.startsWith('http') ? (
+                  <Image source={{ uri: worker.avatar }} className="w-14 h-14 rounded-[16px] mr-4 bg-slate-100 border border-slate-100" />
+                ) : (
+                  <View className="w-14 h-14 rounded-[16px] mr-4 bg-primary-50 border border-[#083281]/50 items-center justify-center">
+                    <Text className="text-2xl">{worker.avatar || '👨‍🔧'}</Text>
+                  </View>
+                )}
+                <View className="flex-1">
+                  <Text className="text-slate-800 font-extrabold text-base">{worker.name}</Text>
+                  <Text className="text-slate-400 font-bold text-xs mt-0.5">{t(worker.subcategories?.[0]?.id) || worker.subcategories?.[0]?.name}</Text>
+                  <View className="flex-row items-center mt-1.5">
+                    <LucideIcon name="Star" size={12} color="#f59e0b" fill="#f59e0b" className="mr-1" />
+                    <Text className="text-slate-600 font-bold text-xs">{worker.rating} • {worker.reviewsCount} {t('reviews')}</Text>
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* Number of Workers details */}
+            {formRequirements?.numWorkers !== undefined && (
+              <View className="border-t border-slate-100 pt-4 flex-row items-center justify-between">
+                <View className="flex-1">
+                  <Text className="text-slate-400 text-xxs font-bold  tracking-wider">{t('workers_required') || 'Workers Required'}</Text>
+                  <Text className="text-slate-800 text-base font-extrabold mt-1">{formRequirements.numWorkers} {t('workers') || 'Workers'}</Text>
+                </View>
+                <View className="bg-slate-50 p-2.5 rounded-full border border-slate-100">
+                  <LucideIcon name="Users" size={18} color="#083281" />
+                </View>
+              </View>
+            )}
+
+            {/* Select Date Section */}
+            <View className="border-t border-slate-100 pt-4">
+              <Text className="text-slate-600 text-s font-bold tracking-wider mb-3">{t('Choose Date') || 'Choose Date'}</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row py-1">
+                {getNext7Days().map((item) => {
+                  const isSelected = date.replace(/,/g, '').trim() === item.formattedDate.replace(/,/g, '').trim();
+                  return (
+                    <TouchableOpacity
+                      key={item.formattedDate}
+                      onPress={() => setDate(`${item.dayNum} ${item.month}, ${new Date().getFullYear()}`)}
+                      style={{ width: 70, height: 92 }}
+                      className={`rounded-2xl items-center justify-center mr-3 border active:scale-95 ${
+                        isSelected 
+                          ? 'bg-[#083281] border-[#083281] shadow-md shadow-blue-200' 
+                          : 'bg-slate-50 border-slate-100/80'
+                      }`}
+                    >
+                      <Text className={`text-[11px] font-bold uppercase ${isSelected ? 'text-blue-200' : 'text-slate-600'}`}>
+                        {item.month}
+                      </Text>
+                      <Text className={`text-2xl font-bold my-0.5 ${isSelected ? 'text-white' : 'text-slate-800'}`}>
+                        {item.dayNum}
+                      </Text>
+                      <Text className={`text-[11px] font-bold ${isSelected ? 'text-white' : 'text-slate-600'}`}>
+                        {item.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+
+            {/* Select Time Slot Section */}
+            <View className="border-t border-slate-100 pt-4">
+              <Text className="text-slate-600 text-s font-bold tracking-wider mb-3">{t('Choose Time') || 'Select Time Slot'}</Text>
+              <View className="flex-row flex-wrap">
+                {BOOKING_TIME_SLOTS.map((slot, index) => {
+                  const isSelected = time.replace(/^0/, '').trim() === slot.replace(/^0/, '').trim();
+                  const isLastInRow = index % 3 === 2;
+                  const isToday = date.replace(/,/g, '').trim() === getInitialDateStr().replace(/,/g, '').trim();
+                  const isDisabled = isToday && isTimeInPast(slot);
+
+                  return (
+                    <TouchableOpacity
+                      key={slot}
+                      disabled={isDisabled}
+                      onPress={() => setTime(slot)}
+                      style={{ 
+                        width: '31%', 
+                        marginRight: isLastInRow ? 0 : '3.5%', 
+                        marginBottom: 10 
+                      }}
+                      className={`py-3 rounded-2xl items-center justify-center border ${
+                        isDisabled
+                          ? 'bg-slate-100 border-slate-200 opacity-40'
+                          : isSelected
+                            ? 'bg-[#083281] border-[#083281] shadow-sm shadow-blue-200 active:scale-95'
+                            : 'bg-white border-slate-150 active:scale-95'
+                      }`}
+                    >
+                      <Text className={`text-xs font-bold ${
+                        isDisabled
+                          ? 'text-slate-400'
+                          : isSelected ? 'text-white' : 'text-slate-700'
+                      }`}>
+                        {slot}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Address input */}
+            <View className="border-t border-slate-100 pt-4">
+              <Text className="text-slate-600 text-s font-bold tracking-wide mb-2">{t('Address')}</Text>
+              <View className="bg-transparent rounded-2xl px-4 py-3.5 flex-row items-start">
+                <LucideIcon name="MapPin" size={16} color="#083281" className="mr-3 mt-0.5" />
+                <TextInput
+                  value={address}
+                  onChangeText={handleAddressChange}
+                  multiline
+                  numberOfLines={2}
+                  className="flex-1 text-slate-700 font-bold text-sm p-0 leading-5"
+                />
+              </View>
+            </View>
+
+            {/* Priority Fee / Tip */}
+            <View className="border-t border-slate-100 pt-4">
+              <View className="flex-row items-center mb-2">
+                <Text className="text-slate-600 text-s font-bold tracking-wide">{t('Priority Fee') || 'Priority Tip'}</Text>
+              </View>
+              <Text className="text-slate-500 text-xs mb-3 font-medium">Add a tip to get faster responses from workers.</Text>
+              
+              <View className="flex-row flex-wrap gap-2.5">
+                {[0, 10, 20, 50].map((fee) => (
+                  <TouchableOpacity
+                    key={fee}
+                    onPress={() => {
+                      setPriorityFee(fee);
+                      setCustomFee('');
+                      setIsCustomFeeFocus(false);
+                    }}
+                    activeOpacity={0.7}
+                    className={`px-6 py-3.5 rounded-2xl items-center justify-center active:scale-95 ${
+                      priorityFee === fee && !isCustomFeeFocus 
+                        ? 'border border-amber-500 bg-transparent' 
+                        : 'bg-transparent'
+                    }`}
+                  >
+                    <Text className={`font-bold text-sm ${priorityFee === fee && !isCustomFeeFocus ? 'text-amber-800' : 'text-slate-700'}`}>
+                      {fee === 0 ? 'No tip' : `+₹${fee}`}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+                <View className={`flex-row items-center bg-transparent rounded-2xl px-4 h-12 ${isCustomFeeFocus ? 'border border-amber-500' : ''}`}>
+                  <Text className={`font-bold mr-1 text-sm ${isCustomFeeFocus ? 'text-amber-800' : 'text-slate-400'}`}>₹</Text>
+                  <TextInput
+                    placeholder="Custom"
+                    keyboardType="number-pad"
+                    value={customFee}
+                    onFocus={() => {
+                      setIsCustomFeeFocus(true);
+                    }}
+                    onChangeText={(val) => {
+                      setCustomFee(val);
+                      const parsed = parseInt(val, 10);
+                      if (!isNaN(parsed) && parsed >= 0) {
+                        setPriorityFee(parsed);
+                      } else {
+                        setPriorityFee(0);
+                      }
+                    }}
+                    className={`font-bold text-sm w-20 p-0 h-full ${isCustomFeeFocus ? 'text-amber-800' : 'text-slate-700'}`}
+                  />
+                </View>
+              </View>
+            </View>
+
+            {/* Price Breakdown Inline */}
+            <View className="border-t border-slate-100 pt-4">
+              <Text className="text-slate-600 text-s font-bold tracking-wide mb-3">{t('Price Details') || 'Price Breakdown'}</Text>
+              
+              <View style={styles.priceBreakdownCard}>
+                <View style={styles.priceRow}>
+                  <Text style={styles.priceLabel}>{t('base_rate') || 'Worker Base Rate'}</Text>
+                  <View className="flex-row items-center">
+                    <Text style={styles.priceValue}>₹{Number(effectiveWorkerRate || 0).toFixed(2)}</Text>
+                  </View>
+                </View>
+                
+                {serviceQuantity > 1 && (
+                  <View style={styles.priceRow}>
+                    <Text style={styles.priceLabel}>{t('quantity') || 'Service Quantity'}</Text>
+                    <Text style={styles.priceValue}>{serviceQuantity}x</Text>
+                  </View>
+                )}
+                
+                {!isSkilled && (
+                  <View style={styles.priceRow}>
+                    <Text style={styles.priceLabel}>{t('service_duration') || 'Duration'}</Text>
+                    <Text style={styles.priceValue}>{durationFactor} {t(formRequirements?.durationType || 'days') || formRequirements?.durationType || 'days'}</Text>
+                  </View>
+                )}
+
+                {totalDiscount > 0 && (
+                  <View style={styles.priceRow}>
+                    <Text style={[styles.priceLabel, { color: '#059669' }]}>Discount ({selectedSubcategory?.discountType === 'flat' ? `₹${selectedSubcategory?.discount} OFF` : `${selectedSubcategory?.discount}% OFF`})</Text>
+                    <Text style={[styles.priceValue, { color: '#059669' }]}>- ₹{Number(totalDiscount || 0).toFixed(2)}</Text>
+                  </View>
+                )}
+                
+                {(gstAmount + convenienceFeeAmount) > 0 && (
+                  <View style={styles.priceRow}>
+                    <Text style={styles.priceLabel}>Taxes and Fees</Text>
+                    <Text style={styles.priceValue}>₹{(gstAmount + convenienceFeeAmount).toFixed(2)}</Text>
+                  </View>
+                )}
+                
+                {insuranceFeeAmount > 0 && (
+                  <View style={styles.priceRow}>
+                    <Text style={styles.priceLabel}>Insurance Fee ({insuranceType === 'percent' ? `${insuranceFeeVal}%` : 'Flat'})</Text>
+                    <Text style={styles.priceValue}>₹{insuranceFeeAmount.toFixed(2)}</Text>
+                  </View>
+                )}
+
+                {priorityFee > 0 && (
+                  <View style={styles.priceRow}>
+                    <Text style={styles.priceLabel}>{t('Priority Fee') || 'Priority Tip'}</Text>
+                    <Text style={styles.priceValue}>+₹{Number(priorityFee || 0).toFixed(2)}</Text>
+                  </View>
+                )}
+
+                {appliedCoupon && appliedCoupon.discountAmount > 0 && (
+                  <View style={styles.priceRow}>
+                    <Text style={[styles.priceLabel, { color: '#2CA01C' }]}>Coupon Discount</Text>
+                    <Text style={[styles.priceValue, { color: '#2CA01C' }]}>-₹{appliedCoupon.discountAmount.toFixed(2)}</Text>
+                  </View>
+                )}
+
+                {coinsDiscount > 0 && (
+                  <View style={styles.priceRow}>
+                    <Text style={[styles.priceLabel, { color: '#d97706' }]}>Reward Coins Discount</Text>
+                    <Text style={[styles.priceValue, { color: '#d97706' }]}>-₹{coinsDiscount.toFixed(2)}</Text>
+                  </View>
+                )}
+                    
+                <View style={styles.priceDivider} />
+
+                <View style={[styles.priceRow, { marginTop: 4 }]}>
+                  <Text style={[styles.priceLabel, { fontWeight: '900', color: '#1e293b' }]}>{t('total') || 'Total Amount'}</Text>
+                  <Text style={[styles.priceValue, { fontWeight: '900', color: '#083281', fontSize: 18 }]}>₹{Number(finalAmount || 0).toFixed(2)}</Text>
+                </View>
+              </View>
+            </View>
+
+            {/* Coupon UI */}
+            <View className="mt-4 border-t border-slate-100 pt-4">
+              <View className="mb-4">
+                {appliedCoupon ? (
+                  <View className="bg-green-50 border border-green-200 rounded-xl p-3 flex-row justify-between items-center">
+                    <View className="flex-row items-center">
+                      <LucideIcon name="CheckCircle" size={16} color="#2CA01C" />
+                      <View className="ml-2">
+                        <Text className="text-green-800 font-bold text-sm uppercase">{appliedCoupon.code}</Text>
+                        <Text className="text-green-600 font-medium text-xs">Coupon applied successfully</Text>
+                      </View>
+                    </View>
+                    <TouchableOpacity onPress={handleRemoveCoupon} className="p-1">
+                      <LucideIcon name="X" size={16} color="#DC2626" />
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <View>
+                    <View className="flex-row bg-[#F8FAFC] border border-slate-200 rounded-xl overflow-hidden h-[46px]">
+                      <TextInput
+                        value={couponCode}
+                        onChangeText={setCouponCode}
+                        placeholder="Enter coupon code"
+                        placeholderTextColor="#94A3B8"
+                        className="flex-1 px-4 text-slate-800 font-semibold text-sm"
+                        autoCapitalize="characters"
+                      />
+                      <TouchableOpacity 
+                        onPress={() => handleApplyCoupon()}
+                        disabled={isApplyingCoupon || !couponCode.trim()}
+                        className={`px-4 justify-center items-center ${!couponCode.trim() ? 'bg-slate-200' : 'bg-primary-50'}`}
+                      >
+                        {isApplyingCoupon ? (
+                          <ActivityIndicator size="small" color="#083281" />
+                        ) : (
+                          <Text className={`font-extrabold text-sm ${!couponCode.trim() ? 'text-slate-400' : 'text-[#083281]'}`}>
+                            Apply
+                          </Text>
+                        )}
+                      </TouchableOpacity>
+                    </View>
+                    {couponError ? <Text className="text-red-500 text-xs mt-1 font-medium">{couponError}</Text> : null}
+                  </View>
+                )}
+              </View>
+
+              {/* Available Coupons Slider */}
+              {coupons.filter(c => c.isActive).length > 0 && !appliedCoupon && (
+                <View className="mb-6">
+                  <Text className="text-slate-800 font-bold text-sm mb-3">Available Coupons</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: 20 }}>
+                    {coupons.filter(c => c.isActive).map((coupon) => {
+                      const gradient = ['#0f172a', '#1e293b'];
                       return (
                         <TouchableOpacity
-                          key={item.formattedDate}
-                          onPress={() => setDate(`${item.dayNum} ${item.month}, ${new Date().getFullYear()}`)}
-                          style={{
-                            width: 76,
-                            height: 96,
-                            backgroundColor: isSelected ? '#083281' : '#f8fafc',
-                            borderColor: isSelected ? '#083281' : '#e2e8f0',
-                            borderWidth: 1
+                          key={coupon.id}
+                          onPress={() => {
+                            handleApplyCoupon(coupon.code);
                           }}
-                          className="rounded-2xl items-center justify-center mr-3 active:scale-95 shadow-sm shadow-blue-50/10"
-                          activeOpacity={0.7}
+                          style={{ width: 200, height: 90, marginRight: 12 }}
                         >
-                          <Text style={{ color: isSelected ? '#ffffff' : '#94a3b8' }} className="text-[10px] font-bold uppercase">
-                            {item.month}
-                          </Text>
-                          <Text className={`text-2xl font-semibold my-0.5 ${isSelected ? 'text-white' : 'text-slate-800'}`}>
-                            {item.dayNum}
-                          </Text>
-                          <Text className={`text-[10px] font-bold ${isSelected ? 'text-white' : 'text-slate-500'}`}>
-                            {item.label}
-                          </Text>
+                          <LinearGradient
+                            colors={gradient as any}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={{ flex: 1, borderRadius: 16, padding: 12, justifyContent: 'space-between' }}
+                          >
+                            <View>
+                              <Text className="text-white/80 font-bold text-[10px] uppercase tracking-wider mb-1">{coupon.discountType === 'percentage' ? `Flat ${coupon.discountValue}% OFF` : `₹${coupon.discountValue} Cashback`}</Text>
+                              <Text className="text-white font-extrabold text-sm" numberOfLines={1}>{coupon.minOrderValue ? `On orders above ₹${coupon.minOrderValue}` : 'Valid on selected services'}</Text>
+                            </View>
+                            <View className="flex-row items-center justify-between pt-2 border-t border-white/20">
+                              <View className="bg-white/20 px-2 py-0.5 rounded border border-white/10">
+                                <Text className="text-white font-bold text-[8px] tracking-wider">{coupon.code}</Text>
+                              </View>
+                              <Text className="text-white font-extrabold text-[10px]">TAP TO APPLY</Text>
+                            </View>
+                          </LinearGradient>
                         </TouchableOpacity>
                       );
                     })}
                   </ScrollView>
                 </View>
+              )}
 
-                {/* 2. SELECT TIME SLOT */}
-                <View style={[styles.webFormCard, showSlotError ? { borderColor: '#ef4444', borderWidth: 1.5 } : null]}>
-                  <View className="flex-row items-center mb-4">
-                    <LucideIcon name="Clock" size={16} color={showSlotError ? "#ef4444" : "#083281"} className="mr-2" />
-                    <Text className={`text-sm font-semibold uppercase tracking-wider ${showSlotError ? 'text-red-500 font-bold' : 'text-slate-800'}`}>{t('select_time_slot') || 'Select Time Slot'}</Text>
-                    {showSlotError && <Text className="text-red-500 text-xs font-bold ml-auto">* Required Field</Text>}
-                  </View>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {BOOKING_TIME_SLOTS.map((slot) => {
-                      const isSelected = time.replace(/^0/, '').trim() === slot.replace(/^0/, '').trim();
-                      const isPast = isSlotInPast(slot, date === getInitialDateStr());
-                      return (
-                        <TouchableOpacity
-                          key={slot}
-                          disabled={isPast}
-                          onPress={() => { if (!isPast) handleSelectTime(slot); }}
-                          style={{
-                            width: '23%',
-                            paddingVertical: 11,
-                            backgroundColor: isPast ? '#f1f5f9' : (isSelected ? '#083281' : '#ffffff'),
-                            borderColor: isPast ? '#e2e8f0' : (isSelected ? '#083281' : '#e2e8f0'),
-                            borderWidth: 1.5,
-                            borderRadius: 14,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            opacity: isPast ? 0.5 : 1,
-                          }}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={{ fontSize: 12, fontWeight: '700', color: isPast ? '#cbd5e1' : (isSelected ? '#ffffff' : '#334155') }}>
-                            {slot}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                </View>
-
-                {/* 3. ADDRESS */}
-                <View style={styles.webFormCard}>
-                  <View className="flex-row items-center mb-3">
-                    <LucideIcon name="MapPin" size={16} color="#083281" className="mr-2" />
-                    <Text className="text-slate-800 text-sm font-bold uppercase tracking-wider">{t('address')}</Text>
-                  </View>
-                  <View className="bg-slate-50/50 border border-slate-200/80 rounded-2xl px-4 py-3 flex-row items-start">
-                    <TextInput 
-                      value={address} 
-                      onChangeText={setAddress} 
-                      multiline
-                      numberOfLines={2}
-                      className="flex-1 text-slate-700 font-bold text-sm p-0 leading-5"
-                    />
-                  </View>
-                  {/* Use current location chip */}
-                  <TouchableOpacity
-                    onPress={handleGetCurrentLocation}
-                    disabled={isLocating}
-                    activeOpacity={0.75}
-                    style={{
-                      flexDirection: 'row', alignItems: 'center',
-                      alignSelf: 'flex-start',
-                      marginTop: 10,
-                      paddingHorizontal: 12, paddingVertical: 7,
-                      backgroundColor: isLocating ? '#f1f5f9' : '#EEF2FF',
-                      borderRadius: 20,
-                      borderWidth: 1,
-                      borderColor: isLocating ? '#e2e8f0' : '#c7d2fe',
-                      gap: 5,
-                    }}
-                  >
-                    <LucideIcon name={isLocating ? 'Loader' : 'LocateFixed'} size={13} color={isLocating ? '#94a3b8' : '#4f46e5'} />
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: isLocating ? '#94a3b8' : '#4f46e5' }}>
-                      {isLocating ? 'Detecting...' : 'Use current location'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                {/* 4. PRIORITY TIP */}
-                <View style={styles.webFormCard}>
-                  <View className="flex-row items-center mb-2">
-                    <LucideIcon name="Heart" size={16} color="#083281" className="mr-2" />
-                    <Text className="text-slate-800 text-sm font-bold uppercase tracking-wider">{t('priority_fee') || 'Priority Tip'}</Text>
-                  </View>
-                  <Text className="text-slate-500 text-xs mb-4 font-medium">Add a tip to get faster responses from workers.</Text>
-                  
-                  <View className="flex-row flex-wrap gap-2.5">
-                    {[0, 10, 20, 50].map((fee) => (
-                      <TouchableOpacity
-                        key={fee}
-                        onPress={() => {
-                          setPriorityFee(fee);
-                          setCustomFee('');
-                          setIsCustomFeeFocus(false);
-                        }}
-                        activeOpacity={0.7}
-                        className={`px-6 py-3 rounded-2xl border items-center justify-center active:scale-95 ${
-                          priorityFee === fee && !isCustomFeeFocus 
-                            ? 'bg-amber-500/10 border-amber-500/40' 
-                            : 'bg-slate-50 border-slate-200/70'
-                        }`}
-                      >
-                        <Text className={`font-black text-sm ${priorityFee === fee && !isCustomFeeFocus ? 'text-amber-800' : 'text-slate-700'}`}>
-                          {fee === 0 ? 'No tip' : `+₹${fee}`}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                    <View className={`flex-row items-center bg-slate-50 border rounded-2xl px-4 h-12 ${isCustomFeeFocus ? 'border-amber-500/40 bg-amber-500/5' : 'border-slate-200/70'}`}>
-                      <Text className={`font-black mr-1 text-sm ${isCustomFeeFocus ? 'text-amber-800' : 'text-slate-400'}`}>₹</Text>
-                      <TextInput
-                        placeholder="Custom"
-                        keyboardType="number-pad"
-                        value={customFee}
-                        onFocus={() => {
-                          setIsCustomFeeFocus(true);
-                        }}
-                        onChangeText={(val) => {
-                          setCustomFee(val);
-                          const parsed = parseInt(val, 10);
-                          if (!isNaN(parsed) && parsed >= 0) {
-                            setPriorityFee(parsed);
-                          } else {
-                            setPriorityFee(0);
-                          }
-                        }}
-                        className={`font-black text-sm w-20 p-0 h-full ${isCustomFeeFocus ? 'text-amber-800' : 'text-slate-700'}`}
-                      />
+              {/* Reward Coins Usage Toggle */}
+              {rewardCoins > 0 && (
+                <View className="mb-6 bg-amber-50 border border-amber-200 rounded-xl p-4 flex-row justify-between items-center">
+                  <View className="flex-row items-center flex-1">
+                    <View className="w-10 h-10 rounded-full bg-amber-100 items-center justify-center mr-3">
+                      <LucideIcon name="Coins" size={20} color="#d97706" />
                     </View>
-                  </View>
-                </View>
-
-              </View>
-
-              {/* Right Column: Checkout Details Card */}
-              <View style={styles.desktopRightCol}>
-              <View style={styles.webSummaryCard}>
-
-                  {/* Header */}
-                  <View style={{ backgroundColor: '#083281', borderRadius: 18, padding: 16, marginBottom: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                     <View>
-                      <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 10, fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase' }}>Booking Summary</Text>
-                      <Text style={{ color: '#ffffff', fontSize: 18, fontWeight: '800', marginTop: 2 }}>
-                        {worker ? (worker.profession || 'Service') : (selectedSubcategory?.name || 'General Service')}
-                      </Text>
-                    </View>
-                    <View style={{ backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 12, padding: 10 }}>
-                      <LucideIcon name="ClipboardList" size={22} color="#ffffff" />
+                      <Text className="text-slate-800 font-bold text-sm">Use Reward Coins</Text>
+                      <Text className="text-amber-700 text-xs mt-0.5">Balance: {rewardCoins} Coins (₹{rewardCoins})</Text>
                     </View>
                   </View>
-
-                  {/* Worker Info Row */}
-                  {worker && (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: 16, padding: 12, marginBottom: 16, borderWidth: 1, borderColor: '#e2e8f0' }}>
-                      {worker.avatar && worker.avatar.startsWith('http') ? (
-                        <Image source={{ uri: worker.avatar }} style={{ width: 44, height: 44, borderRadius: 12, marginRight: 12, backgroundColor: '#e2e8f0' }} />
-                      ) : (
-                        <View style={{ width: 44, height: 44, borderRadius: 12, marginRight: 12, backgroundColor: '#eff6ff', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#bfdbfe' }}>
-                          <Text style={{ fontSize: 20 }}>{worker.avatar || '👨‍🔧'}</Text>
-                        </View>
-                      )}
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 13, fontWeight: '700', color: '#1e293b' }}>{worker.name}</Text>
-                        <Text style={{ fontSize: 11, fontWeight: '600', color: '#64748b', marginTop: 2 }}>{t(worker.subcategories?.[0]?.id) || worker.subcategories?.[0]?.name}</Text>
-                      </View>
-                      <View style={{ backgroundColor: '#dcfce7', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 }}>
-                        <Text style={{ fontSize: 10, fontWeight: '700', color: '#16a34a' }}>✓ Verified</Text>
-                      </View>
-                    </View>
-                  )}
-
-                  {/* Details Section */}
-                  <View style={{ backgroundColor: '#f8fafc', borderRadius: 16, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 16, overflow: 'hidden' }}>
-
-                    {/* Schedule Row */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', padding: 14, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
-                      <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#eff6ff', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
-                        <LucideIcon name="Calendar" size={16} color="#083281" />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 10, fontWeight: '700', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 0.8 }}>Scheduled For</Text>
-                        <Text style={{ fontSize: 13, fontWeight: '700', color: '#1e293b', marginTop: 2 }}>{date} • {time}</Text>
-                      </View>
-                    </View>
-
-
-                    {/* Sub-services — image + stepper per item */}
-                    {(() => {
-                      // Prefer live serviceCart from store; fall back to params snapshot
-                      const cartItems: any[] = serviceCart.length > 0
-                        ? serviceCart
-                        : (formRequirements?.serviceCartItems || []);
-
-                      if (!cartItems || cartItems.length === 0) return null;
-
-                      return (
-                        <View style={{ padding: 14 }}>
-                          <Text style={{ fontSize: 10, fontWeight: '800', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 10 }}>
-                            Selected Services
-                          </Text>
-                          {cartItems.map((item: any, idx: number) => {
-                            const liveItem = serviceCart.find((x: any) => x.id === item.id) || item;
-                            const qty = liveItem.quantity || item.quantity || 1;
-                            const imgSource = getCartItemImage(liveItem);
-                            const accentColors = ['#083281', '#16a34a', '#d97706', '#db2777', '#7c3aed', '#0284c7'];
-                            const bgColors = ['#eff6ff', '#f0fdf4', '#fef9ec', '#fdf2f8', '#f5f3ff', '#f0f9ff'];
-                            const accent = accentColors[idx % accentColors.length];
-                            const bg = bgColors[idx % bgColors.length];
-
-                            return (
-                              <View
-                                key={item.id || idx}
-                                style={{
-                                  flexDirection: 'row',
-                                  alignItems: 'center',
-                                  backgroundColor: '#ffffff',
-                                  borderRadius: 14,
-                                  borderWidth: 1,
-                                  borderColor: '#f1f5f9',
-                                  padding: 10,
-                                  marginBottom: idx < cartItems.length - 1 ? 10 : 0,
-                                  shadowColor: '#0f172a',
-                                  shadowOffset: { width: 0, height: 1 },
-                                  shadowOpacity: 0.04,
-                                  shadowRadius: 4,
-                                  elevation: 1,
-                                }}
-                              >
-                                {/* Text + price (left) */}
-                                <View style={{ flex: 1, marginRight: 10 }}>
-                                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#1e293b', lineHeight: 17 }} numberOfLines={2}>{String(typeof item.name === 'string' ? item.name : (typeof item.name === 'object' && item.name !== null ? (item.name.name || item.name.title || item.id || 'Service') : (item.title || item.id || 'Service')))}</Text>
-                                  {item.price > 0 && (
-                                    <Text style={{ fontSize: 11, fontWeight: '600', color: accent, marginTop: 2 }}>₹{typeof item.price === 'number' ? item.price : parseFloat(String(item.price).replace(/[^\d.]/g, '')) || 0}</Text>
-                                  )}
-                                </View>
-
-                                {/* Qty stepper */}
-                                <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: 10, borderWidth: 1, borderColor: '#e2e8f0', overflow: 'hidden', marginRight: 10 }}>
-                                  <TouchableOpacity
-                                    onPress={() => {
-                                      if (qty <= 1) return;
-                                      updateServiceCartQuantity(item.id, qty - 1);
-                                    }}
-                                    style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center', backgroundColor: qty <= 1 ? '#f1f5f9' : '#ffffff' }}
-                                    activeOpacity={0.7}
-                                  >
-                                    <LucideIcon name="Minus" size={12} color={qty <= 1 ? '#cbd5e1' : '#083281'} />
-                                  </TouchableOpacity>
-                                  <View style={{ paddingHorizontal: 10, height: 30, alignItems: 'center', justifyContent: 'center', borderLeftWidth: 1, borderRightWidth: 1, borderColor: '#e2e8f0' }}>
-                                    <Text style={{ fontSize: 13, fontWeight: '800', color: '#083281' }}>{qty}</Text>
-                                  </View>
-                                  <TouchableOpacity
-                                    onPress={() => updateServiceCartQuantity(item.id, qty + 1)}
-                                    style={{ width: 30, height: 30, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff' }}
-                                    activeOpacity={0.7}
-                                  >
-                                    <LucideIcon name="Plus" size={12} color="#083281" />
-                                  </TouchableOpacity>
-                                </View>
-
-                                {/* Image thumbnail — RIGHT side */}
-                                <View style={{ width: 52, height: 52, borderRadius: 12, backgroundColor: bg, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-                                  {imgSource ? (
-                                    <ExpoImage
-                                      source={imgSource}
-                                      style={{ width: '100%', height: '100%' }}
-                                      contentFit="cover"
-                                    />
-                                  ) : (
-                                    <LucideIcon name="Wrench" size={22} color={accent} />
-                                  )}
-                                </View>
-                              </View>
-                            );
-                          })}
-                        </View>
-                      );
-                    })()}
-                  </View>
-
-
-                  {/* Price Breakdown */}
-                  <View style={{ backgroundColor: '#f8fafc', borderRadius: 16, borderWidth: 1, borderColor: '#e2e8f0', padding: 14, marginBottom: 16 }}>
-                    <Text style={{ fontSize: 10, fontWeight: '800', color: '#64748b', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 12 }}>Price Breakdown</Text>
-                    
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-                      <Text style={{ fontSize: 12, fontWeight: '600', color: '#64748b' }}>Service Charge</Text>
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#1e293b' }}>₹{baseAmount + totalDiscount}</Text>
-                    </View>
-
-                    {totalDiscount > 0 && (
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <Text style={{ fontSize: 12, fontWeight: '600', color: '#16a34a' }}>Discount</Text>
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#16a34a' }}>-₹{totalDiscount}</Text>
-                      </View>
-                    )}
-                    {gstAmount > 0 && (
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <Text style={{ fontSize: 12, fontWeight: '600', color: '#64748b' }}>GST ({gstRate}%)</Text>
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#1e293b' }}>₹{gstAmount.toFixed(2)}</Text>
-                      </View>
-                    )}
-                    {convenienceFeeAmount > 0 && (
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <Text style={{ fontSize: 12, fontWeight: '600', color: '#64748b' }}>Convenience Fee</Text>
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#1e293b' }}>₹{convenienceFeeAmount.toFixed(2)}</Text>
-                      </View>
-                    )}
-                    {insuranceFeeAmount > 0 && (
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <Text style={{ fontSize: 12, fontWeight: '600', color: '#64748b' }}>Insurance Fee</Text>
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#1e293b' }}>₹{insuranceFeeAmount.toFixed(2)}</Text>
-                      </View>
-                    )}
-                    {priorityFee > 0 && (
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <Text style={{ fontSize: 12, fontWeight: '600', color: '#d97706' }}>Priority Tip</Text>
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#d97706' }}>+₹{priorityFee}</Text>
-                      </View>
-                    )}
-
-                    <View style={{ height: 1, backgroundColor: '#e2e8f0', marginVertical: 10 }} />
-
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-                      <Text style={{ fontSize: 14, fontWeight: '800', color: '#0f172a' }}>Total Payable</Text>
-                      <Text style={{ fontSize: 22, fontWeight: '900', color: '#083281' }}>₹{finalAmount}</Text>
-                    </View>
-                  </View>
-
-                  {/* Confirm Button */}
                   <TouchableOpacity
-                    style={{ backgroundColor: '#083281', borderRadius: 18, paddingVertical: 16, alignItems: 'center', shadowColor: '#083281', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.3, shadowRadius: 12, elevation: 8 }}
-                    onPress={handleConfirmBooking}
-                    activeOpacity={0.9}
+                    onPress={() => setUseCoins(!useCoins)}
+                    className={`w-12 h-6 rounded-full border p-0.5 ${useCoins ? 'bg-amber-500 border-amber-500' : 'bg-slate-200 border-slate-300'}`}
+                    style={{ justifyContent: 'center' }}
                   >
-                    <Text style={{ color: '#ffffff', fontSize: 15, fontWeight: '800', letterSpacing: 0.3 }}>{t('confirm_booking') || 'Confirm Booking'}</Text>
+                    <View className={`w-4 h-4 rounded-full bg-white shadow-sm ${useCoins ? 'self-end' : 'self-start'}`} />
                   </TouchableOpacity>
-
                 </View>
-              </View>
-
+              )}
             </View>
-          </View>
-        </ScrollView>
-      ) : (
-        <>
-          <ScrollView ref={scrollViewRef} showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-4" contentContainerStyle={{ paddingBottom: 160 }}>
-            
-            {/* Booking Form Card */}
-            <View className="bg-white rounded-[28px] p-5 border border-slate-100 shadow-sm mb-6" style={{ gap: 20 }}>
-              
-              {/* Service header card */}
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#f8fafc', borderRadius: 20, padding: 12, borderWidth: 1, borderColor: '#f1f5f9' }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, marginRight: 8 }}>
-                  <ExpoImage
-                    source={
-                      params.formRequirements?.image
-                      || selectedSubcategory?.image
-                      || (selectedSubcategory?.imageKey && SERVICE_IMAGES[selectedSubcategory.imageKey])
-                      || SERVICE_IMAGES[selectedSubcategory?.id || '']
-                      || require('../../assets/n2pics/help.png')
-                    }
-                    style={{ width: 64, height: 64, borderRadius: 16 }}
-                    contentFit="cover"
+
+            {/* Payment Method details */}
+            <View className="border-t border-slate-100 pt-4 flex-row justify-between items-center">
+              <View>
+                <Text className="text-slate-400 text-xxs font-bold uppercase tracking-wider">{t('payment_method')}</Text>
+                <View className="flex-row items-center mt-1.5">
+                  <LucideIcon 
+                    name={paymentMethod === 'Wallet' ? 'Wallet' : 'QrCode'}
+                    size={16} 
+                    color="#083281" 
+                    className="mr-2" 
                   />
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontSize: 16, fontWeight: '800', color: '#0f172a' }}>
-                      {selectedSubcategory?.name || 'General Service'}
-                    </Text>
-                    <Text style={{ fontSize: 12, color: '#94a3b8', fontWeight: '500', marginTop: 2 }}>
-                      {selectedSubcategory?.name || 'General Service'}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Stepper counter */}
-                <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4 }}>
-                  <TouchableOpacity
-                    onPress={() => {
-                      if (quantity > 1) setQuantity(prev => prev - 1);
-                    }}
-                    style={{ padding: 4 }}
-                  >
-                    <LucideIcon name="Minus" size={12} color="#64748b" />
-                  </TouchableOpacity>
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#1e293b', marginHorizontal: 8 }}>
-                    {quantity}
+                  <Text className="text-slate-800 font-extrabold text-sm">
+                    {paymentMethod === 'Wallet' ? `${t('Wallet')} (₹${Number(walletBalance || 0).toFixed(2)})` : t(paymentMethod)}
                   </Text>
-                  <TouchableOpacity
-                    onPress={() => setQuantity(prev => prev + 1)}
-                    style={{ padding: 4 }}
-                  >
-                    <LucideIcon name="Plus" size={12} color="#64748b" />
-                  </TouchableOpacity>
                 </View>
               </View>
 
-              {/* Number of Workers details */}
-              {formRequirements?.numWorkers !== undefined && (
-                <View className="border-t border-slate-100 pt-4 flex-row items-center justify-between">
-                  <View className="flex-1">
-                    <Text className="text-slate-400 text-xxs font-bold uppercase tracking-wider">{t('workers_required') || 'Workers Required'}</Text>
-                    <Text className="text-slate-800 text-base font-semibold mt-1">{formRequirements.numWorkers} {t('workers') || 'Workers'}</Text>
-                  </View>
-                  <View className="bg-slate-50 p-2.5 rounded-full border border-slate-100">
-                    <LucideIcon name="Users" size={18} color="#083281" />
-                  </View>
-                </View>
-              )}
-
-              {/* Selected Sub-Services details */}
-              {formRequirements?.subServicePreference !== undefined && formRequirements?.subServicePreference !== '' && (
-                <View className="border-t border-slate-100 pt-4 flex-row items-center justify-between">
-                  <View className="flex-1">
-                    <Text className="text-slate-400 text-xxs font-bold uppercase tracking-wider">{t('selected_subservices') || 'Selected Sub-Services'}</Text>
-                    <Text className="text-slate-800 text-sm font-semibold mt-1 text-slate-700">{formRequirements.subServicePreference}</Text>
-                  </View>
-                  <View className="bg-slate-50 p-2.5 rounded-full border border-slate-100 self-start mt-1">
-                    <LucideIcon name="CheckSquare" size={18} color="#083281" />
-                  </View>
-                </View>
-              )}
-
-              {/* Select Date Section */}
-              <View className="border-t border-slate-100 pt-4">
-                <Text className="text-slate-400 text-xxs font-semibold uppercase tracking-wider mb-3">{t('select_date') || 'Select Date'}</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row py-1">
-                  {getNext7Days().map((item) => {
-                    const isSelected = date.replace(/,/g, '').trim() === item.formattedDate.replace(/,/g, '').trim();
-                    return (
-                      <TouchableOpacity
-                        key={item.formattedDate}
-                        onPress={() => setDate(`${item.dayNum} ${item.month}, ${new Date().getFullYear()}`)}
-                        style={{
-                          width: 70,
-                          height: 92,
-                          backgroundColor: isSelected ? '#083281' : '#f8fafc',
-                          borderColor: isSelected ? '#083281' : '#e2e8f0',
-                          borderWidth: 1
-                        }}
-                        className="rounded-2xl items-center justify-center mr-3 active:scale-95 shadow-sm shadow-blue-50/10"
-                        activeOpacity={0.7}
-                      >
-                        <Text style={{ color: isSelected ? '#ffffff' : '#94a3b8' }} className="text-[10px] font-bold uppercase">
-                          {item.month}
-                        </Text>
-                        <Text className={`text-2xl font-semibold my-0.5 ${isSelected ? 'text-white' : 'text-slate-800'}`}>
-                          {item.dayNum}
-                        </Text>
-                        <Text className={`text-[10px] font-bold ${isSelected ? 'text-white' : 'text-slate-500'}`}>
-                          {item.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-
-              {/* Select Time Slot Section */}
-              <View 
-                className="border-t border-slate-100 pt-4"
-                style={showSlotError ? { borderColor: '#ef4444', borderWidth: 1.5, borderRadius: 18, padding: 12, marginTop: 8 } : null}
+              {/* Simulated Toggle Payment Method */}
+              <TouchableOpacity 
+                className="bg-primary-50/50 px-3.5 py-2 rounded-xl border border-[#083281]/50 active:scale-95"
+                onPress={() => setIsPaymentModalOpen(true)}
               >
-                <View className="flex-row justify-between items-center mb-3">
-                  <Text className={`text-xxs font-semibold uppercase tracking-wider ${showSlotError ? 'text-red-500 font-bold' : 'text-slate-400'}`}>
-                    {t('select_time_slot') || 'Select Time Slot'}
-                  </Text>
-                  {showSlotError && <Text className="text-red-500 text-[10px] font-bold">* Required Field</Text>}
-                </View>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  {BOOKING_TIME_SLOTS.map((slot) => {
-                    const isSelected = time.replace(/^0/, '').trim() === slot.replace(/^0/, '').trim();
-                    const isPast = isSlotInPast(slot, date === getInitialDateStr());
-                    return (
-                      <TouchableOpacity
-                        key={slot}
-                        disabled={isPast}
-                        onPress={() => { if (!isPast) handleSelectTime(slot); }}
-                        style={{
-                          width: '23%',
-                          paddingVertical: 10,
-                          backgroundColor: isPast ? '#f1f5f9' : (isSelected ? '#083281' : '#ffffff'),
-                          borderColor: isPast ? '#e2e8f0' : (isSelected ? '#083281' : '#e2e8f0'),
-                          borderWidth: 1.5,
-                          borderRadius: 14,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          opacity: isPast ? 0.5 : 1,
-                        }}
-                        activeOpacity={0.7}
-                      >
-                        <Text style={{ fontSize: 11, fontWeight: '600', color: isPast ? '#cbd5e1' : (isSelected ? '#ffffff' : '#334155') }}>
-                          {slot}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Address input */}
-              <View className="border-t border-slate-100 pt-4">
-                <Text className="text-slate-400 text-xxs font-bold uppercase tracking-wider mb-2">{t('address')}</Text>
-                <View className="bg-slate-50/50 border border-slate-200/80 rounded-2xl px-4 py-3.5 flex-row items-start">
-                  <LucideIcon name="MapPin" size={16} color="#083281" className="mr-3 mt-0.5" />
-                  <TextInput 
-                    value={address} 
-                    onChangeText={setAddress} 
-                    multiline
-                    numberOfLines={2}
-                    className="flex-1 text-slate-700 font-bold text-sm p-0 leading-5"
-                  />
-                </View>
-                {/* Use current location chip */}
-                <TouchableOpacity
-                  onPress={handleGetCurrentLocation}
-                  disabled={isLocating}
-                  activeOpacity={0.75}
-                  style={{
-                    flexDirection: 'row', alignItems: 'center',
-                    alignSelf: 'flex-start',
-                    marginTop: 8,
-                    paddingHorizontal: 12, paddingVertical: 7,
-                    backgroundColor: isLocating ? '#f1f5f9' : '#EEF2FF',
-                    borderRadius: 20,
-                    borderWidth: 1,
-                    borderColor: isLocating ? '#e2e8f0' : '#c7d2fe',
-                    gap: 5,
-                  }}
-                >
-                  <LucideIcon name={isLocating ? 'Loader' : 'LocateFixed'} size={13} color={isLocating ? '#94a3b8' : '#4f46e5'} />
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: isLocating ? '#94a3b8' : '#4f46e5' }}>
-                    {isLocating ? 'Detecting...' : 'Use current location'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Priority Fee / Tip */}
-              <View className="border-t border-slate-100 pt-4">
-                <View className="flex-row items-center mb-2">
-                  <Text className="text-slate-400 text-xxs font-bold uppercase tracking-wider">{t('priority_fee') || 'Priority Tip'}</Text>
-                </View>
-                <Text className="text-slate-500 text-xs mb-3 font-medium">Add a tip to get faster responses from workers.</Text>
-                
-                <View className="flex-row flex-wrap gap-2.5">
-                  {[0, 10, 20, 50].map((fee) => (
-                    <TouchableOpacity
-                      key={fee}
-                      onPress={() => {
-                        setPriorityFee(fee);
-                        setCustomFee('');
-                        setIsCustomFeeFocus(false);
-                      }}
-                      activeOpacity={0.7}
-                      className={`px-6 py-3.5 rounded-2xl border items-center justify-center active:scale-95 ${
-                        priorityFee === fee && !isCustomFeeFocus 
-                          ? 'bg-amber-500/10 border-amber-500/40' 
-                          : 'bg-slate-50 border-slate-200/70'
-                      }`}
-                    >
-                      <Text className={`font-semibold text-sm ${priorityFee === fee && !isCustomFeeFocus ? 'text-amber-800' : 'text-slate-700'}`}>
-                        {fee === 0 ? 'No tip' : `+₹${fee}`}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                  <View className={`flex-row items-center bg-slate-50 border rounded-2xl px-4 h-12 ${isCustomFeeFocus ? 'border-amber-500/40 bg-amber-500/5' : 'border-slate-200/70'}`}>
-                    <Text className={`font-semibold mr-1 text-sm ${isCustomFeeFocus ? 'text-amber-800' : 'text-slate-400'}`}>₹</Text>
-                    <TextInput
-                      placeholder="Custom"
-                      keyboardType="number-pad"
-                      value={customFee}
-                      onFocus={() => {
-                        setIsCustomFeeFocus(true);
-                      }}
-                      onChangeText={(val) => {
-                        setCustomFee(val);
-                        const parsed = parseInt(val, 10);
-                        if (!isNaN(parsed) && parsed >= 0) {
-                           setPriorityFee(parsed);
-                        } else {
-                          setPriorityFee(0);
-                        }
-                      }}
-                      className={`font-semibold text-sm w-20 p-0 h-full ${isCustomFeeFocus ? 'text-amber-800' : 'text-slate-700'}`}
-                    />
-                  </View>
-                </View>
-              </View>
-
-              {/* Price Details */}
-              <View className="border-t border-slate-100 pt-4">
-                <Text style={{ fontSize: 13, fontWeight: '800', color: '#1e293b', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 12 }}>
-                  Price Details
-                </Text>
-                
-                <View style={{ gap: 8, marginBottom: 12 }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: '#64748b', fontWeight: '500' }}>base_rate</Text>
-                    <Text style={{ fontSize: 13, color: '#1e293b', fontWeight: '700' }}>₹{baseAmount}</Text>
-                  </View>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: '#64748b', fontWeight: '500' }}>service_duration</Text>
-                    <Text style={{ fontSize: 13, color: '#1e293b', fontWeight: '700' }}>1 Days</Text>
-                  </View>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: '#64748b', fontWeight: '500' }}>GST (18%)</Text>
-                    <Text style={{ fontSize: 13, color: '#1e293b', fontWeight: '700' }}>₹{gstAmount.toFixed(2)}</Text>
-                  </View>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: 13, color: '#64748b', fontWeight: '500' }}>Convenience Fee (10%)</Text>
-                    <Text style={{ fontSize: 13, color: '#1e293b', fontWeight: '700' }}>₹{convenienceFeeAmount.toFixed(2)}</Text>
-                  </View>
-                  {priorityFee > 0 && (
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                      <Text style={{ fontSize: 13, color: '#64748b', fontWeight: '500' }}>Priority Tip</Text>
-                      <Text style={{ fontSize: 13, color: '#1e293b', fontWeight: '700' }}>₹{priorityFee}</Text>
-                    </View>
-                  )}
-                  {appliedCoupon && (
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                      <Text style={{ fontSize: 13, color: '#16a34a', fontWeight: '600' }}>Coupon Discount</Text>
-                      <Text style={{ fontSize: 13, color: '#16a34a', fontWeight: '700' }}>-₹{discountAmount}</Text>
-                    </View>
-                  )}
-                </View>
-
-                <View style={{ height: 1, backgroundColor: '#f1f5f9', marginVertical: 8 }} />
-                
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text style={{ fontSize: 14, fontWeight: '800', color: '#0f172a' }}>total</Text>
-                  <Text style={{ fontSize: 20, fontWeight: '900', color: '#083281' }}>₹{finalAmount}</Text>
-                </View>
-              </View>
-
-              {/* Coupon Code Input */}
-              <View className="border-t border-slate-100 pt-4">
-                <Text style={{ fontSize: 13, fontWeight: '800', color: '#1e293b', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 12 }}>
-                  Coupon Code
-                </Text>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <TextInput
-                    placeholder="Enter coupon code"
-                    placeholderTextColor="#94a3b8"
-                    value={couponCode}
-                    onChangeText={(txt) => {
-                      setCouponCode(txt);
-                      setCouponError(null);
-                    }}
-                    autoCapitalize="characters"
-                    style={{
-                      flex: 1,
-                      backgroundColor: '#f8fafc',
-                      borderWidth: 1,
-                      borderColor: '#e2e8f0',
-                      borderRadius: 12,
-                      paddingHorizontal: 16,
-                      height: 48,
-                      fontSize: 14,
-                      fontWeight: '600',
-                      color: '#1e293b'
-                    }}
-                  />
-                  <TouchableOpacity
-                    onPress={() => {
-                      if (couponCode.toUpperCase() === 'N2U_1') {
-                        if (baseAmount >= 200) {
-                          setAppliedCoupon('N2U_1');
-                          setCouponError(null);
-                          Alert.alert('Success', 'Coupon Applied! You got ₹22 discount.');
-                        } else {
-                          setCouponError(`Coupon not available for this. Book ₹${200 - baseAmount} more to apply.`);
-                          setAppliedCoupon(null);
-                        }
-                      } else if (couponCode.trim() === '') {
-                        setCouponError('Please enter a coupon code');
-                      } else {
-                        setCouponError('Invalid coupon code');
-                      }
-                    }}
-                    style={{
-                      backgroundColor: '#083281',
-                      borderRadius: 12,
-                      paddingHorizontal: 20,
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                      height: 48
-                    }}
-                  >
-                    <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '700' }}>Apply</Text>
-                  </TouchableOpacity>
-                </View>
-                {couponError && (
-                  <Text style={{ color: '#ef4444', fontSize: 11, fontWeight: '600', marginTop: 4, marginLeft: 4 }}>
-                    {couponError}
-                  </Text>
-                )}
-                {appliedCoupon && (
-                  <Text style={{ color: '#16a34a', fontSize: 11, fontWeight: '700', marginTop: 4, marginLeft: 4 }}>
-                    ✓ Coupon Applied: {appliedCoupon} (₹22 off)
-                  </Text>
-                )}
-              </View>
-
-              {/* Available Coupons Card */}
-              <View className="border-t border-slate-100 pt-4">
-                <Text style={{ fontSize: 13, fontWeight: '800', color: '#1e293b', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 12 }}>
-                  Available Coupons
-                </Text>
-                <TouchableOpacity
-                  onPress={() => {
-                    setCouponCode('N2U_1');
-                    if (baseAmount >= 200) {
-                      setAppliedCoupon('N2U_1');
-                      setCouponError(null);
-                      Alert.alert('Success', 'Coupon Applied! You got ₹22 discount.');
-                    } else {
-                      setCouponError(`Coupon not available for this. Book ₹${200 - baseAmount} more to apply.`);
-                      setAppliedCoupon(null);
-                    }
-                  }}
-                  activeOpacity={0.9}
-                  style={{
-                    backgroundColor: '#0f172a',
-                    borderRadius: 16,
-                    padding: 16,
-                    borderWidth: 1,
-                    borderColor: '#1e293b'
-                  }}
-                >
-                  <Text style={{ color: '#ffffff', fontSize: 10, fontWeight: '900', letterSpacing: 0.5 }}>
-                    ₹22 CASHBACK
-                  </Text>
-                  <Text style={{ color: '#94a3b8', fontSize: 13, fontWeight: '700', marginTop: 4 }}>
-                    On orders above ₹200
-                  </Text>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, borderTopWidth: 1, borderTopColor: '#1e293b', paddingTop: 10 }}>
-                    <View style={{ backgroundColor: '#1e293b', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 }}>
-                      <Text style={{ color: '#ffffff', fontSize: 10, fontWeight: '800' }}>N2U_1</Text>
-                    </View>
-                    <Text style={{ color: '#38bdf8', fontSize: 10, fontWeight: '800' }}>TAP TO APPLY</Text>
-                  </View>
-                </TouchableOpacity>
-              </View>
+                <Text className="text-[#083281] text-xs font-bold">{t('change')}</Text>
+              </TouchableOpacity>
             </View>
-          </ScrollView>
 
-          <View
-            style={{
-              position: 'absolute',
-              bottom: 0,
-              left: 0,
-              right: 0,
-              backgroundColor: '#ffffff',
-              borderTopWidth: 1,
-              borderTopColor: '#e2e8f0',
-              paddingHorizontal: 20,
-              paddingTop: 14,
-              paddingBottom: 80,
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: -3 },
-              shadowOpacity: 0.08,
-              shadowRadius: 12,
-              elevation: 16,
-            }}
-          >
-            <TouchableOpacity
-              style={{
-                backgroundColor: '#083281',
-                borderRadius: 18,
-                paddingVertical: 17,
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: '100%',
-                shadowColor: '#083281',
-                shadowOffset: { width: 0, height: 6 },
-                shadowOpacity: 0.35,
-                shadowRadius: 12,
-                elevation: 10,
-              }}
-              onPress={handleConfirmBooking}
-              activeOpacity={0.88}
-            >
-              <Text style={{ color: '#ffffff', fontSize: 15, fontWeight: '800', letterSpacing: 0.4 }}>{t('confirm_booking') || 'Confirm Booking'}</Text>
-            </TouchableOpacity>
-          </View>
-        </>
-      )}
-
-      {/* Slot Error Required Modal */}
-      <Modal
-        visible={showSlotErrorModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowSlotErrorModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { borderColor: '#fca5a5', borderWidth: 1, padding: 24 }]}>
-            <View className="items-center mb-4">
-              <View className="w-12 h-12 bg-red-50 rounded-full items-center justify-center mb-3">
-                <LucideIcon name="AlertCircle" size={24} color="#dc2626" />
-              </View>
-              <Text className="text-slate-800 font-extrabold text-lg text-center">
-                Slot Selection Required
-              </Text>
-              <Text className="text-slate-500 font-semibold text-xs text-center mt-2 leading-relaxed">
-                Please select a time slot for your booking. It is a required field.
-              </Text>
-            </View>
-            <TouchableOpacity
-              className="bg-red-600 py-3.5 rounded-2xl items-center shadow-md active:scale-[0.98] w-full"
-              onPress={() => {
-                setShowSlotErrorModal(false);
-                setTimeout(() => {
-                  if (scrollViewRef.current) {
-                    scrollViewRef.current.scrollTo({ y: isDesktop ? 220 : 420, animated: true });
-                  }
-                }, 150);
-              }}
-            >
-              <Text className="text-white font-extrabold text-sm">Select Slot Now</Text>
-            </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      </ScrollView>
+      </KeyboardAvoidingView>
+
+      {/* Booking CTA Bottom Sticky */}
+      <View 
+        className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100 px-6 py-4"
+        style={styles.bottomBar}
+      >
+        <TouchableOpacity 
+          className="bg-[#083281] py-4 rounded-2xl items-center shadow-md shadow-indigo-100 active:bg-[#062a5c] active:scale-[0.98]"
+          style={styles.confirmBtn}
+          onPress={handleConfirmBooking}
+        >
+          <Text className="text-white font-extrabold text-base">{t('confirm_booking')}</Text>
+        </TouchableOpacity>
+      </View>
 
       {/* Date Picker Modal */}
       <Modal
@@ -1632,261 +1100,143 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
         </View>
       </Modal>
 
-      {/* Price Details Modal */}
+      {/* Payment Selection Modal */}
       <Modal
-        visible={isPriceDetailsOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setIsPriceDetailsOpen(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalSectionTitle}>{t('price_details') || 'Price Breakdown'}</Text>
-            
-            <View style={styles.priceBreakdownCard}>
-              <View style={styles.priceRow}>
-                <Text style={styles.priceLabel}>{t('base_rate') || 'Worker Base Rate'}</Text>
-                <View className="flex-row items-center">
-                  <Text style={styles.priceValue}>₹{effectiveWorkerRate} / {t('day') || 'day'}</Text>
-                </View>
-              </View>
-              
-              <View style={styles.priceRow}>
-                <Text style={styles.priceLabel}>{t('workers_count') || 'Number of Helpers'}</Text>
-                <Text style={styles.priceValue}>{workersFactor} {workersFactor === 1 ? 'Helper' : 'Helpers'}</Text>
-              </View>
-              
-              {!isSkilled && (
-                <View style={styles.priceRow}>
-                  <Text style={styles.priceLabel}>{t('service_duration') || 'Duration'}</Text>
-                  <Text style={styles.priceValue}>{durationFactor} {t(formRequirements?.durationType || 'days') || formRequirements?.durationType || 'days'}</Text>
-                </View>
-              )}
-
-              {totalDiscount > 0 && (
-                <View style={styles.priceRow}>
-                  <Text style={[styles.priceLabel, { color: '#059669' }]}>Discount ({selectedSubcategory?.discountType === 'flat' ? `₹${selectedSubcategory?.discount} OFF` : `${selectedSubcategory?.discount}% OFF`})</Text>
-                  <Text style={[styles.priceValue, { color: '#059669' }]}>- ₹{totalDiscount}</Text>
-                </View>
-              )}
-              
-              {gstAmount > 0 && (
-                <View style={styles.priceRow}>
-                  <Text style={styles.priceLabel}>GST ({gstRate}%)</Text>
-                  <Text style={styles.priceValue}>₹{gstAmount.toFixed(2)}</Text>
-                </View>
-              )}
-              
-              <View style={styles.priceDivider} />
-              <View style={styles.priceRow}>
-                <Text style={[styles.priceLabel, { fontSize: 14, color: '#083281' }]}>{t('total') || 'Total Amount'}</Text>
-                <Text style={[styles.priceValue, { fontSize: 14, color: '#083281' }]}>₹{totalAmount.toFixed(2)}</Text>
-              </View>
-            </View>
-
-            <TouchableOpacity 
-              style={styles.closeModalBtn}
-              onPress={() => setIsPriceDetailsOpen(false)}
-            >
-              <Text style={styles.closeModalBtnText}>{t('close') || 'Close'}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-      {/* Payment Method Modal */}
-      <Modal
-        visible={showPaymentModal}
+        visible={isPaymentModalOpen}
         transparent
         animationType="slide"
-        onRequestClose={() => setShowPaymentModal(false)}
+        onRequestClose={() => setIsPaymentModalOpen(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { paddingBottom: 24 }]}>
-            <Text style={[styles.modalSectionTitle, { marginBottom: 4 }]}>Confirm Payment</Text>
-            <Text style={{ fontSize: 13, color: '#64748b', textAlign: 'center', marginBottom: 20 }}>
-              Total: <Text style={{ fontWeight: '800', color: '#083281' }}>₹{totalAmount.toFixed(2)}</Text>
-            </Text>
+          <View style={[styles.modalContent, { maxWidth: 350, padding: 24 }]}>
+            <Text style={[styles.modalSectionTitle, { marginBottom: 4 }]}>{t('select_payment_method') || 'Payment Method'}</Text>
+            <Text className="text-slate-400 text-xs text-center mb-6 font-medium">Choose how you want to pay for this booking</Text>
 
             {/* Payment Options */}
-            {(['UPI', 'Wallet', 'Cash'] as const).map((method) => (
+            <View className="w-full gap-3 mb-6">
+              {/* UPI Option */}
               <TouchableOpacity
-                key={method}
-                onPress={() => setPaymentMethod(method)}
-                activeOpacity={0.7}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  width: '100%',
-                  paddingVertical: 14,
-                  paddingHorizontal: 16,
-                  marginBottom: 10,
-                  borderRadius: 16,
-                  borderWidth: 2,
-                  borderColor: paymentMethod === method ? '#083281' : '#e2e8f0',
-                  backgroundColor: paymentMethod === method ? '#eff6ff' : '#f8fafc',
-                }}
+                onPress={() => setSelectedPaymentMethod('UPI')}
+                className={`flex-row items-center justify-between p-4 rounded-2xl border ${
+                  selectedPaymentMethod === 'UPI' ? 'border-[#083281] bg-blue-50/10' : 'border-slate-200'
+                }`}
               >
-                <LucideIcon
-                  name={method === 'Wallet' ? 'Wallet' : method === 'Cash' ? 'DollarSign' : 'QrCode'}
-                  size={20}
-                  color={paymentMethod === method ? '#083281' : '#94a3b8'}
-                />
-                <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '700', color: paymentMethod === method ? '#083281' : '#334155' }}>
-                    {method === 'Wallet' ? `Wallet (₹${walletBalance})` : method}
-                  </Text>
-                  <Text style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
-                    {method === 'UPI' ? 'Pay via UPI / Card' : method === 'Wallet' ? 'Use your wallet balance' : 'Pay cash on service'}
-                  </Text>
+                <View className="flex-row items-center">
+                  <View className="bg-blue-50/50 p-2.5 rounded-xl mr-3">
+                    <LucideIcon name="QrCode" size={20} color="#083281" />
+                  </View>
+                  <View>
+                    <Text className="text-slate-800 font-extrabold text-sm">UPI / Online Pay</Text>
+                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Google Pay, PhonePe, Cards</Text>
+                  </View>
                 </View>
-                {paymentMethod === method && (
-                  <LucideIcon name="CheckCircle" size={18} color="#083281" />
-                )}
+                <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'UPI' ? 'border-[#083281]' : 'border-slate-300'}`}>
+                  {selectedPaymentMethod === 'UPI' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
+                </View>
               </TouchableOpacity>
-            ))}
 
-            {/* Proceed button */}
-            <TouchableOpacity
-              onPress={handleProceedToPay}
-              disabled={isSubmittingBooking}
-              activeOpacity={0.85}
-              style={{
-                width: '100%',
-                paddingVertical: 16,
-                borderRadius: 18,
-                backgroundColor: isSubmittingBooking ? '#3b82f6' : '#083281',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginTop: 6,
-              }}
-            >
-              {isSubmittingBooking ? (
-                <ActivityIndicator size="small" color="#ffffff" />
-              ) : (
-                <Text style={{ color: '#ffffff', fontSize: 15, fontWeight: '700' }}>Pay ₹{totalAmount.toFixed(2)}</Text>
-              )}
-            </TouchableOpacity>
+              {/* Wallet Option */}
+              <TouchableOpacity
+                onPress={() => setSelectedPaymentMethod('Wallet')}
+                className={`flex-row items-center justify-between p-4 rounded-2xl border ${
+                  selectedPaymentMethod === 'Wallet' ? 'border-[#083281] bg-blue-50/10' : 'border-slate-200'
+                }`}
+              >
+                <View className="flex-row items-center">
+                  <View className="bg-emerald-50/50 p-2.5 rounded-xl mr-3">
+                    <LucideIcon name="Wallet" size={20} color="#059669" />
+                  </View>
+                  <View>
+                    <Text className="text-slate-800 font-extrabold text-sm">Wallet Balance</Text>
+                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(2)}</Text>
+                  </View>
+                </View>
+                <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'Wallet' ? 'border-[#083281]' : 'border-slate-300'}`}>
+                  {selectedPaymentMethod === 'Wallet' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
+                </View>
+              </TouchableOpacity>
+            </View>
 
-            <TouchableOpacity
-              onPress={() => !isSubmittingBooking && setShowPaymentModal(false)}
-              disabled={isSubmittingBooking}
-              style={{ marginTop: 12, alignItems: 'center' }}
-            >
-              <Text style={{ fontSize: 13, color: '#94a3b8', fontWeight: '600' }}>Cancel</Text>
-            </TouchableOpacity>
+            {/* Total Pay Info */}
+            <View className="flex-row justify-between items-center w-full mb-6 bg-slate-50/50 p-4 rounded-2xl border border-slate-100">
+              <Text className="text-slate-500 font-bold text-xs">Total Amount:</Text>
+              <Text className="text-[#083281] font-extrabold text-lg">₹{Number(finalAmount || 0).toFixed(2)}</Text>
+            </View>
+
+            {/* Action Buttons */}
+            <View className="w-full gap-3">
+              <TouchableOpacity
+                style={{ backgroundColor: '#083281' }}
+                className="py-4 rounded-2xl items-center justify-center"
+                onPress={handleProceedPayment}
+              >
+                <Text className="text-white font-extrabold text-sm">{t('proceed_to_pay') || 'Pay & Book'}</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                className="py-4 rounded-2xl items-center justify-center bg-slate-50"
+                onPress={() => setIsPaymentModalOpen(false)}
+              >
+                <Text className="text-slate-500 font-extrabold text-sm">{t('cancel') || 'Cancel'}</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
 
-      {/* WebView payment checkout modal */}
-      {showWebViewPayment && (
-        <Modal visible={showWebViewPayment} animationType="slide">
-          <SafeAreaView style={{ flex: 1, backgroundColor: '#ffffff' }}>
-            <View style={{ height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
-              <Text style={{ fontSize: 16, fontWeight: '700', color: '#1e293b' }}>Payment Checkout</Text>
-              <TouchableOpacity onPress={() => setShowWebViewPayment(false)} style={{ padding: 6 }}>
-                <LucideIcon name="X" size={20} color="#64748b" />
-              </TouchableOpacity>
-            </View>
-            {WebViewComponent && (
-              <WebViewComponent
-                source={{ html: webViewUrl }}
-                style={{ flex: 1 }}
-                onMessage={async (event: any) => {
-                  try {
-                    const data = JSON.parse(event.nativeEvent.data);
-                    console.log('[WebView Event]', data);
-                    if (data.event === 'payment.success') {
-                      setShowWebViewPayment(false);
-                      // Verify signature on backend
-                      try {
-                        await apiClient.post('/razorpay/verify-payment', {
-                          razorpay_payment_id: data.paymentId,
-                          razorpay_order_id: data.orderId,
-                          razorpay_signature: data.signature,
-                          bookingId: placedBookingId,
-                        });
-                        await useStore.getState().checkAuth();
-                        clearServiceCart();
-                        setShowWebViewPayment(false);
-                        navigation.navigate('LiveTracking', { bookingId: placedBookingId });
-                      } catch (err: any) {
-                        Alert.alert('Verification Failed', err.response?.data?.message || err.message);
-                      }
-                    } else if (data.event === 'payment.failed' || data.event === 'payment.cancelled') {
-                      setShowWebViewPayment(false);
-                      Alert.alert('Payment Status', data.error || 'Payment failed or cancelled.');
-                    }
-                  } catch (err) {
-                    console.warn('Error parsing WebView message:', err);
-                  }
-                }}
-              />
+      {/* UPI Simulation Processing Modal */}
+      <Modal
+        visible={isProcessingPayment}
+        transparent
+        animationType="fade"
+      >
+        <View style={[styles.modalOverlay, { backgroundColor: 'rgba(15, 23, 42, 0.7)' }]}>
+          <View style={[styles.modalContent, { maxWidth: 300, padding: 30, alignItems: 'center' }]}>
+            {paymentStep === 'success' ? (
+              <View className="items-center">
+                <View className="bg-emerald-100 p-4 rounded-full mb-4">
+                  <LucideIcon name="Check" size={40} color="#059669" />
+                </View>
+                <Text className="text-slate-800 font-extrabold text-base mb-1">Payment Successful!</Text>
+                <Text className="text-slate-400 text-xs text-center">Your booking is being confirmed...</Text>
+              </View>
+            ) : (
+              <View className="items-center">
+                <View className="mb-4">
+                  <ActivityIndicator size="large" color="#083281" />
+                </View>
+                <Text className="text-slate-800 font-extrabold text-base mb-1">
+                  {paymentStep === 'init' ? 'Initializing UPI...' : 'Processing Payment...'}
+                </Text>
+                <Text className="text-slate-400 text-xs text-center">Please do not close the app</Text>
+              </View>
             )}
-          </SafeAreaView>
-        </Modal>
-      )}
+          </View>
+        </View>
+      </Modal>
+
+
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#ffffff',
-  },
-  // Desktop/web two-column layout: form cards on the left, checkout summary
-  // pinned to a fixed-width right column — only rendered when isDesktop.
-  desktopGrid: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 24,
-  },
-  desktopLeftCol: {
-    flex: 1,
-    minWidth: 0,
-    gap: 20,
-  },
-  desktopRightCol: {
-    width: 400,
-  },
-  webFormCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: '#f1f5f9',
-    padding: 24,
-    shadowColor: '#0f172a',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 12,
-    elevation: 1,
-  },
-  webSummaryCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: '#f1f5f9',
-    padding: 20,
-    shadowColor: '#0f172a',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 12,
-    elevation: 1,
-  },
   bottomBar: {
-    paddingBottom: 32,
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 8,
   },
   confirmBtn: {
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: '#083281',
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'rgba(15, 23, 42, 0.4)', // sleek dark overlay
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: 24,
   },
   modalContent: {
     backgroundColor: '#ffffff',
@@ -2003,10 +1353,8 @@ const styles = StyleSheet.create({
   priceBreakdownCard: {
     width: '100%',
     padding: 16,
-    backgroundColor: '#f8fafc',
+    backgroundColor: 'transparent',
     borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
   },
   priceRow: {
     flexDirection: 'row',

@@ -1,11 +1,12 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet, Alert, Linking, Modal, FlatList, KeyboardAvoidingView, Platform, TextInput, ScrollView } from 'react-native';
+import { View, Text, TouchableOpacity, Image, StyleSheet, Alert, Linking, Modal, FlatList, KeyboardAvoidingView, Platform, TextInput, AppState } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import { LucideIcon } from '../components/LucideIcon';
-import PlatformMap from '../components/PlatformMap';
-import apiClient, { SOCKET_URL } from '../api/client';
+import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapViewDirections from 'react-native-maps-directions';
+import { SOCKET_URL } from '../api/client';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import io from 'socket.io-client';
 import { StatusBar } from 'expo-status-bar';
@@ -14,6 +15,8 @@ import * as Location from 'expo-location';
 import CancelBookingModal from '../components/CancelBookingModal';
 import SupportTicketModal from '../components/SupportTicketModal';
 import { useResponsive } from '../lib/useResponsive';
+import { MapWorkerMarker } from '../components/MapWorkerMarker';
+import { MapCustomerMarker } from '../components/MapCustomerMarker';
 
 export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> = ({ route, navigation }) => {
   const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet } = useResponsive();
@@ -21,53 +24,21 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   const { bookings, updateBookingStatus, userCoordinates, loadBookings, cart } = useStore();
   const { t } = useTranslation();
   
-  // mapRef is only used on native for fitToCoordinates; null on web
-  const mapRef = useRef<any>(null);
+  const mapRef = useRef<MapView>(null);
   const fallbackStartMs = useRef(Date.now());
-  const [fetchedBooking, setFetchedBooking] = useState<any>(null);
 
-  useEffect(() => {
-    if (typeof loadBookings === 'function') loadBookings();
-    const fetchSpecificBooking = async () => {
-      try {
-        const res = await apiClient.get(`/bookings/${bookingId}`);
-        if (res.data) setFetchedBooking(res.data);
-      } catch (e) {
-        try {
-          const allRes = await apiClient.get('/bookings');
-          const found = (allRes.data || []).find((b: any) => b.id === bookingId);
-          if (found) setFetchedBooking(found);
-        } catch (err) {}
-      }
-    };
-    fetchSpecificBooking();
-  }, [bookingId]);
+  const booking = bookings.find((b) => b.id === bookingId);
 
-  const initialBooking = route.params?.initialBooking;
-  const booking = fetchedBooking || initialBooking || bookings.find((b) => b.id === bookingId);
-
-  // If booking not found, create a fallback so the screen renders
-  const resolvedBooking = booking ?? {
-    id: bookingId,
-    status: 'Pending',
-    address: 'Your Service Address',
-    userAddress: 'Your Service Address',
-    etaMinutes: 12,
-    startOtp: null,
-    lat: userCoordinates?.latitude || 17.4400,
-    lng: userCoordinates?.longitude || 78.3800,
-    worker: { name: 'Service Partner', avatar: '👨‍🔧', profession: 'Service Professional' },
-    workerId: null,
-    subcategory: { name: 'Service', price: 0 },
-    totalAmount: 0,
-    baseAmount: 0,
-    startedAt: null,
-  };
-
-  const [workerLocation, setWorkerLocation] = useState({ 
-    latitude: booking?.worker?.lat || 17.4474, 
-    longitude: booking?.worker?.lng || 78.3762 
-  });
+  // No fallback coordinates here on purpose — the Worker model has no stored
+  // lat/lng, so booking?.worker?.lat is always undefined and a hardcoded
+  // fallback would show a fake "mock" pin (previously Madhapur) instead of
+  // the worker's real position. Stay null until a real fix arrives via the
+  // worker_location_${bookingId} socket event below.
+  const [workerLocation, setWorkerLocation] = useState<{ latitude: number; longitude: number } | null>(
+    booking?.worker?.lat && booking?.worker?.lng
+      ? { latitude: booking.worker.lat, longitude: booking.worker.lng }
+      : null
+  );
   const [userLocation, setUserLocation] = useState(
     booking?.lat && booking?.lng 
       ? { latitude: booking.lat, longitude: booking.lng }
@@ -76,9 +47,8 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   const [pulseScale, setPulseScale] = useState(1);
   const socketRef = React.useRef<any>(null);
 
-  // Automatically fit map view to show both customer and worker (native only)
+  // Automatically fit map view to show both customer and worker
   useEffect(() => {
-    if (Platform.OS === 'web') return;
     if (mapRef.current && workerLocation && userLocation) {
       const timeoutId = setTimeout(() => {
         try {
@@ -109,29 +79,8 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   // WIP and Payment States
   const [liveBookingStatus, setLiveBookingStatus] = useState<any>(booking?.status || 'Pending');
   const [elapsedTime, setElapsedTime] = useState(0);
-  const [serverTimeOffset, setServerTimeOffset] = useState(0);
-  const [showDetails, setShowDetails] = useState(false);
-
-  useEffect(() => {
-    const syncTime = async () => {
-      try {
-        const start = Date.now();
-        const res = await apiClient.get('/bookings');
-        const end = Date.now();
-        const latency = (end - start) / 2;
-        const serverDateHeader = res.headers?.date || res.headers?.Date;
-        if (serverDateHeader) {
-          const serverMs = new Date(serverDateHeader).getTime() + latency;
-          setServerTimeOffset(Date.now() - serverMs);
-        }
-      } catch (err) {
-        console.warn('Failed to sync server time:', err);
-      }
-    };
-    syncTime();
-  }, []);
-
-  const [paymentSheetVisible, setPaymentSheetVisible] = useState(resolvedBooking?.status === 'PaymentPending');
+  const [showDetailsBreakdown, setShowDetailsBreakdown] = useState(false);
+  const [paymentSheetVisible, setPaymentSheetVisible] = useState(booking?.status === 'PaymentPending');
   const [cashWaiting, setCashWaiting] = useState(false);
   
   const [supportOptionsVisible, setSupportOptionsVisible] = useState(false);
@@ -155,8 +104,6 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     };
   }, [liveBookingStatus]);
 
-
-
   // Sync state status with store status (for polling updates)
   useEffect(() => {
     if (booking?.status && booking.status !== liveBookingStatus) {
@@ -164,117 +111,202 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     }
   }, [booking?.status]);
 
-  // Handle status transitions
+  // Handle status transitions (payment and completion screens)
   useEffect(() => {
     if (liveBookingStatus === 'PaymentPending') {
       setPaymentSheetVisible(true);
     } else if (liveBookingStatus === 'Completed') {
       setPaymentSheetVisible(false);
+      navigation.navigate('BookingCompleted', { bookingId: bookingId });
     }
   }, [liveBookingStatus, bookingId, navigation]);
 
   useEffect(() => {
-    const isMock = typeof bookingId === 'string' && bookingId.startsWith('MOCK');
-    if (isMock) return; // skip socket setup for mock bookings
-    let socket: any = null;
+    if (!booking) return;
+    const workerId = booking.workerId?._id || booking.workerId || booking.worker?.id;
+    // Connect to Socket.IO using the exact same API base URL
+    const socket = io(SOCKET_URL, { transports: ['polling', 'websocket'] });
+    socketRef.current = socket;
     let locationSubscription: any = null;
-    let progressTimer: NodeJS.Timeout;
-    let interval: NodeJS.Timeout;
-
-    try {
-      const workerId = resolvedBooking.workerId?._id || resolvedBooking.workerId || 'mock-worker-123';
-      socket = io(SOCKET_URL, { timeout: 5000, reconnectionAttempts: 2 });
-      socketRef.current = socket;
-
-      const startTracking = async () => {
-        try {
-          let { status } = await Location.requestForegroundPermissionsAsync();
-          if (status !== 'granted') return;
-          let loc: any;
-          try { loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }); }
-          catch (e) { loc = await Location.getLastKnownPositionAsync({}); }
-          if (!loc) return;
-          setUserLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
-          socket?.emit('customer_location_update', { bookingId, lat: loc.coords.latitude, lng: loc.coords.longitude });
-        } catch (e) { console.warn('Location error:', e); }
-      };
-
-      socket.on('connect', () => {
-        socket.emit('join_tracking_room', bookingId);
-        socket.emit('join_booking_chat', bookingId);
-        startTracking();
-        fetch(`${SOCKET_URL}/api/chat/booking/${bookingId}`)
-          .then(res => res.json())
-          .then(data => { if (Array.isArray(data)) setChatMessages(data); })
-          .catch(() => {});
-      });
-
-      socket.on(`worker_location_${bookingId}`, (data: { lat: number, lng: number }) => {
-        if (data.lat && data.lng) setWorkerLocation({ latitude: data.lat, longitude: data.lng });
-      });
-
-      socket.on(`location_changed_${workerId}`, (data: { lat: number, lng: number }) => {
-        if (data.lat && data.lng) setWorkerLocation({ latitude: data.lat, longitude: data.lng });
-      });
-
-      socket.on('receive_booking_message', (message: any) => {
-        setChatMessages(prev => [...prev, message]);
-        if (!chatModalVisibleRef.current) setUnreadMessages(prev => prev + 1);
-      });
-
-      socket.on(`booking_status_updated_${bookingId}`, (data: any) => {
-        const newStatus = typeof data === 'string' ? data : data.status;
-        setLiveBookingStatus(newStatus);
-        updateBookingStatus(bookingId, newStatus as any);
-        if (data.startedAt) {
-          const currentBooking = useStore.getState().bookings.find(b => b.id === bookingId);
-          if (currentBooking) currentBooking.startedAt = data.startedAt;
-        }
-      });
-
-      const isJobStartedStatus = ['InProgress', 'In Progress', 'Ongoing', 'WorkStarted', 'JobStarted', 'Started'].includes(liveBookingStatus);
-      if (isJobStartedStatus) {
-        const updateTimer = () => {
-          const currentBooking = useStore.getState().bookings.find(b => b.id === bookingId);
-          const bookingStart = currentBooking?.startedAt || resolvedBooking?.startedAt;
-          let elapsedSecs = 0;
-          if (bookingStart) {
-            const startMs = new Date(bookingStart).getTime();
-            const currentMs = Date.now() - serverTimeOffset;
-            elapsedSecs = Math.floor((currentMs - startMs) / 1000);
-          } else {
-            const startMs = fallbackStartMs.current;
-            elapsedSecs = Math.floor((Date.now() - startMs) / 1000);
-          }
-          setElapsedTime(Math.max(0, elapsedSecs));
-        };
-        updateTimer();
-        progressTimer = setInterval(updateTimer, 1000);
+    
+    const startTracking = async () => {
+      let { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        console.warn('Permission to access location was denied');
+        return;
       }
 
-      interval = setInterval(() => setPulseScale(prev => prev === 1 ? 1.2 : 1), 1000);
-    } catch (e) {
-      console.warn('Socket setup error (non-critical):', e);
+      let loc;
+      try {
+        loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      } catch (e) {
+        loc = await Location.getLastKnownPositionAsync({});
+      }
+      if (!loc) return;
+      
+      setUserLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+      
+      // Emit the customer's fixed location once
+      socket.emit('customer_location_update', { 
+        bookingId, 
+        lat: loc.coords.latitude, 
+        lng: loc.coords.longitude 
+      });
+    };
+
+    socket.on('connect', () => {
+      socket.emit('join_tracking_room', bookingId);
+      socket.emit('join_booking_chat', bookingId);
+      startTracking();
+      
+      // Fetch initial chat history
+      fetch(`${SOCKET_URL}/api/chat/booking/${bookingId}`)
+        .then(res => res.json())
+        .then(data => {
+          if (Array.isArray(data)) {
+            setChatMessages(data);
+          }
+        })
+        .catch(console.error);
+    });
+    
+    socket.on(`worker_location_${bookingId}`, (data: { lat: number, lng: number }) => {
+      if (data.lat && data.lng) {
+        setWorkerLocation({ latitude: data.lat, longitude: data.lng });
+      }
+    });
+
+    // Fallback for legacy global broadcast
+    if (workerId) {
+      socket.on(`location_changed_${workerId}`, (data: { lat: number, lng: number }) => {
+        if (data.lat && data.lng) {
+          setWorkerLocation({ latitude: data.lat, longitude: data.lng });
+        }
+      });
     }
 
+    socket.on('receive_booking_message', (message: any) => {
+      setChatMessages(prev => [...prev, message]);
+      if (!chatModalVisibleRef.current) {
+        setUnreadMessages(prev => prev + 1);
+      }
+    });
+
+    socket.on(`booking_status_updated_${bookingId}`, (data: any) => {
+      const newStatus = typeof data === 'string' ? data : data.status;
+      const startedAt = data.startedAt;
+      
+      setLiveBookingStatus(newStatus);
+      updateBookingStatus(bookingId, newStatus as any);
+      
+      if (startedAt) {
+        // Update local booking data
+        const currentBooking = useStore.getState().bookings.find(b => b.id === bookingId);
+        if (currentBooking) {
+           currentBooking.startedAt = startedAt;
+        }
+      }
+    });
+
+    let progressTimer: any;
+    let appStateSub: any;
+    if (liveBookingStatus === 'InProgress') {
+      const currentBooking = useStore.getState().bookings.find(b => b.id === bookingId);
+      const rawStart = currentBooking?.startedAt || (booking as any)?.startedAt || (booking as any)?.rawBooking?.startedAt || (booking as any)?.inProgressAt;
+      let startMs = fallbackStartMs.current;
+
+      if (rawStart) {
+        const parsed = new Date(rawStart).getTime();
+        if (!isNaN(parsed) && parsed > 0 && parsed <= Date.now() + 5000) {
+          startMs = Math.min(parsed, Date.now());
+          fallbackStartMs.current = startMs;
+        }
+      }
+
+      const updateTimer = () => {
+        const diffSecs = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+        setElapsedTime(diffSecs);
+      };
+
+      updateTimer();
+      progressTimer = setInterval(updateTimer, 1000);
+
+      appStateSub = AppState.addEventListener('change', (nextState) => {
+        if (nextState === 'active') {
+          updateTimer();
+        }
+      });
+    }
+
+    const interval = setInterval(() => {
+      setPulseScale((prev) => (prev === 1 ? 1.2 : 1));
+    }, 1000);
+
     return () => {
-      if (interval) clearInterval(interval);
+      clearInterval(interval);
       if (progressTimer) clearInterval(progressTimer);
-      if (locationSubscription) locationSubscription?.remove?.();
-      try { socket?.disconnect?.(); } catch (_) {}
+      if (appStateSub) appStateSub.remove();
+      if (locationSubscription) locationSubscription.remove();
+      socket.disconnect();
     };
   }, [bookingId, booking, liveBookingStatus, navigation, updateBookingStatus]);
 
-  const workerName = resolvedBooking.workerId?.name || resolvedBooking.worker?.name || 'Service Partner';
-  const workerAvatar = resolvedBooking.workerId?.avatar || resolvedBooking.worker?.avatar || '👨‍🔧';
-  const workerProfession = resolvedBooking.workerId?.profession || resolvedBooking.worker?.profession || 'Service Professional';
-  const phoneToCall = (resolvedBooking.workerId as any)?.phone || (resolvedBooking.worker as any)?.phone || (resolvedBooking.workerId as any)?.phoneNumber || (resolvedBooking.worker as any)?.phoneNumber || '';
+  if (!booking) {
+    return (
+      <SafeAreaView className="flex-1 bg-slate-50 justify-center items-center">
+        <Text className="text-slate-500 font-bold">{t('booking_details_not_found')}</Text>
+      </SafeAreaView>
+    );
+  }
 
-  const handleReloadWorker = () => { if (socketRef.current) socketRef.current.emit('request_worker_coordinate_refresh', { bookingId }); };
+  const workerName = booking.workerId?.name || booking.worker?.name || 'Service Partner';
+  const workerAvatar = booking.workerId?.avatar || booking.worker?.avatar || 'https://via.placeholder.com/150';
+  const workerProfession = booking.workerId?.profession || booking.worker?.profession || 'Service Professional';
+
+  const serviceName = 
+    (booking as any)?.serviceName || 
+    (booking as any)?.subcategory?.name || 
+    (booking as any)?.title || 
+    (booking as any)?.subcategoryId?.name || 
+    (booking as any)?.requirements?.serviceName || 
+    'Home Service';
+
+  const subService = 
+    (booking as any)?.subServicePreference || 
+    (booking as any)?.subcategoryPreference || 
+    (booking as any)?.requirements?.subServicePreference || 
+    (booking as any)?.selectedOption;
+
+  const totalAmount = 
+    booking?.totalAmount ?? 
+    booking?.amount ?? 
+    (booking as any)?.estimatedPrice ?? 
+    (booking as any)?.baseAmount ?? 
+    0;
+
+  const baseAmount = 
+    booking?.baseAmount ?? 
+    totalAmount;
+
+  const paymentMethod =
+    booking?.paymentMethod || 'Online Payment';
+
+  const serviceAddress = 
+    booking?.address || 
+    (booking as any)?.addressDetails?.locality || 
+    (booking as any)?.pickupAddress || 
+    'Your Service Address';
+
+  const bookingDate = booking?.date || 'Today';
+  const bookingTime = booking?.time || (booking as any)?.timeSlot || 'Scheduled';
+
+  const handleReloadWorker = () => { if (socketRef.current) socketRef.current.emit('request_worker_location_update', { bookingId }); };
   const handleCallWorker = () => {
-    if (!resolvedBooking.workerId && !resolvedBooking.worker) { Alert.alert('Error', 'Worker details not available'); return; }
-    const targetId = (resolvedBooking.workerId as any)?._id || (resolvedBooking.workerId as any)?.id || (resolvedBooking.worker as any)?.id || (resolvedBooking.worker as any)?._id || '';
-    navigation.navigate('InAppCall', { targetId, bookingId });
+    if (!booking?.workerId && !booking?.worker) { Alert.alert('Error', 'Worker details not available'); return; }
+    const rawWorker = booking.workerId || booking.worker;
+    const targetPhone = typeof rawWorker === 'object' ? (rawWorker?.phone || rawWorker?.mobile || '') : '';
+    if (!targetPhone) { Alert.alert('Error', 'Worker phone number not available'); return; }
+    Linking.openURL(`tel:${targetPhone}`);
   };
   const handleSendChatMessage = () => {
     if (!chatInput.trim() || !socketRef.current) return;
@@ -305,592 +337,308 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   const handleRaiseIssue = (issue: string) => { Alert.alert('Issue Raised', `Your support ticket for "${issue}" has been registered. Our manager will call you in 5 minutes.`, [{ text: 'OK', onPress: () => setIssueModalVisible(false) }]); };
   const handleCancelBooking = async (reason: string) => {
     setIsCancelling(true);
-    try { await useStore.getState().cancelBooking(bookingId, reason); setCancelModalVisible(false); Alert.alert('Cancelled', 'Your booking request was cancelled successfully.'); navigation.goBack(); } 
+    try {
+      const hadWorker = !!(booking?.workerId || booking?.worker);
+      await useStore.getState().cancelBooking(bookingId, reason);
+      setCancelModalVisible(false);
+      Alert.alert(
+        'Cancelled',
+        hadWorker
+          ? 'Your booking was cancelled successfully. The assigned professional has been notified.'
+          : 'Your booking request was cancelled successfully.'
+      );
+      navigation.goBack();
+    }
     catch (e) { Alert.alert('Error', 'Could not cancel booking at this time.'); } 
     finally { setIsCancelling(false); }
-  };  
-  const cardWidth = Math.min(screenWidth - 32, 540);
-  const cardLeft = Math.max(16, (screenWidth - cardWidth) / 2);
-
-  const totalAmount = resolvedBooking?.totalAmount ?? resolvedBooking?.finalAmount ?? resolvedBooking?.baseAmount ?? 0;
-  const baseRate = (resolvedBooking as any)?.baseAmount ?? (resolvedBooking as any)?.base_rate ?? (totalAmount > 0 ? totalAmount : 0);
-  const convenienceFee = (resolvedBooking as any)?.convenienceFee ?? (resolvedBooking as any)?.convenience_fee ?? 0;
-  const gstAmount = (resolvedBooking as any)?.taxAmount ?? (resolvedBooking as any)?.gst ?? 0;
-  const discountAmount = (resolvedBooking as any)?.discountAmount ?? (resolvedBooking as any)?.discount ?? 0;
-  const displayAddress = resolvedBooking?.address || (resolvedBooking as any)?.userAddress || 'Service Location';
-  const displayDateTime = (resolvedBooking as any)?.date 
-    ? `${(resolvedBooking as any).date}${(resolvedBooking as any).time ? ` · ${(resolvedBooking as any).time}` : ''}`
-    : 'Scheduled Service';
+  };
 
   return (
     <SafeAreaView className="flex-1 bg-white relative" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
-      <View className="bg-white border-b border-slate-100 z-20">
-        <View 
-          style={{
-            maxWidth: 1200,
-            width: '100%',
-            alignSelf: 'center',
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingHorizontal: 20,
-            paddingVertical: 14,
+      <View className="bg-white px-5 py-4 border-b border-slate-100 flex-row items-center justify-between z-10">
+        <TouchableOpacity className="bg-slate-50 p-2.5 rounded-full border border-slate-100 active:scale-95" onPress={() => navigation.navigate('Main', { screen: 'HomeTab' })}>
+          <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
+        </TouchableOpacity>
+        <Text className="text-slate-800 font-extrabold text-lg flex-1 text-center">{t('track_booking')}</Text>
+        
+        <View className="flex-row items-center space-x-2">
+          <TouchableOpacity className="bg-slate-50 p-2.5 rounded-full border border-slate-100 active:scale-95" onPress={() => setSupportOptionsVisible(true)}>
+            <LucideIcon name="Headphones" size={18} color="#063970" />
+          </TouchableOpacity>
+          <TouchableOpacity 
+            onPress={() => navigation.navigate('Cart')}
+            className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95"
+          >
+            <LucideIcon name="ShoppingCart" size={18} color="#334155" />
+            {cart.length > 0 && (
+              <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+                <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      <View className="flex-1 relative overflow-hidden" style={styles.mapContainer}>
+        <MapView 
+          ref={mapRef} 
+          style={{ width: '100%', height: '100%' }} 
+          initialRegion={{
+            latitude: workerLocation ? (userLocation.latitude + workerLocation.latitude) / 2 : userLocation.latitude,
+            longitude: workerLocation ? (userLocation.longitude + workerLocation.longitude) / 2 : userLocation.longitude,
+            latitudeDelta: 0.02,
+            longitudeDelta: 0.02
           }}
         >
-          <TouchableOpacity 
-            className="bg-slate-50 p-2.5 rounded-full border border-slate-100 active:scale-95" 
-            onPress={() => navigation.navigate('Main', { screen: 'HomeTab' })}
+          {/* Customer Marker */}
+          <Marker
+            coordinate={userLocation}
+            title="My Location"
+            description="Your service address"
+            anchor={{ x: 0.5, y: 1.0 }}
+            tracksViewChanges={true}
           >
-            <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
-          </TouchableOpacity>
-          <Text className="text-slate-800 font-extrabold text-lg flex-1 text-center">{t('track_booking')}</Text>
-          
-          <View className="flex-row items-center space-x-2 gap-2">
-            <TouchableOpacity 
-              className="bg-slate-50 p-2.5 rounded-full border border-slate-100 active:scale-95" 
-              onPress={() => setSupportOptionsVisible(true)}
+            <MapCustomerMarker label="Delivery Address" type="customer" />
+          </Marker>
+
+          {/* Worker Marker — only rendered once a real GPS fix has arrived */}
+          {booking.status !== 'Pending' && workerLocation && (
+            <Marker
+              coordinate={workerLocation}
+              title={workerName}
+              description="Service Partner"
+              anchor={{ x: 0.5, y: 1.0 }}
+              tracksViewChanges={true}
             >
-              <LucideIcon name="Headphones" size={18} color="#083281" />
-            </TouchableOpacity>
-            <TouchableOpacity 
-              className="bg-slate-50 p-2.5 rounded-full border border-slate-100 active:scale-95" 
-              onPress={() => navigation.navigate('Cart')}
-            >
-              <LucideIcon name="ShoppingCart" size={18} color="#083281" />
-            </TouchableOpacity>
+              <MapWorkerMarker
+                serviceName={(booking as any)?.subcategory?.name || (booking as any)?.serviceName || (booking as any)?.title}
+                categoryName={(booking as any)?.subcategory?.category?.name || (booking as any)?.category}
+                workerName={workerName}
+              />
+            </Marker>
+          )}
+
+          {booking.status !== 'Pending' && workerLocation && (
+            <Polyline
+              coordinates={[workerLocation, userLocation]}
+              strokeWidth={4} 
+              strokeColor="#083281" 
+              lineDashPattern={[5, 5]} 
+            />
+          )}
+        </MapView>
+        {booking.status !== 'Pending' && !workerLocation && (
+          <View className="absolute top-4 self-center bg-white/95 px-4 py-2 rounded-full border border-slate-100 shadow-md flex-row items-center" style={{ alignSelf: 'center' }}>
+            <LucideIcon name="Loader" size={14} color="#083281" className="mr-2" />
+            <Text className="text-slate-700 text-xs font-bold">Locating your service partner...</Text>
+          </View>
+        )}
+        <TouchableOpacity className="absolute bottom-64 right-6 bg-white p-3 rounded-full shadow-md border border-slate-100 active:scale-90" onPress={handleReloadWorker}><LucideIcon name="RefreshCw" size={20} color="#475569" /></TouchableOpacity>
+        <TouchableOpacity className="absolute bottom-80 right-6 bg-white p-3 rounded-full shadow-md border border-slate-100 active:scale-90" onPress={() => { if (mapRef.current) mapRef.current.animateToRegion({ latitude: userLocation.latitude, longitude: userLocation.longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 1000); }}><LucideIcon name="LocateFixed" size={20} color="#475569" /></TouchableOpacity>
+      </View>
+
+      {/* Top Floating Status Panel with Service Header */}
+      <View 
+        className="absolute top-24 bg-white/95 rounded-[24px] px-5 py-4 border border-slate-100 shadow-lg z-10" 
+        style={[
+          styles.floatingPanel, 
+          { 
+            width: isTablet ? layout.maxContentWidth : screenWidth - 48, 
+            left: isTablet ? '50%' : 24, 
+            marginLeft: isTablet ? -layout.maxContentWidth / 2 : 0 
+          }
+        ]}
+      >
+        <View className="flex-row items-center justify-between">
+          <View className="flex-1 pr-3">
+            <View className="flex-row items-center">
+              <View className="w-2.5 h-2.5 bg-[#083281] rounded-full mr-2" />
+              <Text className="text-slate-900 text-[15px] font-black">{liveBookingStatus}</Text>
+            </View>
+            <Text className="text-slate-800 font-extrabold text-[13.5px] mt-0.5" numberOfLines={1}>
+              {serviceName}
+            </Text>
+            <Text className="text-slate-500 text-[11.5px] font-bold mt-0.5" numberOfLines={1}>
+              Booking ID: {booking.id}
+            </Text>
+          </View>
+          <View className="bg-primary-50 px-3.5 py-2 rounded-xl border border-[#083281]/30">
+            <Text className="text-[#083281] text-[13px] font-extrabold">{booking.etaMinutes || 12} {t('mins')}</Text>
           </View>
         </View>
       </View>
 
-      {screenWidth < 768 ? (
-        // Mobile Layout: Floating cards on top of full-screen map
-        <View className="flex-1 relative overflow-hidden" style={styles.mapContainer}>
-          <PlatformMap
-            latitude={(userLocation.latitude + workerLocation.latitude) / 2}
-            longitude={(userLocation.longitude + workerLocation.longitude) / 2}
-            latitudeDelta={0.02}
-            longitudeDelta={0.02}
-            style={{ width: '100%', height: '100%' }}
-            markers={[
-              { latitude: userLocation.latitude, longitude: userLocation.longitude, title: 'My Location', description: 'Your service address', color: 'blue' },
-              ...(resolvedBooking?.status && resolvedBooking.status.toLowerCase() !== 'pending' ? [{ latitude: workerLocation.latitude, longitude: workerLocation.longitude, title: workerName, description: 'Service Partner', color: 'green' }] : []),
-            ]}
-            route={resolvedBooking?.status && resolvedBooking.status.toLowerCase() !== 'pending' ? {
-              origin: workerLocation,
-              destination: userLocation,
-              color: '#083281',
-            } : undefined}
-            zoom={14}
-            addressText={resolvedBooking?.address || (resolvedBooking as any)?.userAddress || ''}
-          />
-          
-          {/* Floating Map Actions */}
-          <View style={{ position: 'absolute', right: Math.max(16, cardLeft), bottom: 240, zIndex: 15, gap: 10 }}>
-            <TouchableOpacity 
-              style={styles.mapControlBtn}
-              onPress={handleReloadWorker}
-              activeOpacity={0.8}
-            >
-              <LucideIcon name="RefreshCw" size={18} color="#083281" />
-            </TouchableOpacity>
-            <TouchableOpacity 
-              style={styles.mapControlBtn}
-              onPress={() => { 
-                if (mapRef.current) {
-                  mapRef.current.animateToRegion({ latitude: userLocation.latitude, longitude: userLocation.longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 1000); 
-                }
-              }}
-              activeOpacity={0.8}
-            >
-              <LucideIcon name="LocateFixed" size={18} color="#083281" />
+      {/* Bottom Floating Panel with Partner Status & Service / Payment Details */}
+      <View 
+        className="absolute bottom-6 bg-white rounded-[28px] p-5 border border-slate-100 shadow-xl z-10" 
+        style={[
+          styles.floatingPanel, 
+          { 
+            width: isTablet ? layout.maxContentWidth : screenWidth - 48, 
+            left: isTablet ? '50%' : 24, 
+            marginLeft: isTablet ? -layout.maxContentWidth / 2 : 0 
+          }
+        ]}
+      >
+        {liveBookingStatus === 'Pending' ? (
+          <View className="items-center py-2">
+            <View className="w-14 h-14 bg-primary-50 rounded-[20px] items-center justify-center mb-2 border-4 border-slate-50 shadow-inner">
+              <LucideIcon name="Search" size={26} color="#083281" className="opacity-80" />
+            </View>
+            <Text className="text-slate-900 font-black text-[18px] text-center mb-0.5">Finding Partners...</Text>
+            <TouchableOpacity className="py-1 active:scale-95" onPress={() => setCancelModalVisible(true)}>
+              <Text className="text-red-500 font-bold text-[13.5px]">Cancel Request</Text>
             </TouchableOpacity>
           </View>
-
-          {/* Floating Top Panel Card */}
-          <View 
-            style={[
-              styles.floatingPanel, 
-              { 
-                position: 'absolute',
-                top: 16, 
-                left: cardLeft,
-                width: cardWidth,
-                backgroundColor: '#ffffff',
-                borderRadius: 24,
-                paddingHorizontal: 18,
-                paddingVertical: 14,
-                borderWidth: 1,
-                borderColor: '#f1f5f9',
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                zIndex: 20,
-                elevation: 4,
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.08,
-                shadowRadius: 8,
-              }
-            ]}
-          >
-            <View style={{ flex: 1, paddingRight: 12 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 2 }}>
-                <View style={{ width: 8, height: 8, backgroundColor: '#083281', borderRadius: 4, marginRight: 6 }} />
-                <Text style={{ fontSize: 13, fontWeight: '800', color: '#0f172a' }}>
-                  {t(liveBookingStatus) || liveBookingStatus}
-                </Text>
-              </View>
-              {/* Service Name */}
-              <Text style={{ fontSize: 16, fontWeight: '800', color: '#0f172a', marginTop: 1 }} numberOfLines={1}>
-                {(resolvedBooking as any)?.serviceName || (resolvedBooking as any)?.subcategoryName || (resolvedBooking as any)?.serviceType || (resolvedBooking as any)?.subcategory?.name || 'Home Service'}
-              </Text>
-              <Text style={{ fontSize: 11, fontWeight: '600', color: '#64748b', marginTop: 2 }} numberOfLines={1}>
-                Booking ID: {String(resolvedBooking?.id || bookingId).substring(0, 24)}...
-              </Text>
-            </View>
-            <View style={{ backgroundColor: '#ffffff', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 14, borderWidth: 1, borderColor: '#cbd5e1' }}>
-              <Text style={{ color: '#083281', fontSize: 12, fontWeight: '800' }}>
-                {resolvedBooking?.etaMinutes || 12} {t('mins') || 'Mins'}
-              </Text>
-            </View>
+        ) : liveBookingStatus === 'InProgress' ? (
+          <View className="items-center py-2">
+            <Text style={{ fontSize: 34, fontWeight: '800', color: '#083281' }}>{String(Math.floor(elapsedTime / 60)).padStart(2, '0')}:{String(elapsedTime % 60).padStart(2, '0')}</Text>
+            <TouchableOpacity className="mt-3 bg-red-50/50 py-3 px-4 w-full rounded-2xl items-center border border-red-100" onPress={() => setCancelModalVisible(true)}>
+              <Text className="text-red-500 font-bold text-[13.5px]">Cancel Service</Text>
+            </TouchableOpacity>
           </View>
-
-          {/* Floating Bottom Card */}
-          <View 
-            style={[
-              styles.floatingPanel, 
-              { 
-                position: 'absolute',
-                bottom: 20,
-                left: cardLeft,
-                width: cardWidth,
-                backgroundColor: '#ffffff',
-                borderRadius: 28,
-                paddingHorizontal: 20,
-                paddingVertical: 18,
-                borderWidth: 1,
-                borderColor: '#f1f5f9',
-                zIndex: 20,
-                elevation: 6,
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: 4 },
-                shadowOpacity: 0.1,
-                shadowRadius: 12,
-              }
-            ]}
-          >
-            {liveBookingStatus?.toLowerCase() === 'pending' ? (
-              <View style={{ alignItems: 'center', width: '100%' }}>
-                {/* Search Icon */}
-                <View style={{ width: 54, height: 54, backgroundColor: '#f0f7ff', borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}>
-                  <LucideIcon name="Search" size={24} color="#083281" />
-                </View>
-                
-                <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a', textAlign: 'center', marginBottom: 4 }}>
-                  {t('finding_partners') || 'Finding Partners...'}
-                </Text>
-                
-                <TouchableOpacity 
-                  onPress={() => setCancelModalVisible(true)}
-                  activeOpacity={0.8}
-                  style={{ marginBottom: 16 }}
-                >
-                  <Text style={{ color: '#ef4444', fontWeight: '700', fontSize: 13 }}>
-                    {t('cancel_request') || 'Cancel Request'}
-                  </Text>
-                </TouchableOpacity>
-
-                {/* Service Name & Price Row */}
-                <View style={{ width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingTop: 12, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}>
-                  <View style={{ flex: 1, paddingRight: 10 }}>
-                    <Text style={{ fontSize: 16, fontWeight: '800', color: '#0f172a' }}>
-                      {(resolvedBooking as any)?.serviceName || (resolvedBooking as any)?.serviceType || (resolvedBooking as any)?.subcategoryName || 'Home Service'}
-                    </Text>
-                    <Text style={{ fontSize: 12, fontWeight: '600', color: '#64748b', marginTop: 2 }}>
-                      {(resolvedBooking as any)?.subcategoryName || (resolvedBooking as any)?.serviceType || (resolvedBooking as any)?.subcategory?.name || 'Deep Cleaning'}
-                    </Text>
-                  </View>
-                  <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={{ fontSize: 18, fontWeight: '800', color: '#059669' }}>
-                      ₹{totalAmount}
-                    </Text>
-                    <View style={{ backgroundColor: '#ecfdf5', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, marginTop: 4, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#a7f3d0' }}>
-                      <Text style={{ fontSize: 10, fontWeight: '800', color: '#059669', textTransform: 'uppercase' }}>
-                        ◫ {resolvedBooking?.paymentMethod || 'CASH'}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-
-                {/* View Details / Hide Details Toggle */}
-                <TouchableOpacity 
-                  onPress={() => setShowDetails(!showDetails)}
-                  activeOpacity={0.8}
-                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 12, paddingVertical: 4 }}
-                >
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#083281', marginRight: 4 }}>
-                    {showDetails ? 'Hide Details' : 'View Details'}
-                  </Text>
-                  <LucideIcon name={showDetails ? 'ChevronUp' : 'ChevronDown'} size={14} color="#083281" />
-                </TouchableOpacity>
-
-                {/* Expanded Details Breakdown Box */}
-                {showDetails && (
-                  <View style={{ width: '100%', backgroundColor: '#f8fafc', borderRadius: 16, padding: 14, marginTop: 12, borderWidth: 1, borderColor: '#e2e8f0' }}>
-                    {/* Location Row */}
-                    <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10 }}>
-                      <LucideIcon name="MapPin" size={14} color="#64748b" className="mt-0.5 mr-2" />
-                      <Text style={{ flex: 1, fontSize: 12, fontWeight: '600', color: '#334155', lineHeight: 17 }} numberOfLines={2}>
-                        {displayAddress}
-                      </Text>
-                    </View>
-
-                    {/* Date & Time Row */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
-                      <LucideIcon name="Calendar" size={14} color="#64748b" className="mr-2" />
-                      <Text style={{ fontSize: 12, fontWeight: '600', color: '#334155' }}>
-                        {displayDateTime}
-                      </Text>
-                    </View>
-
-                    {/* Price Breakdown */}
-                    <View style={{ borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 10, gap: 8 }}>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                        <Text style={{ fontSize: 12, color: '#64748b', fontWeight: '500' }}>Base Rate</Text>
-                        <Text style={{ fontSize: 12, color: '#1e293b', fontWeight: '600' }}>₹{baseRate}</Text>
-                      </View>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                        <Text style={{ fontSize: 12, color: '#64748b', fontWeight: '500' }}>Convenience Fee</Text>
-                        <Text style={{ fontSize: 12, color: '#1e293b', fontWeight: '600' }}>₹{convenienceFee}</Text>
-                      </View>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                        <Text style={{ fontSize: 12, color: '#64748b', fontWeight: '500' }}>GST</Text>
-                        <Text style={{ fontSize: 12, color: '#1e293b', fontWeight: '600' }}>₹{gstAmount}</Text>
-                      </View>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                        <Text style={{ fontSize: 12, color: '#059669', fontWeight: '600' }}>Discount</Text>
-                        <Text style={{ fontSize: 12, color: '#059669', fontWeight: '700' }}>-₹{discountAmount}</Text>
-                      </View>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 8, marginTop: 2 }}>
-                        <Text style={{ fontSize: 13, fontWeight: '800', color: '#0f172a' }}>Total Amount</Text>
-                        <Text style={{ fontSize: 14, fontWeight: '800', color: '#059669' }}>₹{totalAmount}</Text>
-                      </View>
-                    </View>
-                  </View>
-                )}
+        ) : (
+          <View>
+            {(liveBookingStatus === 'Accepted' || liveBookingStatus === 'Enroute' || liveBookingStatus === 'Arrived') && booking.startOtp ? (
+              <View className="bg-primary-50 border border-[#083281]/30 rounded-2xl p-2.5 mb-3 items-center">
+                <Text className="text-slate-600 font-bold text-[11px] uppercase tracking-wider">Share OTP to Start Service</Text>
+                <Text className="text-[#083281] font-black text-2xl mt-0.5 tracking-[4px]">{booking.startOtp}</Text>
               </View>
-            ) : ['InProgress', 'In Progress', 'Ongoing', 'WorkStarted', 'JobStarted', 'Started'].includes(liveBookingStatus) ? (
-              <View className="items-center py-2">
-                <View style={{ backgroundColor: '#eff6ff', paddingHorizontal: 14, paddingVertical: 5, borderRadius: 20, marginBottom: 8, borderWidth: 1, borderColor: '#bfdbfe' }}>
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#083281' }}>⚡ Service In Progress</Text>
-                </View>
-                <Text style={{ fontSize: 36, fontWeight: '800', color: '#083281', letterSpacing: 2 }}>
-                  {String(Math.floor(Math.max(0, elapsedTime) / 60)).padStart(2, '0')}:{String(Math.max(0, elapsedTime) % 60).padStart(2, '0')}
-                </Text>
-                <Text style={{ fontSize: 13, color: '#475569', marginTop: 6, fontWeight: '600' }}>
-                  Started at: {
-                    (resolvedBooking?.startedAt || useStore.getState().bookings.find(b => b.id === bookingId)?.startedAt)
-                      ? new Date(resolvedBooking?.startedAt || useStore.getState().bookings.find(b => b.id === bookingId)!.startedAt!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })
-                      : new Date(fallbackStartMs.current).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })
-                  }
-                </Text>
-                <TouchableOpacity className="mt-4 bg-red-50/50 py-3.5 px-4 w-full rounded-2xl items-center border border-red-100" onPress={() => setCancelModalVisible(true)}>
-                  <Text className="text-red-500 font-bold">Cancel Service</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View>
-                {(liveBookingStatus === 'Accepted' || liveBookingStatus === 'Enroute' || liveBookingStatus === 'Arrived') && resolvedBooking?.startOtp ? (
-                  <View className="bg-primary-50 border border-[#083281]/30 rounded-2xl p-3 mb-4 items-center">
-                    <Text className="text-slate-500 font-bold text-xs uppercase tracking-wider">Share OTP to Start Service</Text>
-                    <Text className="text-[#083281] font-black text-2xl mt-0.5 tracking-[4px]">{resolvedBooking.startOtp}</Text>
-                  </View>
-                ) : null}
+            ) : null}
 
-                <View className="flex-row items-center justify-between">
-                  <View className="flex-row items-center flex-1 mr-4">
-                    {workerAvatar && workerAvatar.startsWith('http') ? (
-                      <Image source={{ uri: workerAvatar }} style={{ width: 48, height: 48, borderRadius: 14, borderWidth: 1, borderColor: '#f1f5f9', marginRight: 12, backgroundColor: '#f8fafc' }} />
-                    ) : (
-                      <View style={{ width: 48, height: 48, borderRadius: 14, borderWidth: 1, borderColor: '#f1f5f9', marginRight: 12, backgroundColor: '#eff6ff', alignItems: 'center', justifyContent: 'center' }}>
-                        <Text style={{ fontSize: 22 }}>{workerAvatar || '👨‍🔧'}</Text>
-                      </View>
-                    )}
-                    <View className="flex-1"><Text className="text-slate-800 font-extrabold text-base">{workerName}</Text></View>
-                  </View>
-                  <View className="flex-row items-center space-x-2">
-                    <TouchableOpacity className="bg-slate-50 p-3 rounded-full border border-slate-200/80 active:scale-90" onPress={handleCallWorker}><LucideIcon name="Phone" size={18} color="#1e293b" /></TouchableOpacity>
-                    <TouchableOpacity className="bg-slate-50 p-3 rounded-full border border-slate-200/80 relative active:scale-90" onPress={() => { setChatModalVisible(true); setUnreadMessages(0); }}><LucideIcon name="MessageSquare" size={18} color="#083281" /></TouchableOpacity>
-                  </View>
-                </View>
-
-                {(liveBookingStatus === 'Completed' || liveBookingStatus === 'Resolved') ? (
-                  <View style={{ gap: 10, marginTop: 16, width: '100%' }}>
-                    <TouchableOpacity 
-                      className="bg-white py-3.5 rounded-2xl items-center border border-[#083281] active:scale-[0.99] active:bg-slate-50" 
-                      onPress={() => {
-                        if (navigation.canGoBack()) {
-                          navigation.goBack();
-                        } else {
-                          navigation.navigate('Main', { screen: 'HomeTab' });
-                        }
-                      }}
-                    >
-                      <Text className="text-[#083281] font-bold text-sm">Back</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity 
-                      className="bg-[#083281] py-3.5 rounded-2xl items-center shadow-sm active:scale-[0.99]" 
-                      onPress={() => navigation.navigate('Main', { screen: 'HomeTab' })}
-                    >
-                      <Text className="text-white font-bold text-sm">Return to Home</Text>
-                    </TouchableOpacity>
-                  </View>
+            <View className="flex-row items-center justify-between">
+              <View className="flex-row items-center flex-1 mr-4">
+                {workerAvatar && workerAvatar.startsWith('http') ? (
+                  <Image source={{ uri: workerAvatar }} style={{ width: 48, height: 48, borderRadius: 14, borderWidth: 1, borderColor: '#f1f5f9', marginRight: 12, backgroundColor: '#f8fafc' }} />
                 ) : (
-                  <TouchableOpacity className="mt-4 bg-white py-3.5 rounded-2xl items-center border border-red-200 shadow-sm active:scale-[0.99] active:bg-slate-50" onPress={() => setCancelModalVisible(true)}><Text className="text-red-500 font-bold text-sm">Cancel Booking</Text></TouchableOpacity>
+                  <View style={{ width: 48, height: 48, borderRadius: 14, borderWidth: 1, borderColor: '#f1f5f9', marginRight: 12, backgroundColor: '#eff6ff', alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontSize: 22 }}>{workerAvatar || '👨‍🔧'}</Text>
+                  </View>
                 )}
+                <View className="flex-1">
+                  <Text className="text-slate-900 font-black text-[16px]">{workerName}</Text>
+                  <Text className="text-slate-500 font-semibold text-[12.5px]">{workerProfession}</Text>
+                </View>
               </View>
+              <View className="flex-row items-center space-x-2">
+                <TouchableOpacity className="bg-slate-50 p-2.5 rounded-full border border-slate-200/80 active:scale-90" onPress={handleCallWorker}>
+                  <LucideIcon name="Phone" size={17} color="#1e293b" />
+                </TouchableOpacity>
+                <TouchableOpacity className="bg-slate-50 p-2.5 rounded-full border border-slate-200/80 relative active:scale-90" onPress={() => { setChatModalVisible(true); setUnreadMessages(0); }}>
+                  <LucideIcon name="MessageSquare" size={17} color="#083281" />
+                </TouchableOpacity>
+              </View>
+            </View>
+            {(liveBookingStatus === 'Completed' || liveBookingStatus === 'Resolved') ? (
+              <TouchableOpacity className="mt-3 bg-[#083281] py-3.5 rounded-2xl items-center shadow-sm active:scale-[0.99]" onPress={() => { 
+                const subscription = import('react-native').then(({ DeviceEventEmitter }) => {
+                  const sub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${bookingId}`, (paymentId: string) => {
+                    setLiveBookingStatus('Completed'); Alert.alert('Success', 'Payment completed: ' + paymentId);
+                    sub.remove();
+                  });
+                });
+                navigation.navigate('RazorpayCheckout', { amount: (booking?.totalAmount || booking?.estimatedPrice || 150) * 100, bookingId }); 
+              }}><Text className="text-white font-bold text-[14px]">Pay through app</Text></TouchableOpacity>
+            ) : (
+              <TouchableOpacity className="mt-3 bg-white py-3 rounded-2xl items-center border border-red-200 shadow-sm active:scale-[0.99] active:bg-slate-50" onPress={() => setCancelModalVisible(true)}>
+                <Text className="text-red-500 font-bold text-[13.5px]">Cancel Booking</Text>
+              </TouchableOpacity>
             )}
           </View>
-        </View>
-      ) : (
-        // Desktop / Laptop Split Screen Layout
-        <View style={{ flex: 1, flexDirection: 'row', backgroundColor: '#f8fafc' }}>
-          {/* Left Panel Sidebar */}
-          <View style={{ width: 440, backgroundColor: '#ffffff', borderRightWidth: 1, borderRightColor: '#e2e8f0', padding: 24, shadowColor: '#0f172a', shadowOffset: { width: 4, height: 0 }, shadowOpacity: 0.03, shadowRadius: 10, elevation: 2 }}>
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
-              
-              {/* Top Panel Replica */}
-              <View style={{ backgroundColor: '#f8fafc', borderRadius: 20, padding: 18, borderWidth: 1, borderColor: '#e2e8f0', marginBottom: 20 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#083281', marginRight: 8 }} />
-                    <Text style={{ fontSize: 15, fontWeight: '800', color: '#1e293b' }}>{t(liveBookingStatus) || liveBookingStatus}</Text>
-                  </View>
-                  <View style={{ backgroundColor: '#eff6ff', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10 }}>
-                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#083281' }}>{resolvedBooking?.etaMinutes || 12} Mins</Text>
-                  </View>
-                </View>
-                {/* Service Name */}
-                {((resolvedBooking as any)?.serviceName || (resolvedBooking as any)?.serviceType || (resolvedBooking as any)?.subcategory?.name) ? (
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#1e293b', marginTop: 8 }} numberOfLines={1}>
-                    {(resolvedBooking as any)?.serviceName || (resolvedBooking as any)?.serviceType || (resolvedBooking as any)?.subcategory?.name}
+        )}
+
+        {/* Booked Service & Payment Details Card */}
+        <View className="mt-3 pt-3 border-t border-slate-100 w-full">
+          {/* Service Header Row */}
+          <View className="flex-row items-center justify-between">
+            <View className="flex-row items-center flex-1 mr-2">
+              <View className="flex-1">
+                <Text className="text-slate-900 font-black text-[15.5px]" numberOfLines={1}>
+                  {serviceName}
+                </Text>
+                {subService ? (
+                  <Text className="text-slate-500 text-[12px] font-semibold mt-0.5" numberOfLines={1}>
+                    {subService}
                   </Text>
-                ) : null}
-                <Text style={{ fontSize: 11, fontWeight: '600', color: '#94a3b8', marginTop: 6 }}>
-                  Booking ID: {resolvedBooking?.id}
-                  { (resolvedBooking?.startedAt || useStore.getState().bookings.find(b => b.id === bookingId)?.startedAt) ? ` • Started ${new Date(resolvedBooking?.startedAt || useStore.getState().bookings.find(b => b.id === bookingId)!.startedAt!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })}` : '' }
+                ) : (
+                  <Text className="text-slate-400 text-[12px] font-medium mt-0.5">
+                    {bookingDate} • {bookingTime}
+                  </Text>
+                )}
+              </View>
+            </View>
+
+            {/* Payment Amount & Method */}
+            <View className="items-end">
+              <Text className="text-emerald-700 font-black text-[18px]">
+                ₹{Number(totalAmount || 0).toFixed(2)}
+              </Text>
+              <View className="flex-row items-center mt-0.5 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
+                <LucideIcon name="CreditCard" size={9} color="#059669" className="mr-1" />
+                <Text className="text-emerald-800 font-bold text-[10px] uppercase">
+                  {paymentMethod.includes('CASH') || paymentMethod.includes('COD') ? 'Cash' : paymentMethod}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Action Row with View Details Toggle */}
+          <View className="flex-row justify-end mt-2 pt-2 border-t border-slate-100">
+            <TouchableOpacity 
+              onPress={() => setShowDetailsBreakdown(prev => !prev)}
+              className="flex-row items-center"
+              activeOpacity={0.7}
+              hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}
+              style={{ paddingVertical: 4 }}
+            >
+              <Text className="text-[#083281] font-bold text-[11px] mr-1">
+                {showDetailsBreakdown ? 'Hide Details' : 'View Details'}
+              </Text>
+              <LucideIcon name={showDetailsBreakdown ? 'ChevronUp' : 'ChevronDown'} size={12} color="#083281" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Details Breakdown Block (Address, Schedule, and Pricing) */}
+          {showDetailsBreakdown && (
+            <View className="bg-slate-50/90 rounded-2xl p-3 mt-2.5 border border-slate-100">
+              {/* Address */}
+              <View className="flex-row items-center mb-2">
+                <LucideIcon name="MapPin" size={13} color="#64748B" className="mr-1.5" />
+                <Text className="text-slate-700 text-[12px] font-semibold flex-1 leading-4" numberOfLines={1}>
+                  {serviceAddress}
                 </Text>
               </View>
 
-              {/* Bottom Panel Replica */}
-              <View style={{ backgroundColor: '#ffffff', borderRadius: 24, padding: 22, borderWidth: 1, borderColor: '#e2e8f0' }}>
-                {liveBookingStatus?.toLowerCase() === 'pending' ? (
-                  <View style={{ alignItems: 'center', paddingVertical: 6 }}>
-                    <View style={{ width: 56, height: 56, borderRadius: 20, backgroundColor: '#f0f7ff', alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
-                      <LucideIcon name="Search" size={26} color="#083281" />
-                    </View>
-                    <Text style={{ fontSize: 18, fontWeight: '800', color: '#1e293b', marginBottom: 4 }}>Finding Partners...</Text>
-                    <TouchableOpacity style={{ marginBottom: 16 }} onPress={() => setCancelModalVisible(true)}>
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#ef4444' }}>Cancel Request</Text>
-                    </TouchableOpacity>
-
-                    {/* Service Name & Price Row */}
-                    <View style={{ width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingTop: 12, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}>
-                      <View style={{ flex: 1, paddingRight: 10 }}>
-                        <Text style={{ fontSize: 16, fontWeight: '800', color: '#0f172a' }}>
-                          {(resolvedBooking as any)?.serviceName || (resolvedBooking as any)?.serviceType || (resolvedBooking as any)?.subcategoryName || 'Home Service'}
-                        </Text>
-                        <Text style={{ fontSize: 12, fontWeight: '600', color: '#64748b', marginTop: 2 }}>
-                          {(resolvedBooking as any)?.subcategoryName || (resolvedBooking as any)?.serviceType || (resolvedBooking as any)?.subcategory?.name || 'Deep Cleaning'}
-                        </Text>
-                      </View>
-                      <View style={{ alignItems: 'flex-end' }}>
-                        <Text style={{ fontSize: 18, fontWeight: '800', color: '#059669' }}>
-                          ₹{totalAmount}
-                        </Text>
-                        <View style={{ backgroundColor: '#ecfdf5', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, marginTop: 4, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#a7f3d0' }}>
-                          <Text style={{ fontSize: 10, fontWeight: '800', color: '#059669', textTransform: 'uppercase' }}>
-                            ◫ {resolvedBooking?.paymentMethod || 'CASH'}
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-
-                    {/* View Details / Hide Details Toggle */}
-                    <TouchableOpacity 
-                      onPress={() => setShowDetails(!showDetails)}
-                      activeOpacity={0.8}
-                      style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 12, paddingVertical: 4 }}
-                    >
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#083281', marginRight: 4 }}>
-                        {showDetails ? 'Hide Details' : 'View Details'}
-                      </Text>
-                      <LucideIcon name={showDetails ? 'ChevronUp' : 'ChevronDown'} size={14} color="#083281" />
-                    </TouchableOpacity>
-
-                    {/* Expanded Details Breakdown Box */}
-                    {showDetails && (
-                      <View style={{ width: '100%', backgroundColor: '#f8fafc', borderRadius: 16, padding: 14, marginTop: 12, borderWidth: 1, borderColor: '#e2e8f0' }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10 }}>
-                          <LucideIcon name="MapPin" size={14} color="#64748b" className="mt-0.5 mr-2" />
-                          <Text style={{ flex: 1, fontSize: 12, fontWeight: '600', color: '#334155', lineHeight: 17 }} numberOfLines={2}>
-                            {displayAddress}
-                          </Text>
-                        </View>
-
-                        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
-                          <LucideIcon name="Calendar" size={14} color="#64748b" className="mr-2" />
-                          <Text style={{ fontSize: 12, fontWeight: '600', color: '#334155' }}>
-                            {displayDateTime}
-                          </Text>
-                        </View>
-
-                        <View style={{ borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 10, gap: 8 }}>
-                          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                            <Text style={{ fontSize: 12, color: '#64748b', fontWeight: '500' }}>Base Rate</Text>
-                            <Text style={{ fontSize: 12, color: '#1e293b', fontWeight: '600' }}>₹{baseRate}</Text>
-                          </View>
-                          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                            <Text style={{ fontSize: 12, color: '#64748b', fontWeight: '500' }}>Convenience Fee</Text>
-                            <Text style={{ fontSize: 12, color: '#1e293b', fontWeight: '600' }}>₹{convenienceFee}</Text>
-                          </View>
-                          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                            <Text style={{ fontSize: 12, color: '#64748b', fontWeight: '500' }}>GST</Text>
-                            <Text style={{ fontSize: 12, color: '#1e293b', fontWeight: '600' }}>₹{gstAmount}</Text>
-                          </View>
-                          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                            <Text style={{ fontSize: 12, color: '#059669', fontWeight: '600' }}>Discount</Text>
-                            <Text style={{ fontSize: 12, color: '#059669', fontWeight: '700' }}>-₹{discountAmount}</Text>
-                          </View>
-                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 8, marginTop: 2 }}>
-                            <Text style={{ fontSize: 13, fontWeight: '800', color: '#0f172a' }}>Total Amount</Text>
-                            <Text style={{ fontSize: 14, fontWeight: '800', color: '#059669' }}>₹{totalAmount}</Text>
-                          </View>
-                        </View>
-                      </View>
-                    )}
-                  </View>
-                ) : ['InProgress', 'In Progress', 'Ongoing', 'WorkStarted', 'JobStarted', 'Started'].includes(liveBookingStatus) ? (
-                  <View style={{ alignItems: 'center', paddingVertical: 10 }}>
-                    <View style={{ backgroundColor: '#eff6ff', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20, marginBottom: 12, borderWidth: 1, borderColor: '#bfdbfe' }}>
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#083281' }}>⚡ Service In Progress</Text>
-                    </View>
-                    <Text style={{ fontSize: 38, fontWeight: '900', color: '#083281', letterSpacing: 2 }}>
-                      {String(Math.floor(Math.max(0, elapsedTime) / 60)).padStart(2, '0')}:{String(Math.max(0, elapsedTime) % 60).padStart(2, '0')}
-                    </Text>
-                    <Text style={{ fontSize: 13, color: '#475569', marginTop: 10, fontWeight: '600' }}>
-                      Started at: {
-                        (resolvedBooking?.startedAt || useStore.getState().bookings.find(b => b.id === bookingId)?.startedAt)
-                          ? new Date(resolvedBooking?.startedAt || useStore.getState().bookings.find(b => b.id === bookingId)!.startedAt!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })
-                          : new Date(fallbackStartMs.current).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })
-                      }
-                    </Text>
-                    <TouchableOpacity style={{ width: '100%', paddingVertical: 14, backgroundColor: '#fef2f2', borderRadius: 14, alignItems: 'center', borderWidth: 1, borderColor: '#fee2e2', marginTop: 24 }} onPress={() => setCancelModalVisible(true)}>
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#ef4444' }}>Cancel Service</Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : (
-                  <View>
-                    {(liveBookingStatus === 'Accepted' || liveBookingStatus === 'Enroute' || liveBookingStatus === 'Arrived') && resolvedBooking?.startOtp ? (
-                      <View style={{ backgroundColor: '#eff6ff', borderRadius: 16, padding: 12, marginBottom: 18, alignItems: 'center', borderWidth: 1, borderColor: '#bfdbfe' }}>
-                        <Text style={{ fontSize: 10, fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.8 }}>Share OTP to Start Service</Text>
-                        <Text style={{ fontSize: 24, fontWeight: '900', color: '#083281', letterSpacing: 3, marginTop: 4 }}>{resolvedBooking.startOtp}</Text>
-                      </View>
-                    ) : null}
-
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 12 }}>
-                        {workerAvatar && workerAvatar.startsWith('http') ? (
-                          <Image source={{ uri: workerAvatar }} style={{ width: 48, height: 48, borderRadius: 12, marginRight: 12 }} />
-                        ) : (
-                          <View style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: '#eff6ff', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
-                            <Text style={{ fontSize: 24 }}>{workerAvatar || '👨‍🔧'}</Text>
-                          </View>
-                        )}
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ fontSize: 15, fontWeight: '800', color: '#1e293b' }} numberOfLines={1}>{workerName}</Text>
-                          <Text style={{ fontSize: 11, fontWeight: '600', color: '#94a3b8', marginTop: 2 }}>{workerProfession}</Text>
-                        </View>
-                      </View>
-                      <View style={{ flexDirection: 'row', gap: 8 }}>
-                        <TouchableOpacity style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center' }} onPress={handleCallWorker}>
-                          <LucideIcon name="Phone" size={16} color="#1e293b" />
-                        </TouchableOpacity>
-                        <TouchableOpacity style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center' }} onPress={() => { setChatModalVisible(true); setUnreadMessages(0); }}>
-                          <LucideIcon name="MessageSquare" size={16} color="#083281" />
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-
-                    {(liveBookingStatus === 'Completed' || liveBookingStatus === 'Resolved') ? (
-                      <View style={{ gap: 10, marginTop: 20, width: '100%' }}>
-                        <TouchableOpacity 
-                          style={{ backgroundColor: '#ffffff', paddingVertical: 14, borderRadius: 14, alignItems: 'center', borderWidth: 1, borderColor: '#083281' }} 
-                          onPress={() => {
-                            if (navigation.canGoBack()) {
-                              navigation.goBack();
-                            } else {
-                              navigation.navigate('Main', { screen: 'HomeTab' });
-                            }
-                          }}
-                        >
-                          <Text style={{ color: '#083281', fontWeight: '700', fontSize: 13 }}>Back</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity 
-                          style={{ backgroundColor: '#083281', paddingVertical: 14, borderRadius: 14, alignItems: 'center' }} 
-                          onPress={() => navigation.navigate('Main', { screen: 'HomeTab' })}
-                        >
-                          <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 13 }}>Return to Home</Text>
-                        </TouchableOpacity>
-                      </View>
-                    ) : (
-                      <TouchableOpacity style={{ marginTop: 20, backgroundColor: '#ffffff', paddingVertical: 14, borderRadius: 14, alignItems: 'center', borderWidth: 1, borderColor: '#fee2e2' }} onPress={() => setCancelModalVisible(true)}>
-                        <Text style={{ color: '#ef4444', fontWeight: '700', fontSize: 13 }}>Cancel Booking</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                )}
+              {/* Schedule */}
+              <View className="flex-row items-center pb-2.5 mb-2.5 border-b border-slate-200/50">
+                <LucideIcon name="Calendar" size={12} color="#64748B" className="mr-1.5" />
+                <Text className="text-slate-600 text-[11px] font-semibold flex-1" numberOfLines={1}>{bookingDate} • {bookingTime}</Text>
               </View>
 
-            </ScrollView>
-          </View>
-
-          {/* Right Panel Map */}
-          <View style={{ flex: 1, position: 'relative' }}>
-            <PlatformMap
-              latitude={(userLocation.latitude + workerLocation.latitude) / 2}
-              longitude={(userLocation.longitude + workerLocation.longitude) / 2}
-              latitudeDelta={0.02}
-              longitudeDelta={0.02}
-              style={{ width: '100%', height: '100%' }}
-              markers={[
-                { latitude: userLocation.latitude, longitude: userLocation.longitude, title: 'My Location', description: 'Your service address', color: 'blue' },
-                ...(resolvedBooking?.status && resolvedBooking.status !== 'Pending' ? [{ latitude: workerLocation.latitude, longitude: workerLocation.longitude, title: workerName, description: 'Service Partner', color: 'green' }] : []),
-              ]}
-              route={resolvedBooking?.status && resolvedBooking.status !== 'Pending' ? {
-                origin: workerLocation,
-                destination: userLocation,
-                color: '#083281',
-              } : undefined}
-              zoom={14}
-              addressText={resolvedBooking?.address || (resolvedBooking as any)?.userAddress || ''}
-            />
-
-            {/* Map actions */}
-            <View style={{ position: 'absolute', right: 20, bottom: 20, zIndex: 15, gap: 10 }}>
-              <TouchableOpacity style={styles.mapControlBtn} onPress={handleReloadWorker}>
-                <LucideIcon name="RefreshCw" size={18} color="#083281" />
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.mapControlBtn} onPress={() => { if (mapRef.current) mapRef.current.animateToRegion({ latitude: userLocation.latitude, longitude: userLocation.longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 1000); }}>
-                <LucideIcon name="LocateFixed" size={18} color="#083281" />
-              </TouchableOpacity>
+              {/* Pricing breakdown */}
+              <View className="space-y-1.5">
+                <View className="flex-row justify-between items-center py-0.5">
+                  <Text className="text-slate-600 text-[12px] font-medium">Base Rate</Text>
+                  <Text className="text-slate-800 font-bold text-[12px]">₹{Number(baseAmount || 0).toFixed(2)}</Text>
+                </View>
+                <View className="flex-row justify-between items-center py-0.5">
+                  <Text className="text-slate-600 text-[12px] font-medium">Taxes and Fees</Text>
+                  <Text className="text-slate-800 font-bold text-[12px]">₹{Number(((booking as any)?.convenienceFee || 0) + ((booking as any)?.gstAmount || 0)).toFixed(2)}</Text>
+                </View>
+                <View className="flex-row justify-between items-center py-0.5">
+                  <Text className="text-emerald-600 text-[12px] font-semibold">Discount</Text>
+                  <Text className="text-emerald-600 font-bold text-[12px]">-₹{Number((booking as any)?.discountAmount || 0).toFixed(2)}</Text>
+                </View>
+                <View className="flex-row justify-between items-center pt-2 mt-1.5 border-t border-slate-200/60">
+                  <Text className="text-slate-900 font-black text-[13px]">Total Amount</Text>
+                  <Text className="text-emerald-700 font-black text-[14px]">₹{Number(totalAmount || 0).toFixed(2)}</Text>
+                </View>
+              </View>
             </View>
-          </View>
+          )}
         </View>
-      )}
+      </View>
 
       <Modal visible={chatModalVisible} animationType="slide" transparent={true}>
         <KeyboardAvoidingView style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.4)', justifyContent: 'flex-end' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -916,7 +664,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             </View>
             <View className="p-5">
               <TouchableOpacity 
-                className="flex-row items-center bg-primary-50/50 p-4 rounded-xl border border-[#083281]/20 mb-3 active:bg-primary-50"
+                className="flex-row items-center bg-primary-50/50 p-4 rounded-xl border border-[#083281] mb-3 active:bg-[#083281]/50"
                 onPress={() => {
                   setSupportOptionsVisible(false);
                   navigation.navigate('LiveChat');
@@ -964,13 +712,12 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
 const styles = StyleSheet.create({
   mapContainer: { width: '100%', height: '100%' },
-  floatingPanel: { shadowColor: '#0f172a', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.12, shadowRadius: 20, elevation: 12 },
-  mapControlBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#e2e8f0', alignItems: 'center', justifyContent: 'center', shadowColor: '#0f172a', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 4 },
+  floatingPanel: { shadowColor: '#0f172a', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.08, shadowRadius: 16, elevation: 8 },
   chatModalContainer: { backgroundColor: '#fff', borderTopLeftRadius: 28, borderTopRightRadius: 28, height: '65%', shadowColor: '#0f172a', shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.08, shadowRadius: 10, elevation: 10 },
   chatModalHeader: { flexDirection: 'row', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderColor: '#e2e8f0', alignItems: 'center' },
   chatModalTitle: { fontSize: 16, fontWeight: '800', color: '#1e293b' },
   chatInputRow: { flexDirection: 'row', padding: 12, borderTopWidth: 1, borderColor: '#e2e8f0', alignItems: 'center' },
-  chatInputText: { flex: 1, backgroundColor: '#f8fafc', borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10, outlineStyle: 'none' as any, outlineWidth: 0 as any, borderWidth: 0 as any },
+  chatInputText: { flex: 1, backgroundColor: '#f8fafc', borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10 },
   chatSendBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }
 });
 

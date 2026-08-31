@@ -136,7 +136,7 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
   };
 
   const handleCall = () => {
-    const url = `tel:+918001234567`;
+    const url = `tel:+918074471028`;
     Linking.openURL(url).catch(err => console.error('Error opening dialer:', err));
   };
 
@@ -247,6 +247,7 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
             </View>
           </KeyboardAvoidingView>
         ) : (
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
           <Text style={styles.screenHeading}>Help & Support Desk</Text>
           <Text style={styles.screenSub}>Collapsible FAQs, ticket raising, and live agent helpline</Text>
@@ -361,6 +362,7 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
           )}
 
         </ScrollView>
+        </KeyboardAvoidingView>
         )
       )}
 

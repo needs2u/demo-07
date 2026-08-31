@@ -25,9 +25,10 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
+        "foregroundImage": "./assets/n2pics/logowithlagel.png",
         "backgroundColor": "#ffffff"
       },
+      "googleServicesFile": "./google-services.json",
       "predictiveBackGestureEnabled": false,
       "package": "com.needs2u.partner",
       "permissions": [
@@ -45,7 +46,7 @@
       ]
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/n2pics/logowithlagel.png"
     },
     "plugins": [
       "./plugins/withGradleProperties.js",
@@ -53,7 +54,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Needs2U Partner needs location access to receive nearby job alerts and navigation."
+          "locationAlwaysAndWhenInUsePermission": "Needs2U Partner needs location access to receive nearby job alerts and navigation.",
+          "locationWhenInUsePermission": "Needs2U Partner needs location access to receive nearby job alerts and navigation."
         }
       ],
       [

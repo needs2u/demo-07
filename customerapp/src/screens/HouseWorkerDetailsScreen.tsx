@@ -9,7 +9,8 @@ import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
-import { SUB_SERVICE_IMAGES } from './ServiceFormScreen';
+import { useSubServiceOptions, getEffectiveSubServiceCategoryId } from '../lib/subServiceCatalog';
+import { resolveThumbnailUrl } from '../api/client';
 
 export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorkerDetails'>> = ({ route, navigation }) => {
   const { subcategoryId, selectedOption } = route.params;
@@ -21,19 +22,20 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   const translatedName = subcat ? t(subcat.id) : '';
   const displayName = selectedOption || (subcat ? (translatedName === subcat.id ? subcat.name : translatedName) : 'Service Details');
 
+  const subServiceCatalog = useSubServiceOptions(getEffectiveSubServiceCategoryId(subcat?.id));
+
   // Dynamic fallback image resolver
   const getSubcatImage = () => {
     if (selectedOption) {
-      const lookupKey = `${subcat?.id || ''}-${selectedOption}`;
-      const img = SUB_SERVICE_IMAGES[lookupKey] || SUB_SERVICE_IMAGES[selectedOption];
+      const img = subServiceCatalog.imagesByName[selectedOption];
       if (img) {
-        if (typeof img === 'string' && (img.startsWith('http') || img.startsWith('https'))) {
-          return { uri: img };
-        }
-        return img;
+        return { uri: resolveThumbnailUrl(img, 800) };
       }
     }
     if (subcat) {
+      if (subcat.imageKey && subcat.imageKey.startsWith('http')) {
+        return { uri: resolveThumbnailUrl(subcat.imageKey, 800) };
+      }
       const specificKey = subcat.id.replace(/-/g, '_');
       if (SERVICE_IMAGES[specificKey]) return SERVICE_IMAGES[specificKey];
       const key = subcat.imageKey || specificKey;
@@ -232,7 +234,6 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
 
   const inclusions = getInclusions();
   const exclusions = getExclusions();
-  const isCleaningService = subcategoryId.includes('cleaning') || subcategoryId.includes('mopping') || subcategoryId.includes('wipe');
 
   const handleBookNow = () => {
     if (subcat) {
@@ -384,38 +385,6 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
           );
         })()}
 
-        {/* Before / After Customer Gallery (Conditioned for cleaning services) */}
-        {isCleaningService && (
-          <View className="mt-8 px-6">
-            <Text className="text-slate-800 font-bold text-lg mb-4">Customer Photos</Text>
-            <View className="flex-row space-x-3.5 justify-between">
-              {/* Before Card */}
-              <View style={{ width: '48%' }} className="relative aspect-square rounded-2xl overflow-hidden shadow-sm">
-                <Image
-                  source={{ uri: 'https://lh3.googleusercontent.com/aida-public/AB6AXuA5jHeV0RhW3qDzu2EILMrz89DOTIfB4xqlOh4db0uIS4dU0jUPR8UfZFAwScMsFdl8C_6KnvUtPJu0rp73Qr7cR3pkKsXUCbVm7FmD0nflRS_cFwIfaQhwJ4bM8EqkoTM8fV9lvTMcpa-p2D3fh1sxnCsaKc3ehxS71c3Dtwbl8xozIZrThPcCx3XWd-hA4wmWC2xdqxRXWzs8rdE0Dgs76QIGAq_ihDmWXJqGckfrezQYLptSlaY' }}
-                  style={{ width: '100%', height: '100%' }}
-                  contentFit="cover"
-                />
-                <View className="absolute top-2.5 left-2.5 bg-black/60 px-2.5 py-0.5 rounded-full">
-                  <Text className="text-white text-[9px] font-bold uppercase tracking-wider">Before</Text>
-                </View>
-              </View>
-
-              {/* After Card */}
-              <View style={{ width: '48%' }} className="relative aspect-square rounded-2xl overflow-hidden shadow-sm">
-                <Image
-                  source={{ uri: 'https://lh3.googleusercontent.com/aida-public/AB6AXuAA0SrWg-z6iRUWvs3ccz8vBFAapCKK7xMzL7rJ2NdWASHvLyVRsTXsK028cbAFNTlHojPPUSbLNGYxeNtzLLyc9PNvZRUrV4A0fPWavJm-VzFkatPksR3kpoEYrW55HA30qqqEj9IAtnzG7fQuPkuFSZqw9MWOaKbzr34H3NJz4jlVz0snLEQBVLeUf7YMWk_mp2nOJNyafCaTV1LDnafccAwmn1jla7RwEJG56i1WvWFvoe5fAe0' }}
-                  style={{ width: '100%', height: '100%' }}
-                  contentFit="cover"
-                />
-                <View className="absolute top-2.5 left-2.5 bg-[#083281]/90 px-2.5 py-0.5 rounded-full">
-                  <Text className="text-white text-[9px] font-bold uppercase tracking-wider">After</Text>
-                </View>
-              </View>
-            </View>
-          </View>
-        )}
-
         {/* Trust & Safety Segment */}
         {(() => {
           const defaultTrustIcons = ['ShieldCheck', 'ShieldAlert', 'Lock', 'ThumbsUp'];
@@ -444,54 +413,14 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
             </View>
           );
         })()}
-
-        {/* Top Reviews Segment */}
-        <View className="mt-8 px-6 mb-12">
-          <View className="flex-row items-center justify-between mb-3.5">
-            <Text className="text-slate-800 font-bold text-lg">Top Reviews</Text>
-            <TouchableOpacity>
-              <Text className="text-[#083281] font-bold text-sm">View all</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Customer Testimonial Card */}
-          <View className="bg-white border border-slate-100 p-4.5 rounded-2xl shadow-sm shadow-slate-100/10">
-            <View className="flex-row items-center justify-between mb-3">
-              <View className="flex-row items-center">
-                <Image
-                  source={{ uri: 'https://lh3.googleusercontent.com/aida-public/AB6AXuArbHfx5dQojeS4CBxXNcTdGBQ4UCCnpiiZu25nRGvLSq5GvIdinOwvlgWCzzAlDL8ibKyEKnQK9N4iz2iVT9fwqlp21-s9EF__Oba6_HKgtUNrexGaqDZ16mAt5pycaFOszut_bzZ8w9lhFV5yPv8KNNenREA-qEYXk1Fg6V88OlHVCRBwMfmbZvysKxA53vyM6tO0oa8UCYTsp6A14d_zLnrQncmVTu77FAvnTyCYpD1thLkp47Q' }}
-                  style={{ width: 40, height: 40, borderRadius: 20 }}
-                  contentFit="cover"
-                />
-                <View className="ml-3">
-                  <Text className="text-slate-800 font-bold text-sm">Priya Sharma</Text>
-                  <View className="flex-row items-center mt-1 space-x-1">
-                    <View className="flex-row">
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <LucideIcon key={s} name="Star" size={10} color="#F59E0B" fill="#F59E0B" />
-                      ))}
-                    </View>
-                    <Text className="text-slate-400 font-bold text-[10px]">2 days ago</Text>
-                  </View>
-                </View>
-              </View>
-              <View className="w-6 h-6 bg-emerald-50 rounded-full items-center justify-center border border-emerald-100/20">
-                <LucideIcon name="Check" size={12} color="#047857" />
-              </View>
-            </View>
-            <Text className="text-slate-600 font-bold text-sm leading-relaxed">
-              Excellent service! My home feels brand new. The team was professional, extremely thorough, and paid attention to every corner. Highly recommend for festive cleaning!
-            </Text>
-          </View>
-        </View>
       </ScrollView>
 
       {/* Fixed Sticky Footer Navigation Booking Bar */}
       <View style={styles.bookingFooter} className="border-t border-slate-100 bg-white">
         <View style={styles.footerContent}>
           <View className="flex-row items-baseline">
-            <Text className="text-2xl font-bold text-slate-800">₹{currentPrice}</Text>
-            <Text className="text-sm font-semibold text-slate-400 line-through ml-2">₹{originalPrice}</Text>
+            <Text className="text-2xl font-bold text-slate-800">₹{Number(currentPrice || 0).toFixed(2)}</Text>
+            <Text className="text-sm font-semibold text-slate-400 line-through ml-2">₹{Number(originalPrice || 0).toFixed(2)}</Text>
           </View>
 
           <View className="flex-row items-center flex-1 ml-3" style={{ gap: 8 }}>

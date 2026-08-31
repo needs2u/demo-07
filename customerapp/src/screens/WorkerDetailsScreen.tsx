@@ -19,7 +19,7 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
       <SafeAreaView className="flex-1 bg-slate-50 justify-center items-center">
         <Text className="text-slate-500 font-bold">{t('worker_profile_not_found')}</Text>
         <TouchableOpacity 
-          className="mt-4 -[#083281] px-6 py-3 rounded-2xl shadow-md active:scale-95" 
+          className="mt-4 bg-[#083281] px-6 py-3 rounded-2xl shadow-md active:scale-95"
           onPress={() => navigation.goBack()}
         >
           <Text className="text-white font-bold">{t('back')}</Text>
@@ -40,13 +40,7 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
       <View className="px-5 py-4 flex-row items-center justify-between border-b border-slate-100/80 bg-white">
         <TouchableOpacity 
           className="bg-slate-50 p-2.5 rounded-full border border-slate-100 active:scale-95"
-          onPress={() => {
-            if (navigation.canGoBack()) {
-              navigation.goBack();
-            } else {
-              navigation.navigate('Main', { screen: 'HomeTab' } as any);
-            }
-          }}
+          onPress={() => navigation.goBack()}
         >
           <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
         </TouchableOpacity>
@@ -62,8 +56,8 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
           >
             <LucideIcon name="ShoppingCart" size={18} color="#334155" />
             {cart.length > 0 && (
-              <View className="absolute -top-1 -right-1 -[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
-                <Text className="text-white text-[9px] font-black">{cart.length}</Text>
+              <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+                <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
               </View>
             )}
           </TouchableOpacity>
@@ -86,14 +80,14 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
           <Text className="text-slate-800 font-extrabold text-2xl mt-4">
             {worker.name}
           </Text>
-          <Text className="-[#083281] font-bold text-sm mt-1">
+          <Text className="text-[#083281] font-bold text-sm mt-1">
             {t(worker.profession)}
           </Text>
 
           {/* Rating & Distance */}
           <View className="flex-row items-center justify-center mt-3.5 space-x-3">
             <View className="flex-row items-center bg-amber-50 px-3.5 py-1.5 rounded-full border border-amber-100">
-              <LucideIcon name="Star" size={13} color="#f59e0b" className="fill-amber-400 mr-1.5" />
+              <LucideIcon name="Star" size={13} color="#f59e0b" fill="#f59e0b" className="mr-1.5" />
               <Text className="text-amber-800 text-xs font-bold">{worker.rating}</Text>
               <Text className="text-amber-600 text-xxs font-bold ml-1">({worker.reviewsCount} {t('reviews')})</Text>
             </View>
@@ -141,9 +135,9 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
             {(worker.skills || []).map((skill, index) => (
               <View 
                 key={index}
-                className="bg-primary-50/40 px-3.5 py-2 rounded-2xl mr-2.5 mb-2.5 border -[#083281]/50"
+                className="bg-primary-50/40 px-3.5 py-2 rounded-2xl mr-2.5 mb-2.5 border border-[#083281]/50"
               >
-                <Text className="-[#083281] text-xs font-bold">{t(skill) || skill}</Text>
+                <Text className="text-[#083281] text-xs font-bold">{t(skill) || skill}</Text>
               </View>
             ))}
           </View>
@@ -158,13 +152,13 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
         <View>
           <Text className="text-slate-400 text-xs font-semibold">{t('pricing')}</Text>
           <View className="flex-row items-baseline mt-0.5">
-            <Text className="text-slate-800 font-extrabold text-2xl">₹{worker.pricePerDay}</Text>
+            <Text className="text-slate-800 font-extrabold text-2xl">₹{Number(worker.pricePerDay || 0).toFixed(2)}</Text>
             <Text className="text-slate-400 font-bold text-sm ml-1">/ {t('day')}</Text>
           </View>
         </View>
 
         <TouchableOpacity 
-          className="-[#083281] py-3.5 px-8 rounded-2xl shadow-md shadow-indigo-100 active:-[#083281] flex-1 ml-6 items-center active:scale-[0.98]"
+          className="bg-[#083281] py-3.5 px-8 rounded-2xl shadow-md shadow-indigo-100 active:bg-[#062a5c] flex-1 ml-6 items-center active:scale-[0.98]"
           style={styles.bookNowBtn}
           onPress={handleBookNow}
         >

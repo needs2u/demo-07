@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
@@ -46,9 +46,10 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
         <Text className="text-slate-800 font-extrabold text-lg flex-1">Edit Profile</Text>
       </View>
 
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
       <ScrollView className="flex-1 px-5 pt-6">
         <View className="items-center mb-8">
-          <View className="bg-primary-50 w-24 h-24 rounded-full items-center justify-center border -[#083281] shadow-inner relative">
+          <View className="bg-primary-50 w-24 h-24 rounded-full items-center justify-center border border-[#083281] shadow-inner relative">
             <LucideIcon name="User" size={40} color="#063970" />
             <View className="absolute bottom-0 right-0 bg-primary-brand w-8 h-8 rounded-full items-center justify-center border-2 border-white">
               <LucideIcon name="Camera" size={14} color="#ffffff" />
@@ -128,7 +129,7 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
               </View>
               <Text className="text-slate-600 font-bold text-xs">Wallet Balance</Text>
             </View>
-            <Text className="text-slate-800 font-extrabold text-sm">₹{user?.walletBalance || 0}</Text>
+            <Text className="text-slate-800 font-extrabold text-sm">₹{Number(user?.walletBalance || 0).toFixed(2)}</Text>
           </View>
 
           <View className="flex-row items-center justify-between bg-slate-50 border border-slate-100 rounded-2xl p-4">
@@ -148,7 +149,7 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
           <TouchableOpacity 
             onPress={handleSave}
             disabled={isLoading}
-            className={`w-full py-4 rounded-xl items-center shadow-md ${isLoading ? '-[#083281]' : 'bg-primary-brand active:bg-primary-700'}`}
+            className={`w-full py-4 rounded-xl items-center shadow-md ${isLoading ? 'bg-[#083281]' : 'bg-primary-brand active:bg-primary-700'}`}
           >
             {isLoading ? (
               <ActivityIndicator color="#ffffff" size="small" />
@@ -158,6 +159,7 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
           </TouchableOpacity>
         </View>
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };

@@ -1,34 +1,15 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Linking, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LucideIcon } from '../../components/LucideIcon';
+import { Ionicons } from '@expo/vector-icons';
 import { amenitiesList } from './data/mockData';
 import { useStore } from '../../store/useStore';
 
-const iconMapping = {
-  // Amenities
-  'car': 'Car',
-  'arrow-up-circle': 'ArrowUpCircle',
-  'shield-checkmark': 'Shield',
-  'flash': 'Zap',
-  'water': 'Droplet',
-  'fitness': 'Dumbbell',
-  'wifi': 'Wifi',
-  'restaurant': 'Utensils',
-  'thermometer': 'Thermometer',
-  'lock-closed': 'Lock',
-  // Nearby places
-  'subway-outline': 'Train',
-  'medical-outline': 'Activity',
-  'cafe-outline': 'Coffee',
-  'cart-outline': 'ShoppingCart',
-  'trophy-outline': 'Trophy'
-};
-
 export default function AmenitiesScreen({ navigation, route }) {
   const { id } = route.params || {};
+  const { properties } = useStore();
 
-  // Find property by ID, or fallback to first  const { properties } = useStore();
+  // Find property by ID, or fallback to first
   const property = properties.find((p) => p.id === id) || properties[0];
 
   // List of nearby places with icons and distances
@@ -46,7 +27,11 @@ export default function AmenitiesScreen({ navigation, route }) {
   };
 
   const handleCall = () => {
-    Alert.alert('Calling Owner', `Connecting you to ${property.owner.name} (${property.owner.phone})...`);
+    if (property.owner?.phone) {
+      Alert.alert('Calling Owner', `Connecting you to ${property.owner.name} (${property.owner.phone})...`);
+    } else {
+      Alert.alert('Contact Locked', 'Owner contact details unlock after you schedule and pay for a visit.');
+    }
   };
 
   const handleChat = () => {
@@ -65,7 +50,7 @@ export default function AmenitiesScreen({ navigation, route }) {
           onPress={() => navigation.goBack()}
           className="w-10 h-10 rounded-full bg-gray-50 items-center justify-center mr-3"
         >
-          <LucideIcon name="ArrowLeft" size={20} color="#111827" />
+          <Ionicons name="arrow-back" size={20} color="#111827" />
         </TouchableOpacity>
         <Text className="text-lg font-bold text-text-primary">Amenities</Text>
       </View>
@@ -76,7 +61,6 @@ export default function AmenitiesScreen({ navigation, route }) {
         <View className="flex-row flex-wrap justify-between mb-6">
           {amenitiesList.map((item) => {
             const active = hasAmenity(item.name);
-            const mappedIcon = iconMapping[item.icon] || item.icon || 'HelpCircle';
             return (
               <View
                 key={item.id}
@@ -90,8 +74,8 @@ export default function AmenitiesScreen({ navigation, route }) {
                 <View className={`w-9 h-9 rounded-lg items-center justify-center mr-3 ${
                   active ? 'bg-primary' : 'bg-gray-200'
                 }`}>
-                  <LucideIcon
-                    name={mappedIcon}
+                  <Ionicons
+                    name={item.icon}
                     size={18}
                     color={active ? '#FFFFFF' : '#6B7280'}
                   />
@@ -121,7 +105,7 @@ export default function AmenitiesScreen({ navigation, route }) {
             >
               <View className="flex-row items-center">
                 <View className="w-8 h-8 rounded-lg bg-primary/10 items-center justify-center mr-3">
-                  <LucideIcon name={iconMapping[place.icon] || 'HelpCircle'} size={16} color="#083281" />
+                  <Ionicons name={place.icon} size={16} color="#083281" />
                 </View>
                 <Text className="text-sm font-semibold text-text-primary">{place.name}</Text>
               </View>
@@ -153,7 +137,7 @@ export default function AmenitiesScreen({ navigation, route }) {
           className="w-12 h-12 rounded-xl bg-gray-50 items-center justify-center border border-gray-100"
           style={{ borderRadius: 12 }}
         >
-          <LucideIcon name="Phone" size={20} color="#083281" />
+          <Ionicons name="call" size={20} color="#083281" />
         </TouchableOpacity>
         
         <TouchableOpacity
@@ -161,7 +145,7 @@ export default function AmenitiesScreen({ navigation, route }) {
           className="w-12 h-12 rounded-xl bg-gray-50 items-center justify-center border border-gray-100"
           style={{ borderRadius: 12 }}
         >
-          <LucideIcon name="MessageSquare" size={20} color="#083281" />
+          <Ionicons name="chatbubble-ellipses" size={20} color="#083281" />
         </TouchableOpacity>
 
         <TouchableOpacity

@@ -1,17 +1,20 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert, Image } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LucideIcon } from '../../components/LucideIcon';
+import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../store/useStore';
-import { resolveImageUrl } from '../../api/client';
+import { getPropertyImage } from './utils/imageUtils';
 
 export default function ApplyInterestScreen({ navigation, route }) {
   const { id } = route.params || {};
 
-  // Find property by ID, or fallback to first  const { properties } = useStore();
-  const property = properties.find((p) => p.id === id) || properties[0];
+  const { properties } = useStore();
+  const property = properties.find((p) => p.id === id || p._id === id) || properties[0];
 
-  const [moveInDate, setMoveInDate] = useState('25 May 2024');
+  const [moveInDate, setMoveInDate] = useState(
+    new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })
+  );
   const [tenancyType, setTenancyType] = useState('Family');
   const [membersCount, setMembersCount] = useState('3 Members');
   const [profession, setProfession] = useState('Private Job');
@@ -39,25 +42,26 @@ export default function ApplyInterestScreen({ navigation, route }) {
           onPress={() => navigation.goBack()}
           className="w-10 h-10 rounded-full bg-gray-50 items-center justify-center mr-3"
         >
-          <LucideIcon name="ArrowLeft" size={20} color="#111827" />
+          <Ionicons name="arrow-back" size={20} color="#111827" />
         </TouchableOpacity>
         <Text className="text-lg font-bold text-text-primary">Application / Interest</Text>
       </View>
 
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
       <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} className="px-5 pt-4">
         {/* Property Summary Card */}
         <View className="bg-gray-50 rounded-2xl p-3 flex-row mb-6 border border-gray-100">
           <Image
-            source={{ uri: resolveImageUrl(property.images?.[0]) }}
+            source={{ uri: getPropertyImage(property) }}
             style={{ width: 80, height: 80, borderRadius: 12 }}
-            resizeMode="cover"
+            contentFit="cover"
           />
           <View className="flex-1 ml-3.5 justify-center">
             <Text className="text-sm font-bold text-text-primary" numberOfLines={1}>
               {property.title}
             </Text>
             <View className="flex-row items-center mt-1">
-              <LucideIcon name="MapPin" size={12} color="#6B7280" />
+              <Ionicons name="location-outline" size={12} color="#6B7280" />
               <Text className="text-xs text-text-secondary ml-1" numberOfLines={1}>
                 {property.location}
               </Text>
@@ -83,7 +87,7 @@ export default function ApplyInterestScreen({ navigation, route }) {
                 className="flex-1 text-sm text-text-primary"
                 style={{ padding: 0 }}
               />
-              <LucideIcon name="Calendar" size={18} color="#6B7280" />
+              <Ionicons name="calendar-outline" size={18} color="#6B7280" />
             </View>
           </View>
 
@@ -99,7 +103,7 @@ export default function ApplyInterestScreen({ navigation, route }) {
                 className="flex-1 text-sm text-text-primary"
                 style={{ padding: 0 }}
               />
-              <LucideIcon name="ChevronDown" size={18} color="#6B7280" />
+              <Ionicons name="chevron-down" size={18} color="#6B7280" />
             </View>
           </View>
 
@@ -115,7 +119,7 @@ export default function ApplyInterestScreen({ navigation, route }) {
                 className="flex-1 text-sm text-text-primary"
                 style={{ padding: 0 }}
               />
-              <LucideIcon name="Users" size={18} color="#6B7280" />
+              <Ionicons name="people-outline" size={18} color="#6B7280" />
             </View>
           </View>
 
@@ -131,7 +135,7 @@ export default function ApplyInterestScreen({ navigation, route }) {
                 className="flex-1 text-sm text-text-primary"
                 style={{ padding: 0 }}
               />
-              <LucideIcon name="Briefcase" size={18} color="#6B7280" />
+              <Ionicons name="briefcase-outline" size={18} color="#6B7280" />
             </View>
           </View>
 
@@ -147,7 +151,7 @@ export default function ApplyInterestScreen({ navigation, route }) {
                 className="flex-1 text-sm text-text-primary"
                 style={{ padding: 0 }}
               />
-              <LucideIcon name="CreditCard" size={18} color="#6B7280" />
+              <Ionicons name="card-outline" size={18} color="#6B7280" />
             </View>
           </View>
 
@@ -169,6 +173,7 @@ export default function ApplyInterestScreen({ navigation, route }) {
 
         <View style={{ height: 100 }} />
       </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Submit Button */}
       <View 

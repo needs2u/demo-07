@@ -278,7 +278,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
           )}
           {bookings.filter(b => b.status === 'Completed' && b.rating).map(b => {
             const serviceName = tName(b.subcategory?.id, b.serviceName || b.subcategory?.name || b.subcategory?.title || t('dash_service_fallback'));
-            const amount = b.totalAmount ? `₹${b.totalAmount}` : null;
+            const amount = b.totalAmount ? `₹${Number(b.totalAmount).toFixed(2)}` : null;
             const address = typeof b.address === 'object'
               ? `${(b.address as any)?.street || ''} ${(b.address as any)?.city || ''}`.trim()
               : b.address || null;

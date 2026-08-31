@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, Modal, TextInput, Alert, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, Modal, TextInput, Alert, RefreshControl, KeyboardAvoidingView, Platform } from 'react-native';
 import { COLORS } from '../theme/colors';
 import { Card, Button } from '../components/UI';
 import { ChevronLeftIcon, SettingsIcon, GlobeIcon, BellIcon, LockIcon, ShieldIcon, AlertTriangleIcon } from '../components/CustomIcons';
@@ -73,14 +73,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
         <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView 
-        style={styles.scroll} 
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
+      <ScrollView
+        style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
         }
       >
-        
+
         {/* Language Section */}
         <Text style={styles.sectionTitle}>{t('settings_app_language')}</Text>
         <Card style={styles.card}>
@@ -174,6 +175,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
         <Text style={styles.versionText}>{t('settings_version')}</Text>
 
       </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Password Modal */}
       <Modal visible={showPasswordModal} transparent animationType="slide">

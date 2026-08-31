@@ -20,8 +20,8 @@ export const PrivacySafetyScreen: React.FC<RootStackScreenProps<'PrivacySafety'>
 
       <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-6 bg-slate-50">
         <View className="items-center mb-6">
-          <View className="-[#2CA01C] w-20 h-20 rounded-full items-center justify-center mb-4">
-            <LucideIcon name="ShieldCheck" size={40} color="#059669" />
+          <View className="bg-[#2CA01C] w-20 h-20 rounded-full items-center justify-center mb-4">
+            <LucideIcon name="ShieldCheck" size={40} color="#ffffff" />
           </View>
           <Text className="text-xl font-extrabold text-slate-800 text-center">Your Safety is our Priority</Text>
           <Text className="text-sm font-medium text-slate-500 text-center mt-2 leading-5 px-4">

@@ -3,12 +3,14 @@ import {
   View, 
   Text, 
   StyleSheet, 
-  ScrollView, 
-  TouchableOpacity, 
-  TextInput, 
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
   Dimensions,
   RefreshControl,
-  Modal
+  Modal,
+  KeyboardAvoidingView,
+  Platform
 } from 'react-native';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge } from '../components/UI';
@@ -395,8 +397,9 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           TAB 2: WALLET HUB (BANK WITHDRAWALS)
           ========================================== */}
       {activeTab === 'wallet' && (
-        <ScrollView 
-          style={styles.scroll} 
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
+        <ScrollView
+          style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
@@ -615,6 +618,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
             </Text>
           </View>
         </ScrollView>
+        </KeyboardAvoidingView>
       )}
 
       {/* ==========================================

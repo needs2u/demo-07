@@ -8,27 +8,36 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
-import PlatformMap from '../components/PlatformMap';
+import MapView, { Marker, PROVIDER_DEFAULT } from 'react-native-maps';
 import * as Location from 'expo-location';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import { useResponsive } from '../lib/useResponsive';
-import { reverseGeocodeCoords } from '../lib/locationHelper';
+import { VoiceSearchModal } from '../components/VoiceSearchModal';
+import { loadAddressesFromStorage, saveOrUpdateAddress, deleteAddressFromStorage, setDefaultAddressInStorage, AddressItem as ManagedAddressItem } from '../utils/addressManager';
 
 type AddressItem = {
   id: string;
   title: string;
   subtitle: string;
-  type: 'home' | 'work' | 'other';
+  type: 'home' | 'work' | 'other' | 'recent';
   isDefault?: boolean;
+  flatNo?: string;
+  apartmentName?: string;
+  streetName?: string;
+  locality?: string;
+  landmark?: string;
+  pinCode?: string;
 };
 
 export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navigation, route }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
-  const { setLocation, setUserCoordinates, userCoordinates } = useStore();
+  const { location, setLocation, setUserCoordinates, userCoordinates } = useStore();
   const { t } = useTranslation();
 
   // Screen View States: 'overview' | 'form' | 'map' | 'search'
   const [currentView, setCurrentView] = useState<'overview' | 'form' | 'map' | 'search'>('overview');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
   // Manual Form States
   const [flatNo, setFlatNo] = useState('');
@@ -43,22 +52,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   // Saved Addresses State
-  const [addresses, setAddresses] = useState<AddressItem[]>([
-    {
-      id: '₹1',
-      title: 'Home',
-      subtitle: 'Flat No. 302, Green Residency, Madhapur, Hyderabad',
-      type: 'home',
-      isDefault: true
-    },
-    {
-      id: '₹2',
-      title: 'Office',
-      subtitle: 'Building 14, Mindspace IT Park, Hitech City, Hyderabad',
-      type: 'work',
-      isDefault: false
-    }
-  ]);
+  const [addresses, setAddresses] = useState<AddressItem[]>([]);
 
   // Map Region State
   const [mapRegion, setMapRegion] = useState({
@@ -67,7 +61,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     latitudeDelta: 0.005,
     longitudeDelta: 0.005,
   });
-  const [mapAddress, setMapAddress] = useState('Flat No. 302, Green Residency, Madhapur, Hyderabad, Telangana 500081');
+  const [mapAddress, setMapAddress] = useState(location || '');
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
 
   // Search autocomplete state
@@ -87,15 +81,9 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
 
   useEffect(() => {
     const loadSavedAddresses = async () => {
-      try {
-        const saved = await AsyncStorage.getItem('saved_addresses');
-        if (saved) {
-          setAddresses(JSON.parse(saved));
-        } else {
-          await AsyncStorage.setItem('saved_addresses', JSON.stringify(addresses));
-        }
-      } catch (e) {
-        console.log('Failed to load saved addresses: ', e);
+      const loaded = await loadAddressesFromStorage();
+      if (loaded.length > 0) {
+        setAddresses(loaded as any);
       }
     };
     loadSavedAddresses();
@@ -128,13 +116,23 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
       };
       setMapRegion(newRegion);
 
-      const { city, fullAddress, postalCode } = await reverseGeocodeCoords(loc.coords.latitude, loc.coords.longitude);
-      setMapAddress(fullAddress);
-      setLocality(city);
-      if (postalCode) setPinCode(postalCode);
+      let geocode = await Location.reverseGeocodeAsync({
+        latitude: loc.coords.latitude,
+        longitude: loc.coords.longitude
+      });
+
+      if (geocode.length > 0) {
+        const item = geocode[0];
+        const formatted = `${item.name || ''} ${item.street || ''}, ${item.city || item.district || ''}, ${item.postalCode || ''}`.trim();
+        setMapAddress(formatted);
+        setLocality(item.city || item.district || '');
+        setPinCode(item.postalCode || '');
+      } else {
+        setMapAddress(location || 'Current Location');
+      }
     } catch (e) {
       console.log('GPS locator error: ', e);
-      setMapAddress('Madhapur, Hyderabad, Telangana 500081');
+      setMapAddress(location || 'Current Location');
     } finally {
       setIsReverseGeocoding(false);
     }
@@ -145,15 +143,54 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     setIsReverseGeocoding(true);
     setMapRegion(newReg);
     try {
-      const { city, fullAddress, postalCode } = await reverseGeocodeCoords(newReg.latitude, newReg.longitude);
-      setMapAddress(fullAddress);
-      setLocality(city);
-      if (postalCode) setPinCode(postalCode);
+      let geocode = await Location.reverseGeocodeAsync({
+        latitude: newReg.latitude,
+        longitude: newReg.longitude
+      });
+      if (geocode.length > 0) {
+        const item = geocode[0];
+        const formatted = `${item.name || ''} ${item.street || ''}, ${item.city || item.district || ''}, ${item.postalCode || ''}`.trim();
+        setMapAddress(formatted);
+      } else {
+        setMapAddress(location || 'Current Location');
+      }
     } catch (e) {
-      setMapAddress('Madhapur, Hyderabad, Telangana 500081');
+      setMapAddress(location || 'Current Location');
     } finally {
       setIsReverseGeocoding(false);
     }
+  };
+
+  // Edit Saved Address
+  const handleEditAddress = (item: AddressItem) => {
+    setEditingId(item.id);
+    setFlatNo(item.flatNo || item.title || '');
+    setApartmentName(item.apartmentName || '');
+    setStreetName(item.streetName || '');
+    setLocality(item.locality || '');
+    setLandmark(item.landmark || '');
+    setPinCode(item.pinCode || '');
+    setAddressType(item.type as any || 'home');
+    setCurrentView('form');
+  };
+
+  // Delete Saved Address
+  const handleDeleteAddress = async (id: string) => {
+    Alert.alert(
+      'Delete Address',
+      'Are you sure you want to remove this delivery address?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            const updated = await deleteAddressFromStorage(id, addresses as any);
+            setAddresses(updated as any);
+          }
+        }
+      ]
+    );
   };
 
   // Save Address Details Form
@@ -172,23 +209,25 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     setLocation(fullFormattedLocation);
     setUserCoordinates({ latitude: mapRegion.latitude, longitude: mapRegion.longitude });
 
-    const newAddr: AddressItem = {
-      id: Date.now().toString(),
+    const newAddr: ManagedAddressItem = {
+      id: editingId || Date.now().toString(),
       title: addressType === 'home' ? 'Home' : addressType === 'work' ? 'Office' : flatNo,
       subtitle: `${flatNo}, ${apartmentName ? apartmentName + ', ' : ''}${locality}, Hyderabad - ${pinCode}`,
-      type: addressType
+      type: addressType as any,
+      flatNo,
+      apartmentName,
+      streetName,
+      locality,
+      landmark,
+      pinCode,
+      lat: mapRegion.latitude,
+      lng: mapRegion.longitude
     };
 
-    const updatedAddresses = [newAddr, ...addresses];
-    setAddresses(updatedAddresses);
+    const updatedAddresses = await saveOrUpdateAddress(newAddr, addresses as any);
+    setAddresses(updatedAddresses as any);
 
-    try {
-      await AsyncStorage.setItem('saved_addresses', JSON.stringify(updatedAddresses));
-      await AsyncStorage.setItem('selected_full_address', newAddr.subtitle);
-    } catch (e) {
-      console.log('Failed to save address locally: ', e);
-    }
-
+    setEditingId(null);
     setFlatNo('');
     setApartmentName('');
     setStreetName('');
@@ -252,18 +291,17 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
               colors={['#2CA01C', '#059669']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
-              style={{ borderRadius: 30 }}
-              className="p-6 mb-6 shadow-md shadow-emerald-100 relative overflow-hidden"
+              style={{ borderRadius: 30, padding: 24, marginBottom: 24, position: 'relative', overflow: 'hidden' }}
             >
               {/* Vector/Decorative Background Shapes */}
               <View className="absolute -right-8 -bottom-8 opacity-20 pointer-events-none">
-                <Svg width={120} height={120} viewBox="0 0 100 100">
-                  <Circle cx={50} cy={50} r={40} fill="#ffffff" />
-                  <Circle cx={50} cy={50} r={20} fill="#000000" />
+                <Svg width="120" height="120" viewBox="0 0 100 100">
+                  <Circle cx="50" cy="50" r="40" fill="#ffffff" />
+                  <Circle cx="50" cy="50" r="20" fill="#000000" />
                 </Svg>
               </View>
 
-              <Text className="text-white font-black text-xl tracking-tight">Enable Location</Text>
+              <Text className="text-white font-bold text-xl tracking-tight">Enable Location</Text>
               <Text className="text-emerald-50/90 font-semibold text-xs mt-2 leading-5">
                 Allow location access to detect your address automatically and get faster, accurate service.
               </Text>
@@ -271,7 +309,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                 onPress={handleGPSLocate}
                 className="bg-white rounded-full py-3 px-5 items-center justify-between flex-row mt-5 shadow-sm active:scale-[0.98] w-48"
               >
-                <Text className="text-[#059669] text-xs font-black uppercase tracking-wider">Enable Location</Text>
+                <Text className="text-[#059669] text-xs font-bold uppercase tracking-wider">Enable Location</Text>
                 <LucideIcon name="ArrowRight" size={12} color="#059669" />
               </TouchableOpacity>
             </LinearGradient>
@@ -287,9 +325,9 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
             {addresses.length === 0 ? (
               <View style={{ borderStyle: 'dashed', borderWidth: 1.5, borderColor: '#2CA01C', backgroundColor: '#ECFDF5' }} className="items-center py-8 rounded-[24px] p-6 mb-6">
                 {/* Custom SVG Location Illustration */}
-                <Svg width='₹80' height='₹60' viewBox="0 0 100 80" className="mb-3">
+                <Svg width="80" height="60" viewBox="0 0 100 80" className="mb-3">
                   <Path d="M50 10 C30 10 20 25 20 40 C20 55 50 75 50 75 C50 75 80 55 80 40 C80 25 70 10 50 10 Z" fill="#D1FAE5" />
-                  <Circle cx='₹50' cy='₹40' r='₹10' fill="#2CA01C" />
+                  <Circle cx="50" cy="40" r="10" fill="#2CA01C" />
                 </Svg>
                 <Text className="text-slate-800 font-extrabold text-sm text-center">No Saved Addresses Yet</Text>
                 <Text className="text-slate-400 font-bold text-[10.5px] mt-1.5 text-center leading-4">
@@ -299,7 +337,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                   onPress={() => setCurrentView('form')}
                   className="bg-[#2CA01C] px-5 py-2.5 rounded-full mt-5 active:scale-95 shadow-sm"
                 >
-                  <Text className="text-white text-xs font-black">+ Add Address</Text>
+                  <Text className="text-white text-xs font-bold">+ Add Address</Text>
                 </TouchableOpacity>
               </View>
             ) : (
@@ -324,8 +362,8 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                         <View className="flex-row items-center">
                           <Text className="text-[#0F172A] font-extrabold text-sm">{item.title}</Text>
                           {item.isDefault && (
-                            <View className="-[#2CA01C]/70 border -[#2CA01C]/50 rounded-md px-1.5 py-0.5 ml-2">
-                              <Text className="text-[#047857] text-[8px] font-black uppercase">Default</Text>
+                            <View className="bg-[#2CA01C]/70 border border-[#2CA01C]/50 rounded-md px-1.5 py-0.5 ml-2">
+                              <Text className="text-[#047857] text-[8px] font-bold uppercase">Default</Text>
                             </View>
                           )}
                         </View>
@@ -335,7 +373,20 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                       </View>
                     </View>
 
-                    <LucideIcon name="ChevronRight" size={14} color="#94a3b8" />
+                    <View className="flex-row items-center gap-1.5">
+                      <TouchableOpacity
+                        onPress={(e) => { e.stopPropagation(); handleEditAddress(item); }}
+                        className="p-2 bg-slate-100/80 rounded-xl active:scale-90"
+                      >
+                        <LucideIcon name="Pencil" size={13} color="#083281" />
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={(e) => { e.stopPropagation(); handleDeleteAddress(item.id); }}
+                        className="p-2 bg-red-50 rounded-xl active:scale-90"
+                      >
+                        <LucideIcon name="Trash2" size={13} color="#ef4444" />
+                      </TouchableOpacity>
+                    </View>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -414,7 +465,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 5, paddingBottom: 40 }}>
             {/* Header Details Widget Card */}
-            <View className="bg-[#eaf5e8]/50 border border-[#2CA01C]/30 rounded-[28px] p-5 mb-5 flex-row items-center justify-between relative overflow-hidden">
+            <View className="bg-[#eaf5e8]/50 border border-[#2CA01C]/50 rounded-[28px] p-5 mb-5 flex-row items-center justify-between relative overflow-hidden">
               <View className="flex-row items-center flex-1 mr-4">
                 <View className="bg-[#2CA01C]/10 w-11 h-11 rounded-2xl items-center justify-center mr-3.5">
                   <LucideIcon name="MapPin" size={20} color="#2CA01C" />
@@ -426,16 +477,17 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
               </View>
 
               {/* Svg Buildings vector illustration */}
-              <Svg width={55} height={40} viewBox="0 0 60 45">
-                <Rect x={5} y={15} width={12} height={30} rx={1.5} fill="#a7f3d0" />
-                <Rect x={20} y={5} width={15} height={40} rx={2} fill="#2CA01C" />
-                <Rect x={38} y={20} width={12} height={25} rx={1.5} fill="#34d399" />
-                <Rect x={23} y={10} width={3} height={3} fill="#ffffff" />
-                <Rect x={29} y={10} width={3} height={3} fill="#ffffff" />
-                <Rect x={23} y={18} width={3} height={3} fill="#ffffff" />
-                <Rect x={29} y={18} width={3} height={3} fill="#ffffff" />
-                <Rect x={9} y={20} width={4} height={4} fill="#ffffff" opacity={0.6} />
-                <Rect x={42} y={25} width={4} height={4} fill="#ffffff" opacity={0.6} />
+              <Svg width="55" height="40" viewBox="0 0 60 45" className="opacity-90">
+                <Rect x="5" y="15" width="12" height="30" rx="1.5" fill="#a7f3d0" />
+                <Rect x="20" y="5" width="15" height="40" rx="2" fill="#2CA01C" />
+                <Rect x="38" y="20" width="12" height="25" rx="1.5" fill="#34d399" />
+                {/* Tiny windows */}
+                <Rect x="23" y="10" width="3" height="3" fill="#ffffff" />
+                <Rect x="29" y="10" width="3" height="3" fill="#ffffff" />
+                <Rect x="23" y="18" width="3" height="3" fill="#ffffff" />
+                <Rect x="29" y="18" width="3" height="3" fill="#ffffff" />
+                <Rect x="9" y="20" width="4" height="4" fill="#ffffff" opacity="0.6" />
+                <Rect x="42" y="25" width="4" height="4" fill="#ffffff" opacity="0.6" />
               </Svg>
             </View>
 
@@ -569,7 +621,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                   <Text className="text-slate-500 font-extrabold text-[11px] uppercase tracking-wider mb-1.5 ml-1">Pincode</Text>
                   <View className="bg-white border border-slate-200/80 rounded-2xl px-4 py-3.5 shadow-sm flex-row items-center">
                     <TextInput
-                      placeholder='₹500081'
+                      placeholder="500081"
                       placeholderTextColor="#94a3b8"
                       keyboardType="number-pad"
                       maxLength={6}
@@ -599,14 +651,14 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                   }}
                   className="bg-white border border-slate-200 rounded-full py-3.5 items-center justify-center flex-1 mr-3 active:scale-95 shadow-sm"
                 >
-                  <Text className="text-slate-500 font-black text-sm uppercase tracking-wider">Cancel</Text>
+                  <Text className="text-slate-500 font-bold text-sm uppercase tracking-wider">Cancel</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   onPress={handleSaveAddress}
                   className="bg-[#2CA01C] rounded-full py-3.5 items-center justify-center flex-row shadow-md shadow-emerald-100/40 active:scale-95 flex-1"
                 >
-                  <Text className="text-white font-black text-sm uppercase tracking-wider">Save</Text>
+                  <Text className="text-white font-bold text-sm uppercase tracking-wider">Save</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -617,27 +669,13 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
       {/* ------------------- SCREEN 3: SELECT LOCATION ON MAP ------------------- */}
       {currentView === 'map' && (
         <View className="flex-1 relative bg-slate-100">
-          {/* Map — native: draggable MapView, web: embedded Google Maps */}
-          {Platform.OS !== 'web' ? (
-            // Native: full draggable MapView
-            <PlatformMap
-              latitude={mapRegion.latitude}
-              longitude={mapRegion.longitude}
-              latitudeDelta={mapRegion.latitudeDelta}
-              longitudeDelta={mapRegion.longitudeDelta}
-              style={StyleSheet.absoluteFill}
-              markers={[{ latitude: mapRegion.latitude, longitude: mapRegion.longitude, title: 'Selected Location' }]}
-            />
-          ) : (
-            // Web: Google Maps embed + manual coordinate entry note
-            <PlatformMap
-              latitude={mapRegion.latitude}
-              longitude={mapRegion.longitude}
-              style={StyleSheet.absoluteFill}
-              addressText={mapAddress}
-              zoom={15}
-            />
-          )}
+          {/* Google Map */}
+          <MapView
+            provider={PROVIDER_DEFAULT}
+            style={StyleSheet.absoluteFill}
+            region={mapRegion}
+            onRegionChangeComplete={handleRegionChangeComplete}
+          />
 
           {/* Top Search bar overlay */}
           <View className="absolute top-4 left-4 right-4 z-10 space-y-2.5">
@@ -658,22 +696,26 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
             >
               <LucideIcon name="Search" size={15} color="#94a3b8" className="mr-2.5" />
               <Text className="text-slate-400 font-bold text-xs flex-1">Search area, landmark or pincode...</Text>
-              <LucideIcon name="Mic" size={15} color="#94a3b8" />
+              {/* Mic (voice search) button disabled — kept commented, not deleted.
+              <TouchableOpacity onPress={(e) => { e.stopPropagation(); setVoiceModalOpen(true); setCurrentView('search'); }}>
+                <LucideIcon name="Mic" size={15} color="#083281" />
+              </TouchableOpacity>
+              */}
             </TouchableOpacity>
 
             {/* Use Current Location pill */}
             <TouchableOpacity 
               onPress={handleGPSLocate}
-              className="bg-white self-center px-4 py-2 rounded-full shadow-sm flex-row items-center border -[#2CA01C]"
+              className="bg-white self-center px-4 py-2 rounded-full shadow-sm flex-row items-center border border-[#2CA01C]"
             >
               <View className="w-2.5 h-2.5 rounded-full bg-[#2CA01C] mr-2" />
-              <Text className="text-[#2CA01C] font-black text-xxs uppercase tracking-wider">Use Current Location</Text>
+              <Text className="text-[#2CA01C] font-bold text-xxs uppercase tracking-wider">Use Current Location</Text>
             </TouchableOpacity>
           </View>
 
           {/* Branded Center Marker Pin */}
           <View className="absolute top-1/2 left-1/2 -mt-10 -ml-5 z-10 pointer-events-none items-center justify-center">
-            <View className="-[#2CA01C] px-3 py-1 rounded-full border border-white shadow-sm mb-1">
+            <View className="bg-[#2CA01C] px-3 py-1 rounded-full border border-white shadow-sm mb-1">
               <Text className="text-white font-extrabold text-[8px] uppercase tracking-wider">Madhapur</Text>
             </View>
             <View className="relative items-center">
@@ -726,8 +768,8 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                 )}
 
                 <View className="flex-row items-center mt-2.5">
-                  <View className="bg-[#eaf5e8] px-2.5 py-0.5 rounded-full mr-2 border -[#2CA01C]/30">
-                    <Text className="text-[#047857] text-[8.5px] font-black uppercase">In Service Area</Text>
+                  <View className="bg-[#eaf5e8] px-2.5 py-0.5 rounded-full mr-2 border border-[#2CA01C]/30">
+                    <Text className="text-[#047857] text-[8.5px] font-bold uppercase">In Service Area</Text>
                   </View>
                 </View>
               </View>
@@ -770,7 +812,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                 }}
                 className="bg-[#2CA01C] flex-1 rounded-full py-3.5 items-center justify-center flex-row shadow-md active:scale-95"
               >
-                <Text className="text-white font-black text-xs uppercase tracking-wider mr-1.5">Confirm Location</Text>
+                <Text className="text-white font-bold text-xs uppercase tracking-wider mr-1.5">Confirm Location</Text>
                 <View className="bg-white/20 p-1.5 rounded-full">
                   <LucideIcon name="ArrowRight" size={10} color="#ffffff" />
                 </View>
@@ -796,7 +838,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
 
           {/* Search bar input */}
           <View className="px-5 mb-4">
-            <View className="bg-white border border-slate-200/80 rounded-full px-4 py-3 flex-row items-center shadow-sm">
+            <View className="bg-white flex-row items-center px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
               <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
               <TextInput
                 placeholder="Search area, landmark or pincode..."
@@ -804,21 +846,29 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                 className="flex-1 text-slate-800 text-xs font-bold p-0"
                 value={searchQuery}
                 onChangeText={handleSearchTextChange}
-                autoComplete="off"
-                autoCapitalize="none"
-                autoCorrect={false}
-                spellCheck={false}
-                // @ts-ignore
-                importantForAutofill="no"
                 autoFocus
               />
               {searchQuery ? (
-                <TouchableOpacity onPress={() => handleSearchTextChange('')}>
+                <TouchableOpacity onPress={() => handleSearchTextChange('')} className="mr-1">
                   <LucideIcon name="X" size={14} color="#94a3b8" />
                 </TouchableOpacity>
               ) : null}
+              {/* Mic (voice search) button disabled — kept commented, not deleted.
+              <TouchableOpacity onPress={() => setVoiceModalOpen(true)}>
+                <LucideIcon name="Mic" size={16} color="#083281" />
+              </TouchableOpacity>
+              */}
             </View>
           </View>
+          {/*
+          <VoiceSearchModal
+            visible={voiceModalOpen}
+            onClose={() => setVoiceModalOpen(false)}
+            onSpeechResult={(result) => handleSearchTextChange(result)}
+            placeholderHint="Say area, city or pincode e.g. Madhapur"
+            sampleSuggestions={['Madhapur', 'Banjara Hills', 'Gachibowli', 'Kondapur', 'Hitech City']}
+          />
+          */}
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}>
             {searchResults.length > 0 ? (

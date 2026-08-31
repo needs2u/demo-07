@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, Image, TextInput, ActivityIndicator, Modal, Platform } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, Image, TextInput, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MainTabScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -12,13 +12,10 @@ import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
 
 export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navigation }) => {
-  const { walletBalance, rewardCoins, location, logout, user, checkAuth, bookings, loadBookings, updateUser, setLanguage, cart } = useStore();
+  const { walletBalance, rewardCoins, location, logout, user, checkAuth, bookings, loadBookings, updateUser, setLanguage, cart, pushNotifications, setPushNotifications } = useStore();
   const { t, language } = useTranslation();
 
   // App preference states
-  const [pushNotifications, setPushNotifications] = useState(true);
-  const [smsNotifications, setSmsNotifications] = useState(false);
-  const [darkMode, setDarkMode] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   // Language modal state
@@ -106,6 +103,10 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
     setIsEditing(true);
   };
 
+  const handleCancelEdit = () => {
+    setIsEditing(false);
+  };
+
   const handleSaveInline = async () => {
     if (!editName.trim()) {
       Alert.alert('Error', 'Name cannot be empty');
@@ -135,16 +136,6 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
   }, [loadBookings, user]);
 
   const handleLogout = () => {
-    if (Platform.OS === 'web') {
-      const confirmLogout = window.confirm(t('logout_confirm_msg') === 'logout_confirm_msg' ? 'Are you sure you want to log out?' : t('logout_confirm_msg'));
-      if (confirmLogout) {
-        logout().then(() => {
-          navigation.navigate('Splash');
-        });
-      }
-      return;
-    }
-
     Alert.alert(
       t('log_out'),
       t('logout_confirm_msg'),
@@ -230,13 +221,14 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         >
           <LucideIcon name="ShoppingCart" size={20} color="#0F172A" />
           {cart.length > 0 && (
-            <View className="absolute -top-0.5 -right-0.5 -[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
-              <Text className="text-white text-[9px] font-black">{cart.length}</Text>
+            <View className="absolute -top-0.5 -right-0.5 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+              <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
             </View>
           )}
         </TouchableOpacity>
       </View>
 
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
       <ReanimatedAnimated.ScrollView
         showsVerticalScrollIndicator={false}
         className="flex-1 px-5 pt-2"
@@ -250,102 +242,149 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
           colors={['#2CA01C', '#059669']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          style={styles.heroCard}
-          className="p-5 rounded-[28px] mb-6 shadow-md shadow-emerald-200/50 relative overflow-hidden"
+          style={[styles.heroCard, { padding: 20, borderRadius: 28, marginBottom: 24 }]}
         >
-          {/* Edit Profile floating button */}
-          <TouchableOpacity
-            onPress={isEditing ? handleSaveInline : handleEditStart}
-            className="absolute top-4 right-4 bg-white/15 border border-white/20 p-2.5 rounded-full active:scale-90 z-20"
-          >
-            {isSaveLoading ? (
-              <ActivityIndicator size="small" color="#ffffff" />
-            ) : (
-              <LucideIcon name={isEditing ? "Check" : "Edit3"} size={14} color="#ffffff" />
-            )}
-          </TouchableOpacity>
+          {/* Edit Profile floating button (hidden while editing — Cancel/Save below take over) */}
+          {!isEditing && (
+            <TouchableOpacity
+              onPress={handleEditStart}
+              className="absolute top-4 right-4 bg-white/15 border border-white/20 p-2.5 rounded-full active:scale-90 z-20"
+            >
+              <LucideIcon name="Edit3" size={14} color="#ffffff" />
+            </TouchableOpacity>
+          )}
 
-          <View className="flex-row items-center">
-            {/* Circular Profile Photo with Gradient Border */}
-            <View className="relative">
-              <LinearGradient
-                colors={['#ffffff', 'rgba(255, 255, 255, 0.4)']}
-                style={{ padding: 3, borderRadius: 36 }}
-              >
-                <Image
-                  source={{ uri: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=150&auto=format&fit=crop' }}
-                  className="w-16 h-16 rounded-full"
-                  resizeMode="cover"
-                />
-              </LinearGradient>
-              {/* Verified badge absolute on photo */}
-              <View className="absolute bottom-0 right-0 bg-[#059669] border-2 border-white rounded-full p-0.5 items-center justify-center">
-                <LucideIcon name="Check" size={8} color="#ffffff" />
+          {isEditing ? (
+            <View>
+              <View className="items-center mb-5">
+                <LinearGradient
+                  colors={['#ffffff', 'rgba(255, 255, 255, 0.4)']}
+                  style={{ padding: 3, borderRadius: 36 }}
+                >
+                  <Image
+                    source={{ uri: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=150&auto=format&fit=crop' }}
+                    className="w-16 h-16 rounded-full"
+                    resizeMode="cover"
+                  />
+                </LinearGradient>
+              </View>
+
+              <View style={{ gap: 12 }}>
+                <View>
+                  <Text className="text-white/70 font-bold text-[10px] uppercase tracking-wider mb-1.5 ml-1">Full Name</Text>
+                  <View className="flex-row items-center bg-white/15 border border-white/20 rounded-2xl px-4 py-3">
+                    <LucideIcon name="User" size={16} color="rgba(255,255,255,0.7)" />
+                    <TextInput
+                      value={editName}
+                      onChangeText={setEditName}
+                      placeholder="Full Name"
+                      placeholderTextColor="rgba(255, 255, 255, 0.5)"
+                      className="flex-1 text-white font-bold text-sm ml-3 p-0"
+                    />
+                  </View>
+                </View>
+
+                <View>
+                  <Text className="text-white/70 font-bold text-[10px] uppercase tracking-wider mb-1.5 ml-1">Email Address</Text>
+                  <View className="flex-row items-center bg-white/15 border border-white/20 rounded-2xl px-4 py-3">
+                    <LucideIcon name="Mail" size={16} color="rgba(255,255,255,0.7)" />
+                    <TextInput
+                      value={editEmail}
+                      onChangeText={setEditEmail}
+                      placeholder="Email Address"
+                      placeholderTextColor="rgba(255, 255, 255, 0.5)"
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      className="flex-1 text-white font-bold text-sm ml-3 p-0"
+                    />
+                  </View>
+                </View>
+
+                <View>
+                  <Text className="text-white/70 font-bold text-[10px] uppercase tracking-wider mb-1.5 ml-1">Phone Number</Text>
+                  <View className="flex-row items-center bg-white/15 border border-white/20 rounded-2xl px-4 py-3">
+                    <LucideIcon name="Phone" size={16} color="rgba(255,255,255,0.7)" />
+                    <TextInput
+                      value={editPhone}
+                      onChangeText={setEditPhone}
+                      placeholder="Phone Number"
+                      placeholderTextColor="rgba(255, 255, 255, 0.5)"
+                      keyboardType="phone-pad"
+                      className="flex-1 text-white font-bold text-sm ml-3 p-0"
+                    />
+                  </View>
+                </View>
+              </View>
+
+              <View className="flex-row mt-5" style={{ gap: 10 }}>
+                <TouchableOpacity
+                  onPress={handleCancelEdit}
+                  disabled={isSaveLoading}
+                  className="flex-1 bg-white/10 border border-white/20 py-3 rounded-2xl items-center active:scale-[0.98]"
+                >
+                  <Text className="text-white font-bold text-sm">Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={handleSaveInline}
+                  disabled={isSaveLoading}
+                  className="flex-1 bg-white py-3 rounded-2xl items-center justify-center flex-row active:scale-[0.98]"
+                >
+                  {isSaveLoading ? (
+                    <ActivityIndicator size="small" color="#059669" />
+                  ) : (
+                    <>
+                      <LucideIcon name="Check" size={16} color="#059669" />
+                      <Text className="text-[#059669] font-extrabold text-sm ml-1.5">Save Changes</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
               </View>
             </View>
-
-            {/* User Details */}
-            <View className="ml-4 flex-1">
-              {isEditing ? (
-                <View className="space-y-1.5 pr-2">
-                  <TextInput
-                    value={editName}
-                    onChangeText={setEditName}
-                    placeholder="Full Name"
-                    placeholderTextColor="rgba(255, 255, 255, 0.6)"
-                    className="text-white font-extrabold text-base border-b border-white/30 py-0.5 p-0"
+          ) : (
+            <View className="flex-row items-center">
+              {/* Circular Profile Photo with Gradient Border */}
+              <View className="relative">
+                <LinearGradient
+                  colors={['#ffffff', 'rgba(255, 255, 255, 0.4)']}
+                  style={{ padding: 3, borderRadius: 36 }}
+                >
+                  <Image
+                    source={{ uri: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=150&auto=format&fit=crop' }}
+                    className="w-16 h-16 rounded-full"
+                    resizeMode="cover"
                   />
-                  <TextInput
-                    value={editEmail}
-                    onChangeText={setEditEmail}
-                    placeholder="Email Address"
-                    placeholderTextColor="rgba(255, 255, 255, 0.6)"
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    className="text-emerald-50 font-semibold text-[11px] border-b border-white/30 py-0.5 p-0 mt-0.5"
-                  />
-                  <TextInput
-                    value={editPhone}
-                    onChangeText={setEditPhone}
-                    placeholder="Phone Number"
-                    placeholderTextColor="rgba(255, 255, 255, 0.6)"
-                    keyboardType="phone-pad"
-                    className="text-emerald-50 font-semibold text-[11px] border-b border-white/30 py-0.5 p-0 mt-0.5"
-                  />
+                </LinearGradient>
+                {/* Verified badge absolute on photo */}
+                <View className="absolute bottom-0 right-0 bg-[#059669] border-2 border-white rounded-full p-0.5 items-center justify-center">
+                  <LucideIcon name="Check" size={8} color="#ffffff" />
                 </View>
-              ) : (
-                <View>
-                  <Text className="text-white font-extrabold text-lg tracking-tight">
-                    Hi, {user?.name ? user.name.split(' ')[0] : 'Guest'} 👋
-                  </Text>
+              </View>
 
-                  {/* <View className="flex-row items-center mt-1">
-                    <View className="bg-white/25 border border-white/20 rounded-full px-2 py-0.5 flex-row items-center">
-                      <LucideIcon name="ShieldCheck" size={10} color="#ffffff" className="mr-1" />
-                      <Text className="text-white font-extrabold text-[9px] uppercase tracking-wider">Verified User</Text>
-                    </View>
-                  </View> */}
+              {/* User Details */}
+              <View className="ml-4 flex-1">
+                <Text className="text-white font-extrabold text-lg tracking-tight">
+                  Hi, {user?.name ? user.name.split(' ')[0] : 'Guest'} 👋
+                </Text>
 
-                  <Text className="text-emerald-50/80 font-bold text-xs mt-1.5" numberOfLines={1}>{user?.email || 'N/A'}</Text>
-                  <Text className="text-emerald-50/80 font-bold text-xs mt-0.5">{user?.phone || 'No phone number'}</Text>
-                </View>
-              )}
+                <Text className="text-emerald-50/80 font-bold text-xs mt-1.5" numberOfLines={1}>{user?.email || 'N/A'}</Text>
+                <Text className="text-emerald-50/80 font-bold text-xs mt-0.5">{user?.phone || 'No phone number'}</Text>
+              </View>
             </View>
-          </View>
+          )}
 
           {/* Glassmorphism Balance Chips */}
           <View className="flex-row justify-between items-center mt-5 pt-4 border-t border-white/10 w-full">
             <View className="bg-white/15 border border-white/20 rounded-2xl p-2.5 items-center flex-1 mr-2.5">
-              <Text className="-[#2CA01C] font-extrabold text-[9px] uppercase tracking-wider">Wallet</Text>
-              <Text className="text-white font-black text-sm mt-0.5">₹{walletBalance}</Text>
+              <Text className="text-[#2CA01C] font-extrabold text-[9px] uppercase tracking-wider">Wallet</Text>
+              <Text className="text-white font-bold text-sm mt-0.5">₹{Number(walletBalance || 0).toFixed(2)}</Text>
             </View>
             <View className="bg-white/15 border border-white/20 rounded-2xl p-2.5 items-center flex-1 mr-2.5">
-              <Text className="-[#2CA01C] font-extrabold text-[9px] uppercase tracking-wider">Rewards</Text>
-              <Text className="text-white font-black text-sm mt-0.5">{rewardCoins} pts</Text>
+              <Text className="text-[#2CA01C] font-extrabold text-[9px] uppercase tracking-wider">Rewards</Text>
+              <Text className="text-white font-bold text-sm mt-0.5">{rewardCoins} pts</Text>
             </View>
             <View className="bg-white/15 border border-white/20 rounded-2xl p-2.5 items-center flex-1">
-              <Text className="-[#2CA01C] font-extrabold text-[9px] uppercase tracking-wider">Tier</Text>
-              <Text className="text-white font-black text-[12px] mt-0.5">Gold Member</Text>
+              <Text className="text-[#2CA01C] font-extrabold text-[9px] uppercase tracking-wider">Tier</Text>
+              <Text className="text-white font-bold text-[12px] mt-0.5">Gold Member</Text>
             </View>
           </View>
         </LinearGradient>
@@ -354,9 +393,9 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         {/* <View className="flex-row justify-between mb-6 px-1">
           {[
             { value: bookings.length.toString(), label: 'Bookings', icon: 'Calendar', color: '#2CA01C', bg: '#ECFDF5' },
-            { value: '₹1', label: 'Address', icon: 'MapPin', color: '#083281', bg: '#EFF6FF' },
+            { value: '1', label: 'Address', icon: 'MapPin', color: '#083281', bg: '#EFF6FF' },
             { value: '1,250', label: 'Points', icon: 'Gift', color: '#F59E0B', bg: '#FFFBEB' },
-            { value: '₹12', label: 'Reviews', icon: 'Star', color: '#EC4899', bg: '#FDF2F8' }
+            { value: '12', label: 'Reviews', icon: 'Star', color: '#EC4899', bg: '#FDF2F8' }
           ].map((stat, idx) => (
             <View key={idx} className="bg-white border border-slate-100/50 rounded-[20px] p-3 items-center flex-1 mr-2 shadow-sm" style={{ shadowOpacity: 0.02 }}>
               <View style={{ backgroundColor: stat.bg }} className="w-8 h-8 rounded-full items-center justify-center mb-1.5">
@@ -369,13 +408,13 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         </View> */}
 
         {/* Quick Actions Grid */}
-        <Text className="text-slate-400 text-xs font-black uppercase tracking-wider mb-3 px-1">Quick Actions</Text>
+        <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mb-3 px-1">Quick Actions</Text>
         <View className="flex-row flex-wrap justify-between mb-5">
           {[
             { title: 'Wallet', subtitle: 'Add & manage money', icon: 'Wallet', color: '#083281', bg: '#EFF6FF', action: () => navigation.navigate('Wallet') },
             { title: 'Saved Address', subtitle: 'Manage locations', icon: 'MapPin', color: '#06B6D4', bg: '#ECFEFF', action: () => navigation.navigate('Address') },
             { title: 'Bookings', subtitle: 'Active & past services', icon: 'History', color: '#6366F1', bg: '#EEF2FF', action: () => navigation.navigate('Bookings') },
-            { title: 'Rewards & Tier', subtitle: 'View benefits', icon: 'Gift', color: '#D97706', bg: '#FFFBEB', action: () => navigation.navigate('Subscriptions') },
+            { title: 'Rewards & Tier', subtitle: 'View benefits', icon: 'Gift', color: '#D97706', bg: '#FFFBEB', action: () => navigation.navigate('Rewards') },
             { title: 'Coupons', subtitle: 'Discounts & offers', icon: 'Tag', color: '#EC4899', bg: '#FDF2F8', action: () => Alert.alert('Coupons', 'No active coupons available at the moment.') },
             { title: 'Support Help', subtitle: 'FAQs & support tickets', icon: 'HelpCircle', color: '#2CA01C', bg: '#ECFDF5', action: () => navigation.navigate('Help') }
           ].map((action, index) => (
@@ -397,23 +436,21 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         </View>
 
         {/* Account Details & Settings Section */}
-        <Text className="text-slate-400 text-xs font-black uppercase tracking-wider mb-3 px-1">{t('account_details')}</Text>
+        <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mb-3 px-1">{t('account_details')}</Text>
         <View className="mb-6">
           {renderProfileCard('Wallet', t('wallet_balance'), 'Manage your money & checkout faster', 'bg-primary-50/50', '#083281', () => navigation.navigate('Wallet'))}
+          {renderProfileCard('Gift', 'My Rewards', 'View Milestones and Coins', 'bg-amber-50/50', '#d97706', () => navigation.navigate('Rewards'))}
           {renderProfileCard('MapPin', t('saved_address'), location.split(',')[0] || 'Configure delivery address', 'bg-cyan-50/50', '#0891b2', () => navigation.navigate('Address'))}
           {renderProfileCard('History', t('bookings_history'), 'Track active, resolved & past bookings', 'bg-primary-50/50', '#083281', () => navigation.navigate('Bookings'))}
+          {renderProfileCard('Home', 'My Rental Properties', 'Manage your posted properties & tenant leads', 'bg-blue-50/50', '#083281', () => navigation.navigate('RentalsMyProperties'))}
           {renderProfileCard('Repeat', 'Subscriptions', 'Manage active membership subscriptions', 'bg-violet-50/50', '#7c3aed', () => navigation.navigate('Subscriptions'))}
           {renderProfileCard('CreditCard', 'Payment Methods', 'Manage saved cards, wallets & UPI details', 'bg-rose-50/50', '#e11d48', () => Alert.alert('Payment Methods', 'Manage card & UPI preferences during checkout.'))}
         </View>
 
         {/* App Preferences Settings */}
-        <Text className="text-slate-400 text-xs font-black uppercase tracking-wider mb-3 px-1">{t('notifications')}</Text>
+        <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mb-3 px-1">{t('notifications')}</Text>
         <View className="bg-white rounded-[28px] p-5 border border-slate-100 shadow-sm mb-6 space-y-2">
           {renderPreferenceToggle('Bell', t('push_notifications'), pushNotifications, setPushNotifications, '#6366F1', 'bg-primary-50/50')}
-          <View className="h-[1px] bg-slate-50 w-full my-1" />
-          {renderPreferenceToggle('MessageSquare', t('sms_notifications'), smsNotifications, setSmsNotifications, '#2CA01C', 'bg-[#eaf5e8]/50')}
-          <View className="h-[1px] bg-slate-50 w-full my-1" />
-          {renderPreferenceToggle('Moon', 'Dark Mode', darkMode, setDarkMode, '#475569', 'bg-slate-100/50')}
           <View className="h-[1px] bg-slate-50 w-full my-1" />
           <TouchableOpacity 
             onPress={() => setLangModalVisible(true)}
@@ -440,7 +477,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         </View>
 
         {/* Support & Legal settings */}
-        <Text className="text-slate-400 text-xs font-black uppercase tracking-wider mb-3 px-1">Help & Support</Text>
+        <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mb-3 px-1">Help & Support</Text>
         <View className="mb-6">
           {renderProfileCard('MessageSquare', 'Live Chat Support', 'Chat live with our support desk', 'bg-[#eaf5e8]/50', '#059669', () => navigation.navigate('LiveChat'))}
           {renderProfileCard('ShieldAlert', t('privacy_safety'), 'Privacy guidelines & account security policies', 'bg-slate-100/50', '#475569', () => navigation.navigate('PrivacySafety'))}
@@ -463,8 +500,8 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                     key={type}
                     onPress={() => setIssueType(type)}
                     className={`mr-2 px-4 py-2 rounded-full border ${
-                      issueType === type 
-                        ? 'bg-primary-50 -[#083281]' 
+                      issueType === type
+                        ? 'bg-primary-50 border-[#083281]'
                         : 'bg-white border-slate-200'
                     }`}
                   >
@@ -508,7 +545,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
 
             <TouchableOpacity 
               className={`py-4 rounded-2xl items-center shadow-lg flex-row justify-center space-x-2 ${
-                (!subject.trim() || !description.trim() || isSubmitting) ? 'bg-slate-300 shadow-slate-200' : '-[#2CA01C] shadow-emerald-200'
+                (!subject.trim() || !description.trim() || isSubmitting) ? 'bg-slate-300 shadow-slate-200' : 'bg-[#2CA01C] shadow-emerald-200'
               }`}
               onPress={handleRaiseTicket}
               disabled={!subject.trim() || !description.trim() || isSubmitting}
@@ -516,10 +553,10 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
               {isSubmitting ? (
                 <ActivityIndicator color="#ffffff" />
               ) : (
-                <>
+                <View className="flex-row items-center justify-center">
                   <LucideIcon name="Send" size={16} color="#ffffff" className="mr-2" />
                   <Text className="text-white font-extrabold text-sm">{t('submit_ticket')}</Text>
-                </>
+                </View>
               )}
             </TouchableOpacity>
           </View>
@@ -542,8 +579,8 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                       ticket.status === 'In Progress' ? 'bg-amber-50' : 'bg-primary-50'
                     }`}>
                       <Text className={`text-xs font-bold ${
-                        ticket.status === 'Resolved' ? '-[#2CA01C]' : 
-                        ticket.status === 'In Progress' ? 'text-amber-600' : '-[#083281]'
+                        ticket.status === 'Resolved' ? 'text-[#2CA01C]' :
+                        ticket.status === 'In Progress' ? 'text-amber-600' : 'text-[#083281]'
                       }`}>{ticket.status}</Text>
                     </View>
                   </View>
@@ -567,6 +604,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
           <Text className="text-red-500 font-extrabold text-sm">{t('log_out')}</Text>
         </TouchableOpacity>
       </ReanimatedAnimated.ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Language Selection Modal */}
       <Modal
@@ -578,7 +616,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         <View style={styles.modalBackdrop}>
           <View style={styles.modalContent}>
             <View className="items-center mb-4">
-              <Text className="text-base font-black text-slate-800 text-center uppercase tracking-wider">
+              <Text className="text-base font-bold text-slate-800 text-center uppercase tracking-wider">
                 {t('select_language')}
               </Text>
               <Text className="text-[10px] text-slate-400 font-bold text-center mt-1 uppercase">
@@ -604,7 +642,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                       setLangModalVisible(false);
                     }}
                     className={`flex-row items-center justify-between p-3.5 rounded-[20px] border mb-2.5 active:scale-98 ${isSelected
-                      ? '-[#083281] bg-primary-50/50'
+                      ? 'border-[#083281] bg-primary-50/50'
                       : 'border-slate-100 bg-white'
                       }`}
                   >
@@ -618,7 +656,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                         </Text>
                       </View>
                       <View>
-                        <Text className={`font-extrabold text-sm ${isSelected ? '-[#083281]' : 'text-slate-800'}`}>
+                        <Text className={`font-extrabold text-sm ${isSelected ? 'text-[#083281]' : 'text-slate-800'}`}>
                           {lang.label}
                         </Text>
                         <Text className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mt-0.5">

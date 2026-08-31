@@ -42,6 +42,7 @@ export interface Booking {
   createdAt?: string;
   updatedAt?: string;
   priorityFee?: number;
+  quantity?: number;
   serviceName?: string;
   subServicePreference?: string;
   lat?: number;

@@ -19,20 +19,6 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     yes: 'Yes',
     no: 'No',
 
-    // Payment & Booking terms
-    select_payment_method: 'Select Payment Method',
-    proceed_to_pay: 'Proceed to Pay',
-    choose_payment_sub: 'Choose how you want to pay for this booking',
-    payment_successful: 'Payment Successful!',
-    booking_being_confirmed: 'Your booking is being confirmed...',
-    total_amount: 'Total Amount',
-    upi_online_pay: 'UPI / Online Pay',
-    upi_sub: 'Google Pay, PhonePe, Cards',
-    cash_on_delivery: 'Cash on Delivery',
-    pay_after_service: 'Pay worker after service completes',
-    finding_partners: 'Finding Partners...',
-    cancel_request: 'Cancel Request',
-
     // Navigation Tabs
     tab_home: 'Home',
     tab_bookings: 'Bookings',
@@ -46,7 +32,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     view_all: 'View all',
     
     // Categories & Sections
-    top_categories: 'Top Services',
+    top_categories: 'Top Categories',
+    top_services: 'Top Services',
     all_categories: 'All Categories',
     select_sector: 'Select Service Sector',
     subcategories: 'Subcategories',
@@ -54,8 +41,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     not_sure_msg: 'Not sure what you need?',
     not_sure_desc: 'Tell us your requirements and we will match you.',
     get_help: 'Get Help',
-    'daily-workers': 'Daily Helpers',
-    'house-workers': 'House Helpers',
+    'daily-workers': 'Daily Workers',
+    'house-workers': 'House Workers',
     'skilled-professionals': 'Skilled Professionals',
     'delivery-logistics': 'Delivery & Logistics',
     'apartment-community': 'Apartment & Community',
@@ -75,7 +62,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
 
     // Onboarding Screen
     onboarding_1_title: 'Get All Local Services\nIn One App',
-    onboarding_1_desc: 'Book trusted helpers, get things done quickly and easily.',
+    onboarding_1_desc: 'Book trusted workers, get things done quickly and easily.',
     onboarding_2_title: 'Verified & Skilled\nProfessionals',
     onboarding_2_desc: 'Every expert on Needs2U is thoroughly vetted and certified.',
     onboarding_3_title: 'Realtime Live Tracking\n& Fast ETA',
@@ -97,8 +84,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     log_in: 'Log In',
     dont_have_account: "Don't have an account? ",
     create_account: 'Create Account',
-    mobile_required_otp: 'Mobile number is required to send OTP',
-    mobile_required: 'Mobile number is required',
+    mobile_required_otp: 'Mobile Number is required to send OTP',
+    mobile_required: 'Mobile Number is required',
     password_required: 'Password is required',
     otp_required: 'OTP verification code is required',
     verification_sent: 'Verification Code Sent',
@@ -275,8 +262,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     'delivery-trolley': 'Tata Ace (Trolley)',
     service_details: 'Service Details',
     almost_there: 'Almost there!',
-    fill_details_msg: 'Fill these quick details to search for perfectly matched helpers.',
-    find_available_workers: 'Find Available Helpers',
+    fill_details_msg: 'Fill these quick details to search for perfectly matched workers.',
+    find_available_workers: 'Find Available Workers',
     selected_transport: 'Selected Transport Vehicle',
     selected_vehicle_desc: 'Selected vehicle from the subcategory list',
     number_packages: 'Number of Packages',
@@ -333,7 +320,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     hr: 'hr',
     more: 'More',
     popular_services: 'Popular Services',
-    starts_at: 'Starts at',
+    starts_at: 'Starts',
     location_permission_off: 'Location Permission is Off',
     location_permission_desc: 'Granting location permission will ensure accurate address and hassle free delivery',
     grant: 'GRANT',
@@ -533,19 +520,22 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     max_payload: 'Max Payload',
     dimensions: 'Dimensions',
     select_vehicle: 'Select a Vehicle',
-    number_of_workers: 'Number of Helpers',
-    workers_required: 'Helpers Required',
-    workers: 'Helpers',
+    number_of_workers: 'Number of Workers',
+    workers_required: 'Workers Required',
+    workers: 'Workers',
     'apt-maid': 'Maid Services',
-    'apt-housekeeping': 'Housekeeping Staff',
+    'apt-housekeeping': 'Sweeping & Mopping',
     'apt-security': 'Security Guards',
     'apt-plumbing': 'Plumbing Services',
     'apt-electrician': 'Electrician Services',
     'apt-ac': 'AC Repair',
     'apt-pest-control': 'Pest Control',
     'apt-laundry': 'Laundry Pickup & Delivery',
-    'apt-car-wash': 'Car Wash Services',
+    'apt-car-wash': 'Car Cleaning',
     'apt-care': 'Babysitter & Elder Care',
+    'apt-babysitter': 'Babysitter',
+    'apt-adult-care': 'Adult Care',
+    'maid': 'Maid Service',
     'apt-lift': 'Lift Maintenance',
     three_wheeler: '3 Wheeler (Auto)',
   },
@@ -579,6 +569,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     
     // Categories & Sections
     top_categories: 'ముఖ్యమైన విభాగాలు',
+    top_services: 'ముఖ్యమైన సేవలు',
     all_categories: 'అన్ని విభాగాలు',
     select_sector: 'సేవా రంగాన్ని ఎంచుకోండి',
     subcategories: 'ఉప విభాగాలు',
@@ -634,8 +625,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     password_required: 'పాస్‌వర్డ్ అవసరం',
     otp_required: 'OTP వెరిఫिकేషన్ కోడ్ అవసరం',
     verification_sent: 'వెరిఫికేషన్ కోడ్ పంపబడింది',
-    verification_sent_msg: 'దయచేసి మీ ఇమెయిల్‌లో వచ్చిన 6 అంకెల OTP కోడ్‌ను తనిఖీ చేయండి.',
-    otp_sent_success: 'OTP విజయవంతంగా మీ ఇమెయిల్‌కు పంపబడింది!',
+    verification_sent_msg: 'పరీక్ష లాగిన్ కోసం OTP కోడ్ "123456" ఉపయోగించండి!',
+    otp_sent_success: 'OTP విజయవంతంగా పంపబడింది! కోడ్: 123456',
     join_needs2u: 'సమీపంలోని నమ్మకమైన కార్మికులను కనుగొనడానికి Needs2U లో చేరండి',
     full_name: 'పూర్తి పేరు',
     email_address: 'ఈమెయిల్ చిరునామా',
@@ -1092,6 +1083,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     
     // Categories & Sections
     top_categories: 'मुख्य श्रेणियां',
+    top_services: 'मुख्य सेवाएं',
     all_categories: 'सभी श्रेणियां',
     select_sector: 'सेवा क्षेत्र का चयन करें',
     subcategories: 'उपश्रेणियाँ',
@@ -1147,8 +1139,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     password_required: 'पासवर्ड आवश्यक है',
     otp_required: 'ओटीपी सत्यापन कोड आवश्यक है',
     verification_sent: 'सत्यापन कोड भेजा गया',
-    verification_sent_msg: 'कृपया अपने ईमेल इनबॉक्स में 6-अंकीय सत्यापन कोड की जाँच करें।',
-    otp_sent_success: 'ओटीपी सफलतापूर्वक आपके ईमेल पर भेजा गया!',
+    verification_sent_msg: 'परीक्षण लॉगिन के लिए ओटीपी कोड "123456" का उपयोग करें!',
+    otp_sent_success: 'ओटीपी सफलतापूर्वक भेजा गया! कोड: 123456',
     join_needs2u: 'आस-पास के विश्वसनीय सहायकों को खोजने के लिए Needs2U में शामिल हों',
     full_name: 'पूरा नाम',
     email_address: 'ईमेल पता',
@@ -1605,6 +1597,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     
     // Categories & Sections
     top_categories: 'முக்கிய பிரிவுகள்',
+    top_services: 'முக்கிய சேவைகள்',
     all_categories: 'அனைத்து பிரிவுகள்',
     select_sector: 'சேவை துறையைத் தேர்ந்தெடுக்கவும்',
     subcategories: 'துணைப்பிரிவுகள்',
@@ -1660,8 +1653,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     password_required: 'கடவுச்சொல் தேவை',
     otp_required: 'OTP குறியீடு தேவை',
     verification_sent: 'சரிபார்ப்பு குறியீடு அனுப்பப்பட்டது',
-    verification_sent_msg: 'உங்கள் மின்னஞ்சலில் வந்துள்ள 6 இலக்க சரிபார்ப்புக் குறியீட்டைப் பார்க்கவும்.',
-    otp_sent_success: 'OTP உங்கள் மின்னஞ்சலுக்கு வெற்றிகரமாக அனுப்பப்பட்டது!',
+    verification_sent_msg: 'தேர்விற்கு OTP குறியீடு "123456" பயன்படுத்தவும்!',
+    otp_sent_success: 'OTP வெற்றிகரமாக அனுப்பப்பட்டது! குறியீடு: 123456',
     join_needs2u: 'உங்களுக்கு அருகிலுள்ள நம்பகமான உதவியாளர்களைக் கண்டறிய Needs2U-இல் இணையுங்கள்',
     full_name: 'முழு பெயர்',
     email_address: 'மின்னஞ்சல் முகவரி',
@@ -1872,7 +1865,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     hr: 'மணி',
     more: 'மேலும்',
     popular_services: 'Popular Services',
-    starts_at: 'Starts at',
+    starts_at: 'Starts',
     location_permission_off: 'இருப்பிட அனுமதி முடக்கப்பட்டுள்ளது',
     location_permission_desc: 'இருப்பிட அனுமதி வழங்குவது துல்லியமான முகவரி மற்றும் எளிதான டெலிவரியை உறுதி செய்யும்',
     grant: 'அனுமதி அளிக்கவும்',
@@ -2118,6 +2111,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     
     // Categories & Sections
     top_categories: 'പ്രധാന വിഭാഗങ്ങൾ',
+    top_services: 'പ്രധാന സേവനങ്ങൾ',
     all_categories: 'എല്ലാ വിഭാഗങ്ങളും',
     select_sector: 'സേവന മേഖല തിരഞ്ഞെടുക്കുക',
     subcategories: 'ഉപവിഭാഗങ്ങൾ',
@@ -2173,8 +2167,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     password_required: 'പാസ്‌വേഡ് ആവശ്യമാണ്',
     otp_required: 'ഒടിപി കോഡ് ആവശ്യമാണ്',
     verification_sent: 'വെരിഫിക്കേഷൻ കോഡ് അയച്ചിരിക്കുന്നു',
-    verification_sent_msg: 'നിങ്ങളുടെ ഇമെയിലിൽ ലഭിച്ച 6 അക്ക വെരിഫിക്കേഷൻ കോഡ് പരിശോധിക്കുക.',
-    otp_sent_success: 'ഒടിപി നിങ്ങളുടെ ഇമെയിലിലേക്ക് വിജയകരമായി അയച്ചു!',
+    verification_sent_msg: 'ടെസ്റ്റ് ലോഗിനായി ഒടിപി കോഡ് "123456" ഉപയോഗിക്കുക!',
+    otp_sent_success: 'ഒടിപി വിജയകരമായി അയച്ചു! കോഡ്: 123456',
     join_needs2u: 'നിങ്ങളുടെ അടുത്തുള്ള വിശ്വസ്തരായ സഹായികളെ കണ്ടെത്താൻ Needs2U-വിൽ ചേരുക',
     full_name: 'പൂർണ്ണ നാമം',
     email_address: 'ഇമെയിൽ വിലാസം',
@@ -2385,7 +2379,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     hr: 'മണിക്കൂർ',
     more: 'കൂടുതൽ',
     popular_services: 'Popular Services',
-    starts_at: 'Starts at',
+    starts_at: 'Starts',
     location_permission_off: 'ലൊക്കേഷൻ അനുമതി നൽകിയിട്ടില്ല',
     location_permission_desc: 'ലൊക്കേഷൻ അനുമതി നൽകുന്നത് വിലാസം കൃത്യമായി കണ്ടെത്താൻ സഹായിക്കും',
     grant: 'അനുവദിക്കുക',
@@ -2631,6 +2625,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     
     // Categories & Sections
     top_categories: 'ಉನ್ನತ ವರ್ಗಗಳು',
+    top_services: 'ಉನ್ನತ ಸೇವೆಗಳು',
     all_categories: 'ಎಲ್ಲಾ ವರ್ಗಗಳು',
     select_sector: 'ಸೇವಾ ವಲಯವನ್ನು ಆಯ್ಕೆ ಮಾಡಿ',
     subcategories: 'ಉಪವರ್ಗಗಳು',
@@ -2686,8 +2681,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     password_required: 'ಪಾಸ್‌ವರ್ಡ್ ಅಗತ್ಯವಿದೆ',
     otp_required: 'ಒಟಿಪಿ ಪರಿಶೀಲನಾ ಕೋಡ್ ಅಗತ್ಯವಿದೆ',
     verification_sent: 'ಪರಿಶೀಲನಾ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ',
-    verification_sent_msg: 'ದಯವಿಟ್ಟು ನಿಮ್ಮ ಇಮೇಲ್‌ನಲ್ಲಿ ಬಂದ 6 ಅಂಕಿಯ ಪರಿಶೀಲನಾ ಕೋಡ್ ಪರಿಶೀಲಿಸಿ.',
-    otp_sent_success: 'ಒಟಿಪಿ ನಿಮ್ಮ ಇಮೇಲ್‌ಗೆ ಯಶಸ್ವಿಯಾಗಿ ಕಳುಹಿಸಲಾಗಿದೆ!',
+    verification_sent_msg: 'ಪರೀಕ್ಷಾ ಲಾಗಿನ್ಗಾಗಿ ಒಟಿಪಿ ಕೋಡ್ "123456" ಬಳಸಿ!',
+    otp_sent_success: 'ಒಟಿಪಿ ಯಶಸ್ವಿಯಾಗಿ ಕಳುಹಿಸಲಾಗಿದೆ! ಕೋಡ್: 123456',
     join_needs2u: 'ಹತ್ತಿರದ ನಂಬಿಕಸ್ಥ ಸಹಾಯಕರನ್ನು ಹುಡುಕಲು Needs2U ಸೇರಿ',
     full_name: 'ಪೂರ್ಣ ಹೆಸರು',
     email_address: 'ಇಮೇಲ್ ವಿಳಾಸ',
@@ -3114,52 +3109,14 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   }
 };
 
-const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$|^[0-9a-fA-F]{24}$/;
-
-export const getDisplayName = (item?: { id?: string; name?: string; title?: string } | null, tFunc?: (k: string) => string): string => {
-  if (!item) return '';
-  if (item.name && !UUID_REGEX.test(item.name)) {
-    if (tFunc) {
-      const normalizedKey = item.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-');
-      const translated = tFunc(normalizedKey);
-      if (translated && translated !== normalizedKey && !UUID_REGEX.test(translated)) {
-        return translated;
-      }
-    }
-    return item.name;
-  }
-  if (item.id && !UUID_REGEX.test(item.id) && tFunc) {
-    const translated = tFunc(item.id);
-    if (translated && translated !== item.id && !UUID_REGEX.test(translated)) {
-      return translated;
-    }
-  }
-  if (item.title && !UUID_REGEX.test(item.title)) {
-    return item.title;
-  }
-  return item.name || item.title || item.id || '';
-};
-
 export const useTranslation = () => {
   const language = useStore((state) => state.language);
   
   const t = (key: string): string => {
-    if (!key) return '';
     const dict = TRANSLATIONS[language] || TRANSLATIONS.en;
     if (dict && dict[key]) return dict[key];
-    if (TRANSLATIONS.en && TRANSLATIONS.en[key]) return TRANSLATIONS.en[key];
-    
-    // If it is a raw UUID and has no translation, return empty so fallbacks trigger
-    if (UUID_REGEX.test(key)) return '';
-
-    if (key.includes('_')) {
-      return key
-        .split('_')
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(' ');
-    }
-    return key;
+    return TRANSLATIONS.en[key] || key;
   };
   
-  return { t, language, getDisplayName };
+  return { t, language };
 };
