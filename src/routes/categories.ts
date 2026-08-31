@@ -1,5 +1,6 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
+import { authenticateToken, requireAdmin } from '../middleware/auth';
 
 
 const router = express.Router();
@@ -143,10 +144,12 @@ router.post('/:categoryId/subcategories', createSubcategory);
 router.put('/:categoryId/subcategories/:subId', updateSubcategory);
 router.delete('/:categoryId/subcategories/:subId', deleteSubcategory);
 
+// Reads stay public (customer app fetches these); writes are admin-only —
+// this had zero auth, meaning any client could create/edit/delete sub-services.
 router.get('/:categoryId/subcategories/:subId/services', getSubServices);
-router.post('/:categoryId/subcategories/:subId/services', createSubService);
-router.put('/:categoryId/subcategories/:subId/services/:serviceId', updateSubService);
-router.delete('/:categoryId/subcategories/:subId/services/:serviceId', deleteSubService);
+router.post('/:categoryId/subcategories/:subId/services', authenticateToken as RequestHandler, requireAdmin as RequestHandler, createSubService);
+router.put('/:categoryId/subcategories/:subId/services/:serviceId', authenticateToken as RequestHandler, requireAdmin as RequestHandler, updateSubService);
+router.delete('/:categoryId/subcategories/:subId/services/:serviceId', authenticateToken as RequestHandler, requireAdmin as RequestHandler, deleteSubService);
 
 const getTrendingSubcategories: RequestHandler = async (req, res): Promise<void> => {
   try {
