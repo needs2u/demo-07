@@ -329,29 +329,71 @@ io.on('connection', (socket) => {
   });
 });
 
-// Expire pending bookings older than 15 minutes automatically
+// Auto-expire bookings that sat Pending (no worker accepted) past the
+// timeout, and actually tell both sides — the previous version here did a
+// bulk updateMany with zero notification, so a customer whose request timed
+// out just saw it go silently stale, and any worker still seeing it in their
+// available-jobs list / IncomingJobModal never had it removed.
+const PENDING_TIMEOUT_MS = 10 * 60 * 1000; // 10 mins
+const EXPIRY_REASON = 'No worker accepted this request in time.';
+
 setInterval(async () => {
   try {
-    const timeoutThreshold = new Date(Date.now() - 15 * 60 * 1000); // 15 mins
-    const expiredBookings = await prisma.booking.updateMany({
-      where: {
-        status: 'Pending',
-        createdAt: {
-          lt: timeoutThreshold
-        }
-      },
-      data: {
-        status: 'Expired',
-        cancelReason: 'No workers accepted the request in time'
-      }
+    const timeoutThreshold = new Date(Date.now() - PENDING_TIMEOUT_MS);
+    const candidates = await prisma.booking.findMany({
+      where: { status: 'Pending', createdAt: { lt: timeoutThreshold } },
+      include: { user: true, subcategory: true }
     });
-    if (expiredBookings.count > 0) {
-      console.log(`Auto-expired ${expiredBookings.count} pending bookings`);
+
+    for (const booking of candidates) {
+      // Individually re-check status on the write (not just the read above)
+      // so a worker who accepts in the same instant this loop is running
+      // can't have their acceptance clobbered by a stale bulk update.
+      const claimed = await prisma.booking.updateMany({
+        where: { id: booking.id, status: 'Pending' },
+        data: { status: 'Expired', cancelReason: EXPIRY_REASON }
+      });
+      if (claimed.count === 0) continue; // a worker accepted it just before us
+
+      console.log(`Auto-expired booking ${booking.id} (no worker accepted within ${PENDING_TIMEOUT_MS / 60000} min)`);
+
+      // Tell any worker currently seeing this job (Dashboard's available-jobs
+      // list, or an open IncomingJobModal popup) to drop it — same broadcast
+      // the customer-cancel-before-accept path uses, but flagged as
+      // system-initiated so the worker app removes it silently instead of
+      // popping an alert at every idle worker who merely saw it in a list.
+      io.emit('job_cancelled', { bookingId: booking.id, cancelReason: EXPIRY_REASON, cancelledBy: 'System' });
+
+      // Tell the customer, in case they're still sitting on the tracking
+      // screen waiting for a match.
+      io.emit(`booking_status_updated_${booking.id}`, { status: 'Expired', cancelledBy: 'System', cancelReason: EXPIRY_REASON });
+
+      if (booking.user?.expoPushToken) {
+        try {
+          await fetch('https://exp.host/--/api/v2/push/send', {
+            method: 'POST',
+            headers: {
+              'Accept': 'application/json',
+              'Accept-encoding': 'gzip, deflate',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify([{
+              to: booking.user.expoPushToken,
+              sound: 'default',
+              title: 'No Worker Found',
+              body: `We couldn't find a partner for your ${booking.subcategory?.name || 'service'} request in time. Please try booking again.`,
+              data: { type: 'BOOKING_EXPIRED', bookingId: booking.id, cancelReason: EXPIRY_REASON },
+            }]),
+          });
+        } catch (pushError) {
+          console.error('Error sending auto-expiry push notification:', pushError);
+        }
+      }
     }
   } catch (error) {
     console.error('Error auto-expiring bookings:', error);
   }
-}, 60 * 1000); // Check every minute
+}, 15 * 1000); // Check every 15s — keeps the gap between the customer's countdown hitting 0:00 and the actual auto-cancel firing small
 
 server.listen(Number(PORT), '0.0.0.0', () => {
   console.log(`Server running on port ${PORT}`);
