@@ -76,7 +76,7 @@ const getAllBookings: RequestHandler = async (req: Request, res: Response): Prom
 
 const createBooking: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, totalAmount, paymentMethod, priorityFee, lat, lng, baseAmount, gstAmount, convenienceFee, insuranceFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount } = req.body;
+    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, totalAmount, paymentMethod, priorityFee, lat, lng, baseAmount, gstAmount, convenienceFee, insuranceFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity } = req.body;
     
     // Ensure user exists before connecting
     if (!req.user?.id) {
@@ -182,6 +182,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         chargesType: chargesType || 'Inclusive',
         paymentMethod: paymentMethod || 'UPI',
         priorityFee: priorityFee || 0,
+        quantity: quantity || 1,
         subServicePreference,
         lat,
         lng,
@@ -228,6 +229,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
           totalAmount: booking.totalAmount,
           date: booking.date,
           time: booking.time,
+          quantity: booking.quantity,
           message: 'New job available in your area!'
         });
       } else {
