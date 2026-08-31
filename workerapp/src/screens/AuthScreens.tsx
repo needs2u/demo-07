@@ -10,7 +10,8 @@ import {
   TextInput,
   ActivityIndicator,
   Platform,
-  Animated
+  Animated,
+  KeyboardAvoidingView
 } from 'react-native';
 import { COLORS } from '../theme/colors';
 import { sendOtp, verifyOtp, loginWorker } from '../lib/api';
@@ -97,10 +98,10 @@ interface WelcomeScreenProps {
 
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onRegister, onLogin }) => {
   const benefits = [
-    { icon: <AwardIcon color={COLORS.primary} size={22} />, title: 'Flexible Work', desc: 'Work whenever you want, earn on your terms.' },
-    { icon: <WalletIcon color={COLORS.primary} size={22} />, title: 'Daily Earnings', desc: 'Direct, instant transfer to your bank account.' },
-    { icon: <MapPinIcon color={COLORS.primary} size={22} />, title: 'Nearby Jobs', desc: 'Get local service requests within 5km of your area.' },
-    { icon: <ShieldIcon color={COLORS.primary} size={22} />, title: 'Secure Payments', desc: 'Assured payouts and cancellation compensations.' }
+    { icon: <AwardIcon color="#7C3AED" size={22} />, title: 'Flexible Work', desc: 'Work whenever you want, earn on your terms.', bg: '#f3e8ff' },
+    { icon: <WalletIcon color={COLORS.success} size={22} />, title: 'Daily Earnings', desc: 'Direct, instant transfer to your bank account.', bg: COLORS.successLight },
+    { icon: <MapPinIcon color={COLORS.primary} size={22} />, title: 'Nearby Jobs', desc: 'Get local service requests within 5km of your area.', bg: COLORS.primaryLight },
+    { icon: <ShieldIcon color={COLORS.info} size={22} />, title: 'Secure Payments', desc: 'Assured payouts and cancellation compensations.', bg: COLORS.infoLight }
   ];
 
   return (
@@ -116,7 +117,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onRegister, onLogi
       <View style={styles.benefitsContainer}>
         {benefits.map((b, i) => (
           <Card key={i} style={styles.benefitCard}>
-            <View style={styles.benefitIconWrapper}>{b.icon}</View>
+            <View style={[styles.benefitIconWrapper, { backgroundColor: b.bg }]}>{b.icon}</View>
             <View style={styles.benefitTextWrapper}>
               <Text style={styles.benefitTitle}>{b.title}</Text>
               <Text style={styles.benefitDesc}>{b.desc}</Text>
@@ -217,6 +218,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   };
 
   return (
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
     <ScrollView contentContainerStyle={styles.authScroll} style={{ backgroundColor: COLORS.background }}>
       <TouchableOpacity style={styles.backBtn} onPress={onBack}>
         <Text style={styles.backBtnText}>Back</Text>
@@ -268,6 +270,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </TouchableOpacity>
       </View>
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 };
 

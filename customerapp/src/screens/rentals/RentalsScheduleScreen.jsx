@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert, Image } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { LucideIcon } from '../../components/LucideIcon';
+import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../store/useStore';
-import { resolveImageUrl } from '../../api/client';
+import { getPropertyImage } from './utils/imageUtils';
 
 // 27 slots = 9:00 AM to 10:00 PM in 30-min intervals
 const TIME_SLOTS = Array.from({ length: 27 }, (_, i) => {
@@ -13,8 +14,8 @@ const TIME_SLOTS = Array.from({ length: 27 }, (_, i) => {
   const minute = totalMinutes % 60;
   const period = hour >= 12 ? "PM" : "AM";
   const h12 = hour % 12 || 12; // Convert 24h to 12h format
-  const label = `${h12}:${String(minute).padStart(2, '₹0')} ${period}`;
-  return { id: `${hour}:${String(minute).padStart(2, '₹0')}`, hour, minute, label };
+  const label = `${h12}:${String(minute).padStart(2, "0")} ${period}`;
+  return { id: `${hour}:${String(minute).padStart(2, "0")}`, hour, minute, label };
 });
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -76,7 +77,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
   const [selectedTimeSlot, setSelectedTimeSlot] = useState(TIME_SLOTS[4]); // Defaults to 11:00 AM
   const [visitors, setVisitors] = useState(1);
   const [name, setName] = useState('Rahul Sharma');
-  const [mobile, setMobile] = useState('₹9876543210');
+  const [mobile, setMobile] = useState('9876543210');
   
   // Calendar UI states
   const [showCalendar, setShowCalendar] = useState(false);
@@ -145,25 +146,26 @@ export default function ScheduleVisitScreen({ navigation, route }) {
           onPress={() => navigation.goBack()}
           className="w-10 h-10 rounded-full bg-gray-50 items-center justify-center mr-3"
         >
-          <LucideIcon name="ArrowLeft" size={20} color="#111827" />
+          <Ionicons name="arrow-back" size={20} color="#111827" />
         </TouchableOpacity>
         <Text className="text-lg font-bold text-text-primary">Schedule Visit</Text>
       </View>
 
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
       <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} className="px-5 pt-4">
         {/* Property Summary Card */}
         <View className="bg-gray-50 rounded-2xl p-3 flex-row mb-6 border border-gray-100">
           <Image
-            source={{ uri: resolveImageUrl(property.images?.[0]) }}
+            source={{ uri: getPropertyImage(property) }}
             style={{ width: 80, height: 80, borderRadius: 12 }}
-            resizeMode="cover"
+            contentFit="cover"
           />
           <View className="flex-1 ml-3.5 justify-center">
             <Text className="text-sm font-bold text-text-primary" numberOfLines={1}>
               {property.title}
             </Text>
             <View className="flex-row items-center mt-1">
-              <LucideIcon name="MapPin" size={12} color="#6B7280" />
+              <Ionicons name="location-outline" size={12} color="#6B7280" />
               <Text className="text-xs text-text-secondary ml-1" numberOfLines={1}>
                 {property.location}
               </Text>
@@ -183,8 +185,8 @@ export default function ScheduleVisitScreen({ navigation, route }) {
           activeOpacity={0.7}
         >
           <View className="flex-row items-center">
-            <LucideIcon name="Calendar" size={20} color="#083281" style={{ marginRight: 12 }} />
-            <Text className="text-base text-text-primary font-semibold">
+            <Ionicons name="calendar-outline" size={20} color="#083281" />
+            <Text className="text-base text-text-primary font-semibold ml-3">
               {selectedDate.toDateString() === new Date().toDateString()
                 ? "Today, "
                 : selectedDate.toDateString() === new Date(Date.now() + 86400000).toDateString()
@@ -193,7 +195,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
               {selectedDate.getDate()} {MONTHS[selectedDate.getMonth()]} {selectedDate.getFullYear()}
             </Text>
           </View>
-          <LucideIcon name={showCalendar ? "ChevronUp" : "ChevronDown"} size={20} color="#6B7280" />
+          <Ionicons name={showCalendar ? "chevron-up" : "chevron-down"} size={20} color="#6B7280" />
         </TouchableOpacity>
 
         {showCalendar && (
@@ -204,7 +206,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
                 onPress={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1))}
                 className="p-2 rounded-full bg-gray-50"
               >
-                <LucideIcon name="ChevronLeft" size={16} color="#111827" />
+                <Ionicons name="chevron-back" size={16} color="#111827" />
               </TouchableOpacity>
               <Text className="text-base font-bold text-text-primary">
                 {MONTHS[viewDate.getMonth()]} {viewDate.getFullYear()}
@@ -213,7 +215,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
                 onPress={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1))}
                 className="p-2 rounded-full bg-gray-50"
               >
-                <LucideIcon name="ChevronRight" size={16} color="#111827" />
+                <Ionicons name="chevron-forward" size={16} color="#111827" />
               </TouchableOpacity>
             </View>
 
@@ -309,20 +311,20 @@ export default function ScheduleVisitScreen({ navigation, route }) {
               onPress={decrementVisitors}
               className="w-10 h-10 rounded-xl bg-white border border-gray-200 items-center justify-center"
             >
-              <LucideIcon name="Minus" size={18} color="#111827" />
+              <Ionicons name="remove" size={18} color="#111827" />
             </TouchableOpacity>
             <Text className="text-base font-bold text-text-primary mx-4">{visitors}</Text>
             <TouchableOpacity
               onPress={incrementVisitors}
               className="w-10 h-10 rounded-xl bg-white border border-gray-200 items-center justify-center"
             >
-              <LucideIcon name="Plus" size={18} color="#111827" />
+              <Ionicons name="add" size={18} color="#111827" />
             </TouchableOpacity>
           </View>
         </View>
 
         {/* Your Details */}
-        <Text className="text-sm font-bold text-text-primary mb-3">Owner Details</Text>
+        <Text className="text-sm font-bold text-text-primary mb-3">Your Details</Text>
         <View className="mb-8">
           <View className="mb-4">
             <Text className="text-xs text-text-secondary mb-2 font-semibold">Full Name</Text>
@@ -354,28 +356,24 @@ export default function ScheduleVisitScreen({ navigation, route }) {
             <Text className="text-sm text-text-secondary">Base Price</Text>
             <Text className="text-sm font-medium text-text-primary">₹{baseAmount.toFixed(2)}</Text>
           </View>
-          <View className="flex-row justify-between mb-2">
-            <Text className="text-sm text-text-secondary">GST ({subcategory.gstRate || 0}%)</Text>
-            <Text className="text-sm font-medium text-text-primary">₹{gstAmount.toFixed(2)}</Text>
-          </View>
           <View className="flex-row justify-between mb-3">
-            <Text className="text-sm text-text-secondary">Convenience Fee</Text>
-            <Text className="text-sm font-medium text-text-primary">₹{convenienceFee.toFixed(2)}</Text>
+            <Text className="text-sm text-text-secondary">Taxes and Fees</Text>
+            <Text className="text-sm font-medium text-text-primary">₹{(gstAmount + convenienceFee).toFixed(2)}</Text>
           </View>
           <View className="flex-row justify-between pt-3 border-t border-gray-200">
             <Text className="text-sm font-bold text-text-primary">Total Amount</Text>
             <Text className="text-sm font-bold text-primary">₹{totalAmount.toFixed(2)}</Text>
           </View>
           {isFree && (
-            <View className="mt-3 -[#2CA01C] rounded-lg p-2 items-center">
-              <Text className="text-xs font-bold -[#2CA01C]">
+            <View className="mt-3 bg-[#eaf5e8] rounded-lg p-2 items-center">
+              <Text className="text-xs font-bold text-[#2CA01C]">
                 You have {freeVisitsAllowed - pastVisits} free visits remaining for this category!
               </Text>
             </View>
           )}
           <View className="mt-3 flex-row justify-between items-center">
             <Text className="text-xs text-text-secondary">Available Wallet Balance:</Text>
-            <Text className={`text-xs font-bold ${walletBalance < totalAmount ? 'text-red-500' : '-[#2CA01C]'}`}>
+            <Text className={`text-xs font-bold ${walletBalance < totalAmount ? 'text-red-500' : 'text-[#2CA01C]'}`}>
               ₹{walletBalance.toFixed(2)}
             </Text>
           </View>
@@ -383,6 +381,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
 
         <View style={{ height: 100 }} />
       </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Confirm Button */}
       <View

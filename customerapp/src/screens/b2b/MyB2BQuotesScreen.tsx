@@ -88,17 +88,21 @@ export default function MyB2BQuotesScreen() {
 
             <View style={{ flexDirection: 'row', marginTop: 15, gap: 10 }}>
               <TouchableOpacity 
-                style={[globalStyles.btnOutline, { paddingVertical: 8, flex: 1, flexDirection: 'row', justifyContent: 'center' }]}
+                style={[globalStyles.btnOutline, { paddingVertical: 8, flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }]}
                 onPress={() => handleCall(item.customer?.phone)}
               >
-                <LucideIcon name="Phone" size={16} color={colors.textMain} style={{ marginRight: 6 }} />
+                <View style={{ marginRight: 6 }}>
+                  <LucideIcon name="Phone" size={16} color={colors.textMain} />
+                </View>
                 <Text style={[globalStyles.btnOutlineText, { fontSize: 13 }]}>Call</Text>
               </TouchableOpacity>
               <TouchableOpacity 
-                style={[globalStyles.btnPrimary, { paddingVertical: 8, flex: 1, flexDirection: 'row', justifyContent: 'center', backgroundColor: '#25D366', borderColor: '#25D366' }]}
+                style={[globalStyles.btnPrimary, { paddingVertical: 8, flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', backgroundColor: '#25D366', borderColor: '#25D366' }]}
                 onPress={() => handleWhatsApp(item.customer?.phone, item.customer?.name, item.business?.name)}
               >
-                <LucideIcon name="MessageCircle" size={16} color="#fff" style={{ marginRight: 6 }} />
+                <View style={{ marginRight: 6 }}>
+                  <LucideIcon name="MessageSquare" size={16} color="#fff" />
+                </View>
                 <Text style={[globalStyles.btnPrimaryText, { fontSize: 13, color: '#fff' }]}>WhatsApp</Text>
               </TouchableOpacity>
             </View>
@@ -106,7 +110,7 @@ export default function MyB2BQuotesScreen() {
         )}
         ListEmptyComponent={
           <View style={{ alignItems: 'center', marginTop: 50 }}>
-            <LucideIcon name="MessagesSquare" size={60} color={colors.textLight} />
+            <LucideIcon name="MessageSquare" size={60} color={colors.textLight} />
             <Text style={[globalStyles.textMuted, { marginTop: 15 }]}>You don't have any leads or quotes yet.</Text>
           </View>
         }

@@ -8,3 +8,4 @@ export const getTabBarSharedValue = () => {
   }
   return _tabBarSharedValue;
 };
+

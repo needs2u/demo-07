@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, FlatList, TextInput } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, FlatList, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -302,8 +302,12 @@ export default function SearchScreen() {
       </View>
 
       {showFilters ? (
-        <View style={{ flex: 1 }}>
-          <ScrollView 
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={{ flex: 1 }}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
+        >
+          <ScrollView
             style={{ flex: 1 }} 
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: 120 }}
@@ -617,7 +621,7 @@ export default function SearchScreen() {
               onPress={() => setShowFilters(false)}
             />
           </View>
-        </View>
+        </KeyboardAvoidingView>
       ) : (
         /* Search Results List */
         <FlatList

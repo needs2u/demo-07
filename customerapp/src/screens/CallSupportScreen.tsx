@@ -6,7 +6,7 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 
 export const CallSupportScreen: React.FC<RootStackScreenProps<'CallSupport'>> = ({ navigation }) => {
-  const SUPPORT_NUMBER = '+918001234567';
+  const SUPPORT_NUMBER = '+918074471028';
 
   const handleCall = () => {
     const url = `tel:${SUPPORT_NUMBER}`;
@@ -36,9 +36,9 @@ export const CallSupportScreen: React.FC<RootStackScreenProps<'CallSupport'>> = 
       <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-10">
         
         <View className="items-center mb-10 mt-6">
-          <View className="-[#2CA01C] w-28 h-28 rounded-full items-center justify-center mb-6 shadow-inner relative">
-            <LucideIcon name="PhoneOutgoing" size={48} color="#059669" />
-            <View className="absolute top-2 right-2 w-5 h-5 -[#2CA01C] border-4 -[#2CA01C] rounded-full" />
+          <View className="bg-[#2CA01C] w-28 h-28 rounded-full items-center justify-center mb-6 shadow-inner relative">
+            <LucideIcon name="PhoneOutgoing" size={48} color="#ffffff" />
+            <View className="absolute top-2 right-2 w-5 h-5 bg-[#2CA01C] border-4 border-white rounded-full" />
           </View>
           <Text className="text-2xl font-extrabold text-slate-800 text-center mb-2">We're here to help.</Text>
           <Text className="text-sm font-medium text-slate-500 text-center px-4 leading-6">
@@ -68,13 +68,13 @@ export const CallSupportScreen: React.FC<RootStackScreenProps<'CallSupport'>> = 
               <LucideIcon name="Activity" size={20} color="#64748b" className="mr-3" />
               <Text className="text-slate-600 font-bold text-sm">Avg. Wait Time</Text>
             </View>
-            <Text className="-[#2CA01C] font-extrabold text-sm">&lt; 1 min</Text>
+            <Text className="text-[#2CA01C] font-extrabold text-sm">&lt; 1 min</Text>
           </View>
         </View>
 
         <TouchableOpacity 
           onPress={handleCall}
-          className="-[#2CA01C] py-4 rounded-2xl items-center shadow-lg shadow-emerald-200 active:-[#2CA01C] flex-row justify-center space-x-3 mt-4"
+          className="bg-[#2CA01C] py-4 rounded-2xl items-center shadow-lg shadow-emerald-200 active:bg-[#248817] flex-row justify-center space-x-3 mt-4"
         >
           <LucideIcon name="Phone" size={20} color="#ffffff" />
           <Text className="text-white font-extrabold text-lg">Call {SUPPORT_NUMBER}</Text>

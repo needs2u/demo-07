@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, TextInput, StyleSheet, Alert } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, TextInput, StyleSheet, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -20,7 +20,7 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
     addWalletFunds(amount);
     Alert.alert(
       t('recharge_success_title'),
-      t('recharge_success_msg').replace('{amount}', amount.toString()) + ` New Balance: ₹${walletBalance + amount}.`,
+      t('recharge_success_msg').replace('{amount}', amount.toFixed(2)) + ` New Balance: ₹${(walletBalance + amount).toFixed(2)}.`,
       [{ text: t('recharge_success_btn') }]
     );
   };
@@ -59,13 +59,14 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
         >
           <LucideIcon name="ShoppingCart" size={18} color="#334155" />
           {cart.length > 0 && (
-            <View className="absolute -top-1 -right-1 -[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
-              <Text className="text-white text-[9px] font-black">{cart.length}</Text>
+            <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+              <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
             </View>
           )}
         </TouchableOpacity>
       </View>
 
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
       <FlatList
         data={transactions}
         keyExtractor={(item) => item.id}
@@ -77,23 +78,23 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
           <View className="mb-6 space-y-6">
             {/* Holographic Balance Card */}
             <View 
-              className="bg-primary-brand rounded-3xl p-6 border -[#083281] relative overflow-hidden"
+              className="bg-primary-brand rounded-3xl p-6 border border-[#083281] relative overflow-hidden"
               style={styles.balanceCard}
             >
               {/* Graphic Overlays */}
               <View className="absolute -top-16 -right-16 w-44 h-44 bg-[#083281] rounded-full opacity-30" />
-              <View className="absolute -bottom-10 -left-10 w-32 h-32 -[#083281] rounded-full opacity-20" />
+              <View className="absolute -bottom-10 -left-10 w-32 h-32 bg-[#083281] rounded-full opacity-20" />
 
               <View className="flex-row justify-between items-center mb-6">
-                <Text className="-[#083281] text-xs font-bold uppercase tracking-wider">{t('available_balance')}</Text>
+                <Text className="text-blue-200 text-xs font-bold uppercase tracking-wider">{t('available_balance')}</Text>
                 <LucideIcon name="Wallet" size={24} color="#ffffff" />
               </View>
 
               <Text className="text-white text-4xl font-extrabold tracking-tight">
-                ₹{walletBalance.toLocaleString('en-IN')}
+                ₹{walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </Text>
               
-              <Text className="-[#083281] text-xxs font-bold uppercase tracking-wider mt-4">
+              <Text className="text-blue-200 text-xxs font-bold uppercase tracking-wider mt-4">
                 {t('virtual_card')}
               </Text>
             </View>
@@ -107,7 +108,7 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
                 {[500, 1000, 2000].map((amt) => (
                   <TouchableOpacity
                     key={amt}
-                    className="bg-primary-50 border -[#083281] px-4 py-2.5 rounded-2xl flex-1 mx-1 items-center active:-[#083281]"
+                    className="bg-primary-50 border border-[#083281] px-4 py-2.5 rounded-2xl flex-1 mx-1 items-center active:bg-primary-100"
                     onPress={() => handleAddFunds(amt)}
                   >
                     <Text className="text-primary-brand font-extrabold text-xs">+₹{amt}</Text>
@@ -166,8 +167,8 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
             </View>
 
             <View className="items-end">
-              <Text className={`font-extrabold text-sm ${item.type === 'credit' ? '-[#2CA01C]' : 'text-slate-800'}`}>
-                {item.type === 'credit' ? '+' : '-'}₹{item.amount}
+              <Text className={`font-extrabold text-sm ${item.type === 'credit' ? 'text-[#2CA01C]' : 'text-slate-800'}`}>
+                {item.type === 'credit' ? '+' : '-'}₹{Number(item.amount || 0).toFixed(2)}
               </Text>
               <Text className="text-slate-400 text-xxs font-bold mt-0.5 uppercase tracking-wide">
                 {item.status}
@@ -176,6 +177,7 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
           </View>
         )}
       />
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };

@@ -131,26 +131,26 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     {
       label: t('dash_stat_jobs_done'),
       value: `${worker?.completedJobs || 0}`,
-      icon: <CheckCircleIcon color="#083281" size={18} />,
-      accentColor: "#083281",
-      bg: "#e0f2fe",
+      icon: <CheckCircleIcon color="#14336B" size={18} />,
+      accentColor: "#14336B",
+      bg: "#dce5f4",
       // growth: `+${worker?.completedJobs || 0} total`,
       screen: "JobHistory"
     },
     {
       label: t('dash_stat_rating'),
       value: `${worker?.rating?.toFixed(1) || "0.0"}`,
-      icon: <StarIcon color="#ea580c" size={18} />,
-      accentColor: "#ea580c",
-      bg: "#ffedd5",
+      icon: <StarIcon color="#7C3AED" size={18} />,
+      accentColor: "#7C3AED",
+      bg: "#f3e8ff",
       growth: `${worker?.reviews || 0} ${t('dash_reviews_suffix')}`,
       screen: "Profile"
     },
     {
       label: t('dash_stat_earnings'),
-      value: `₹${totalEarnings}`,
-      icon: <WalletIcon color="#16a34a" size={18} />,
-      accentColor: "#16a34a",
+      value: `₹${totalEarnings.toFixed(2)}`,
+      icon: <WalletIcon color="#16A34A" size={18} />,
+      accentColor: "#16A34A",
       bg: "#dcfce7",
       // growth: "Total earned",
       screen: "Wallet"
@@ -158,9 +158,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     {
       label: t('dash_stat_active_jobs'),
       value: `${activeBookingsCount}`,
-      icon: <BriefcaseIcon color="#7c3aed" size={18} />,
-      accentColor: "#7c3aed",
-      bg: "#f3e8ff",
+      icon: <BriefcaseIcon color="#14336B" size={18} />,
+      accentColor: "#14336B",
+      bg: "#dce5f4",
       // growth: activeBookingsCount > 0 ? `${activeBookingsCount} active` : "None active",
       screen: "Jobs"
     },
@@ -177,7 +177,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       
       {/* BEGIN: Header */}
       <LinearGradient
-        colors={['#84a9e6ff', '#06b6d4']}
+        colors={['#14336B', '#7C3AED']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={[styles.gradientHeader, { paddingTop: insets.top + 10 }]}
@@ -230,7 +230,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   )}
                 </View>
               )}
-              <View style={[styles.avatarActiveDot, { backgroundColor: isOnline ? '#10b981' : '#94a3b8' }]} />
+              <View style={[styles.avatarActiveDot, { backgroundColor: isOnline ? '#16A34A' : '#94a3b8' }]} />
             </TouchableOpacity>
             
             <View style={styles.profileDetails}>
@@ -238,7 +238,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               <Text style={styles.workerNameText}>{worker?.name || t('dash_partner_fallback')}</Text>
               
               <View style={styles.profileRatingRow}>
-                <StarIcon color="#fbbf24" size={14} />
+                <StarIcon color="#7C3AED" size={14} />
                 <Text style={styles.ratingValueText}> {worker?.rating?.toFixed(1) || '0.0'}</Text>
                 <Text style={styles.reviewsCountText}> ({worker?.reviews || 0} reviews)</Text>
               </View>
@@ -270,14 +270,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {activeJob && (
         <TouchableOpacity 
           style={{
-            backgroundColor: '#2CA01C', // Emerald 500 for high visibility
+            backgroundColor: '#16A34A',
             borderRadius: 16,
             padding: 16,
             marginBottom: 20,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
-            shadowColor: '#2CA01C',
+            shadowColor: '#16A34A',
             shadowOffset: { width: 0, height: 4 },
             shadowOpacity: 0.2,
             shadowRadius: 8,
@@ -288,7 +288,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               tag: 'Nearby',
               amount: getNetWorkerPayout(activeJob),
               priorityFee: activeJob.priorityFee || 0,
-              serviceType: tName(activeJob.subcategory?.id, activeJob.subcategory?.name || activeJob.serviceName || 'General Service'),
+              serviceType: tName(activeJob.subcategory?.id, activeJob.subcategory?.name || activeJob.serviceName || 'General Service') + ((activeJob.quantity || 1) > 1 ? ` × ${activeJob.quantity}` : ''),
               address: activeJob.address,
               eta: '15 mins',
               distance: '3.2 km',
@@ -350,9 +350,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         <Text style={styles.quickActionsTitle}>{t('dash_quick_actions')}</Text>
         <View style={styles.quickActionRow}>
           {[
-            { label: t('dash_my_wallet'), screen: 'Wallet', icon: <WalletIcon color="#083281" size={22} />, bg: '#eef2ff', textColor: '#083281' },
-            { label: t('dash_stat_earnings'), screen: 'Earnings', icon: <BarChartIcon color="#ef4444" size={22} />, bg: '#ffe4e6', textColor: '#ef4444' },
-            { label: t('tab_profile'), screen: 'Profile', icon: <UserIcon color="#d97706" size={22} />, bg: '#fef3c7', textColor: '#d97706' }
+            { label: t('dash_my_wallet'), screen: 'Wallet', icon: <WalletIcon color="#14336B" size={22} />, bg: '#dce5f4', textColor: '#14336B' },
+            { label: t('dash_stat_earnings'), screen: 'Earnings', icon: <BarChartIcon color="#16A34A" size={22} />, bg: '#dcfce7', textColor: '#16A34A' },
+            { label: t('tab_profile'), screen: 'Profile', icon: <UserIcon color="#7C3AED" size={22} />, bg: '#f3e8ff', textColor: '#7C3AED' }
           ].map((act, idx) => (
             <TouchableOpacity
               key={idx}
@@ -385,7 +385,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               tag: 'Nearby',
               amount: getNetWorkerPayout(job),
               priorityFee: job.priorityFee || 0,
-              serviceType: tName(job.subcategory?.id, job.subcategory?.name || job.serviceName || 'General Service'),
+              serviceType: tName(job.subcategory?.id, job.subcategory?.name || job.serviceName || 'General Service') + ((job.quantity || 1) > 1 ? ` × ${job.quantity}` : ''),
               address: job.address,
               eta: '15 mins',
               distance: '3.2 km',
@@ -403,11 +403,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               <Badge label={job.status} type={job.status === 'Assigned' ? 'success' : 'warning'} />
               <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, justifyContent: 'flex-end' }}>
                 {(job.priorityFee || 0) > 0 ? (
-                  <View style={{ backgroundColor: '#FEF3C7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginRight: 8, borderWidth: 1, borderColor: '#F59E0B', flexShrink: 1 }}>
-                    <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#B45309' }} numberOfLines={1}>⚡ +₹{job.priorityFee} Tip</Text>
+                  <View style={{ backgroundColor: '#f3e8ff', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginRight: 8, borderWidth: 1, borderColor: '#7C3AED', flexShrink: 1 }}>
+                    <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#5b21b6' }} numberOfLines={1}>⚡ +₹{Number(job.priorityFee || 0).toFixed(2)} Tip</Text>
                   </View>
                 ) : null}
-                <Text style={styles.jobAmount}>₹{getNetWorkerPayout(job)}</Text>
+                <Text style={styles.jobAmount}>₹{Number(getNetWorkerPayout(job) || 0).toFixed(2)}</Text>
               </View>
             </View>
             <Text style={styles.jobServiceTitle} numberOfLines={1}>{tName(job.subcategory?.id, job.subcategory?.name || t('dash_service_fallback'))}</Text>
@@ -451,7 +451,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               </View>
             </View>
             <View style={{ alignItems: 'flex-end' }}>
-              <Text style={styles.activityAmount}>+₹{job.totalAmount || job.subcategory?.price || 500}</Text>
+              <Text style={styles.activityAmount}>+₹{Number(job.totalAmount || job.subcategory?.price || 500).toFixed(2)}</Text>
               <Text style={styles.activityStatus}>{job.status}</Text>
             </View>
           </View>
@@ -495,7 +495,7 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   headerTitleSub: {
-    color: '#a5f3fc',
+    color: 'rgba(255, 255, 255, 0.75)',
     fontWeight: '500',
   },
   headerActions: {
@@ -527,9 +527,9 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#ef4444',
+    backgroundColor: '#7C3AED',
     borderWidth: 1.5,
-    borderColor: '#3b82f6',
+    borderColor: '#ffffff',
   },
   mainContainer: {
     paddingHorizontal: 20,
@@ -615,8 +615,8 @@ const styles = StyleSheet.create({
     marginTop: 20,
   },
   availabilityBannerActive: {
-    backgroundColor: 'rgba(16, 185, 129, 0.05)',
-    borderColor: 'rgba(16, 185, 129, 0.1)',
+    backgroundColor: 'rgba(22, 163, 74, 0.05)',
+    borderColor: 'rgba(22, 163, 74, 0.1)',
   },
   availabilityBannerInactive: {
     backgroundColor: COLORS.background,
@@ -628,7 +628,7 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   statusOnlineText: {
-    color: '#10b981',
+    color: '#16A34A',
   },
   statusOfflineText: {
     color: COLORS.textSecondary,
@@ -888,7 +888,7 @@ const styles = StyleSheet.create({
   activityAmount: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#16a34a',
+    color: '#16A34A',
   },
   activityStatus: {
     fontSize: 9,

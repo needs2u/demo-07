@@ -125,6 +125,7 @@ export const Button: React.FC<ButtonProps> = ({
 // 3. Input Component
 interface InputProps extends Omit<TextInputProps, 'style'> {
   label?: string;
+  required?: boolean;
   placeholder: string;
   value: string;
   onChangeText: (text: string) => void;
@@ -138,6 +139,7 @@ interface InputProps extends Omit<TextInputProps, 'style'> {
 
 export const Input: React.FC<InputProps> = ({
   label,
+  required = false,
   placeholder,
   value,
   onChangeText,
@@ -151,7 +153,11 @@ export const Input: React.FC<InputProps> = ({
 }) => {
   return (
     <View style={[styles.inputContainer, style]}>
-      {!!label && <Text style={styles.inputLabel}>{label}</Text>}
+      {!!label && (
+        <Text style={styles.inputLabel}>
+          {label}{required && <Text style={styles.requiredAsterisk}> *</Text>}
+        </Text>
+      )}
       <View style={[styles.inputWrapper, error ? styles.inputWrapperError : null]}>
         {icon && <View style={styles.inputIconLeft}>{icon}</View>}
         <TextInput
@@ -403,6 +409,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textPrimary,
     marginBottom: 6,
+  },
+  requiredAsterisk: {
+    color: COLORS.danger,
+    fontWeight: '700',
   },
   inputWrapper: {
     flexDirection: 'row',

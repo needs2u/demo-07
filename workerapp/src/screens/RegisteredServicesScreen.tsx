@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, RefreshControl, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
 import { COLORS } from '../theme/colors';
 import { Card, Button } from '../components/UI';
 import { ChevronLeftIcon, WrenchIcon, SearchIcon, MicIcon, XCircleIcon, ZapIcon, SnowflakeIcon, HammerIcon, BrushIcon, UserIcon, CheckIcon } from '../components/CustomIcons';
@@ -252,14 +252,15 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
         <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView 
-        style={styles.scroll} 
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
+      <ScrollView
+        style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
         }
       >
-        
+
         <View style={styles.heroSection}>
           <View style={styles.heroIconCircle}>
             <WrenchIcon color={COLORS.primary} size={32} />
@@ -392,6 +393,7 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
         />
 
       </ScrollView>
+      </KeyboardAvoidingView>
 
     </View>
   );

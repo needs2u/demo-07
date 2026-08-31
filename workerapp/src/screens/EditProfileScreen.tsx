@@ -29,6 +29,58 @@ import {
 import { useWorkerStore } from '../store/workerStore';
 import { updateWorkerProfile, uploadImage, getCategories, getSubcategories, resolveImageUrl } from '../lib/api';
 
+const SUBCAT_MAPPING: Record<string, string> = {
+  'apt-babysitter': 'babysitter',
+  'apt-adult-care': 'adult_care',
+  'apt-car-wash': 'car_cleaning',
+  'apt-pest-control': 'pest_control_house',
+  'apt-housekeeping': 'sweeping_mopping',
+  'apt-maid': 'maid',
+  'maid': 'utensils',
+  'pest_control_house': 'utensils',
+  'pest_control_skilled': 'electrician',
+  'pest_control_daily': 'construction_labor',
+  'lift_maintenance': 'electrician',
+  'apt-electrician': 'electrician',
+  'apt-plumbing': 'plumber',
+  'apt-ac': 'ac-cooling',
+  'apt-laundry': 'laundry',
+  'apt-security': 'security_guard',
+  'apt-lift': 'lift_maintenance'
+};
+
+const mapDatabaseIdsToUiIds = (ids: string[]): string[] => {
+  const result = new Set<string>(ids);
+  if (ids.includes('babysitter')) result.add('apt-babysitter');
+  if (ids.includes('adult_care')) result.add('apt-adult-care');
+  if (ids.includes('car_cleaning')) result.add('apt-car-wash');
+  if (ids.includes('pest_control_house')) result.add('apt-pest-control');
+  if (ids.includes('sweeping_mopping')) result.add('apt-housekeeping');
+  if (ids.includes('electrician')) result.add('apt-electrician');
+  if (ids.includes('plumber')) result.add('apt-plumbing');
+  if (ids.includes('ac-cooling')) result.add('apt-ac');
+  if (ids.includes('laundry')) result.add('apt-laundry');
+  if (ids.includes('security_guard')) result.add('apt-security');
+  if (ids.includes('lift_maintenance')) result.add('apt-lift');
+  if (ids.includes('utensils')) {
+    result.add('maid');
+    result.add('apt-maid');
+  }
+  return Array.from(result);
+};
+
+const mapUiIdsToDatabaseIds = (ids: string[]): string[] => {
+  const result = new Set<string>();
+  ids.forEach(id => {
+    let mapped = id;
+    while (SUBCAT_MAPPING[mapped]) {
+      mapped = SUBCAT_MAPPING[mapped];
+    }
+    result.add(mapped);
+  });
+  return Array.from(result);
+};
+
 interface EditProfileScreenProps {
   onBack: () => void;
 }
@@ -53,6 +105,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
   const [categories, setCategories] = useState<any[]>([]);
   const [subcategories, setSubcategories] = useState<any[]>([]);
   const [selectedSubIds, setSelectedSubIds] = useState<string[]>([]);
+  const [selectedCatTab, setSelectedCatTab] = useState<string>('');
   
   const [loading, setLoading] = useState(false);
   const [fetchingServices, setFetchingServices] = useState(true);
@@ -70,8 +123,96 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
       try {
         const cats = await getCategories();
         const subs = await getSubcategories();
-        setCategories(cats || []);
-        setSubcategories(subs || []);
+        const filteredCats = (cats || []).filter((cat: any) => cat.id !== 'b2b' && !cat.id.startsWith('b2b-'));
+        setCategories(filteredCats);
+        
+        const subList = subs || [];
+        if (!subList.some((s: any) => s.id === 'pest_control_house' || s._id === 'pest_control_house')) {
+          subList.push({
+            id: 'pest_control_house',
+            _id: 'pest_control_house',
+            categoryId: 'house-workers',
+            name: 'Pest Control',
+            description: 'Professional termite, bedbug, and general pest control services.',
+            price: 999
+          });
+        }
+        if (!subList.some((s: any) => s.id === 'pest_control_skilled' || s._id === 'pest_control_skilled')) {
+          subList.push({
+            id: 'pest_control_skilled',
+            _id: 'pest_control_skilled',
+            categoryId: 'skilled-professionals',
+            name: 'Pest Control',
+            description: 'Advanced commercial and residential chemical pest treatment.',
+            price: 1499
+          });
+        }
+        if (!subList.some((s: any) => s.id === 'pest_control_daily' || s._id === 'pest_control_daily')) {
+          subList.push({
+            id: 'pest_control_daily',
+            _id: 'pest_control_daily',
+            categoryId: 'daily-workers',
+            name: 'Pest Control',
+            description: 'Professional general pest control and pest spraying helper.',
+            price: 799
+          });
+        }
+        if (!subList.some((s: any) => s.id === 'lift_maintenance' || s._id === 'lift_maintenance')) {
+          subList.push({
+            id: 'lift_maintenance',
+            _id: 'lift_maintenance',
+            categoryId: 'skilled-professionals',
+            name: 'Lift Maintenance',
+            description: 'Elevator diagnostics, routine servicing, and safety checks.',
+            price: 2499
+          });
+        }
+        
+        let processedSubs = subList.map((item: any) => {
+          let copy = { ...item, id: item.id || item._id };
+          if (copy.id === 'apt-car-wash') {
+            copy.name = 'Car Cleaning';
+          } else if (copy.id === 'apt-housekeeping') {
+            copy.name = 'Sweeping & Mopping';
+          }
+          return copy;
+        }).filter((s: any) => s.id !== 'apt-care');
+
+        if (!processedSubs.some((s: any) => s.id === 'apt-babysitter')) {
+          processedSubs.push({
+            id: 'apt-babysitter',
+            _id: 'apt-babysitter',
+            categoryId: 'apartment-community',
+            name: 'Babysitter',
+            description: 'Professional babysitting and childcare assistance in community.',
+            price: 999
+          });
+        }
+        if (!processedSubs.some((s: any) => s.id === 'apt-adult-care')) {
+          processedSubs.push({
+            id: 'apt-adult-care',
+            _id: 'apt-adult-care',
+            categoryId: 'apartment-community',
+            name: 'Adult Care',
+            description: 'Dedicated senior citizen care and adult companion support.',
+            price: 1199
+          });
+        }
+        if (!processedSubs.some((s: any) => s.id === 'maid')) {
+          processedSubs.push({
+            id: 'maid',
+            _id: 'maid',
+            categoryId: 'house-workers',
+            name: 'Maid Service',
+            description: 'Regular daily cleaning, sweeping, mopping, and utensils cleaning.',
+            price: 499
+          });
+        }
+        setSubcategories(processedSubs);
+
+        if (filteredCats.length > 0) {
+          setSelectedCatTab(filteredCats[0].id || filteredCats[0]._id);
+        }
       } catch (err) {
         console.error("Error fetching services catalog:", err);
       } finally {
@@ -95,7 +236,8 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
       setSkillsText(worker.skills ? worker.skills.join(', ') : '');
 
       if (worker.subcategories) {
-        setSelectedSubIds(worker.subcategories.map((s: any) => s.id || s._id));
+        const backendIds = worker.subcategories.map((s: any) => s.id || s._id);
+        setSelectedSubIds(mapDatabaseIdsToUiIds(backendIds));
       }
     }
   }, [worker]);
@@ -170,7 +312,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
         phone: phone.trim(),
         address: address.trim(),
         avatar: avatarUrl,
-        subcategories: selectedSubIds,
+        subcategories: mapUiIdsToDatabaseIds(selectedSubIds),
         experienceYears: parseInt(experienceYears) || 3,
         about: about.trim(),
         skills: skillsArray
@@ -321,45 +463,75 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
         ) : categories.length === 0 ? (
           <Text style={styles.noServicesText}>No categories seeded on backend database.</Text>
         ) : (
-          categories.map((cat) => {
-            const categorySubcats = subcategories.filter(sub => sub.categoryId === cat.id || sub.categoryId === cat._id);
-            if (categorySubcats.length === 0) return null;
+          <View>
+            <ScrollView 
+              horizontal 
+              showsHorizontalScrollIndicator={false} 
+              style={styles.tabsContainer}
+              contentContainerStyle={styles.tabsContentContainer}
+            >
+              {categories.map((cat) => {
+                const catId = cat.id || cat._id;
+                const isSelected = selectedCatTab === catId;
+                return (
+                  <TouchableOpacity
+                    key={catId}
+                    style={[styles.tabButton, isSelected ? styles.tabButtonActive : null]}
+                    onPress={() => setSelectedCatTab(catId)}
+                  >
+                    <Text style={[styles.tabButtonText, isSelected ? styles.tabButtonTextActive : null]}>
+                      {cat.title}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
 
-            return (
-              <View key={cat.id || cat._id} style={{ marginBottom: 16 }}>
-                <Text style={styles.categoryTitle}>{cat.title}</Text>
-                <Card style={styles.formCard}>
-                  {categorySubcats.map((sub) => {
-                    const isSelected = selectedSubIds.includes(sub.id || sub._id);
-                    return (
-                      <TouchableOpacity
-                        key={sub.id || sub._id}
-                        style={[styles.checkboxRow, isSelected ? styles.checkboxRowActive : null]}
-                        onPress={() => toggleSubcategory(sub.id || sub._id)}
-                      >
-                        <View style={styles.checkboxLeft}>
-                          <View style={styles.iconContainer}>
-                            {getSubcatIcon(sub.icon || cat.icon, isSelected)}
+            {/* Display subcategories of selected category */}
+            {(() => {
+              const activeCat = categories.find(cat => (cat.id || cat._id) === selectedCatTab);
+              if (!activeCat) return null;
+              
+              const categorySubcats = subcategories.filter(sub => sub.categoryId === activeCat.id || sub.categoryId === activeCat._id);
+              if (categorySubcats.length === 0) {
+                return <Text style={styles.noServicesText}>No subcategories available for this category.</Text>;
+              }
+
+              return (
+                <View style={{ marginTop: 8 }}>
+                  <Card style={styles.formCard}>
+                    {categorySubcats.map((sub) => {
+                      const isSelected = selectedSubIds.includes(sub.id || sub._id);
+                      return (
+                        <TouchableOpacity
+                          key={sub.id || sub._id}
+                          style={[styles.checkboxRow, isSelected ? styles.checkboxRowActive : null]}
+                          onPress={() => toggleSubcategory(sub.id || sub._id)}
+                        >
+                          <View style={styles.checkboxLeft}>
+                            <View style={styles.iconContainer}>
+                              {getSubcatIcon(sub.icon || activeCat.icon, isSelected)}
+                            </View>
+                            <View style={{ flex: 1, paddingRight: 8 }}>
+                              <Text style={[styles.categoryLabel, isSelected ? styles.categoryLabelActive : null]}>
+                                {sub.name}
+                              </Text>
+                              <Text style={styles.subcategoryDesc} numberOfLines={1}>
+                                {sub.description}
+                              </Text>
+                            </View>
                           </View>
-                          <View style={{ flex: 1, paddingRight: 8 }}>
-                            <Text style={[styles.categoryLabel, isSelected ? styles.categoryLabelActive : null]}>
-                              {sub.name}
-                            </Text>
-                            <Text style={styles.subcategoryDesc} numberOfLines={1}>
-                              {sub.description}
-                            </Text>
+                          <View style={[styles.checkbox, isSelected ? styles.checkboxActive : null]}>
+                            {isSelected && <CheckIcon color="#fff" size={12} strokeWidth={3} />}
                           </View>
-                        </View>
-                        <View style={[styles.checkbox, isSelected ? styles.checkboxActive : null]}>
-                          {isSelected && <CheckIcon color="#fff" size={12} strokeWidth={3} />}
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </Card>
-              </View>
-            );
-          })
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </Card>
+                </View>
+              );
+            })()}
+          </View>
         )}
 
         <Button 
@@ -550,6 +722,36 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     textAlign: 'center',
     marginVertical: 10,
+  },
+  tabsContainer: {
+    flexDirection: 'row',
+    marginBottom: 12,
+  },
+  tabsContentContainer: {
+    paddingHorizontal: 4,
+    gap: 8,
+  },
+  tabButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  tabButtonActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  tabButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  tabButtonTextActive: {
+    color: '#FFFFFF',
   },
 });
 

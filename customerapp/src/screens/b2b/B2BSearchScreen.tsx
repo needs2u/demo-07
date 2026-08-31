@@ -1,4 +1,4 @@
-import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity, Platform, Dimensions } from 'react-native';
+import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
@@ -56,43 +56,87 @@ export default function B2BSearchScreen({ route, navigation }: any) {
   const b2bSubcategories = subcategories.filter(s => s.categoryId === 'b2b');
   const activeB2bSubcats = b2bSubcategories.length > 0 ? b2bSubcategories : fallbackB2bSubcategories;
 
-  const filters = ['All', ...activeB2bSubcats.map(s => s.name)];
+  const getDynamicFilters = () => {
+    const list = ['All'];
+    
+    // Add predefined ones first
+    activeB2bSubcats.forEach(s => {
+      if (!list.includes(s.name)) {
+        list.push(s.name);
+      }
+    });
+    
+    // Add any custom ones from businesses
+    businesses.forEach(biz => {
+      if (biz.category && !list.some(name => name.toLowerCase().trim() === biz.category.toLowerCase().trim())) {
+        list.push(biz.category);
+      }
+    });
+    
+    return list;
+  };
 
+  const filters = getDynamicFilters();
+
+  // Initialize from route params or fallback to 'All'
   const initialCategory = route?.params?.category || 'All';
   const [activeFilter, setActiveFilter] = useState(initialCategory);
   const [searchQuery, setSearchQuery] = useState('');
 
+  // Update activeFilter if the tab is pressed again with a new parameter
   useEffect(() => {
-    setActiveFilter(route?.params?.category || 'All');
+    if (route?.params?.category) {
+      setActiveFilter(route.params.category);
+    }
   }, [route?.params?.category]);
+
+  const isCategoryMatch = (bizCategory: string, filterName: string) => {
+    if (!bizCategory || !filterName) return false;
+    
+    const normBiz = bizCategory.toLowerCase().trim().replace(/[^a-z0-9]/g, '');
+    const normFilter = filterName.toLowerCase().trim().replace(/[^a-z0-9]/g, '');
+    
+    // 1. Exact string match after cleaning
+    if (normBiz === normFilter) return true;
+    
+    // 2. Substring match
+    if (normBiz.includes(normFilter) || normFilter.includes(normBiz)) return true;
+    
+    // 3. Subcategory ID to Subcategory Name resolution
+    const subcat = activeB2bSubcats.find(s => s.name.toLowerCase().trim() === filterName.toLowerCase().trim());
+    if (subcat) {
+      const normSubcatId = subcat.id.toLowerCase().trim().replace(/[^a-z0-9]/g, '');
+      if (normBiz === normSubcatId || normBiz.includes(normSubcatId) || normSubcatId.includes(normBiz)) {
+        return true;
+      }
+    }
+
+    return false;
+  };
 
   const filteredBusinesses = businesses.map(b => ({
     ...b,
     image: b.images?.[0] || b.image || 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?auto=format&fit=crop&q=80&w=600'
   })).filter(b => {
-    const matchesCategory = activeFilter === 'All' || b.category === activeFilter;
-    const matchesSearch = b.name.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesCategory = activeFilter === 'All' || isCategoryMatch(b.category, activeFilter);
+    const matchesSearch = b.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          (b.description && b.description.toLowerCase().includes(searchQuery.toLowerCase()));
     return matchesCategory && matchesSearch;
   });
 
-  const isEmbedded = route?.params?.embedded;
-  const ContainerComponent = isEmbedded ? View : SafeAreaView;
-
   return (
-    <ContainerComponent style={globalStyles.container}>
+    <SafeAreaView style={globalStyles.container}>
       <View style={styles.header}>
-        {!isEmbedded ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 15 }}>
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-              <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
-            </TouchableOpacity>
-            <Text style={globalStyles.heading1}>Search B2B</Text>
-          </View>
-        ) : (
-          <Text style={[globalStyles.heading1, { marginBottom: 15 }]}>Search B2B</Text>
-        )}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 15 }}>
+          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+            <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
+          </TouchableOpacity>
+          <Text style={globalStyles.heading1}>Search B2B</Text>
+        </View>
         <View style={styles.searchContainer}>
-          <LucideIcon name="Search" size={20} color={colors.textMuted} />
+          <View style={{ marginRight: 6 }}>
+            <LucideIcon name="Search" size={20} color={colors.textMuted} />
+          </View>
           <TextInput 
             style={styles.searchInput} 
             placeholder="Search businesses..." 
@@ -101,7 +145,7 @@ export default function B2BSearchScreen({ route, navigation }: any) {
             onChangeText={setSearchQuery}
           />
           <TouchableOpacity>
-            <LucideIcon name="SlidersHorizontal" size={24} color={colors.primary} />
+            <LucideIcon name="Sliders" size={24} color={colors.primary} />
           </TouchableOpacity>
         </View>
       </View>
@@ -122,38 +166,36 @@ export default function B2BSearchScreen({ route, navigation }: any) {
         </ScrollView>
       </View>
 
-      <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={styles.resultsContainer}>
-        <Text style={styles.resultsCount}>{filteredBusinesses.length} results found</Text>
-        
-        {filteredBusinesses.length > 0 ? (
-          <View style={styles.resultsGrid}>
-            {filteredBusinesses.map(business => (
-              <View key={business.id} style={styles.gridCardWrapper}>
-                <B2BBusinessCard 
-                  business={business} 
-                  onPress={() => navigation.navigate('B2BProfile', { id: business.id, business })}
-                  compact
-                />
-              </View>
-            ))}
-          </View>
-        ) : (
-          <View style={styles.emptyState}>
-            <LucideIcon name="Building" size={60} color={colors.textMuted} />
-            <Text style={styles.emptyTitle}>No businesses found</Text>
-            <Text style={styles.emptyText}>Try selecting a different category or adjusting your search.</Text>
-            <TouchableOpacity 
-              style={[globalStyles.btnOutline, { marginTop: 20 }]}
-              onPress={() => setActiveFilter('All')}
-            >
-              <Text style={globalStyles.btnOutlineText}>View All Categories</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-        
-        <View style={{ height: 40 }} />
-      </ScrollView>
-    </ContainerComponent>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
+        <ScrollView showsVerticalScrollIndicator={false} style={styles.resultsContainer}>
+          <Text style={styles.resultsCount}>{filteredBusinesses.length} results found</Text>
+
+          {filteredBusinesses.length > 0 ? (
+            filteredBusinesses.map(business => (
+              <B2BBusinessCard
+                key={business.id}
+                business={business}
+                onPress={() => navigation.navigate('B2BProfile', { id: business.id, business })}
+              />
+            ))
+          ) : (
+            <View style={styles.emptyState}>
+              <LucideIcon name="Briefcase" size={60} color={colors.textMuted} />
+              <Text style={styles.emptyTitle}>No businesses found</Text>
+              <Text style={styles.emptyText}>Try selecting a different category or adjusting your search.</Text>
+              <TouchableOpacity
+                style={[globalStyles.btnOutline, { marginTop: 20 }]}
+                onPress={() => setActiveFilter('All')}
+              >
+                <Text style={globalStyles.btnOutlineText}>View All Categories</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          <View style={{ height: 40 }} />
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
@@ -170,12 +212,17 @@ const styles = StyleSheet.create({
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.background,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 48,
-    borderWidth: 1,
-    borderColor: colors.border,
+    backgroundColor: '#ffffff',
+    borderRadius: 28,
+    borderWidth: 2,
+    borderColor: 'rgba(8, 50, 129, 0.3)',
+    paddingHorizontal: 20,
+    height: 54,
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    elevation: 5,
   },
   searchInput: {
     flex: 1,
@@ -217,16 +264,7 @@ const styles = StyleSheet.create({
   },
   resultsContainer: {
     padding: 20,
-    paddingBottom: 40,
   },
-  resultsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 16,
-  },
-  gridCardWrapper: {
-    width: Platform.OS === 'web' ? 'calc(25% - 12px)' : '48%',
-  } as any,
   resultsCount: {
     color: colors.textMuted,
     marginBottom: 16,

@@ -14,7 +14,6 @@ export interface Subcategory {
   description: string;
   icon: string;
   imageKey?: string;
-  image?: any;
   price?: number;
   discount?: number;
   discountType?: 'percent' | 'flat';
@@ -25,6 +24,12 @@ export interface Subcategory {
   chargesType?: 'Inclusive' | 'Exclusive';
   estimatedTime?: string;
   quantity?: number;
+  whatsIncluded?: string[];
+  whatsNotIncluded?: string[];
+  whyChooseUs?: string[];
+  trustSafety?: string[];
+  images?: string[];
+  isTrending?: boolean;
 }
 
 export interface Worker {
@@ -60,6 +65,8 @@ export interface Booking {
   address: string;
   durationHours: number;
   amount: number;
+  totalAmount?: number;
+  estimatedPrice?: number;
   baseAmount?: number;
   gstAmount?: number;
   convenienceFee?: number;
@@ -78,7 +85,7 @@ export interface Booking {
   afterImage?: string;
   lat?: number;
   lng?: number;
-  createdAt?: string;
+  subServicePreference?: string | null;
 }
 
 export interface Transaction {

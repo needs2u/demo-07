@@ -71,7 +71,8 @@ import { RegisteredServicesScreen } from './src/screens/RegisteredServicesScreen
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { JobHistoryScreen } from './src/screens/JobHistoryScreen';
 import { IncomingJobModal } from './src/components/IncomingJobModal';
-import { InAppCallScreen } from './src/screens/InAppCallScreen';
+// In-app calling disabled — Phone icons now open the native dialer instead. See InAppCallScreen.tsx.
+// import { InAppCallScreen } from './src/screens/InAppCallScreen';
 
 import { Job } from './src/screens/JobScreens';
 
@@ -141,7 +142,7 @@ let _pollingInterval: NodeJS.Timeout | null = null;
 function buildJobFromSnapshot(bookingId: string, snapshot: any): Job {
   return {
     id: bookingId,
-    serviceType: snapshot.serviceName || 'Service',
+    serviceType: (snapshot.serviceName || 'Service') + ((snapshot.quantity || 1) > 1 ? ` × ${snapshot.quantity}` : ''),
     address: typeof snapshot.address === 'object'
       ? `${snapshot.address.street || ''}, ${snapshot.address.city || ''}`
       : snapshot.address || 'Customer Location',
@@ -184,8 +185,9 @@ export default function App() {
   });
 
   const [incomingJobData, setIncomingJobData] = useState<any>(null);
-  const [activeIncomingCall, setActiveIncomingCall] = useState<any>(null);
-  const [answeringCall, setAnsweringCall] = useState<any>(null);
+  // In-app calling disabled — Phone icons now open the native dialer instead.
+  // const [activeIncomingCall, setActiveIncomingCall] = useState<any>(null);
+  // const [answeringCall, setAnsweringCall] = useState<any>(null);
   
   useEffect(() => {
     // Setup Push Notifications if logged in and the worker hasn't opted out
@@ -215,9 +217,11 @@ export default function App() {
 
     const responseListener = Notifications.addNotificationResponseReceivedListener(response => {
       const data = response.notification.request.content.data;
-      if (data?.type === 'INCOMING_CALL' || data?.callerName) {
-        setAnsweringCall(data);
-      } else if (data?.bookingId) {
+      // In-app calling disabled — Phone icons now open the native dialer instead.
+      // if (data?.type === 'INCOMING_CALL' || data?.callerName) {
+      //   setAnsweringCall(data);
+      // } else
+      if (data?.bookingId) {
         refreshWorker();
         navigateTo('Jobs');
       }
@@ -245,31 +249,32 @@ export default function App() {
     socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onConnectError);
 
-    const handleIncomingCallSocket = (data: any) => {
-      console.log('[Socket] Received call event:', data);
-      if (data) {
-        setActiveIncomingCall(data);
-
-        try {
-          Notifications.scheduleNotificationAsync({
-            content: {
-              title: '📞 Incoming Voice Call',
-              body: `${data.callerName || 'Customer'} is calling for booking #${(data.bookingId || '').slice(-6)}`,
-              sound: true,
-              priority: Notifications.AndroidNotificationPriority.MAX,
-              data: { type: 'INCOMING_CALL', ...data },
-            },
-            trigger: null,
-          }).catch(() => {});
-        } catch (_) {}
-      }
-    };
-
-    socket.on('incoming_call', handleIncomingCallSocket);
-    socket.on('call_user', handleIncomingCallSocket);
-    socket.on('start_call', handleIncomingCallSocket);
-    socket.on('incoming_voice_call', handleIncomingCallSocket);
-    socket.on('call_signal', handleIncomingCallSocket);
+    // In-app calling disabled — Phone icons now open the native dialer instead.
+    // const handleIncomingCallSocket = (data: any) => {
+    //   console.log('[Socket] Received call event:', data);
+    //   if (data) {
+    //     setActiveIncomingCall(data);
+    //
+    //     try {
+    //       Notifications.scheduleNotificationAsync({
+    //         content: {
+    //           title: '📞 Incoming Voice Call',
+    //           body: `${data.callerName || 'Customer'} is calling for booking #${(data.bookingId || '').slice(-6)}`,
+    //           sound: true,
+    //           priority: Notifications.AndroidNotificationPriority.MAX,
+    //           data: { type: 'INCOMING_CALL', ...data },
+    //         },
+    //         trigger: null,
+    //       }).catch(() => {});
+    //     } catch (_) {}
+    //   }
+    // };
+    //
+    // socket.on('incoming_call', handleIncomingCallSocket);
+    // socket.on('call_user', handleIncomingCallSocket);
+    // socket.on('start_call', handleIncomingCallSocket);
+    // socket.on('incoming_voice_call', handleIncomingCallSocket);
+    // socket.on('call_signal', handleIncomingCallSocket);
 
     socket.on('new_job_request', (data: any) => {
       console.log('[Socket] Received new_job_request socket event:', data);
@@ -335,11 +340,12 @@ export default function App() {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onConnectError);
-      socket.off('incoming_call', handleIncomingCallSocket);
-      socket.off('call_user', handleIncomingCallSocket);
-      socket.off('start_call', handleIncomingCallSocket);
-      socket.off('incoming_voice_call', handleIncomingCallSocket);
-      socket.off('call_signal', handleIncomingCallSocket);
+      // In-app calling disabled — Phone icons now open the native dialer instead.
+      // socket.off('incoming_call', handleIncomingCallSocket);
+      // socket.off('call_user', handleIncomingCallSocket);
+      // socket.off('start_call', handleIncomingCallSocket);
+      // socket.off('incoming_voice_call', handleIncomingCallSocket);
+      // socket.off('call_signal', handleIncomingCallSocket);
       socket.off('new_job_request');
       socket.off('job_taken');
     };
@@ -776,48 +782,76 @@ export default function App() {
                   return mapped;
                 })));
 
+                // Each step below is independently caught — a worker record
+                // already exists at this point (step 2 succeeded), so a
+                // failure in e.g. the profile update must not silently skip
+                // KYC/Bank/Vehicle too, or the application never becomes
+                // visible in admin's Verification Queue (which only looks at
+                // kyc/bankInfo/vehicle status, not the worker profile fields).
+                const submissionWarnings: string[] = [];
+
                 // 4. Update basic details
-                await updateWorkerProfile(workerId, {
-                  avatar: avatarUrl,
-                  subcategories: cleanSubcategories,
-                  experienceYears: data?.experience ? parseInt(data.experience) : undefined,
-                  address: data?.address ? `${data.address}, ${data.city || ''}, ${data.state || ''} - ${data.pincode || ''}` : undefined,
-                  dob: data?.dob || undefined,
-                  gender: data?.gender || undefined,
-                  languages: data?.languages || undefined,
-                  prefArea: data?.prefArea || undefined
-                });
+                try {
+                  await updateWorkerProfile(workerId, {
+                    avatar: avatarUrl,
+                    subcategories: cleanSubcategories,
+                    experienceYears: data?.experience ? parseInt(data.experience) : undefined,
+                    address: data?.address ? `${data.address}, ${data.city || ''}, ${data.state || ''} - ${data.pincode || ''}` : undefined,
+                    dob: data?.dob || undefined,
+                    gender: data?.gender || undefined,
+                    languages: data?.languages || undefined,
+                    prefArea: data?.prefArea || undefined
+                  });
+                } catch (err) {
+                  console.log('Profile update failed:', err);
+                  submissionWarnings.push('profile details');
+                }
 
                 // 5. Update KYC
-                await updateWorkerKyc(workerId, {
-                  aadhaarNumber: 'PENDING',
-                  panNumber: 'PENDING',
-                  aadhaarImage: aadhaarUrl,
-                  aadhaarBackImage: aadhaarBackUrl,
-                  panImage: panUrl,
-                  drivingLicense: drivingLicenseUrl
-                });
+                try {
+                  await updateWorkerKyc(workerId, {
+                    aadhaarNumber: 'PENDING',
+                    panNumber: 'PENDING',
+                    aadhaarImage: aadhaarUrl,
+                    aadhaarBackImage: aadhaarBackUrl,
+                    panImage: panUrl,
+                    drivingLicense: drivingLicenseUrl
+                  });
+                } catch (err) {
+                  console.log('KYC update failed:', err);
+                  submissionWarnings.push('KYC documents');
+                }
 
                 // 6. Update Bank Info
                 if (data?.bankInfo) {
-                  await updateWorkerBankInfo(workerId, {
-                    bankName: data.bankInfo.bankName || '',
-                    accountNumber: data.bankInfo.accNumber || '',
-                    ifscCode: data.bankInfo.ifsc || '',
-                    upiId: ''
-                  });
+                  try {
+                    await updateWorkerBankInfo(workerId, {
+                      bankName: data.bankInfo.bankName || '',
+                      accountNumber: data.bankInfo.accNumber || '',
+                      ifscCode: data.bankInfo.ifsc || '',
+                      upiId: ''
+                    });
+                  } catch (err) {
+                    console.log('Bank info update failed:', err);
+                    submissionWarnings.push('bank details');
+                  }
                 }
 
                 // 7. Update Vehicle Info
                 if (data?.vehicleNumber) {
-                  await addWorkerVehicle(workerId, {
-                    type: 'Motorcycle',
-                    model: 'Honda Activa 6G',
-                    plate: data.vehicleNumber.trim().toUpperCase(),
-                    capacity: 'Up to 20 kg',
-                    rcImage: rcImageUrl,
-                    vehicleImage: vehicleImageUrl
-                  });
+                  try {
+                    await addWorkerVehicle(workerId, {
+                      type: 'Motorcycle',
+                      model: 'Honda Activa 6G',
+                      plate: data.vehicleNumber.trim().toUpperCase(),
+                      capacity: 'Up to 20 kg',
+                      rcImage: rcImageUrl,
+                      vehicleImage: vehicleImageUrl
+                    });
+                  } catch (err) {
+                    console.log('Vehicle info update failed:', err);
+                    submissionWarnings.push('vehicle details');
+                  }
                 }
 
                 // 8. Log in to get full record
@@ -827,12 +861,17 @@ export default function App() {
                   _id: finalWorker.id || finalWorker._id
                 };
                 setWorker(completeWorker);
+
+                if (submissionWarnings.length > 0) {
+                  alert(`Application submitted, but we couldn't save your ${submissionWarnings.join(', ')}. Please update ${submissionWarnings.length > 1 ? 'these' : 'this'} from your profile.`);
+                }
+
                 navigateTo('Dashboard');
               } catch (error: any) {
                 const errorMsg = error?.response?.data?.message || error?.message || "Please check your network or try again.";
                 alert(`Registration failed! ${errorMsg}`);
               }
-            }} 
+            }}
             onBackToWelcome={() => navigateTo('Welcome')}
           />
         );
@@ -1003,23 +1042,16 @@ export default function App() {
 
       {/* Screen Body Content */}
       <View style={styles.screenBody}>
-        {answeringCall ? (
-          <InAppCallScreen
-            targetId={answeringCall.senderId || answeringCall.targetId}
-            bookingId={answeringCall.bookingId}
-            targetPhone={answeringCall.targetPhone}
-            isIncoming
-            onBack={() => setAnsweringCall(null)}
-          />
-        ) : (
-          renderScreenContent()
-        )}
+        {/* In-app calling disabled — Phone icons now open the native dialer instead. */}
+        {renderScreenContent()}
       </View>
 
       {/* Bottom Tab Bar */}
       {renderBottomNavigation()}
 
-      {/* Incoming Call Screen Overlay */}
+      {/* Incoming Call Screen Overlay — in-app calling disabled, Phone icons
+          now open the native dialer instead. Kept commented, not deleted. */}
+      {/*
       {activeIncomingCall && (
         <View style={{
           position: 'absolute', top: 0, bottom: 0, left: 0, right: 0,
@@ -1027,7 +1059,6 @@ export default function App() {
           alignItems: 'center', justifyContent: 'space-between',
           paddingVertical: 50, paddingHorizontal: 24,
         }}>
-          {/* Header */}
           <View style={{ alignItems: 'center', marginTop: 20 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#1e293b', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 12, borderWidth: 1, borderColor: '#334155', marginBottom: 12 }}>
               <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#22c55e', marginRight: 6 }} />
@@ -1041,7 +1072,6 @@ export default function App() {
             </Text>
           </View>
 
-          {/* Avatar Graphic */}
           <View style={{ width: 140, height: 140, alignItems: 'center', justifyContent: 'center' }}>
             <View style={{
               width: 100, height: 100, borderRadius: 50,
@@ -1053,9 +1083,7 @@ export default function App() {
             </View>
           </View>
 
-          {/* Answer / Decline Action Buttons */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', width: '100%', maxWidth: 300, marginBottom: 20 }}>
-            {/* Decline */}
             <TouchableOpacity
               onPress={() => setActiveIncomingCall(null)}
               style={{
@@ -1067,7 +1095,6 @@ export default function App() {
               <PhoneIcon size={28} color="#ffffff" />
             </TouchableOpacity>
 
-            {/* Answer */}
             <TouchableOpacity
               onPress={() => {
                 const callToAnswer = { ...activeIncomingCall };
@@ -1085,6 +1112,7 @@ export default function App() {
           </View>
         </View>
       )}
+      */}
     </AppContainerComponent>
   );
 

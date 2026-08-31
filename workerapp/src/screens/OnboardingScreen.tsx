@@ -138,7 +138,8 @@ const capturePhotoMobile = async (callback: (uri: string) => void) => {
 };
 
 import { Card, Button, Input, ProgressBar, Badge } from '../components/UI';
-import { getCategories, getSubcategories, resolveImageUrl } from '../lib/api';
+import { CategorySvgIcon, getCategoryIconType } from '../components/CategorySvgIcon';
+import { getCategories, getSubcategories, resolveImageUrl, checkWorkerExists } from '../lib/api';
 interface ServiceCategory {
   id: string;
   name: string;
@@ -196,32 +197,19 @@ const getSyncedApartmentNames = (categoryId: string, subName: string): string[] 
 
 const isApartmentNameStillSourced = (targetName: string, remainingSubs: string[]): boolean =>
   APARTMENT_SERVICE_SYNC_MAP.some(p => p.targetName === targetName && remainingSubs.includes(p.sourceName));
-import { 
-  CheckCircleIcon, 
-  ChevronRightIcon, 
-  UploadCloudIcon, 
-  UserIcon, 
-  BriefcaseIcon, 
-  WalletIcon, 
+import {
+  CheckCircleIcon,
+  ChevronRightIcon,
+  UploadCloudIcon,
+  UserIcon,
+  BriefcaseIcon,
+  WalletIcon,
   MapPinIcon,
   CameraIcon,
-  WrenchIcon,
-  ZapIcon,
-  SnowflakeIcon,
-  HammerIcon,
-  BrushIcon,
-  FlameIcon,
-  GlobeIcon,
-  MonitorIcon,
-  LayersIcon,
-  LayoutIcon,
-  PackageIcon,
   AwardIcon,
-  BuildingIcon,
   LockIcon,
   ShieldIcon,
   CheckIcon,
-  HomeIcon,
   FileTextIcon,
   CalendarIcon,
   AlertTriangleIcon,
@@ -238,7 +226,7 @@ interface OnboardingScreenProps {
 
 export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, onBackToWelcome }) => {
   const [currentStep, setCurrentStep] = useState(1);
-  const totalSteps = 8; // Steps 1 to 8, Step 9 is the final Success screen!
+  const totalSteps = 7; // Steps 1 to 7, Step 8 is the final Success screen!
 
   const [categoriesList, setCategoriesList] = useState<ServiceCategory[]>(WORKER_CATEGORIES);
 
@@ -366,6 +354,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   const [gender, setGender] = useState('');
   const [profilePic, setProfilePic] = useState<string | null>(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [isCheckingStep1, setIsCheckingStep1] = useState(false);
   const [selDay, setSelDay] = useState(() => {
     const today = new Date();
     return String(today.getDate()).padStart(2, '0');
@@ -388,10 +377,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [langDropdownOpen, setLangDropdownOpen] = useState(false);
 
-  // Step 3: Services
-  const [selectedServices, setSelectedServices] = useState<string[]>([]);
-
-  // Step 4: Address
+  // Step 3: Address
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
@@ -424,38 +410,85 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   // Helper getters
   const activeCategories = categoriesList.filter(c => selectedCatIds.includes(c.id));
 
-  const getCategoryIcon = (id: string, color = COLORS.primary, size = 28) => {
-    switch (id) {
-      case '1': return <WrenchIcon color={color} size={size} />;
-      case '2': return <ZapIcon color={color} size={size} />;
-      case '3': return <SnowflakeIcon color={color} size={size} />;
-      case '4': return <HammerIcon color={color} size={size} />;
-      case '5': return <BrushIcon color={color} size={size} />;
-      case 'cat_house_workers': case 'house-workers': case 'house_workers': return <BrushIcon color={color} size={size} />;
-      case 'cat_electrician': return <ZapIcon color={color} size={size} />;
-      case 'cat_plumber': case 'skilled-professionals': case 'skilled_professionals': return <WrenchIcon color={color} size={size} />;
-      case 'cat_carpenter': return <HammerIcon color={color} size={size} />;
-      case 'cat_ac_cooling': return <SnowflakeIcon color={color} size={size} />;
-      case 'cat_appliance_repair': return <WrenchIcon color={color} size={size} />;
-      case 'cat_painting': return <BrushIcon color={color} size={size} />;
-      case 'cat_welding_fabrication': return <FlameIcon color={color} size={size} />;
-      case 'cat_cctv_security': return <ShieldIcon color={color} size={size} />;
-      case 'cat_internet_network': return <GlobeIcon color={color} size={size} />;
-      case 'cat_home_automation': return <HomeIcon color={color} size={size} />;
-      case 'cat_mobile_computer': return <MonitorIcon color={color} size={size} />;
-      case 'cat_mason_tile': return <LayersIcon color={color} size={size} />;
-      case 'cat_false_ceiling': return <LayoutIcon color={color} size={size} />;
-      case 'cat_glass_aluminium': return <LayoutIcon color={color} size={size} />;
-      case 'cat_delivery_logistics': case 'delivery-logistics': case 'delivery_logistics': return <PackageIcon color={color} size={size} />;
-      case 'daily-workers': case 'daily_workers': return <BriefcaseIcon color={color} size={size} />;
-      case 'apartment-community': case 'apartment_community': return <BuildingIcon color={color} size={size} />;
-      case 'rentals': return <HomeIcon color={color} size={size} />;
-      case 'b2b': return <BriefcaseIcon color={color} size={size} />;
-      default: return <BriefcaseIcon color={color} size={size} />;
+  // The dynamic catalog uses the real category id 'delivery-logistics', but
+  // some legacy checks in this file only matched the static fallback id
+  // 'cat_delivery_logistics' — matching all known variants here so
+  // delivery-specific fields actually show up for real workers.
+  const isDeliverySelected = selectedCatIds.some(id =>
+    ['delivery-logistics', 'cat_delivery_logistics', 'delivery_logistics'].includes(id)
+  );
+
+  // Shared between the Step 5 upload list and the Step 7 review screen so
+  // both always show the exact same set of required documents.
+  const documentFields: { label: string; key: keyof typeof docs }[] = [
+    { label: 'Aadhaar Card Front', key: 'aadhaarFront' },
+    { label: 'Aadhaar Card Back', key: 'aadhaarBack' },
+    { label: 'PAN Card Front', key: 'panCard' },
+    { label: 'Passport Profile Photo', key: 'profilePhoto' },
+    ...(isDeliverySelected ? [
+      { label: 'Driving License', key: 'drivingLicense' as const },
+      { label: 'Vehicle RC (Registration)', key: 'vehicleRc' as const },
+      { label: 'Vehicle Photo', key: 'vehiclePhoto' as const }
+    ] : [])
+  ];
+
+  const toggleSelectAllForCategory = (cat: ServiceCategory) => {
+    const catSubs = cat.subcategories;
+    const allSelected = catSubs.length > 0 && catSubs.every(sub => selectedSubs.includes(sub));
+    if (allSelected) {
+      let nextSubs = selectedSubs.filter(s => !catSubs.includes(s));
+      // Drop any auto-synced apartment service that no longer has a source selected
+      catSubs.forEach(sub => {
+        getSyncedApartmentNames(cat.id, sub).forEach(targetName => {
+          if (!isApartmentNameStillSourced(targetName, nextSubs)) {
+            nextSubs = nextSubs.filter(s => s !== targetName);
+          }
+        });
+      });
+      setSelectedSubs(nextSubs);
+    } else {
+      const nextSubs = [...selectedSubs];
+      let syncedApartmentTriggered = false;
+      catSubs.forEach(sub => {
+        if (!nextSubs.includes(sub)) nextSubs.push(sub);
+        const syncedNames = getSyncedApartmentNames(cat.id, sub);
+        syncedNames.forEach(targetName => {
+          if (!nextSubs.includes(targetName)) nextSubs.push(targetName);
+        });
+        if (syncedNames.length > 0) syncedApartmentTriggered = true;
+      });
+      if (syncedApartmentTriggered && !selectedCatIds.includes(APARTMENT_CATEGORY_ID)) {
+        setSelectedCatIds([...selectedCatIds, APARTMENT_CATEGORY_ID]);
+      }
+      setSelectedSubs(nextSubs);
     }
   };
 
-  const handleNextStep = () => {
+  const handleNextStep = async () => {
+    if (currentStep === 1) {
+      if (!fullName.trim() || !email.trim() || !phoneNumber.trim() || !dob || !gender) {
+        alert('Please fill in all required fields.');
+        return;
+      }
+      setIsCheckingStep1(true);
+      try {
+        const { emailExists, phoneExists } = await checkWorkerExists(email.trim(), phoneNumber.trim());
+        if (emailExists || phoneExists) {
+          Alert.alert(
+            'Account Already Exists',
+            `This ${emailExists ? 'email' : 'phone number'} already has an account. Please log in instead.`
+          );
+          return;
+        }
+      } catch (err) {
+        // Non-blocking: if the check itself fails (network issue), let the
+        // worker continue — final registration still enforces uniqueness
+        // server-side as a safety net.
+        console.log('Error checking existing worker:', err);
+      } finally {
+        setIsCheckingStep1(false);
+      }
+    }
     if (currentStep === 2) {
       if (selectedCatIds.length === 0) {
         alert('Please select at least one primary category.');
@@ -465,11 +498,55 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         alert('Please select at least one primary subcategory.');
         return;
       }
+      if (!experience.trim()) {
+        alert('Please enter your experience.');
+        return;
+      }
+      if (languages.length === 0) {
+        alert('Please select at least one language.');
+        return;
+      }
+      if (!prefArea.trim()) {
+        alert('Please enter your preferred work location area.');
+        return;
+      }
+      if (isDeliverySelected && !vehicleNumber.trim()) {
+        alert('Please enter your vehicle registration number.');
+        return;
+      }
     }
-    if (currentStep < 9) {
-      if (currentStep === 8) {
+    if (currentStep === 3) {
+      if (!address.trim() || !city.trim() || !state.trim() || !pincode.trim()) {
+        alert('Please fill in all address fields.');
+        return;
+      }
+    }
+    if (currentStep === 4) {
+      if (!accHolder.trim() || !bankName.trim() || !accNumber.trim() || !ifsc.trim()) {
+        alert('Please fill in all bank details.');
+        return;
+      }
+    }
+    if (currentStep === 5) {
+      if (documentFields.some(d => !docs[d.key].uploaded)) {
+        alert('Please upload all required documents.');
+        return;
+      }
+      if (isDeliverySelected && !vehicleNumber.trim()) {
+        alert('Please enter your vehicle registration number.');
+        return;
+      }
+    }
+    if (currentStep === 6) {
+      if (!selfieCaptured) {
+        alert('Please capture your face profile to continue.');
+        return;
+      }
+    }
+    if (currentStep < 8) {
+      if (currentStep === 7) {
         Alert.alert(
-          "Application Submitted", 
+          "Application Submitted",
           "After verification, you will receive an email about the verification result."
         );
       }
@@ -507,14 +584,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
       setCurrentStep(currentStep - 1);
     } else {
       onBackToWelcome();
-    }
-  };
-
-  const toggleService = (srvId: string) => {
-    if (selectedServices.includes(srvId)) {
-      setSelectedServices(selectedServices.filter(id => id !== srvId));
-    } else {
-      setSelectedServices([...selectedServices, srvId]);
     }
   };
 
@@ -629,6 +698,21 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   ];
   const years = Array.from({ length: 60 }, (_, i) => String(2012 - i));
 
+  const calculateAge = (dobStr: string): number | null => {
+    const [d, m, y] = dobStr.split('/').map(Number);
+    if (!d || !m || !y) return null;
+    const birthDate = new Date(y, m - 1, d);
+    const today = new Date();
+    let age = today.getFullYear() - birthDate.getFullYear();
+    const hasHadBirthdayThisYear =
+      today.getMonth() > birthDate.getMonth() ||
+      (today.getMonth() === birthDate.getMonth() && today.getDate() >= birthDate.getDate());
+    if (!hasHadBirthdayThisYear) age--;
+    return age;
+  };
+  const dobAge = dob ? calculateAge(dob) : null;
+  const isAgeEligible = dobAge !== null && dobAge >= 18;
+
   const handleConfirmDate = () => {
     setDob(`${selDay}/${selMonth}/${selYear}`);
     setShowDatePicker(false);
@@ -643,7 +727,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     >
       <View style={styles.container}>
       {/* Header with back button */}
-      {currentStep < 9 && (
+      {currentStep < 8 && (
         <View style={styles.header}>
           <TouchableOpacity onPress={handlePrevStep} style={styles.backBtn} activeOpacity={0.7}>
             <ArrowLeftIcon size={18} color={COLORS.primaryDark} />
@@ -654,7 +738,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
       )}
 
       {/* Step Progress Bar */}
-      {currentStep < 9 && (
+      {currentStep < 8 && (
         <View style={styles.progressContainer}>
           <ProgressBar 
             progress={currentStep / totalSteps} 
@@ -693,14 +777,14 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 <Text style={styles.profileReqText}>High-resolution passport-style photo required</Text>
               </View>
 
-              <Input label="Full Name (as in Aadhaar)" placeholder="Enter full name" value={fullName} onChangeText={setFullName} />
-              <Input label="Email Address" placeholder="Enter email" value={email} onChangeText={setEmail} keyboardType="email-address" />
-              <Input label="Phone Number" placeholder="Enter 10-digit mobile number" value={phoneNumber} onChangeText={setPhoneNumber} keyboardType="phone-pad" maxLength={10} />
-              <View style={styles.row}>
+              <Input label="Full Name (as in Aadhaar)" required placeholder="Enter full name" value={fullName} onChangeText={setFullName} />
+              <Input label="Email Address" required placeholder="Enter email" value={email} onChangeText={setEmail} keyboardType="email-address" />
+              <Input label="Phone Number" required placeholder="Enter 10-digit mobile number" value={phoneNumber} onChangeText={setPhoneNumber} keyboardType="phone-pad" maxLength={10} />
+              <View style={[styles.row, { alignItems: 'flex-start' }]}>
                 <View style={{ flex: 1, marginRight: 8 }}>
-                  <Text style={styles.dropdownLabel}>Date of Birth</Text>
-                  <TouchableOpacity 
-                    style={styles.dropdownTrigger} 
+                  <Text style={styles.dropdownLabel}>Date of Birth<Text style={styles.requiredAsterisk}> *</Text></Text>
+                  <TouchableOpacity
+                    style={styles.dropdownTrigger}
                     onPress={() => setShowDatePicker(true)}
                   >
                     <Text style={dob ? styles.dropdownTriggerText : styles.dropdownTriggerPlaceholder}>
@@ -708,9 +792,14 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                     </Text>
                     <CalendarIcon size={16} color={COLORS.textSecondary} />
                   </TouchableOpacity>
+                  {dob && (
+                    <Text style={[styles.eligibilityText, isAgeEligible ? styles.eligibilityTextOk : styles.eligibilityTextBad]}>
+                      {isAgeEligible ? 'You are eligible for work' : 'You are not eligible for work'}
+                    </Text>
+                  )}
                 </View>
                 <View style={{ flex: 1, marginLeft: 8 }}>
-                  <Text style={styles.dropdownLabel}>Gender</Text>
+                  <Text style={styles.dropdownLabel}>Gender<Text style={styles.requiredAsterisk}> *</Text></Text>
                   <View style={styles.genderRow}>
                     {['Male', 'Female'].map(g => (
                       <TouchableOpacity 
@@ -805,7 +894,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
             <Text style={styles.stepDesc}>Select your main service categories and work area.</Text>
             
             <Card style={styles.formCard}>
-              <Text style={styles.fieldLabel}>Primary Categories (Select all that apply)</Text>
+              <Text style={styles.fieldLabel}>Primary Categories (Select all that apply)<Text style={styles.requiredAsterisk}> *</Text></Text>
               <View style={styles.catGrid}>
                 {categoriesList.map(cat => {
                   const isSelected = selectedCatIds.includes(cat.id);
@@ -820,7 +909,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                           setSelectedCatIds(newCats);
                           const allowedSubs = categoriesList.filter(c => newCats.includes(c.id)).flatMap(c => c.subcategories);
                           setSelectedSubs(selectedSubs.filter(sub => allowedSubs.includes(sub)));
-                          setSelectedServices([]);
                         } else {
                           setSelectedCatIds([...selectedCatIds, cat.id]);
                         }
@@ -832,7 +920,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                         </View>
                       )}
                       <View style={[styles.catIconBadge, isSelected ? styles.catIconBadgeActive : null]}>
-                        {getCategoryIcon(cat.id, isSelected ? COLORS.primaryDark : COLORS.textSecondary, 24)}
+                        <CategorySvgIcon type={getCategoryIconType(cat.id)} color={isSelected ? COLORS.primaryDark : COLORS.textSecondary} size={40} />
                       </View>
                       <Text style={[styles.catName, isSelected ? styles.catNameActive : null]}>{cat.name}</Text>
                     </TouchableOpacity>
@@ -840,56 +928,78 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 })}
               </View>
 
-              <Text style={[styles.fieldLabel, { marginTop: 16 }]}>Primary Subcategories (Select all that apply)</Text>
-              <View style={styles.subGrid}>
-                {activeCategories.flatMap(cat => 
-                  cat.subcategories.map(sub => {
-                    const isSelected = selectedSubs.includes(sub);
-                    return (
+              {activeCategories.length > 0 && (
+              <>
+              <Text style={[styles.fieldLabel, { marginTop: 16 }]}>Primary Subcategories (Select all that apply)<Text style={styles.requiredAsterisk}> *</Text></Text>
+              {activeCategories.map(cat => {
+                const sortedSubs = [...cat.subcategories].sort((a, b) => a.localeCompare(b));
+                const allSelected = sortedSubs.length > 0 && sortedSubs.every(sub => selectedSubs.includes(sub));
+                return (
+                  <View key={cat.id} style={{ marginBottom: 10 }}>
+                    <View style={styles.subCategoryGroupRow}>
+                      {activeCategories.length > 1 ? (
+                        <Text style={styles.subCategoryGroupHeader}>{cat.name}</Text>
+                      ) : (
+                        <View />
+                      )}
                       <TouchableOpacity
-                        key={`${cat.id}_${sub}`}
-                        style={[styles.subCard, isSelected ? styles.subCardActive : null]}
-                        activeOpacity={0.8}
-                        onPress={() => {
-                          if (isSelected) {
-                            let nextSubs = selectedSubs.filter(s => s !== sub);
-                            // Drop any auto-synced apartment service that no longer has a source selected
-                            getSyncedApartmentNames(cat.id, sub).forEach(targetName => {
-                              if (!isApartmentNameStillSourced(targetName, nextSubs)) {
-                                nextSubs = nextSubs.filter(s => s !== targetName);
-                              }
-                            });
-                            setSelectedSubs(nextSubs);
-                            setSelectedServices([]);
-                          } else {
-                            const syncedNames = getSyncedApartmentNames(cat.id, sub);
-                            const nextSubs = [...selectedSubs, sub];
-                            syncedNames.forEach(targetName => {
-                              if (!nextSubs.includes(targetName)) nextSubs.push(targetName);
-                            });
-                            if (syncedNames.length > 0 && !selectedCatIds.includes(APARTMENT_CATEGORY_ID)) {
-                              setSelectedCatIds([...selectedCatIds, APARTMENT_CATEGORY_ID]);
-                            }
-                            setSelectedSubs(nextSubs);
-                          }
-                        }}
+                        style={styles.selectAllBtn}
+                        onPress={() => toggleSelectAllForCategory(cat)}
                       >
-                        {isSelected && <CheckIcon size={12} color={COLORS.primaryDark} strokeWidth={3} />}
-                        <Text style={[styles.subText, isSelected ? styles.subTextActive : null, isSelected ? { marginLeft: 5 } : null]}>
-                          {sub} ({cat.name.replace(' Services', '').replace(' Work', '').replace(' (Customized Options)', '')})
-                        </Text>
+                        <Text style={styles.selectAllBtnText}>{allSelected ? 'Deselect All' : 'Select All'}</Text>
                       </TouchableOpacity>
-                    );
-                  })
-                )}
-              </View>
+                    </View>
+                    <View style={styles.subGrid}>
+                      {sortedSubs.map(sub => {
+                        const isSelected = selectedSubs.includes(sub);
+                        return (
+                          <TouchableOpacity
+                            key={`${cat.id}_${sub}`}
+                            style={[styles.subCard, isSelected ? styles.subCardActive : null]}
+                            activeOpacity={0.8}
+                            onPress={() => {
+                              if (isSelected) {
+                                let nextSubs = selectedSubs.filter(s => s !== sub);
+                                // Drop any auto-synced apartment service that no longer has a source selected
+                                getSyncedApartmentNames(cat.id, sub).forEach(targetName => {
+                                  if (!isApartmentNameStillSourced(targetName, nextSubs)) {
+                                    nextSubs = nextSubs.filter(s => s !== targetName);
+                                  }
+                                });
+                                setSelectedSubs(nextSubs);
+                              } else {
+                                const syncedNames = getSyncedApartmentNames(cat.id, sub);
+                                const nextSubs = [...selectedSubs, sub];
+                                syncedNames.forEach(targetName => {
+                                  if (!nextSubs.includes(targetName)) nextSubs.push(targetName);
+                                });
+                                if (syncedNames.length > 0 && !selectedCatIds.includes(APARTMENT_CATEGORY_ID)) {
+                                  setSelectedCatIds([...selectedCatIds, APARTMENT_CATEGORY_ID]);
+                                }
+                                setSelectedSubs(nextSubs);
+                              }
+                            }}
+                          >
+                            {isSelected && <CheckIcon size={12} color={COLORS.primaryDark} strokeWidth={3} />}
+                            <Text style={[styles.subText, isSelected ? styles.subTextActive : null, isSelected ? { marginLeft: 5 } : null]}>
+                              {sub}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+                );
+              })}
+              </>
+              )}
 
               <View style={styles.row}>
                 <View style={{ flex: 1, marginRight: 8 }}>
-                  <Input label="Experience (Years)" placeholder="e.g. 5 Years" value={experience} onChangeText={setExperience} />
+                  <Input label="Experience (Years)" required placeholder="e.g. 5 Years" value={experience} onChangeText={setExperience} />
                 </View>
                 <View style={{ flex: 1, marginLeft: 8 }}>
-                  <Text style={styles.dropdownLabel}>Languages Known</Text>
+                  <Text style={styles.dropdownLabel}>Languages Known<Text style={styles.requiredAsterisk}> *</Text></Text>
                   <TouchableOpacity 
                     style={styles.dropdownTrigger} 
                     onPress={() => setLangDropdownOpen(!langDropdownOpen)}
@@ -905,7 +1015,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
               {langDropdownOpen && (
                 <Card style={styles.dropdownMenu}>
                   <ScrollView style={{ maxHeight: 150 }} nestedScrollEnabled={true}>
-                    {['English', 'Hindi', 'Kannada', 'Tamil', 'Telugu', 'Malayalam', 'Marathi', 'Bengali'].map(lang => {
+                    {['Bengali', 'English', 'Hindi', 'Kannada', 'Malayalam', 'Marathi', 'Tamil', 'Telugu'].map(lang => {
                       const isSelected = languages.includes(lang);
                       return (
                         <TouchableOpacity 
@@ -931,22 +1041,24 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
               )}
 
               <View style={{ position: 'relative', marginBottom: 15 }}>
-                <Input label="Preferred Work Location Areas" placeholder="e.g. Sector 4, Whitefield" value={prefArea} onChangeText={setPrefArea} style={{ paddingRight: 110 }} />
-                <TouchableOpacity 
-                  style={[styles.inlineDetectBtn, { flexDirection: 'row', alignItems: 'center' }]}
+                <Input label="Preferred Work Location Areas" required placeholder="e.g. Sector 4, Whitefield" value={prefArea} onChangeText={setPrefArea} style={{ paddingRight: 130 }} />
+                <TouchableOpacity
+                  style={[styles.inlineDetectBtn, { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }]}
                   onPress={handleAutoDetectLocation}
                 >
-                  <MapPinIcon size={12} color={COLORS.primaryDark} />
-                  <Text style={[styles.inlineDetectBtnText, { marginLeft: 4 }]}>Auto Areas</Text>
+                  <MapPinIcon size={14} color={COLORS.primaryDark} />
+                  <Text style={[styles.inlineDetectBtnText, { marginLeft: 5 }]}>Auto Areas</Text>
                 </TouchableOpacity>
               </View>
-              
-              {selectedCatIds.includes('cat_delivery_logistics') && (
-                <Input 
-                  label="Vehicle Registration Number" 
-                  placeholder="e.g. KA-03-HA-1234" 
-                  value={vehicleNumber} 
-                  onChangeText={setVehicleNumber} 
+
+              {isDeliverySelected && (
+                <Input
+                  label="Vehicle Registration Number"
+                  required
+                  placeholder="e.g. KA-03-HA-1234"
+                  value={vehicleNumber}
+                  onChangeText={(text) => setVehicleNumber(text.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                  autoCapitalize="characters"
                 />
               )}
             </Card>
@@ -954,62 +1066,9 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         )}
 
         {/* ==========================================
-            STEP 3: SERVICE SELECTION
+            STEP 3: ADDRESS INFORMATION
             ========================================== */}
         {currentStep === 3 && (
-          <View>
-            <Text style={styles.stepTitle}>Select Services Offered</Text>
-            <Text style={styles.stepDesc}>Check the specific services you can perform. Payouts are based on these.</Text>
-            
-            <Card style={styles.formCard}>
-              <View style={styles.categoryBadgeRow}>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', flex: 1, gap: 4 }}>
-                  {activeCategories.map(cat => (
-                    <Badge key={cat.id} label={cat.name} type="success" />
-                  ))}
-                </View>
-              </View>
-              <View style={{ marginBottom: 12 }}>
-                <Text style={styles.sectionHeading}>Selected Subcategories:</Text>
-                <Text style={styles.subTitleText}>{selectedSubs.join(', ')}</Text>
-              </View>
-
-              <Text style={styles.sectionHeading}>Rate card for your services:</Text>
-              
-              {activeCategories.flatMap(cat => 
-                cat.services.filter(srv => selectedSubs.includes(srv.subcategory)).map(srv => {
-                  const isSelected = selectedServices.includes(srv.id);
-                  return (
-                    <TouchableOpacity
-                      key={srv.id}
-                      style={[styles.srvSelectRow, isSelected ? styles.srvSelectRowActive : null]}
-                      onPress={() => toggleService(srv.id)}
-                    >
-                      <View style={styles.srvLeft}>
-                        <View style={[styles.checkbox, isSelected ? styles.checkboxActive : null]}>
-                          {isSelected && <CheckIcon size={12} color="#fff" strokeWidth={3} />}
-                        </View>
-                        <View style={styles.srvDetails}>
-                          <Text style={styles.srvName}>{srv.name}</Text>
-                          <Text style={styles.srvDur}>Category: {cat.name} | Est. Duration: {srv.duration}</Text>
-                        </View>
-                      </View>
-                      <View style={styles.srvRight}>
-                        <Text style={styles.srvPrice}>₹{srv.price}</Text>
-                        <Text style={styles.srvPayoutLabel}>Your payout</Text>
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })
-              )}
-            </Card>
-          </View>
-        )}
-
-        {/* ==========================================
-            STEP 4: ADDRESS INFORMATION
-            ========================================== */}
-        {currentStep === 4 && (
           <View>
             <Text style={styles.stepTitle}>Address Details</Text>
             <Text style={styles.stepDesc}>Specify your permanent residential address for verified mapping.</Text>
@@ -1030,15 +1089,15 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 )}
               </TouchableOpacity>
 
-              <Input label="House/Flat No, Building, Street" placeholder="Enter street address" value={address} onChangeText={setAddress} />
-              <Input label="City" placeholder="Enter City" value={city} onChangeText={setCity} />
-              
+              <Input label="House/Flat No, Building, Street" required placeholder="Enter street address" value={address} onChangeText={setAddress} />
+              <Input label="City" required placeholder="Enter City" value={city} onChangeText={setCity} />
+
               <View style={styles.row}>
                 <View style={{ flex: 1, marginRight: 8 }}>
-                  <Input label="State" placeholder="Enter State" value={state} onChangeText={setState} />
+                  <Input label="State" required placeholder="Enter State" value={state} onChangeText={setState} />
                 </View>
                 <View style={{ flex: 1, marginLeft: 8 }}>
-                  <Input label="Pincode" placeholder="Enter Pincode" value={pincode} onChangeText={setPincode} keyboardType="number-pad" />
+                  <Input label="Pincode" required placeholder="Enter Pincode" value={pincode} onChangeText={setPincode} keyboardType="number-pad" />
                 </View>
               </View>
             </Card>
@@ -1046,18 +1105,26 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         )}
 
         {/* ==========================================
-            STEP 5: BANK DETAILS
+            STEP 4: BANK DETAILS
             ========================================== */}
-        {currentStep === 5 && (
+        {currentStep === 4 && (
           <View>
             <Text style={styles.stepTitle}>Bank Payout Details</Text>
             <Text style={styles.stepDesc}>Add your bank account details. Payouts are made directly into this account.</Text>
             
             <Card style={styles.formCard}>
-              <Input label="Account Holder Name" placeholder="Enter holder name" value={accHolder} onChangeText={setAccHolder} />
-              <Input label="Bank Name" placeholder="e.g. State Bank of India" value={bankName} onChangeText={setBankName} />
-              <Input label="Account Number" placeholder="Enter bank account number" value={accNumber} onChangeText={setAccNumber} keyboardType="number-pad" />
-              <Input label="IFSC Code" placeholder="e.g. SBIN0001234" value={ifsc} onChangeText={setIfsc} />
+              <Input label="Account Holder Name" required placeholder="Enter holder name" value={accHolder} onChangeText={setAccHolder} />
+              <Input label="Bank Name" required placeholder="e.g. State Bank of India" value={bankName} onChangeText={setBankName} />
+              <Input label="Account Number" required placeholder="Enter bank account number" value={accNumber} onChangeText={setAccNumber} keyboardType="number-pad" />
+              <Input
+                label="IFSC Code"
+                required
+                placeholder="e.g. SBIN0001234"
+                value={ifsc}
+                onChangeText={(text) => setIfsc(text.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                autoCapitalize="characters"
+                maxLength={11}
+              />
               
               <View style={styles.bankSecurityBanner}>
                 <ShieldIcon color={COLORS.success} size={24} />
@@ -1069,30 +1136,31 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         )}
 
         {/* ==========================================
-            STEP 6: DOCUMENTS UPLOAD
+            STEP 5: DOCUMENTS UPLOAD
             ========================================== */}
-        {currentStep === 6 && (
+        {currentStep === 5 && (
           <View>
             <Text style={styles.stepTitle}>Upload Documents</Text>
             <Text style={styles.stepDesc}>Please upload clear photos of official documents. Payouts require successful verification.</Text>
             <Card style={styles.formCard}>
-              {[
-                { label: 'Aadhaar Card Front', key: 'aadhaarFront' as const },
-                { label: 'Aadhaar Card Back', key: 'aadhaarBack' as const },
-                { label: 'PAN Card Front', key: 'panCard' as const },
-                { label: 'Passport Profile Photo', key: 'profilePhoto' as const },
-                ...(selectedCatIds.includes('cat_delivery_logistics') ? [
-                  { label: 'Driving License', key: 'drivingLicense' as const },
-                  { label: 'Vehicle RC (Registration)', key: 'vehicleRc' as const },
-                  { label: 'Vehicle Photo', key: 'vehiclePhoto' as const }
-                ] : [])
-              ].map((doc) => {
+              {isDeliverySelected && (
+                <Input
+                  label="Vehicle Registration Number"
+                  required
+                  placeholder="e.g. KA-03-HA-1234"
+                  value={vehicleNumber}
+                  onChangeText={(text) => setVehicleNumber(text.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                  autoCapitalize="characters"
+                  style={{ marginBottom: 16 }}
+                />
+              )}
+              {documentFields.map((doc) => {
                 const isUploaded = docs[doc.key].uploaded;
                 const progress = docs[doc.key].progress;
                 return (
                   <View key={doc.key} style={styles.uploadRow}>
                     <View style={styles.uploadInfo}>
-                      <Text style={styles.uploadLabel}>{doc.label}</Text>
+                      <Text style={styles.uploadLabel}>{doc.label}<Text style={styles.requiredAsterisk}> *</Text></Text>
                       <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
                         {isUploaded ? (
                           <>
@@ -1154,9 +1222,9 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         )}
 
         {/* ==========================================
-            STEP 7: FACE VERIFICATION
+            STEP 6: FACE VERIFICATION
             ========================================== */}
-        {currentStep === 7 && (
+        {currentStep === 6 && (
           <View>
             <Text style={styles.stepTitle}>Face Verification</Text>
             <Text style={styles.stepDesc}>Verify your identity using our instant face scan to activate your profile.</Text>
@@ -1212,9 +1280,9 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         )}
 
         {/* ==========================================
-            STEP 8: REVIEW & SUBMIT APPLICATION
+            STEP 7: REVIEW & SUBMIT APPLICATION
             ========================================== */}
-        {currentStep === 8 && (
+        {currentStep === 7 && (
           <View>
             <Text style={styles.stepTitle}>Review & Submit</Text>
             <Text style={styles.stepDesc}>Check all details carefully. Once submitted, profile verification takes 4 hours.</Text>
@@ -1247,9 +1315,9 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 <Text style={styles.summaryText}>Categories: <Text style={styles.summaryVal}>{activeCategories.map(c => c.name).join(', ')}</Text></Text>
                 <Text style={styles.summaryText}>Subcategories: <Text style={styles.summaryVal}>{selectedSubs.join(', ')}</Text></Text>
                 <Text style={styles.summaryText}>Experience: <Text style={styles.summaryVal}>{experience}</Text></Text>
-                <Text style={styles.summaryText}>Selected Services: <Text style={styles.summaryVal}>{selectedServices.length} Selected</Text></Text>
+                <Text style={styles.summaryText}>Selected Services: <Text style={styles.summaryVal}>{selectedSubs.length} Selected</Text></Text>
                 <Text style={styles.summaryText}>Preferred Area: <Text style={styles.summaryVal}>{prefArea}</Text></Text>
-                {selectedCatIds.includes('cat_delivery_logistics') && (
+                {isDeliverySelected && (
                   <Text style={styles.summaryText}>Vehicle Number: <Text style={styles.summaryVal}>{vehicleNumber || 'Not Entered'}</Text></Text>
                 )}
               </View>
@@ -1259,7 +1327,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
             <Card style={styles.summaryCard}>
               <View style={styles.summaryHeader}>
                 <Text style={styles.summaryTitle}>Bank Payouts</Text>
-                <TouchableOpacity onPress={() => setCurrentStep(5)}>
+                <TouchableOpacity onPress={() => setCurrentStep(4)}>
                   <Text style={styles.editBtn}>Edit</Text>
                 </TouchableOpacity>
               </View>
@@ -1275,90 +1343,56 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
             <Card style={styles.summaryCard}>
               <View style={styles.summaryHeader}>
                 <Text style={styles.summaryTitle}>Uploaded Credentials</Text>
-                <TouchableOpacity onPress={() => setCurrentStep(6)}>
+                <TouchableOpacity onPress={() => setCurrentStep(5)}>
                   <Text style={styles.editBtn}>Edit</Text>
                 </TouchableOpacity>
               </View>
               <View style={styles.summaryBody}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 4 }}>
-                  <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>Aadhaar Front & Back: </Text>
-                  <View style={{ marginRight: 4, marginLeft: 2 }}>
-                    <CheckCircleIcon size={14} color={COLORS.primaryDark} />
-                  </View>
-                  <Text style={styles.summaryValSuccess}>Verified Scan</Text>
-                </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 4 }}>
-                  <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>PAN Card Scan: </Text>
-                  <View style={{ marginRight: 4, marginLeft: 2 }}>
-                    <AlertTriangleIcon size={14} color={COLORS.warning} />
-                  </View>
-                  <Text style={styles.summaryValPending}>Under Scan</Text>
-                </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 4 }}>
-                  <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>Face selfie profile: </Text>
-                  <View style={{ marginRight: 4, marginLeft: 2 }}>
-                    <CheckCircleIcon size={14} color={COLORS.primaryDark} />
-                  </View>
-                  <Text style={styles.summaryValSuccess}>99.4% Match</Text>
-                </View>
-                {selectedCatIds.includes('cat_delivery_logistics') && (
-                  <>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 4 }}>
-                      <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>Driving License: </Text>
-                      {docs.drivingLicense.uploaded ? (
-                        <>
-                          <View style={{ marginRight: 4, marginLeft: 2 }}>
-                            <CheckCircleIcon size={14} color={COLORS.primaryDark} />
-                          </View>
-                          <Text style={styles.summaryValSuccess}>Uploaded</Text>
-                        </>
+                {documentFields.map((doc) => {
+                  const isUploaded = docs[doc.key].uploaded;
+                  const uri = docs[doc.key].uri;
+                  return (
+                    <View key={doc.key} style={styles.reviewDocRow}>
+                      {uri ? (
+                        <Image source={{ uri }} style={styles.reviewDocThumbnail} />
                       ) : (
-                        <>
-                          <View style={{ marginRight: 4, marginLeft: 2 }}>
-                            <AlertTriangleIcon size={14} color={COLORS.warning} />
-                          </View>
-                          <Text style={styles.summaryValPending}>Missing</Text>
-                        </>
+                        <View style={[styles.reviewDocThumbnail, styles.reviewDocThumbnailEmpty]}>
+                          <FileTextIcon size={16} color={COLORS.textMuted} />
+                        </View>
                       )}
+                      <View style={{ flex: 1, marginLeft: 10 }}>
+                        <Text style={styles.reviewDocLabel}>{doc.label}</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
+                          {isUploaded ? (
+                            <>
+                              <CheckCircleIcon size={13} color={COLORS.primaryDark} />
+                              <Text style={[styles.summaryValSuccess, { marginLeft: 4 }]}>Uploaded</Text>
+                            </>
+                          ) : (
+                            <>
+                              <AlertTriangleIcon size={13} color={COLORS.warning} />
+                              <Text style={[styles.summaryValPending, { marginLeft: 4 }]}>Missing</Text>
+                            </>
+                          )}
+                        </View>
+                      </View>
                     </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 4 }}>
-                      <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>Vehicle RC: </Text>
-                      {docs.vehicleRc.uploaded ? (
-                        <>
-                          <View style={{ marginRight: 4, marginLeft: 2 }}>
-                            <CheckCircleIcon size={14} color={COLORS.primaryDark} />
-                          </View>
-                          <Text style={styles.summaryValSuccess}>Uploaded</Text>
-                        </>
-                      ) : (
-                        <>
-                          <View style={{ marginRight: 4, marginLeft: 2 }}>
-                            <AlertTriangleIcon size={14} color={COLORS.warning} />
-                          </View>
-                          <Text style={styles.summaryValPending}>Missing</Text>
-                        </>
-                      )}
-                    </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 4 }}>
-                      <Text style={{ fontSize: 13, color: COLORS.textSecondary }}>Vehicle Photo: </Text>
-                      {docs.vehiclePhoto.uploaded ? (
-                        <>
-                          <View style={{ marginRight: 4, marginLeft: 2 }}>
-                            <CheckCircleIcon size={14} color={COLORS.primaryDark} />
-                          </View>
-                          <Text style={styles.summaryValSuccess}>Uploaded</Text>
-                        </>
-                      ) : (
-                        <>
-                          <View style={{ marginRight: 4, marginLeft: 2 }}>
-                            <AlertTriangleIcon size={14} color={COLORS.warning} />
-                          </View>
-                          <Text style={styles.summaryValPending}>Missing</Text>
-                        </>
-                      )}
-                    </View>
-                  </>
-                )}
+                  );
+                })}
+                <View style={[styles.reviewDocRow, { borderTopWidth: 1, borderTopColor: COLORS.borderLight, paddingTop: 10, marginTop: 4 }]}>
+                  <Text style={{ fontSize: 13, color: COLORS.textSecondary, flex: 1 }}>Face selfie profile</Text>
+                  {selfieCaptured ? (
+                    <>
+                      <CheckCircleIcon size={14} color={COLORS.primaryDark} />
+                      <Text style={[styles.summaryValSuccess, { marginLeft: 4 }]}>99.4% Match</Text>
+                    </>
+                  ) : (
+                    <>
+                      <AlertTriangleIcon size={14} color={COLORS.warning} />
+                      <Text style={[styles.summaryValPending, { marginLeft: 4 }]}>Not Captured</Text>
+                    </>
+                  )}
+                </View>
               </View>
             </Card>
 
@@ -1371,9 +1405,9 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         )}
 
         {/* ==========================================
-            STEP 9: SUCCESS / APPLICATION SUBMITTED
+            STEP 8: SUCCESS / APPLICATION SUBMITTED
             ========================================== */}
-        {currentStep === 9 && (
+        {currentStep === 8 && (
           <View style={styles.successScreen}>
             <View style={styles.successBadge}>
               <AwardIcon color={COLORS.success} size={40} />
@@ -1452,14 +1486,16 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         )}
 
         {/* Standard flow actions (Continue / Next) */}
-        {currentStep < 9 && (
+        {currentStep < 8 && (
           <View style={styles.actionRow}>
             <Button
-              title={currentStep === 8 ? "Submit Application" : "Save & Continue"}
+              title={isCheckingStep1 ? "Checking..." : currentStep === 7 ? "Submit Application" : "Save & Continue"}
               onPress={handleNextStep}
               variant="primary"
               size="lg"
               style={styles.continueBtn}
+              loading={isCheckingStep1}
+              disabled={isCheckingStep1}
             />
           </View>
         )}
@@ -1589,6 +1625,21 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     marginBottom: 4,
   },
+  requiredAsterisk: {
+    color: COLORS.danger,
+    fontWeight: '700',
+  },
+  eligibilityText: {
+    fontSize: 11,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  eligibilityTextOk: {
+    color: COLORS.success,
+  },
+  eligibilityTextBad: {
+    color: COLORS.danger,
+  },
   genderRow: {
     flexDirection: 'row',
     height: 48,
@@ -1664,22 +1715,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   catIconBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: COLORS.surface,
+    width: 56,
+    height: 56,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
   },
-  catIconBadgeActive: {
-    backgroundColor: COLORS.surface,
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 2,
-  },
+  catIconBadgeActive: {},
   catIcon: {
     fontSize: 26,
     marginBottom: 6,
@@ -1697,6 +1739,37 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     marginBottom: 16,
+  },
+  subCategoryGroupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  subCategoryGroupHeader: {
+    alignSelf: 'flex-start',
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
+    backgroundColor: COLORS.primaryLight,
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  selectAllBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+  },
+  selectAllBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.primary,
   },
   subCard: {
     flexDirection: 'row',
@@ -2204,16 +2277,16 @@ const styles = StyleSheet.create({
   },
   inlineDetectBtn: {
     position: 'absolute',
-    right: 12,
-    bottom: 12,
+    right: 6,
+    top: 32,
+    height: 50,
     backgroundColor: COLORS.primaryLight,
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 6,
+    paddingHorizontal: 14,
+    borderRadius: 10,
   },
   inlineDetectBtnText: {
     color: COLORS.primaryDark,
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: '700',
   },
   miniProgressBarBg: {
@@ -2323,5 +2396,27 @@ const styles = StyleSheet.create({
     marginLeft: 8,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
+  },
+  reviewDocRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 4,
+  },
+  reviewDocThumbnail: {
+    width: 48,
+    height: 36,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+  },
+  reviewDocThumbnailEmpty: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.background,
+  },
+  reviewDocLabel: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
   },
 });

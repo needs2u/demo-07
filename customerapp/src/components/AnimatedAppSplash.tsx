@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Dimensions, Text } from 'react-native';
+import { StyleSheet, Dimensions, View, Image } from 'react-native';
 import Reanimated, { 
   useSharedValue, 
   useAnimatedStyle, 
@@ -65,7 +65,7 @@ export const AnimatedAppSplash: React.FC<AnimatedAppSplashProps> = ({ children }
   }));
 
   return (
-    <>
+    <View style={{ flex: 1 }}>
       <Reanimated.View style={[styles.contentContainer, contentAnimatedStyle]}>
         {children}
       </Reanimated.View>
@@ -73,13 +73,15 @@ export const AnimatedAppSplash: React.FC<AnimatedAppSplashProps> = ({ children }
       {!isAnimationComplete && (
         <Reanimated.View style={[styles.overlay, bgAnimatedStyle]} pointerEvents="none">
           <Reanimated.View style={[styles.logoContainer, logoAnimatedStyle]}>
-            <Text style={styles.logoText}>
-              Needs<Text style={styles.logoHighlight1}>2</Text><Text style={styles.logoHighlight2}>U</Text>
-            </Text>
+            <Image
+              source={require('../../assets/n2pics/logo-full-color.png')}
+              style={styles.logoImage}
+              resizeMode="contain"
+            />
           </Reanimated.View>
         </Reanimated.View>
       )}
-    </>
+    </View>
   );
 };
 
@@ -89,7 +91,7 @@ const styles = StyleSheet.create({
   },
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#063970', // Brand Navy Blue
+    backgroundColor: '#ffffff',
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 9999,
@@ -97,23 +99,10 @@ const styles = StyleSheet.create({
   logoContainer: {
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#2ea01b',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.6,
-    shadowRadius: 20,
-    elevation: 10,
   },
-  logoText: {
-    fontSize: 56,
-    fontWeight: '900',
-    color: '#ffffff',
-    letterSpacing: -1,
-  },
-  logoHighlight1: {
-    color: '#2ea01b', // Brand Green
-  },
-  logoHighlight2: {
-    color: '#612e9b', // Brand Purple (optional if you want 3 colors) or keep green/white
+  logoImage: {
+    width: 200,
+    height: 200,
   },
 });
 

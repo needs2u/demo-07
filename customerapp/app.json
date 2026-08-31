@@ -1,13 +1,13 @@
 {
   "expo": {
     "name": "Needs2U",
-    "slug": "Needs2U",
+    "slug": "customerapp",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/n2pics/logowithlagel.png",
+    "icon": "./assets/n2pics/logo-full-color.png",
     "userInterfaceStyle": "light",
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/n2pics/logo-full-color.png",
       "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
@@ -20,14 +20,16 @@
         "NSLocationWhenInUseUsageDescription": "Needs2U needs location access to detect your delivery address and show nearby workers.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Needs2U uses your location for real-time tracking of bookings and worker arrival.",
         "NSCameraUsageDescription": "Needs2U requires camera access to capture photos for booking verification.",
-        "NSPhotoLibraryUsageDescription": "Needs2U requires photo library access to upload images."
+        "NSPhotoLibraryUsageDescription": "Needs2U requires photo library access to upload images.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
+        "foregroundImage": "./assets/n2pics/logo-full-color.png",
         "backgroundColor": "#ffffff"
       },
+      "googleServicesFile": "./google-services.json",
       "edgeToEdgeEnabled": false,
       "predictiveBackGestureEnabled": false,
       "package": "com.needs2u.customer",
@@ -51,7 +53,7 @@
       ]
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/n2pics/logo-full-color.png"
     },
     "plugins": [
       "./plugins/withGradleProperties.js",
@@ -59,7 +61,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Needs2U needs location access to detect your delivery address and track worker arrival."
+          "locationAlwaysAndWhenInUsePermission": "Needs2U needs location access to detect your delivery address and track worker arrival.",
+          "locationWhenInUsePermission": "Needs2U needs location access to detect your delivery address and show nearby workers."
         }
       ],
       [
@@ -68,13 +71,16 @@
           "photosPermission": "Needs2U needs access to your photos to upload task images.",
           "cameraPermission": "Needs2U needs access to your camera to capture work photos."
         }
-      ]
+      ],
+      "expo-font",
+      "expo-notifications"
     ],
     "extra": {
       "eas": {
-        "projectId": "fa5e7a67-5240-48ff-9300-4e6403f21f06"
+        "projectId": "6f424af5-e605-4897-84ec-70b7c3542fbc"
       }
     },
-    "owner": "needs2u"
+    "owner": "lnrss-team"
   }
 }
+

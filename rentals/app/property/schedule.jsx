@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert, Image } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert, Image, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -95,6 +95,11 @@ export default function ScheduleVisitScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1 }} className="bg-bg">
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
+      >
       {/* Header */}
       <View className="flex-row items-center px-5 py-3 border-b border-gray-100">
         <TouchableOpacity
@@ -320,6 +325,7 @@ export default function ScheduleVisitScreen() {
           <Text className="text-white font-bold text-base">Confirm Visit</Text>
         </TouchableOpacity>
       </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

@@ -5,7 +5,7 @@ import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
 import apiClient from '../../api/client';
 
-export default function B2BDashboardScreen({ navigation, route }: any) {
+export default function B2BDashboardScreen({ navigation }: any) {
   const [stats, setStats] = useState({ totalViews: 0, newLeads: 0, ownerName: 'Loading...' });
   const [loading, setLoading] = useState(true);
 
@@ -23,19 +23,14 @@ export default function B2BDashboardScreen({ navigation, route }: any) {
       setLoading(false);
     }
   };
-  const isEmbedded = route?.params?.embedded;
-  const ContainerComponent = isEmbedded ? View : SafeAreaView;
-
   return (
-    <ContainerComponent style={globalStyles.container}>
+    <SafeAreaView style={globalStyles.container}>
       <ScrollView showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            {!isEmbedded && (
-              <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-                <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
-              </TouchableOpacity>
-            )}
+            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+              <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
+            </TouchableOpacity>
             <View>
               <Text style={globalStyles.heading1}>Owner Panel</Text>
               <Text style={globalStyles.textMuted}>{stats.ownerName}</Text>
@@ -50,7 +45,7 @@ export default function B2BDashboardScreen({ navigation, route }: any) {
         <View style={styles.statsContainer}>
           <View style={styles.statCard}>
             <View style={[styles.iconWrapper, { backgroundColor: colors.primaryLight }]}>
-              <LucideIcon name="Eye" size={24} color={colors.primary} />
+              <LucideIcon name="Users" size={24} color={colors.primary} />
             </View>
             <Text style={styles.statValue}>
               {loading ? <ActivityIndicator size="small" color={colors.primary} /> : stats.totalViews}
@@ -77,7 +72,7 @@ export default function B2BDashboardScreen({ navigation, route }: any) {
             onPress={() => navigation.navigate('MyB2BBusinesses')}
           >
             <View style={[styles.iconWrapper, { backgroundColor: 'rgba(37, 99, 235, 0.1)' }]}>
-              <LucideIcon name="Building" size={24} color="#083281" />
+              <LucideIcon name="Briefcase" size={24} color="#083281" />
             </View>
             <View style={{ flex: 1, marginLeft: 15 }}>
               <Text style={styles.manageTitle}>My Businesses</Text>
@@ -91,7 +86,7 @@ export default function B2BDashboardScreen({ navigation, route }: any) {
             onPress={() => navigation.navigate('MyB2BQuotes')}
           >
             <View style={[styles.iconWrapper, { backgroundColor: 'rgba(16, 185, 129, 0.1)' }]}>
-              <LucideIcon name="MessagesSquare" size={24} color="#2CA01C" />
+              <LucideIcon name="MessageSquare" size={24} color="#2CA01C" />
             </View>
             <View style={{ flex: 1, marginLeft: 15 }}>
               <Text style={styles.manageTitle}>Quotes & Leads</Text>
@@ -101,7 +96,7 @@ export default function B2BDashboardScreen({ navigation, route }: any) {
           </TouchableOpacity>
         </View>
       </ScrollView>
-    </ContainerComponent>
+    </SafeAreaView>
   );
 }
 

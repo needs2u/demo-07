@@ -2,10 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, Image, StyleSheet, TouchableOpacity, Modal, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, Alert, Linking, FlatList } from 'react-native';
 import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
-import apiClient from '../../api/client';
+import apiClient, { resolveImageUrl } from '../../api/client';
 
 export default function B2BProfileScreen({ route, navigation }: any) {
-  const business = route.params?.business;
+  const { business } = route.params || {};
   const [showQuote, setShowQuote] = useState(false);
   const [showChat, setShowChat] = useState(false);
 
@@ -79,6 +79,17 @@ export default function B2BProfileScreen({ route, navigation }: any) {
     }
   };
 
+  const handleOpenBrochure = () => {
+    const url = resolveImageUrl(b.brochure);
+    if (!url) {
+      Alert.alert('No Brochure', 'This business has not uploaded a brochure yet.');
+      return;
+    }
+    Linking.openURL(url).catch(() => {
+      Alert.alert('Error', 'Failed to open brochure.');
+    });
+  };
+
   const handleWhatsApp = () => {
     if (!b.phone) {
       Alert.alert('No Phone Number', 'This business has not provided a phone number.');
@@ -116,7 +127,7 @@ export default function B2BProfileScreen({ route, navigation }: any) {
 
           <View style={styles.statsGrid}>
             <View style={styles.statItem}>
-              <LucideIcon name="Star" size={20} color={colors.warning} />
+              <LucideIcon name="Star" size={20} color={colors.warning} fill={colors.warning} />
               <Text style={styles.statValue}>{b.rating} <Text style={{fontSize: 12, fontWeight: 'normal'}}>({b.reviews})</Text></Text>
             </View>
             <View style={styles.statItem}>
@@ -130,12 +141,16 @@ export default function B2BProfileScreen({ route, navigation }: any) {
           </View>
 
           <View style={styles.actionRow}>
-            <TouchableOpacity style={[globalStyles.btnOutline, { flex: 1, paddingVertical: 10, borderColor: '#25D366' }]} onPress={handleWhatsApp}>
-              <LucideIcon name="MessageCircle" size={20} color="#25D366" style={{ marginRight: 8 }} />
+            <TouchableOpacity style={[globalStyles.btnOutline, { flex: 1, paddingVertical: 10, borderColor: '#25D366', flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }]} onPress={handleWhatsApp}>
+              <View style={{ marginRight: 8 }}>
+                <LucideIcon name="MessageSquare" size={20} color="#25D366" />
+              </View>
               <Text style={[globalStyles.btnOutlineText, { color: '#25D366' }]}>WhatsApp</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[globalStyles.btnOutline, { flex: 1, paddingVertical: 10 }]} onPress={() => setShowChat(true)}>
-              <LucideIcon name="MessageSquare" size={20} color={colors.textMain} style={{ marginRight: 8 }} />
+            <TouchableOpacity style={[globalStyles.btnOutline, { flex: 1, paddingVertical: 10, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }]} onPress={() => setShowChat(true)}>
+              <View style={{ marginRight: 8 }}>
+                <LucideIcon name="MessageSquare" size={20} color={colors.textMain} />
+              </View>
               <Text style={globalStyles.btnOutlineText}>In-App Chat</Text>
             </TouchableOpacity>
             <TouchableOpacity style={[globalStyles.btnPrimary, { flex: 1, paddingVertical: 10 }]} onPress={() => setShowQuote(true)}>
@@ -146,18 +161,22 @@ export default function B2BProfileScreen({ route, navigation }: any) {
           <View style={styles.section}>
             <Text style={globalStyles.heading2}>About Us</Text>
             <Text style={globalStyles.textMuted}>
-              We are a leading provider of custom industrial parts and heavy machinery components. With over 20 years of experience, we deliver high-quality, precision-engineered products.
+              {b.description || 'This business has not added a description yet.'}
             </Text>
           </View>
 
-          <View style={styles.section}>
-            <Text style={globalStyles.heading2}>Downloadables</Text>
-            <TouchableOpacity style={styles.downloadItem}>
-              <LucideIcon name="FileText" size={24} color={colors.primary} />
-              <Text style={styles.downloadText}>Product Catalog 2026.pdf</Text>
-              <LucideIcon name="Download" size={20} color={colors.textMain} style={{ marginLeft: 'auto' }} />
-            </TouchableOpacity>
-          </View>
+          {b.brochure && (
+            <View style={styles.section}>
+              <Text style={globalStyles.heading2}>Downloadables</Text>
+              <TouchableOpacity style={styles.downloadItem} onPress={handleOpenBrochure}>
+                <LucideIcon name="FileText" size={24} color={colors.primary} />
+                <Text style={styles.downloadText}>Business Brochure</Text>
+                <View style={{ marginLeft: 'auto' }}>
+                  <LucideIcon name="Download" size={20} color={colors.textMain} />
+                </View>
+              </TouchableOpacity>
+            </View>
+          )}
 
           <View style={{ height: 40 }} />
         </View>
@@ -242,7 +261,7 @@ export default function B2BProfileScreen({ route, navigation }: any) {
                 onChangeText={setChatInput}
                 onSubmitEditing={handleSendChat}
               />
-              <TouchableOpacity style={styles.chatSendBtn} onPress={handleSendChat}>
+              <TouchableOpacity onPress={handleSendChat} style={[styles.chatSendBtn, { justifyContent: 'center', alignItems: 'center', backgroundColor: colors.primary, width: 40, height: 40, borderRadius: 20 }]}>
                 <LucideIcon name="Send" size={16} color="#fff" />
               </TouchableOpacity>
             </View>

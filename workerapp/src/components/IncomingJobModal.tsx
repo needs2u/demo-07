@@ -131,7 +131,7 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
 
             <View style={styles.detailRow}>
               <WalletIcon color={COLORS.primary} size={20} />
-              <Text style={styles.detailText}>Est. Amount: ₹{jobData.totalAmount || '...'}</Text>
+              <Text style={styles.detailText}>Est. Amount: ₹{jobData.totalAmount != null ? Number(jobData.totalAmount).toFixed(2) : '...'}</Text>
             </View>
           </View>
 

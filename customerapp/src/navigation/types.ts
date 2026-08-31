@@ -6,15 +6,14 @@ export type RootStackParamList = {
   Splash: undefined;
   Onboarding: undefined;
   Register: undefined;
-  Login: { redirectTo?: string } | undefined;
+  Login: undefined;
   Address: { view?: 'form' | 'overview' } | undefined;
   Main: NavigatorScreenParams<MainTabParamList>;
   Categories: undefined;
   Subcategory: { categoryId: string };
   DeliveryFlow: undefined;
-  ServiceForm: { subcategoryId: string; categoryId?: string; preselectedOption?: string };
-  ServiceDetail: { subcategoryId: string; optionName?: string; image?: any };
-  SubserviceList: { subcategoryId: string };
+  ServiceForm: { subcategoryId: string; preselectedOption?: string };
+  HouseWorkerDetails: { subcategoryId: string; selectedOption?: string };
   WorkerList: { 
     subcategoryId: string; 
     formRequirements?: {
@@ -29,7 +28,6 @@ export type RootStackParamList = {
       packages?: number;
       weight?: number;
       numWorkers?: number;
-      image?: any;
     };
   };
   WorkerDetails: { 
@@ -40,9 +38,7 @@ export type RootStackParamList = {
     workerId: string; 
     formRequirements?: RootStackParamList['WorkerList']['formRequirements'];
   };
-  // initialBooking lets the caller pass the just-created booking directly so
-  // LiveTracking can render instantly instead of waiting on a server refetch.
-  LiveTracking: { bookingId: string; initialBooking?: any };
+  LiveTracking: { bookingId: string };
   BookingCompleted: { bookingId: string };
   EditProfile: undefined;
   PrivacySafety: undefined;
@@ -51,15 +47,15 @@ export type RootStackParamList = {
   Help: undefined;
   LiveChat: undefined;
   CallSupport: undefined;
-  InAppCall: { targetId: string; bookingId: string };
+  // In-app calling disabled — Phone icons now open the native dialer instead.
+  // InAppCall: { targetId: string; bookingId: string; targetPhone?: string; isIncoming?: boolean };
   Notifications: undefined;
   Wallet: undefined;
+  Rewards: undefined;
   Services: undefined;
   Cart: undefined;
   Subscriptions: undefined;
   Bookings: undefined;
-  ProfileTab: undefined;
-  ProductDetail: { productId: string };
   
   // Rentals Flow - Original screens
   RentalsHome: undefined;
@@ -67,23 +63,25 @@ export type RootStackParamList = {
   RentalsListing: undefined;
   RentalsPropertyDetail: { id?: string } | undefined;
   RentalsPost: undefined;
+  RentalsMyProperties: undefined;
+  RentalsEditProperty: { property: any } | { id: string } | undefined;
   RentalsSchedule: { id?: string } | undefined;
   RentalsSaved: undefined;
   RentalsChats: undefined;
-  RentalsChatRoom: { roomId?: string } | undefined;
+  RentalsChatRoom: { chatId: string; property?: any; otherUser?: any } | undefined;
   RentalsAmenities: { id?: string } | undefined;
   RentalsApply: { id?: string } | undefined;
 
   // B2B Screens
-  B2BTabs: { screen?: string; params?: any } | undefined;
   B2BMain: undefined;
   B2BSearch: { category?: string } | undefined;
   N2UCategories: { categoryId?: string; categoryName?: string } | undefined;
+  N2UProduct: { product: any } | undefined;
   B2BProfile: { id: number; business?: any } | undefined;
-  B2BUserProfile: undefined;
   MyB2BBusinesses: undefined;
   EditB2BBusiness: { business: any } | undefined;
   MyB2BQuotes: undefined;
+  RazorpayCheckout: { amount: number; bookingId: string };
 };
 
 export type MainTabParamList = {
@@ -92,6 +90,10 @@ export type MainTabParamList = {
   HelpTab: undefined;
   ServicesTab: undefined;
   ProfileTab: undefined;
+  RentalsHome: undefined;
+  B2BMain: undefined;
+  B2BSearch: { category?: string } | undefined;
+  B2BDashboard: undefined;
 };
 
 export type RootStackScreenProps<T extends keyof RootStackParamList> = 

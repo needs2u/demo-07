@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, Alert, AppState } from 'react-native';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
@@ -52,7 +52,8 @@ import { useWorkerStore, Booking } from '../store/workerStore';
 import { useTranslation } from '../constants/translations';
 import { updateBookingStatus, acceptJob, uploadImage, resolveImageUrl, getNetWorkerPayout, toFiniteNumber } from '../lib/api';
 import SupportTicketModal from '../components/SupportTicketModal';
-import InAppCallScreen from './InAppCallScreen';
+// In-app calling disabled — Phone icons now open the native dialer instead. See InAppCallScreen.tsx.
+// import InAppCallScreen from './InAppCallScreen';
 
 // Temporary mock type for Job backwards compatibility
 export interface Job {
@@ -95,9 +96,27 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [activeFilter, setActiveFilter] = useState<'Nearby' | 'Urgent' | 'Highest Pay' | 'Latest'>('Nearby');
   
+  // Guards the auto-redirect-into-flow logic below so it only fires once per
+  // newly-active job, not on every `bookings` refresh (socket/poll updates
+  // fire constantly). Without this, a worker with one ongoing job could
+  // never stay on the list to see other upcoming/available jobs — every
+  // background refresh would yank them straight back into the ongoing
+  // job's flow screen, even after they'd manually navigated back to 'list'.
+  const lastAutoRoutedJobIdRef = useRef<string | null>(null);
+  const hasRestoredOnMountRef = useRef(false);
+
   // Sync selectedJob with activeJob prop or persistent store when JobScreens mounts or updates
   useEffect(() => {
     if (activeJob) {
+      const jobId = activeJob.id || (activeJob as any)._id;
+      if (jobId && jobId === lastAutoRoutedJobIdRef.current) {
+        // Same active job as last time this effect ran — keep its data
+        // fresh (status may have changed) without forcing the screen away
+        // from wherever the worker currently is (e.g. back on 'list').
+        setSelectedJob(prev => (prev && (prev.id === jobId || (prev as any)._id === jobId) ? activeJob : prev));
+        return;
+      }
+      lastAutoRoutedJobIdRef.current = jobId || null;
       setSelectedJob(activeJob);
       if (activeJob.status === 'Accepted' || activeJob.status === 'Enroute') {
         setJobFlowStep('navigation');
@@ -113,43 +132,51 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       return;
     }
 
-    // Auto-detect & restore active job from persistent store if app was closed & reopened
-    const activeBooking = bookings.find(b => 
-      ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status)
-    );
+    // Auto-detect & restore active job from persistent store if app was
+    // closed & reopened — only on the very first run (cold start), not on
+    // every subsequent bookings refresh. Once shown, the worker can freely
+    // navigate to the list (where the active job still appears as a
+    // resumable card) without being pulled back automatically.
+    if (!hasRestoredOnMountRef.current) {
+      hasRestoredOnMountRef.current = true;
+      const activeBooking = bookings.find(b =>
+        ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status)
+      );
 
-    if (activeBooking) {
-      const restoredJob: Job = {
-        id: activeBooking._id || (activeBooking as any).id,
-        tag: 'Active Service',
-        amount: getNetWorkerPayout(activeBooking),
-        priorityFee: activeBooking.priorityFee || 0,
-        serviceType: tName(activeBooking.subcategory?.id, activeBooking.subcategory?.name || activeBooking.serviceName || 'General Service'),
-        address: typeof activeBooking.address === 'object' ? `${activeBooking.address.street || ''}, ${activeBooking.address.city || ''}` : (activeBooking.address || 'Customer Location'),
-        eta: '15 mins',
-        distance: '3.2 km',
-        customerName: activeBooking.user?.name || 'Customer',
-        customerPhone: activeBooking.user?.phone || activeBooking.user?.phoneNumber || '1234567890',
-        duration: activeBooking.subcategory?.estimatedTime || '1 hr',
-        notes: 'Active ongoing service',
-        checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
-        rawBooking: activeBooking,
-        status: activeBooking.status
-      };
+      if (activeBooking) {
+        const restoredJob: Job = {
+          id: activeBooking._id || (activeBooking as any).id,
+          tag: 'Active Service',
+          amount: getNetWorkerPayout(activeBooking),
+          priorityFee: activeBooking.priorityFee || 0,
+          serviceType: tName(activeBooking.subcategory?.id, activeBooking.subcategory?.name || activeBooking.serviceName || 'General Service') + ((activeBooking.quantity || 1) > 1 ? ` × ${activeBooking.quantity}` : ''),
+          address: typeof activeBooking.address === 'object' ? `${activeBooking.address.street || ''}, ${activeBooking.address.city || ''}` : (activeBooking.address || 'Customer Location'),
+          eta: '15 mins',
+          distance: '3.2 km',
+          customerName: activeBooking.user?.name || 'Customer',
+          customerPhone: activeBooking.user?.phone || activeBooking.user?.phoneNumber || '1234567890',
+          duration: activeBooking.subcategory?.estimatedTime || '1 hr',
+          notes: 'Active ongoing service',
+          checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
+          rawBooking: activeBooking,
+          status: activeBooking.status
+        };
 
-      setSelectedJob(restoredJob);
-      setActiveJob(restoredJob);
+        lastAutoRoutedJobIdRef.current = restoredJob.id;
+        setSelectedJob(restoredJob);
+        setActiveJob(restoredJob);
 
-      if (activeBooking.status === 'Accepted' || activeBooking.status === 'Enroute') {
-        setJobFlowStep('navigation');
-      } else if (activeBooking.status === 'Arrived') {
-        setJobFlowStep('start');
-      } else if (activeBooking.status === 'InProgress') {
-        setJobFlowStep('wip');
-      } else if (activeBooking.status === 'PaymentPending') {
-        setJobFlowStep('complete');
+        if (activeBooking.status === 'Accepted' || activeBooking.status === 'Enroute') {
+          setJobFlowStep('navigation');
+        } else if (activeBooking.status === 'Arrived') {
+          setJobFlowStep('start');
+        } else if (activeBooking.status === 'InProgress') {
+          setJobFlowStep('wip');
+        } else if (activeBooking.status === 'PaymentPending') {
+          setJobFlowStep('complete');
+        }
+        return;
       }
-      return;
     }
 
     // We were showing an active job but it's no longer active (e.g. cleared
@@ -219,16 +246,18 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [chatModalVisible, setChatModalVisible] = useState(false);
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [chatInput, setChatInput] = useState('');
-  const [isCalling, setIsCalling] = useState(false);
+  // In-app calling disabled — Phone icons now open the native dialer instead.
+  // const [isCalling, setIsCalling] = useState(false);
   const socketRef = React.useRef<any>(null);
   
   const [elapsedTime, setElapsedTime] = useState(0);
-  const [qrModalVisible, setQrModalVisible] = useState(false);
-  const [qrCodeData, setQrCodeData] = useState<{ id: string; image_url: string; amount: number } | null>(null);
-  const [isGeneratingQr, setIsGeneratingQr] = useState(false);
-  const [qrGenerationError, setQrGenerationError] = useState<string | null>(null);
-  const [isCheckingPayment, setIsCheckingPayment] = useState(false);
-  const [qrPaymentStatus, setQrPaymentStatus] = useState<{ isPaid: boolean; amountReceived: number } | null>(null);
+  // Cash on Delivery / Razorpay QR cash-collection disabled — kept commented, not deleted.
+  // const [qrModalVisible, setQrModalVisible] = useState(false);
+  // const [qrCodeData, setQrCodeData] = useState<{ id: string; image_url: string; amount: number } | null>(null);
+  // const [isGeneratingQr, setIsGeneratingQr] = useState(false);
+  // const [qrGenerationError, setQrGenerationError] = useState<string | null>(null);
+  // const [isCheckingPayment, setIsCheckingPayment] = useState(false);
+  // const [qrPaymentStatus, setQrPaymentStatus] = useState<{ isPaid: boolean; amountReceived: number } | null>(null);
   const [issueModalVisible, setIssueModalVisible] = useState(false);
   const [supportOptionsVisible, setSupportOptionsVisible] = useState(false);
   const [ticketModalVisible, setTicketModalVisible] = useState(false);
@@ -349,16 +378,21 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               console.warn('Geocoding failed for worker address');
             }
           }
-          if (!loc) {
-            loc = { coords: { latitude: 17.4474, longitude: 78.3762 } } as any;
-          }
+        }
+        // No hardcoded fallback here on purpose — if GPS and address-geocoding
+        // both fail, skip this ping rather than broadcast a fake position; the
+        // customer's live tracking map only trusts what it receives here, so a
+        // made-up coordinate would show up on their screen as if it were real.
+        if (!loc) {
+          console.warn('No real location available for this ping — skipping broadcast.');
+          return;
         }
         setWorkerLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
-        socket.emit('worker_location_update', { 
-          workerId: worker?._id, 
-          bookingId: selectedJob.id, 
-          lat: loc.coords.latitude, 
-          lng: loc.coords.longitude 
+        socket.emit('worker_location_update', {
+          workerId: worker?._id,
+          bookingId: selectedJob.id,
+          lat: loc.coords.latitude,
+          lng: loc.coords.longitude
         });
       } catch (err) {
         console.warn("Failed to get location update", err);
@@ -499,7 +533,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       tag: (b.priorityFee && b.priorityFee > 0) ? 'Urgent' : 'Nearby',
       amount: getNetWorkerPayout(b),
       priorityFee: b.priorityFee || 0,
-      serviceType: tName(b.subcategory?.id, b.subcategory?.name || b.serviceName || 'General Service'),
+      serviceType: tName(b.subcategory?.id, b.subcategory?.name || b.serviceName || 'General Service') + ((b.quantity || 1) > 1 ? ` × ${b.quantity}` : ''),
       address: b.address,
       eta: distanceKm !== null ? `${Math.max(1, Math.round((distanceKm / 20) * 60))} mins` : '—',
       distance: distanceKm !== null ? `${distanceKm.toFixed(1)} km` : '—',
@@ -601,56 +635,57 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     setJobFlowStep('list');
   };
 
+  // Cash on Delivery / Razorpay QR cash-collection disabled — kept commented, not deleted.
   // Opens the cash-collection QR modal and generates a real, single-use
   // Razorpay UPI QR code for this booking's exact amount (replaces a previous
   // placeholder that faked a UPI link and rendered it via an unrelated
   // third-party QR image service).
-  const handleOpenQrModal = async () => {
-    setQrModalVisible(true);
-    setQrCodeData(null);
-    setQrPaymentStatus(null);
-    setQrGenerationError(null);
-    setIsGeneratingQr(true);
-    try {
-      // Must include Additional Material Charges — the worker enters that
-      // on this same screen before tapping this button, but the QR was
-      // always generated for the original booking amount alone, so the
-      // customer's scan-to-pay QR silently excluded whatever was just added.
-      const amount = Number(selectedJob?.amount || selectedJob?.rawBooking?.totalAmount || 0) + (parseInt(addCharges) || 0);
-      if (!amount || amount <= 0) {
-        setQrGenerationError(t('qr_no_valid_amount'));
-        return;
-      }
-      const res = await api.post('/api/razorpay/create-qr', {
-        amount,
-        bookingId: selectedJob?.id,
-        description: `Needs2U - ${selectedJob?.serviceType || 'Service'}`,
-      });
-      setQrCodeData(res.data);
-    } catch (e: any) {
-      console.error('Failed to create Razorpay QR code:', e);
-      setQrGenerationError(t('qr_generation_failed'));
-    } finally {
-      setIsGeneratingQr(false);
-    }
-  };
-
-  const handleCheckQrPayment = async () => {
-    if (!qrCodeData?.id) return;
-    setIsCheckingPayment(true);
-    try {
-      const res = await api.get(`/api/razorpay/qr-status/${qrCodeData.id}`);
-      setQrPaymentStatus({ isPaid: res.data.isPaid, amountReceived: res.data.amountReceived });
-      if (!res.data.isPaid) {
-        Alert.alert(t('qr_not_received_title'), t('qr_not_received_body'));
-      }
-    } catch (e) {
-      console.error('Failed to check QR payment status:', e);
-      Alert.alert(t('error'), t('qr_check_error_body'));
-    } finally {
-      setIsCheckingPayment(false);
-    }
-  };
+  // const handleOpenQrModal = async () => {
+  //   setQrModalVisible(true);
+  //   setQrCodeData(null);
+  //   setQrPaymentStatus(null);
+  //   setQrGenerationError(null);
+  //   setIsGeneratingQr(true);
+  //   try {
+  //     // Must include Additional Material Charges — the worker enters that
+  //     // on this same screen before tapping this button, but the QR was
+  //     // always generated for the original booking amount alone, so the
+  //     // customer's scan-to-pay QR silently excluded whatever was just added.
+  //     const amount = Number(selectedJob?.amount || selectedJob?.rawBooking?.totalAmount || 0) + (parseInt(addCharges) || 0);
+  //     if (!amount || amount <= 0) {
+  //       setQrGenerationError(t('qr_no_valid_amount'));
+  //       return;
+  //     }
+  //     const res = await api.post('/api/razorpay/create-qr', {
+  //       amount,
+  //       bookingId: selectedJob?.id,
+  //       description: `Needs2U - ${selectedJob?.serviceType || 'Service'}`,
+  //     });
+  //     setQrCodeData(res.data);
+  //   } catch (e: any) {
+  //     console.error('Failed to create Razorpay QR code:', e);
+  //     setQrGenerationError(t('qr_generation_failed'));
+  //   } finally {
+  //     setIsGeneratingQr(false);
+  //   }
+  // };
+  //
+  // const handleCheckQrPayment = async () => {
+  //   if (!qrCodeData?.id) return;
+  //   setIsCheckingPayment(true);
+  //   try {
+  //     const res = await api.get(`/api/razorpay/qr-status/${qrCodeData.id}`);
+  //     setQrPaymentStatus({ isPaid: res.data.isPaid, amountReceived: res.data.amountReceived });
+  //     if (!res.data.isPaid) {
+  //       Alert.alert(t('qr_not_received_title'), t('qr_not_received_body'));
+  //     }
+  //   } catch (e) {
+  //     console.error('Failed to check QR payment status:', e);
+  //     Alert.alert(t('error'), t('qr_check_error_body'));
+  //   } finally {
+  //     setIsCheckingPayment(false);
+  //   }
+  // };
 
   const handleSendChatMessage = () => {
     if (!chatInput.trim() || !selectedJob || !worker) return;
@@ -691,20 +726,30 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     setChecklist(newCheck);
   };
 
-  if (isCalling && selectedJob) {
+  // In-app calling disabled — Phone icons now open the native dialer instead.
+  // if (isCalling && selectedJob) {
+  //   const rawB = selectedJob.rawBooking || {};
+  //   const userObj = rawB.user || selectedJob.user || {};
+  //   const targetUserId = rawB.userId || userObj._id || userObj.id || '';
+  //   const targetCustomerPhone = rawB.phone || rawB.customerPhone || userObj.phone || '';
+  //   return (
+  //     <InAppCallScreen
+  //       targetId={targetUserId}
+  //       bookingId={selectedJob.id}
+  //       targetPhone={targetCustomerPhone}
+  //       onBack={() => setIsCalling(false)}
+  //     />
+  //   );
+  // }
+
+  const handleCallCustomer = () => {
+    if (!selectedJob) return;
     const rawB = selectedJob.rawBooking || {};
     const userObj = rawB.user || selectedJob.user || {};
-    const targetUserId = rawB.userId || userObj._id || userObj.id || '';
     const targetCustomerPhone = rawB.phone || rawB.customerPhone || userObj.phone || '';
-    return (
-      <InAppCallScreen
-        targetId={targetUserId}
-        bookingId={selectedJob.id}
-        targetPhone={targetCustomerPhone}
-        onBack={() => setIsCalling(false)}
-      />
-    );
-  }
+    if (!targetCustomerPhone) { Alert.alert(t('error'), 'Customer phone number not available'); return; }
+    Linking.openURL(`tel:${targetCustomerPhone}`);
+  };
 
   return (
     <View style={styles.container}>
@@ -713,8 +758,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           1. AVAILABLE JOBS LIST SCREEN
           ========================================== */}
       {jobFlowStep === 'list' && (
-        <ScrollView 
-          style={styles.scroll} 
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
+        <ScrollView
+          style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
@@ -773,7 +819,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                       {statusLabel}
                     </Text>
                   </View>
-                  <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800' }}>₹{getNetWorkerPayout(activeB)}</Text>
+                  <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800' }}>₹{Number(getNetWorkerPayout(activeB) || 0).toFixed(2)}</Text>
                 </View>
                 <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800', marginBottom: 4 }}>
                   {tName(activeB.subcategory?.id, activeB.subcategory?.name || activeB.serviceName || t('dash_service_fallback'))}
@@ -788,7 +834,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                       tag: 'Active Service',
                       amount: getNetWorkerPayout(activeB),
                       priorityFee: activeB.priorityFee || 0,
-                      serviceType: tName(activeB.subcategory?.id, activeB.subcategory?.name || activeB.serviceName || 'General Service'),
+                      serviceType: tName(activeB.subcategory?.id, activeB.subcategory?.name || activeB.serviceName || 'General Service') + ((activeB.quantity || 1) > 1 ? ` × ${activeB.quantity}` : ''),
                       address: typeof activeB.address === 'object' ? `${activeB.address.street || ''}, ${activeB.address.city || ''}` : (activeB.address || 'Customer Location'),
                       eta: '15 mins',
                       distance: '3.2 km',
@@ -838,10 +884,10 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, justifyContent: 'flex-end' }}>
                       {(job.priorityFee || 0) > 0 ? (
                         <View style={{ backgroundColor: '#FEF3C7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginRight: 8, borderWidth: 1, borderColor: '#F59E0B', flexShrink: 1 }}>
-                          <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#B45309' }} numberOfLines={1}>⚡ +₹{job.priorityFee} {t('jobs_tip_suffix')}</Text>
+                          <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#B45309' }} numberOfLines={1}>⚡ +₹{Number(job.priorityFee || 0).toFixed(2)} {t('jobs_tip_suffix')}</Text>
                         </View>
                       ) : null}
-                      <Text style={styles.jobListAmount}>₹{job.amount}</Text>
+                      <Text style={styles.jobListAmount}>₹{Number(job.amount || 0).toFixed(2)}</Text>
                     </View>
                   </View>
                   <Text style={styles.jobListService} numberOfLines={1}>{job.serviceType}</Text>
@@ -891,6 +937,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             </Card>
           )}
         </ScrollView>
+        </KeyboardAvoidingView>
       )}
 
       {/* ==========================================
@@ -905,7 +952,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           <Card style={styles.detailCard}>
             <View style={styles.detailHeader}>
               <Badge label={tagLabel(selectedJob.tag)} type={selectedJob.tag === 'Urgent' ? 'danger' : 'success'} />
-              <Text style={styles.detailAmount}>₹{selectedJob.amount}</Text>
+              <Text style={styles.detailAmount}>₹{Number(selectedJob.amount || 0).toFixed(2)}</Text>
             </View>
 
             <Text style={styles.detailTitle}>{selectedJob.serviceType}</Text>
@@ -1013,7 +1060,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <View style={styles.compactJobGrid}>
                 <View>
                   <Text style={styles.compactGridTitle}>{t('accepted_earnings_label')}</Text>
-                  <Text style={styles.compactGridVal}>₹{selectedJob.amount}</Text>
+                  <Text style={styles.compactGridVal}>₹{Number(selectedJob.amount || 0).toFixed(2)}</Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
                   <Text style={styles.compactGridTitle}>{t('accepted_travel_eta_label')}</Text>
@@ -1025,7 +1072,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             <View style={styles.travelActions}>
               <TouchableOpacity
                 style={styles.travelCallBtn}
-                onPress={() => setIsCalling(true)}
+                onPress={handleCallCustomer}
               >
                 <PhoneIcon color="#083281" size={18} />
                 <Text style={styles.travelCallText}>{t('accepted_call_customer')}</Text>
@@ -1135,14 +1182,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               </View>
               <View style={{ alignItems: 'flex-end' }}>
                 <Text style={styles.mapTrayTitle}>{t('nav_earning_label')}</Text>
-                <Text style={styles.mapTrayVal}>₹{selectedJob.amount}</Text>
+                <Text style={styles.mapTrayVal}>₹{Number(selectedJob.amount || 0).toFixed(2)}</Text>
               </View>
             </View>
 
             <View style={styles.trayButtonRow}>
               <TouchableOpacity
                 style={styles.trayIconBtn}
-                onPress={() => setIsCalling(true)}
+                onPress={handleCallCustomer}
               >
                 <PhoneIcon color={COLORS.textPrimary} size={20} />
               </TouchableOpacity>
@@ -1233,6 +1280,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           5. START WORK SCREEN (OTP & PHOTOS)
           ========================================== */}
       {jobFlowStep === 'start' && selectedJob && (
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
           <Text style={styles.screenHeading}>{t('start_title')}</Text>
           <Text style={styles.screenSub}>{t('start_sub')}</Text>
@@ -1341,12 +1389,13 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                   setJobFlowStep('wip');
                 }
               }}
-              variant="primary" 
-              size="lg" 
+              variant="primary"
+              size="lg"
               style={{ width: '100%', marginTop: 24 }}
             />
           </Card>
         </ScrollView>
+        </KeyboardAvoidingView>
       )}
 
       {/* ==========================================
@@ -1514,6 +1563,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           7. COMPLETE JOB SCREEN (INVOICE GENERATOR)
           ========================================== */}
       {jobFlowStep === 'complete' && selectedJob && (
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
           <Text style={styles.screenHeading}>{t('complete_title')}</Text>
           <Text style={styles.screenSub}>{t('complete_sub')}</Text>
@@ -1523,7 +1573,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
             <View style={styles.invoiceRow}>
               <Text style={styles.invoiceLabel}>{t('invoice_total_payment')}</Text>
-              <Text style={styles.invoiceVal}>₹{selectedJob.amount}</Text>
+              <Text style={styles.invoiceVal}>₹{Number(selectedJob.amount || 0).toFixed(2)}</Text>
             </View>
 
             {(() => {
@@ -1541,17 +1591,10 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
               return (
                 <>
-                  {gstAmount > 0 && (
+                  {(gstAmount + convenienceAmount) > 0 && (
                     <View style={styles.invoiceRow}>
-                      <Text style={styles.invoiceLabel}>{t('invoice_gst_label')} ({gstRate}%)</Text>
-                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{gstAmount.toFixed(2)}</Text>
-                    </View>
-                  )}
-
-                  {convenienceAmount > 0 && (
-                    <View style={styles.invoiceRow}>
-                      <Text style={styles.invoiceLabel}>{t('invoice_convenience_label')} ({convenienceRate}%)</Text>
-                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{convenienceAmount.toFixed(2)}</Text>
+                      <Text style={styles.invoiceLabel}>{t('invoice_taxes_fees_label')} ({gstRate}% + {convenienceRate}%)</Text>
+                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{(gstAmount + convenienceAmount).toFixed(2)}</Text>
                     </View>
                   )}
 
@@ -1619,16 +1662,22 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               // collection whether or not it was ever actually paid.
               const isPaidOnline = pStatus === 'PAID' || pStatus === 'SUCCESS';
 
+              // Cash on Delivery / Razorpay QR cash-collection disabled — kept
+              // commented, not deleted. Previously showed a "Show QR" button
+              // here for unpaid-online bookings.
+              // if (!isPaidOnline) {
+              //   return (
+              //     <Button
+              //       title={t('invoice_show_qr_btn')}
+              //       onPress={handleOpenQrModal}
+              //       variant="outline"
+              //       size="lg"
+              //       style={{ width: '100%', marginTop: 16, marginBottom: 12 }}
+              //     />
+              //   );
+              // }
               if (!isPaidOnline) {
-                return (
-                  <Button
-                    title={t('invoice_show_qr_btn')}
-                    onPress={handleOpenQrModal}
-                    variant="outline"
-                    size="lg"
-                    style={{ width: '100%', marginTop: 16, marginBottom: 12 }}
-                  />
-                );
+                return null;
               }
 
               return (
@@ -1689,6 +1738,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             />
           </Card>
         </ScrollView>
+        </KeyboardAvoidingView>
       )}
 
       {/* ==========================================
@@ -1806,7 +1856,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Razorpay Dynamic UPI QR Code Modal for Cash Collection */}
+      {/* Cash on Delivery / Razorpay QR cash-collection disabled — kept
+          commented, not deleted. */}
+      {/*
       <Modal visible={qrModalVisible} animationType="fade" transparent={true}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', alignItems: 'center' }}>
           <View style={{ backgroundColor: COLORS.surface, padding: 24, borderRadius: 24, width: '92%', maxWidth: 420, alignItems: 'center' }}>
@@ -1817,9 +1869,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               {t('qr_modal_sub')}
             </Text>
 
-            {/* Sized off screen width so the QR itself is large enough to
-                scan comfortably, instead of a small fixed 200x200 box
-                floating in a much larger card. */}
             <View style={{ padding: 16, backgroundColor: '#ffffff', borderRadius: 20, borderWidth: 2, borderColor: COLORS.primaryLight, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 10, elevation: 8, alignItems: 'center', justifyContent: 'center', width: Math.min(320, width * 0.78), height: Math.min(320, width * 0.78) }}>
               {isGeneratingQr ? (
                 <ActivityIndicator size="large" color={COLORS.primary} />
@@ -1884,6 +1933,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           </View>
         </View>
       </Modal>
+      */}
 
       <Modal
         visible={issueModalVisible}

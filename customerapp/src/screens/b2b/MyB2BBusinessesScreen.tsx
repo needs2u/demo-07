@@ -57,7 +57,7 @@ export default function MyB2BBusinessesScreen() {
               style={{ width: 80, height: 80, borderRadius: 10, marginRight: 15 }} 
             />
             <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justify_content: 'space-between' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <Text style={[globalStyles.heading2, { flex: 1 }]} numberOfLines={1}>{item.name}</Text>
                 {!item.isVerified && (
                   <View style={{ backgroundColor: '#fffbe8', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, borderWidth: 1, borderColor: '#fef08a' }}>
@@ -94,7 +94,7 @@ export default function MyB2BBusinessesScreen() {
         )}
         ListEmptyComponent={
           <View style={{ alignItems: 'center', marginTop: 50 }}>
-            <LucideIcon name="Building" size={60} color={colors.textLight} />
+            <LucideIcon name="Briefcase" size={60} color={colors.textLight} />
             <Text style={[globalStyles.textMuted, { marginTop: 15 }]}>You haven't added any businesses yet.</Text>
             <TouchableOpacity 
               style={[globalStyles.btnPrimary, { marginTop: 20, paddingHorizontal: 20 }]}

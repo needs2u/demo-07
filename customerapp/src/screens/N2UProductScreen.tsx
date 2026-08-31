@@ -98,7 +98,7 @@ export default function N2UProductScreen({ route, navigation }: Props) {
         <View style={styles.infoSection}>
           <View style={styles.titleRow}>
             <Text style={styles.productName}>{product.name}</Text>
-            <Text style={styles.productPrice}>₹{product.price}</Text>
+            <Text style={styles.productPrice}>₹{Number(product.price || 0).toFixed(2)}</Text>
           </View>
           
           {product.estimatedTime && (
