@@ -896,26 +896,47 @@ function Catalog() {
               </>
             )}
 
-            {(isStandardService || isRentalsCategory) && (
-              <div className="grid grid-cols-2 gap-4">
-                {isStandardService && (
-                  <div className="space-y-1.5 flex flex-col">
-                    <Label>Insurance Fee</Label>
-                    <div className="flex gap-2">
-                      <Input type="number" className="flex-1" value={editingSrv.insuranceFee ?? 0} onChange={e => setEditingSrv(s => ({...s, insuranceFee: Number(e.target.value)}))} placeholder="e.g. 50" />
-                      <select className="w-24 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.insuranceType || "flat"} onChange={e => setEditingSrv(s => ({...s, insuranceType: e.target.value as "percent"|"flat"}))}>
-                        <option value="flat">₹ Flat</option>
-                        <option value="percent">% Pcnt</option>
-                      </select>
-                    </div>
+            {isRentalsCategory && (
+              <div className="rounded-lg border border-sky-500/30 bg-sky-50/60 p-4 space-y-3">
+                <div className="text-xs font-bold text-sky-800">🏠 Visit Booking Charges</div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label>Price per Visit (₹)</Label>
+                    <Input type="number" value={editingSrv.price || ""} onChange={e => setEditingSrv(s => ({...s, price: Number(e.target.value)}))} placeholder="e.g. 199" />
                   </div>
-                )}
-                {isRentalsCategory && (
-                  <div className="space-y-1.5 flex flex-col">
-                    <Label>Free Visits / User (Rentals)</Label>
+                  <div className="space-y-1.5">
+                    <Label>Free Visits / User</Label>
                     <Input type="number" value={editingSrv.freeVisitsPerUser ?? 0} onChange={e => setEditingSrv(s => ({...s, freeVisitsPerUser: Number(e.target.value)}))} placeholder="e.g. 2" />
                   </div>
-                )}
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label>GST Tax Rate (%)</Label>
+                    <Input type="number" value={editingSrv.gstRate ?? 0} onChange={e => setEditingSrv(s => ({...s, gstRate: Number(e.target.value)}))} placeholder="e.g. 0" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Convenience Fee Rate (%)</Label>
+                    <Input type="number" value={editingSrv.convenienceRate ?? 0} onChange={e => setEditingSrv(s => ({...s, convenienceRate: Number(e.target.value)}))} placeholder="e.g. 0" />
+                  </div>
+                </div>
+                <p className="text-[11px] text-sky-700/80">
+                  Charged once a user has used up their free visits for this rental type. Reflects live in the customer app's Schedule Visit screen.
+                </p>
+              </div>
+            )}
+
+            {isStandardService && (
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5 flex flex-col">
+                  <Label>Insurance Fee</Label>
+                  <div className="flex gap-2">
+                    <Input type="number" className="flex-1" value={editingSrv.insuranceFee ?? 0} onChange={e => setEditingSrv(s => ({...s, insuranceFee: Number(e.target.value)}))} placeholder="e.g. 50" />
+                    <select className="w-24 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.insuranceType || "flat"} onChange={e => setEditingSrv(s => ({...s, insuranceType: e.target.value as "percent"|"flat"}))}>
+                      <option value="flat">₹ Flat</option>
+                      <option value="percent">% Pcnt</option>
+                    </select>
+                  </div>
+                </div>
               </div>
             )}
 
