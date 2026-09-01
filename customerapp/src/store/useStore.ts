@@ -168,6 +168,7 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
     lat: b.lat,
     lng: b.lng,
     subServicePreference: subServicePreference,
+    createdAt: b.createdAt,
   };
 };
 

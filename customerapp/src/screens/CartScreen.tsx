@@ -14,9 +14,9 @@ import {
   Modal,
   ActivityIndicator,
   TextInput,
-  Alert,
-  KeyboardAvoidingView
+  Alert
 } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useStore } from '../store/useStore';
 import { LucideIcon } from '../components/LucideIcon';
@@ -24,6 +24,7 @@ import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
+import { resolveThumbnailUrl } from '../api/client';
 
 const COUPON_GRADIENTS = [
   ['#10B981', '#059669'],
@@ -109,7 +110,11 @@ interface CardProps {
 }
 
 const CartItemCard: React.FC<CardProps> = ({ item, onRemove, onUpdateQty }) => {
-  const fallbackImage = (item.imageKey && SERVICE_IMAGES[item.imageKey])
+  // Admin-uploaded photo takes priority over the bundled local illustrations,
+  // matching every other screen that shows this subcategory's image.
+  const fallbackImage = (item.imageKey && item.imageKey.startsWith('http'))
+    ? { uri: resolveThumbnailUrl(item.imageKey, 300) }
+    : (item.imageKey && SERVICE_IMAGES[item.imageKey])
     || SERVICE_IMAGES[item.id]
     || SERVICE_IMAGES[item.id.replace(/-/g, '_')]
     || require('../../assets/n2pics/help.png');
@@ -625,11 +630,13 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
             {/* Draggable Handle */}
             <View className="w-10 h-1.5 bg-slate-300 rounded-full align-self-center mt-3.5 mb-5 mx-auto" />
 
-            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-            <ScrollView
+            <KeyboardAwareScrollView
               showsVerticalScrollIndicator={false}
               className="flex-1 px-6"
               contentContainerStyle={{ paddingBottom: 110 }}
+              enableOnAndroid
+              keyboardShouldPersistTaps="handled"
+              extraScrollHeight={20}
             >
               {/* Header with back navigation support for multi-step */}
               <View className="mb-5 flex-row items-center">
@@ -664,7 +671,9 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                   {cart.map((item) => {
                     const isExpanded = expandedServiceId === item.id;
                     const slot = selectedSlots[item.id];
-                    const fallbackImage = (item.imageKey && SERVICE_IMAGES[item.imageKey])
+                    const fallbackImage = (item.imageKey && item.imageKey.startsWith('http'))
+                      ? { uri: resolveThumbnailUrl(item.imageKey, 300) }
+                      : (item.imageKey && SERVICE_IMAGES[item.imageKey])
                       || SERVICE_IMAGES[item.id]
                       || SERVICE_IMAGES[item.id.replace(/-/g, '_')]
                       || require('../../assets/n2pics/help.png');
@@ -982,8 +991,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                   </View>
                 </View>
               )}
-            </ScrollView>
-            </KeyboardAvoidingView>
+            </KeyboardAwareScrollView>
 
             {/* Bottom Sheet Action (Sticky at bottom of Modal) */}
             <View className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100/80 px-6 pt-4.5 pb-8 shadow-xl">

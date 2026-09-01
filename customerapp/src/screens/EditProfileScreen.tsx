@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Platform } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
@@ -46,8 +47,12 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
         <Text className="text-slate-800 font-extrabold text-lg flex-1">Edit Profile</Text>
       </View>
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <ScrollView className="flex-1 px-5 pt-6">
+      <KeyboardAwareScrollView
+        className="flex-1 px-5 pt-6"
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={20}
+      >
         <View className="items-center mb-8">
           <View className="bg-primary-50 w-24 h-24 rounded-full items-center justify-center border border-[#083281] shadow-inner relative">
             <LucideIcon name="User" size={40} color="#063970" />
@@ -158,8 +163,7 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
             )}
           </TouchableOpacity>
         </View>
-      </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
     </SafeAreaView>
   );
 };

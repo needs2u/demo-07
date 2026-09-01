@@ -9,9 +9,9 @@ import {
   Dimensions,
   RefreshControl,
   Modal,
-  KeyboardAvoidingView,
   Platform
 } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge } from '../components/UI';
 import { ShieldIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon } from '../components/CustomIcons';
@@ -397,13 +397,15 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           TAB 2: WALLET HUB (BANK WITHDRAWALS)
           ========================================== */}
       {activeTab === 'wallet' && (
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-        <ScrollView
+        <KeyboardAwareScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
           }
+          enableOnAndroid
+          keyboardShouldPersistTaps="handled"
+          extraScrollHeight={20}
         >
           {/* Bank Settlement Banner */}
           <View style={{ backgroundColor: '#EFF6FF', borderRadius: 14, padding: 14, marginBottom: 16, borderWidth: 1, borderColor: '#BFDBFE' }}>
@@ -617,8 +619,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
               {t('wallet_safety_text')}
             </Text>
           </View>
-        </ScrollView>
-        </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
       )}
 
       {/* ==========================================

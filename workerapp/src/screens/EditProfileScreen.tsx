@@ -208,6 +208,20 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
             price: 499
           });
         }
+
+        // The backend can independently return more than one live row for the
+        // same subcategory name within a category (e.g. a migration that added
+        // a new id for a subcategory that already existed under a different
+        // id, or one of the fallback pushes above duplicating a real row) —
+        // collapse those before they show up as duplicate list entries.
+        const seenSubKeys = new Set<string>();
+        processedSubs = processedSubs.filter((s: any) => {
+          const key = `${s.categoryId}_${s.name}`;
+          if (seenSubKeys.has(key)) return false;
+          seenSubKeys.add(key);
+          return true;
+        });
+
         setSubcategories(processedSubs);
 
         if (filteredCats.length > 0) {

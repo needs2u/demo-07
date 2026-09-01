@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, StyleSheet, Alert, Image, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, Platform, StyleSheet, Alert, Image, ActivityIndicator } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -448,13 +449,10 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
 
       {/* ------------------- SCREEN 2: ADD NEW ADDRESS FORM ------------------- */}
       {currentView === 'form' && (
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          className="flex-1"
-        >
+        <View className="flex-1">
           {/* Header */}
           <View className="bg-[#F7F9FC] px-6 py-4 flex-row items-center">
-            <TouchableOpacity 
+            <TouchableOpacity
               className="bg-white border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95 shadow-sm"
               onPress={() => setCurrentView('overview')}
             >
@@ -463,7 +461,13 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
             <Text className="text-[#0F172A] font-extrabold text-[20px] tracking-tight">Add New Address</Text>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 5, paddingBottom: 40 }}>
+          <KeyboardAwareScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 5, paddingBottom: 40 }}
+            enableOnAndroid
+            keyboardShouldPersistTaps="handled"
+            extraScrollHeight={20}
+          >
             {/* Header Details Widget Card */}
             <View className="bg-[#eaf5e8]/50 border border-[#2CA01C]/50 rounded-[28px] p-5 mb-5 flex-row items-center justify-between relative overflow-hidden">
               <View className="flex-row items-center flex-1 mr-4">
@@ -662,8 +666,8 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                 </TouchableOpacity>
               </View>
             </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
+          </KeyboardAwareScrollView>
+        </View>
       )}
 
       {/* ------------------- SCREEN 3: SELECT LOCATION ON MAP ------------------- */}

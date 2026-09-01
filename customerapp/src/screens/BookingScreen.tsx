@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, ActivityIndicator, Image, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, ActivityIndicator, Image, Platform } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { RootStackScreenProps } from '../navigation/types';
@@ -11,6 +12,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { loadAddressesFromStorage } from '../utils/addressManager';
 import { SERVICE_IMAGES } from '../constants/mockData';
+import { resolveThumbnailUrl } from '../api/client';
 
 const TIME_SLOTS = [
   '08:00 AM',
@@ -493,8 +495,13 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
         </TouchableOpacity>
       </View>
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-4 pb-28">
+      <KeyboardAwareScrollView
+        showsVerticalScrollIndicator={false}
+        className="flex-1 px-5 pt-4 pb-28"
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={20}
+      >
 
         {/* Booking Form Card */}
         <View className="bg-white rounded-[28px] overflow-hidden border border-slate-100 shadow-sm mb-6">
@@ -504,7 +511,12 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
             const subcatId = selectedSubcategory?.id || '';
             const imageKey = selectedSubcategory?.imageKey || '';
             const displayName = worker ? t(worker.profession || '') : (selectedSubcategory?.name || 'General Service');
-            let serviceImg = (imageKey && SERVICE_IMAGES[imageKey])
+            // Admin-uploaded photo takes priority over the bundled local
+            // illustrations, matching every other screen that shows this
+            // subcategory's image (ServicesScreen, SubcategoryScreen, etc).
+            let serviceImg: any = imageKey.startsWith('http')
+              ? { uri: resolveThumbnailUrl(imageKey, 300) }
+              : (imageKey && SERVICE_IMAGES[imageKey])
               || SERVICE_IMAGES[subcatId]
               || SERVICE_IMAGES[subcatId.replace(/-/g, '_')];
 
@@ -984,8 +996,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
           </View>
         </View>
-      </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
 
       {/* Booking CTA Bottom Sticky */}
       <View 

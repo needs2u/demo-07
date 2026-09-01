@@ -1,5 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, Modal, TextInput, Alert, RefreshControl, KeyboardAvoidingView, Platform } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { COLORS } from '../theme/colors';
 import { Card, Button } from '../components/UI';
 import { ChevronLeftIcon, SettingsIcon, GlobeIcon, BellIcon, LockIcon, ShieldIcon, AlertTriangleIcon } from '../components/CustomIcons';
@@ -73,13 +74,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
         <View style={{ width: 40 }} />
       </View>
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <ScrollView
+      <KeyboardAwareScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
         }
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={20}
       >
 
         {/* Language Section */}
@@ -174,38 +177,45 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
 
         <Text style={styles.versionText}>{t('settings_version')}</Text>
 
-      </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
 
       {/* Password Modal */}
       <Modal visible={showPasswordModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalIconCircle}>
-              <LockIcon color={COLORS.primary} size={32} />
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <ScrollView
+            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 20 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.modalContent}>
+              <View style={styles.modalIconCircle}>
+                <LockIcon color={COLORS.primary} size={32} />
+              </View>
+              <Text style={styles.modalTitle}>{t('settings_change_password')}</Text>
+              <Text style={styles.modalSub}>{t('settings_change_password_desc')}</Text>
+
+              <TextInput
+                style={styles.input}
+                placeholder={t('settings_current_password')}
+                secureTextEntry
+                value={oldPassword}
+                onChangeText={setOldPassword}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder={t('settings_new_password')}
+                secureTextEntry
+                value={newPassword}
+                onChangeText={setNewPassword}
+              />
+
+              <Button title={t('settings_update_password')} onPress={handlePasswordSubmit} style={{ width: '100%', marginBottom: 12 }} />
+              <Button title={t('cancel')} variant="outline" onPress={() => setShowPasswordModal(false)} style={{ width: '100%' }} />
             </View>
-            <Text style={styles.modalTitle}>{t('settings_change_password')}</Text>
-            <Text style={styles.modalSub}>{t('settings_change_password_desc')}</Text>
-
-            <TextInput
-              style={styles.input}
-              placeholder={t('settings_current_password')}
-              secureTextEntry
-              value={oldPassword}
-              onChangeText={setOldPassword}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder={t('settings_new_password')}
-              secureTextEntry
-              value={newPassword}
-              onChangeText={setNewPassword}
-            />
-
-            <Button title={t('settings_update_password')} onPress={handlePasswordSubmit} style={{ width: '100%', marginBottom: 12 }} />
-            <Button title={t('cancel')} variant="outline" onPress={() => setShowPasswordModal(false)} style={{ width: '100%' }} />
-          </View>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Privacy Policy Modal */}

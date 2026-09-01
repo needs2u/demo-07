@@ -29,7 +29,6 @@
         "foregroundImage": "./assets/n2pics/logo-full-color.png",
         "backgroundColor": "#ffffff"
       },
-      "googleServicesFile": "./google-services.json",
       "edgeToEdgeEnabled": false,
       "predictiveBackGestureEnabled": false,
       "package": "com.needs2u.customer",

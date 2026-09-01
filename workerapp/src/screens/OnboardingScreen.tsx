@@ -10,9 +10,9 @@ import {
   Image,
   ActivityIndicator,
   Platform,
-  KeyboardAvoidingView,
   Alert
 } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { COLORS } from '../theme/colors';
@@ -173,18 +173,27 @@ const WORKER_CATEGORIES: ServiceCategory[] = [
 ];
 
 // "Apartment & Community" duplicates several House Workers / Skilled Professionals
-// services under apartment-specific names (e.g. "Babysitter" -> "Babysitter & Elder Care").
+// services under apartment-specific names (e.g. "Maid Service" -> "Maid Services").
 // When a worker selects one of these source services, auto-select its apartment
 // equivalent too, so they don't have to separately re-pick a service they already offer.
 const APARTMENT_CATEGORY_ID = 'apartment-community';
 const APARTMENT_SERVICE_SYNC_MAP: { sourceCategoryId: string; sourceName: string; targetName: string }[] = [
   { sourceCategoryId: 'house-workers', sourceName: 'General Service', targetName: 'Maid Services' },
+  { sourceCategoryId: 'house-workers', sourceName: 'Maid Service', targetName: 'Maid Services' },
   { sourceCategoryId: 'house-workers', sourceName: 'Sweeping & Mopping', targetName: 'Housekeeping Staff' },
   { sourceCategoryId: 'house-workers', sourceName: 'Dusting & Wiping', targetName: 'Housekeeping Staff' },
   { sourceCategoryId: 'house-workers', sourceName: 'Laundry', targetName: 'Laundry Pickup & Delivery' },
   { sourceCategoryId: 'house-workers', sourceName: 'Car Surface Cleaning', targetName: 'Car Wash Services' },
-  { sourceCategoryId: 'house-workers', sourceName: 'Babysitter', targetName: 'Babysitter & Elder Care' },
-  { sourceCategoryId: 'house-workers', sourceName: 'Adult Care', targetName: 'Babysitter & Elder Care' },
+  // Apartment & Community used to offer one combined "Babysitter & Elder Care"
+  // service (id apt-care), but the block below now filters that out in favor
+  // of two separate apt-babysitter/apt-adult-care entries — keep these target
+  // names in sync with the `name:` fields on those two pushes. The house-workers
+  // childcare subcategory itself is admin-editable and has been renamed from
+  // "Babysitter" to "Baby Care" server-side — list both so the sync still fires
+  // whichever name the backend is currently returning.
+  { sourceCategoryId: 'house-workers', sourceName: 'Babysitter', targetName: 'Babysitter' },
+  { sourceCategoryId: 'house-workers', sourceName: 'Baby Care', targetName: 'Babysitter' },
+  { sourceCategoryId: 'house-workers', sourceName: 'Adult Care', targetName: 'Adult Care' },
   { sourceCategoryId: 'skilled-professionals', sourceName: 'Plumbing Services', targetName: 'Plumbing Services' },
   { sourceCategoryId: 'skilled-professionals', sourceName: 'Electrician Services', targetName: 'Electrician Services' },
   { sourceCategoryId: 'skilled-professionals', sourceName: 'AC & Cooling Services', targetName: 'AC Repair' },
@@ -318,6 +327,19 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
               price: 499
             });
           }
+
+          // The backend can independently return more than one live row for the
+          // same subcategory name within a category (e.g. a migration that added
+          // a new id for a subcategory that already existed under a different
+          // id, or one of the fallback pushes above duplicating a real row) —
+          // collapse those before they become duplicate list entries / keys.
+          const seenSubKeys = new Set<string>();
+          processedSubs = processedSubs.filter((s: any) => {
+            const key = `${s.categoryId}_${s.name}`;
+            if (seenSubKeys.has(key)) return false;
+            seenSubKeys.add(key);
+            return true;
+          });
 
           const filteredCats = cats.filter((cat: any) => cat.id !== 'b2b' && !cat.id.startsWith('b2b-'));
           const mapped: ServiceCategory[] = filteredCats.map((cat: any) => {
@@ -720,11 +742,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
 
 
   return (
-    <KeyboardAvoidingView 
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
-      style={{ flex: 1 }}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
-    >
+    <View style={{ flex: 1 }}>
       <View style={styles.container}>
       {/* Header with back button */}
       {currentStep < 8 && (
@@ -748,7 +766,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         </View>
       )}
 
-      <ScrollView contentContainerStyle={styles.scrollContent} style={styles.scroll}>
+      <KeyboardAwareScrollView
+        contentContainerStyle={styles.scrollContent}
+        style={styles.scroll}
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={20}
+      >
         
         {/* ==========================================
             STEP 1: PERSONAL INFORMATION
@@ -1041,7 +1065,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
               )}
 
               <View style={{ position: 'relative', marginBottom: 15 }}>
-                <Input label="Preferred Work Location Areas" required placeholder="e.g. Sector 4, Whitefield" value={prefArea} onChangeText={setPrefArea} style={{ paddingRight: 130 }} />
+                <Input label="Preferred Work Location Areas" required placeholder="e.g. Sector 4, Whitefield" value={prefArea} onChangeText={setPrefArea} wrapperStyle={{ paddingRight: 130 }} />
                 <TouchableOpacity
                   style={[styles.inlineDetectBtn, { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }]}
                   onPress={handleAutoDetectLocation}
@@ -1500,9 +1524,9 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
           </View>
         )}
 
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 };
 

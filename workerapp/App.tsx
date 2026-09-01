@@ -334,6 +334,40 @@ export default function App() {
       }
     });
 
+    // A still-Pending booking (no worker had accepted it yet) dropped out —
+    // either the customer cancelled it, or it auto-expired with no worker
+    // accepting in time. Drop it from the popup/Dashboard list like
+    // 'job_taken' above. Only pop an alert for an actual customer
+    // cancellation ('System'-flagged auto-expiries are routine and would be
+    // noisy popping up for every idle worker who merely had it in their
+    // list — those disappear the same silent way 'job_taken' already does).
+    socket.on('job_cancelled', ({ bookingId, cancelReason, cancelledBy }: { bookingId: string; cancelReason?: string; cancelledBy?: string }) => {
+      if (!bookingId) return;
+      const wasShowingThisJob = useWorkerStore.getState().bookings.some(
+        (b: any) => b._id === bookingId || b.id === bookingId
+      );
+      let dismissedPopup = false;
+      setIncomingJobData((prev: any) => {
+        if (prev?.bookingId === bookingId) {
+          dismissedPopup = true;
+          return null;
+        }
+        return prev;
+      });
+      const { bookings, setBookings } = useWorkerStore.getState();
+      if (bookings.some((b: any) => b._id === bookingId || b.id === bookingId)) {
+        setBookings(bookings.filter((b: any) => b._id !== bookingId && b.id !== bookingId));
+      }
+      if ((dismissedPopup || wasShowingThisJob) && cancelledBy !== 'System') {
+        Alert.alert(
+          'Job Request Cancelled',
+          cancelReason
+            ? `The customer cancelled this request. Reason: ${cancelReason}`
+            : 'The customer cancelled this request.'
+        );
+      }
+    });
+
     return () => {
       notificationListener.remove();
       responseListener.remove();
@@ -348,6 +382,7 @@ export default function App() {
       // socket.off('call_signal', handleIncomingCallSocket);
       socket.off('new_job_request');
       socket.off('job_taken');
+      socket.off('job_cancelled');
     };
   }, [worker?._id, refreshWorker]);
 
@@ -368,16 +403,17 @@ export default function App() {
     if (socket.connected) joinTrackingRoom();
     socket.on('connect', joinTrackingRoom);
 
-    const handleStatusUpdate = (data: { status: string; cancelledBy?: string }) => {
+    const handleStatusUpdate = (data: { status: string; cancelledBy?: string; cancelReason?: string }) => {
       if (data.status !== 'Cancelled') return;
       const { bookings, setBookings } = useWorkerStore.getState();
       setBookings(bookings.filter(b => (b as any)._id !== bookingId && (b as any).id !== bookingId));
       setActiveJob(null);
+      const who = data.cancelledBy === 'Admin'
+        ? 'This booking has been cancelled by Needs2U support.'
+        : 'The customer has cancelled this booking.';
       Alert.alert(
         'Booking Cancelled',
-        data.cancelledBy === 'Admin'
-          ? 'This booking has been cancelled by Needs2U support.'
-          : 'The customer has cancelled this booking.'
+        data.cancelReason ? `${who} Reason: ${data.cancelReason}` : who
       );
     };
     socket.on(`booking_status_updated_${bookingId}`, handleStatusUpdate);

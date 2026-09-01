@@ -29,11 +29,6 @@ export function getEffectiveSubServiceCategoryId(id: string | undefined): string
   return id;
 }
 
-// The seed migration deliberately excludes this pseudo-option from the DB —
-// it's a generic help/diagnostic entry point, not a real service, and stays
-// client-injected here to preserve the existing "always first" behavior.
-export const BOOK_AN_ADVISOR = 'Book an Advisor';
-
 let cache: SubServiceRow[] | null = null;
 let inFlight: Promise<SubServiceRow[]> | null = null;
 
@@ -72,15 +67,14 @@ export interface SubServiceOptions {
   // True only when the DB actually has sub-service rows for this
   // subcategory — lets the caller fall back to a generic filter (e.g. the
   // Standard/Express delivery speed picker) for anything not covered by
-  // the admin-managed catalog, instead of showing an empty "Book an
-  // Advisor"-only grid.
+  // the admin-managed catalog, instead of showing an empty grid.
   hasData: boolean;
 }
 
 /**
- * Returns the "Book an Advisor" entry plus every admin-managed sub-service
- * option for a given (already category/apartment-remapped) subcategory id,
- * sorted by sortOrder, along with a name -> resolved image lookup.
+ * Returns every admin-managed sub-service option for a given (already
+ * category/apartment-remapped) subcategory id, sorted by sortOrder, along
+ * with a name -> resolved image lookup.
  */
 export function useSubServiceOptions(subcategoryId: string | undefined): SubServiceOptions {
   const [rows, setRows] = useState<SubServiceRow[] | null>(cache);
@@ -106,7 +100,7 @@ export function useSubServiceOptions(subcategoryId: string | undefined): SubServ
   }, []);
 
   if (!subcategoryId || !rows) {
-    return { options: [BOOK_AN_ADVISOR], imagesByName: {}, loading, hasData: false };
+    return { options: [], imagesByName: {}, loading, hasData: false };
   }
 
   const matched = rows
@@ -119,7 +113,7 @@ export function useSubServiceOptions(subcategoryId: string | undefined): SubServ
   });
 
   return {
-    options: [BOOK_AN_ADVISOR, ...matched.map((r) => r.name)],
+    options: matched.map((r) => r.name),
     imagesByName,
     loading,
     hasData: matched.length > 0,

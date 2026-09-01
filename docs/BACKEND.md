@@ -131,7 +131,7 @@ CRUD + `GET /user/:userId` — gamified reward-coin achievements (booking count 
 ```mermaid
 stateDiagram-v2
     [*] --> Pending: POST /bookings\n(start OTP generated, nearby workers pushed via Expo)
-    Pending --> Expired: 15 min with no worker accept\n(server-side cron every 60s)
+    Pending --> Expired: 10 min with no worker accept\n(server-side cron every 15s)
     Pending --> Accepted: worker POST /:id/jobs/:bookingId/accept
     Accepted --> InProgress: worker enters start OTP\nPATCH .../status
     InProgress --> Completed: before/after photos,\nrating, reward coins + milestone check
@@ -142,7 +142,7 @@ stateDiagram-v2
 - **Matching is not automated** — `GET /:id/jobs/available` lists Pending bookings filtered by the worker's registered subcategories and (if location is known) a naive 5km haversine filter (`utils/geo.ts`) purely to decide who gets an Expo push notification. The worker self-assigns.
 - **Start OTP**: a 4-digit `startOtp` is generated at creation and checked before flipping to `InProgress` — but only if one was actually set; a null `startOtp` passes unconditionally.
 - **Cancellation** has no visible refund/wallet-reversal logic for wallet-paid bookings.
-- **Auto-expiry**: `server.ts` runs a `setInterval` every 60s marking `Pending` bookings older than 15 minutes as `Expired`.
+- **Auto-expiry**: `server.ts` runs a `setInterval` every 15s marking `Pending` bookings older than 10 minutes as `Expired` — notifies the customer (socket + push, with reason) and broadcasts `job_cancelled` so workers still showing it drop it from their list.
 
 ## 5. Payments & fees
 

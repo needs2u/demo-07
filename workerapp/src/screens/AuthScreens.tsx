@@ -1,18 +1,19 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  Image, 
-  TouchableOpacity, 
-  Dimensions, 
+import {
+  View,
+  Text,
+  StyleSheet,
+  Image,
+  TouchableOpacity,
+  Dimensions,
   ScrollView,
   TextInput,
   ActivityIndicator,
   Platform,
   Animated,
-  KeyboardAvoidingView
+  Alert
 } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { COLORS } from '../theme/colors';
 import { sendOtp, verifyOtp, loginWorker } from '../lib/api';
 import { Button, Input, Card } from '../components/UI';
@@ -218,8 +219,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-    <ScrollView contentContainerStyle={styles.authScroll} style={{ backgroundColor: COLORS.background }}>
+    <KeyboardAwareScrollView
+      contentContainerStyle={styles.authScroll}
+      style={{ backgroundColor: COLORS.background }}
+      enableOnAndroid
+      keyboardShouldPersistTaps="handled"
+      extraScrollHeight={20}
+    >
       <TouchableOpacity style={styles.backBtn} onPress={onBack}>
         <Text style={styles.backBtnText}>Back</Text>
       </TouchableOpacity>
@@ -269,8 +275,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <Text style={styles.socialLabel}>Facebook</Text>
         </TouchableOpacity>
       </View>
-    </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardAwareScrollView>
   );
 };
 
@@ -325,11 +330,11 @@ export const OTPScreen: React.FC<OTPScreenProps> = ({
       if (response.success) {
         onVerifySuccess({ exists: response.exists, worker: response.worker });
       } else {
-        setError(response.message || 'OTP verification failed');
+        Alert.alert('Invalid OTP', response.message || 'The OTP you entered is incorrect. Please try again.');
       }
     } catch (err: any) {
       setLoading(false);
-      setError(err.message || 'Verification failed. Try again.');
+      Alert.alert('Invalid OTP', err.response?.data?.message || 'The OTP you entered is incorrect. Please try again.');
     }
   };
 

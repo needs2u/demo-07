@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  ScrollView, 
-  TouchableOpacity, 
-  TextInput, 
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
   Dimensions,
-  RefreshControl
+  RefreshControl,
+  KeyboardAvoidingView,
+  Platform
 } from 'react-native';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge, Input } from '../components/UI';
@@ -202,50 +204,55 @@ export const VehicleScreen: React.FC = () => {
 
       {/* Register New Vehicle Mock Dialog Sheet */}
       {showAddModal && (
-        <View style={styles.modalOverlay}>
-          <Card style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Register New Vehicle</Text>
-            <Text style={styles.modalSub}>Select category and enter transport registration plate info.</Text>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <ScrollView contentContainerStyle={styles.modalScrollContent} keyboardShouldPersistTaps="handled">
+            <Card style={styles.modalCard}>
+              <Text style={styles.modalTitle}>Register New Vehicle</Text>
+              <Text style={styles.modalSub}>Select category and enter transport registration plate info.</Text>
 
-            <Text style={styles.modalFieldLabel}>Vehicle Logistics Type</Text>
-            <View style={styles.modalPicker}>
-              {['Motorcycle', 'Scooty', 'Tata Ace (Open)', 'Pickup Truck (Open)'].map((type) => (
-                <TouchableOpacity
-                  key={type}
-                  style={[styles.modalPickerPill, newType === type ? styles.modalPickerPillActive : null]}
-                  onPress={() => {
-                    setNewType(type);
-                    setNewCapacity(type.includes('Ace') ? 'Up to 850 kg' : type.includes('Pickup') ? 'Up to 1.5 Tons' : 'Up to 20 kg');
-                  }}
-                >
-                  <Text style={[styles.modalPickerText, newType === type ? styles.modalPickerTextActive : null]}>{type}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+              <Text style={styles.modalFieldLabel}>Vehicle Logistics Type</Text>
+              <View style={styles.modalPicker}>
+                {['Motorcycle', 'Scooty', 'Tata Ace (Open)', 'Pickup Truck (Open)'].map((type) => (
+                  <TouchableOpacity
+                    key={type}
+                    style={[styles.modalPickerPill, newType === type ? styles.modalPickerPillActive : null]}
+                    onPress={() => {
+                      setNewType(type);
+                      setNewCapacity(type.includes('Ace') ? 'Up to 850 kg' : type.includes('Pickup') ? 'Up to 1.5 Tons' : 'Up to 20 kg');
+                    }}
+                  >
+                    <Text style={[styles.modalPickerText, newType === type ? styles.modalPickerTextActive : null]}>{type}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
 
-            <Input 
-              label="Registration Plate Number (RC)" 
-              placeholder="e.g. KA-03-MX-1234" 
-              value={newRegNo} 
-              onChangeText={setNewRegNo} 
-            />
-
-            <View style={styles.modalActions}>
-              <Button 
-                title="Cancel" 
-                onPress={() => setShowAddModal(false)} 
-                variant="outline" 
-                style={{ flex: 1, marginRight: 8 }}
+              <Input
+                label="Registration Plate Number (RC)"
+                placeholder="e.g. KA-03-MX-1234"
+                value={newRegNo}
+                onChangeText={setNewRegNo}
               />
-              <Button 
-                title="Submit Documents" 
-                onPress={handleAddVehicle} 
-                variant="primary" 
-                style={{ flex: 1, marginLeft: 8 }}
-              />
-            </View>
-          </Card>
-        </View>
+
+              <View style={styles.modalActions}>
+                <Button
+                  title="Cancel"
+                  onPress={() => setShowAddModal(false)}
+                  variant="outline"
+                  style={{ flex: 1, marginRight: 8 }}
+                />
+                <Button
+                  title="Submit Documents"
+                  onPress={handleAddVehicle}
+                  variant="primary"
+                  style={{ flex: 1, marginLeft: 8 }}
+                />
+              </View>
+            </Card>
+          </ScrollView>
+        </KeyboardAvoidingView>
       )}
 
     </View>
@@ -435,9 +442,12 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     backgroundColor: 'rgba(15, 23, 42, 0.6)',
+    zIndex: 10,
+  },
+  modalScrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
     padding: 20,
-    zIndex: 10,
   },
   modalCard: {
     padding: 20,

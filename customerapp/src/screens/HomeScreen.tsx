@@ -125,7 +125,7 @@ const NEARBY_WORKERS = [
 const TOP_CATEGORIES_DATA = [
   {
     id: 'house-workers',
-    title: 'House Workers',
+    title: 'House Services',
     bgColor: '#EFF6FF', // light blue
     iconColor: '#2563EB', // blue
     iconType: 'house',
@@ -143,7 +143,7 @@ const TOP_CATEGORIES_DATA = [
   },
   {
     id: 'daily-workers',
-    title: 'Daily Workers',
+    title: 'Daily Services',
     bgColor: '#ECFDF5', // light green
     iconColor: '#10B981', // green
     iconType: 'daily',
@@ -152,7 +152,7 @@ const TOP_CATEGORIES_DATA = [
   },
   {
     id: 'apartment-community',
-    title: 'Apartment',
+    title: 'Apartment & Community',
     bgColor: '#FFF7ED', // light orange
     iconColor: '#F97316', // orange
     iconType: 'apartment',
@@ -170,7 +170,7 @@ const TOP_CATEGORIES_DATA = [
   },
   {
     id: 'delivery-logistics',
-    title: 'Delivery',
+    title: 'Delivery & Logistics',
     bgColor: '#FFFBEB', // light yellow/orange
     iconColor: '#D97706', // orange/yellow
     iconType: 'delivery',
@@ -775,10 +775,11 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                 color: "#3b3b3dff",
                 fontFamily: "Montserrat_600SemiBold",
                 letterSpacing: 0.3,
+                lineHeight: 19,
               }}>
-                {getGreeting()}, {user?.name || 'Guest'}! 👋
+                {getGreeting()},{"\n"}{user?.name || 'Guest'}! 👋
               </Text>
-              <Text className="text-gray-600 text-[26px] font-extrabold leading-[32px] tracking-[-0.5px]">
+              <Text className="text-gray-600 text-[26px] font-semibold leading-[32px] tracking-[-0.5px]">
                 {/* <Text
                 style={{
                   fontSize: 25,
@@ -879,19 +880,24 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                   style={{ width: '33.33%' }}
                   onPress={() => handleTopCategoryPress(cat.id)}
                 >
-                  <View 
-                    className="items-center justify-center mb-2" 
-                    style={{ 
-                      width: 64, 
-                      height: 64, 
-                      backgroundColor: 'transparent',
+                  <View
+                    className="items-center justify-center bg-white rounded-2xl border border-[#2563EB]/40 px-1 py-2"
+                    style={{
+                      width: 76,
+                      shadowColor: '#0f172a',
+                      shadowOffset: { width: 0, height: 6 },
+                      shadowOpacity: 0.28,
+                      shadowRadius: 8,
+                      elevation: 8,
                     }}
                   >
-                    <CategorySvgIcon type={cat.iconType} color={cat.iconColor} size={48} />
+                    <View className="items-center justify-center" style={{ width: 48, height: 48 }}>
+                      <CategorySvgIcon type={cat.iconType} color={cat.iconColor} size={36} />
+                    </View>
+                    <Text style={{ fontSize: 10 }} className="text-slate-900 font-extrabold text-center leading-3 mt-1" numberOfLines={2}>
+                      {language === 'en' ? cat.title : (t[cat.id] || cat.title)}
+                    </Text>
                   </View>
-                  <Text style={{ fontSize: 11 }} className="text-slate-900 font-extrabold text-center leading-3" numberOfLines={2}>
-                    {language === 'en' ? cat.title : (t[cat.id] || cat.title)}
-                  </Text>
                 </TouchableOpacity>
               )})}
             </View>

@@ -28,7 +28,6 @@
         "foregroundImage": "./assets/n2pics/logowithlagel.png",
         "backgroundColor": "#ffffff"
       },
-      "googleServicesFile": "./google-services.json",
       "predictiveBackGestureEnabled": false,
       "package": "com.needs2u.partner",
       "permissions": [

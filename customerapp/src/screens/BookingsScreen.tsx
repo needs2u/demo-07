@@ -344,6 +344,21 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
               </View>
             </View>
 
+            {/* Cancellation / expiry reason */}
+            {(item.status === 'Cancelled' || item.status === 'Expired') && item.cancelReason && (
+              <View className="bg-red-50 border border-red-100 rounded-2xl p-3 mb-4 flex-row items-start">
+                <LucideIcon name="XCircle" size={14} color="#dc2626" className="mr-2 mt-0.5" />
+                <View className="flex-1">
+                  <Text className="text-red-700 text-xxs font-extrabold uppercase tracking-wider mb-0.5">
+                    {item.status === 'Expired' ? 'No Worker Found' : 'Cancellation Reason'}
+                  </Text>
+                  <Text className="text-red-600 text-xs font-semibold" numberOfLines={3}>
+                    {item.cancelReason}
+                  </Text>
+                </View>
+              </View>
+            )}
+
             {/* Bottom Actions based on status */}
             <View className="flex-row space-x-2">
               {item.status === 'Ongoing' && (

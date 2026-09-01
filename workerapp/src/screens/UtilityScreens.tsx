@@ -12,6 +12,7 @@ import { Card, Badge, Button, Input } from '../components/UI';
 import { useWorkerStore } from '../store/workerStore';
 import { api, getWorkerNotifications, createWorkerTicket, getWorkerTickets } from '../lib/api';
 import { Linking, FlatList, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { PhoneIcon, MessageSquareIcon, CheckCircleIcon, ArrowLeftIcon, SendIcon } from '../components/CustomIcons';
 import { COLORS } from '../theme/colors';
 
@@ -247,8 +248,13 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
             </View>
           </KeyboardAvoidingView>
         ) : (
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        <KeyboardAwareScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          enableOnAndroid
+          keyboardShouldPersistTaps="handled"
+          extraScrollHeight={20}
+        >
           <Text style={styles.screenHeading}>Help & Support Desk</Text>
           <Text style={styles.screenSub}>Collapsible FAQs, ticket raising, and live agent helpline</Text>
 
@@ -361,8 +367,7 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
             </View>
           )}
 
-        </ScrollView>
-        </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
         )
       )}
 

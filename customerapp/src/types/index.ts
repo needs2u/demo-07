@@ -86,6 +86,7 @@ export interface Booking {
   lat?: number;
   lng?: number;
   subServicePreference?: string | null;
+  createdAt?: string;
 }
 
 export interface Transaction {

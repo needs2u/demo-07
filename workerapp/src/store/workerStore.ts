@@ -37,6 +37,7 @@ export interface Booking {
   subcategory: any;
   rating?: number;
   review?: string;
+  cancelReason?: string;
   startedAt?: string;
   completedAt?: string;
   createdAt?: string;

@@ -97,6 +97,11 @@ export const updateBookingStatus = async (workerId: string, bookingId: string, s
   return response.data;
 };
 
+export const cancelJob = async (workerId: string, bookingId: string, cancelReason: string) => {
+  const response = await api.patch(`/api/workers/${workerId}/bookings/${bookingId}/status`, { status: 'Cancelled', cancelReason });
+  return response.data;
+};
+
 export const updateWorkerAvailability = async (workerId: string, isAvailable: boolean, lat?: number, lng?: number) => {
   const response = await api.patch(`/api/workers/${workerId}/availability`, { isAvailable, onlineStatus: isAvailable, lat, lng });
   return response.data;

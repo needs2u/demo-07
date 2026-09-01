@@ -36,6 +36,7 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
 
   const customerLat = jobData?.lat ?? jobData?.rawBooking?.lat;
   const customerLng = jobData?.lng ?? jobData?.rawBooking?.lng;
+  const quantity = jobData?.quantity ?? jobData?.rawBooking?.quantity ?? 1;
   const distanceKm = (worker?.lat != null && worker?.lng != null && customerLat != null && customerLng != null)
     ? calculateDistanceKm(worker.lat, worker.lng, customerLat, customerLng)
     : null;
@@ -110,7 +111,9 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
           <Text style={styles.subtitle}>A customer nearby requested your service</Text>
           
           <View style={styles.card}>
-            <Text style={styles.serviceName}>{jobData.serviceName || 'Requested Service'}</Text>
+            <Text style={styles.serviceName}>
+              {jobData.serviceName || 'Requested Service'}{quantity > 1 ? ` × ${quantity}` : ''}
+            </Text>
             
             <View style={styles.detailRow}>
               <MapPinIcon color={COLORS.primary} size={20} />

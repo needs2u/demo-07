@@ -15,6 +15,7 @@ import { useStore } from '../store/useStore';
 import { SOCKET_URL } from '../api/client';
 import Reanimated, { useAnimatedStyle, interpolate, withTiming, Easing as ReanimatedEasing } from 'react-native-reanimated';
 import { getTabBarSharedValue } from '../lib/tabBarShared';
+import { LinearGradient } from 'expo-linear-gradient';
 
 // Import Screens
 import SplashScreen from '../screens/SplashScreen';
@@ -102,7 +103,7 @@ async function registerForPushNotificationsAsync(): Promise<string | null> {
       name: 'default',
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 250, 250, 250],
-      lightColor: '#083281',
+      lightColor: '#469ab8ff',
     });
   }
 
@@ -253,10 +254,18 @@ const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
   });
 
   return (
-    <Reanimated.View style={[styles.container, { 
+    <Reanimated.View style={[styles.container, {
       height: tabHeight,
       paddingTop: isTablet ? 14 : 10,
     }, animatedStyle]}>
+      {/* Background — same gradient as the Home page hero section */}
+      <LinearGradient
+        colors={['#BAE6FD', '#E0F2FE', '#FFFFFF']}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={StyleSheet.absoluteFillObject}
+      />
+
       {/* Sliding Glass Capsule Indicator */}
       <Animated.View
         style={[
@@ -328,11 +337,11 @@ const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
               <LucideIcon
                 name={iconName}
                 size={isTablet ? 24 : (isFocused ? 20 : 18)}
-                color={isFocused ? '#10B981' : '#94a3b8'}
+                color={isFocused ? '#45bc7fff' : '#94a3b8'}
               />
               <Text
                 style={{
-                  color: isFocused ? '#10B981' : '#94a3b8',
+                  color: isFocused ? '#45bc7fff' : '#94a3b8',
                   fontSize: isTablet ? 11 : 9,
                   fontWeight: '900',
                   textTransform: 'uppercase',
@@ -357,9 +366,9 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: '#ECF0F3', // Soft UI gray base
+    backgroundColor: 'transparent', // Actual background comes from the LinearGradient rendered inside
     borderTopWidth: 1.5,
-    borderTopColor: '#FFFFFF', // High-fidelity top border light reflection
+    borderTopColor: 'transparent', // High-fidelity top border light reflection
     alignItems: 'flex-start',
     // Neumorphic shadow casting upwards
     shadowColor: '#A3B1C6',
@@ -375,11 +384,11 @@ const styles = StyleSheet.create({
   },
   slidingPill: {
     position: 'absolute',
-    backgroundColor: '#ECF0F3', // Matches container background for seamless Neumorphism
+    backgroundColor: '#FFFFFF', // Matches the white end of the container's gradient
     borderWidth: 1.5,
     borderColor: '#FFFFFF', // White highlight on top/left of the pill
     // Neumorphic dark shadow for extruded bubble effect
-    shadowColor: '#97A7C3',
+    shadowColor: '#0a0a0aff',
     shadowOffset: { width: 3, height: 3 },
     shadowOpacity: 0.6,
     shadowRadius: 5,

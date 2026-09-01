@@ -18,6 +18,12 @@ import { useResponsive } from '../lib/useResponsive';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
 
+// Must match PENDING_TIMEOUT_MS in backend/src/server.ts — the server is the
+// actual source of truth for when a Pending booking auto-expires; this is
+// only for the countdown display and can drift a few seconds from network
+// latency, but the two should be kept in sync when either changes.
+const PENDING_TIMEOUT_SECS = 10 * 60;
+
 export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> = ({ route, navigation }) => {
   const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet } = useResponsive();
   const { bookingId } = route.params;
@@ -79,6 +85,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   // WIP and Payment States
   const [liveBookingStatus, setLiveBookingStatus] = useState<any>(booking?.status || 'Pending');
   const [elapsedTime, setElapsedTime] = useState(0);
+  const [searchSecondsLeft, setSearchSecondsLeft] = useState<number | null>(null);
   const [showDetailsBreakdown, setShowDetailsBreakdown] = useState(false);
   const [paymentSheetVisible, setPaymentSheetVisible] = useState(booking?.status === 'PaymentPending');
   const [cashWaiting, setCashWaiting] = useState(false);
@@ -122,8 +129,17 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   }, [liveBookingStatus, bookingId, navigation]);
 
   useEffect(() => {
-    if (!booking) return;
-    const workerId = booking.workerId?._id || booking.workerId || booking.worker?.id;
+    // Read the current booking fresh via getState() rather than closing over
+    // the `booking` prop — deliberately NOT a dependency of this effect (see
+    // below), since loadBookings() polling every 5s replaces the whole
+    // `bookings` array with new object references, and this effect used to
+    // depend on `booking` directly, which meant the socket connection itself
+    // was being torn down and reconnected every ~5s. That churn was heavy
+    // enough to visibly stall other timers on the same screen (e.g. the
+    // Pending countdown ticking unevenly / jumping several seconds at once).
+    const initialBooking = useStore.getState().bookings.find(b => b.id === bookingId);
+    if (!initialBooking) return;
+    const workerId = initialBooking.workerId?._id || initialBooking.workerId || initialBooking.worker?.id;
     // Connect to Socket.IO using the exact same API base URL
     const socket = io(SOCKET_URL, { transports: ['polling', 'websocket'] });
     socketRef.current = socket;
@@ -195,10 +211,10 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     socket.on(`booking_status_updated_${bookingId}`, (data: any) => {
       const newStatus = typeof data === 'string' ? data : data.status;
       const startedAt = data.startedAt;
-      
+
       setLiveBookingStatus(newStatus);
       updateBookingStatus(bookingId, newStatus as any);
-      
+
       if (startedAt) {
         // Update local booking data
         const currentBooking = useStore.getState().bookings.find(b => b.id === bookingId);
@@ -206,37 +222,25 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
            currentBooking.startedAt = startedAt;
         }
       }
-    });
 
-    let progressTimer: any;
-    let appStateSub: any;
-    if (liveBookingStatus === 'InProgress') {
-      const currentBooking = useStore.getState().bookings.find(b => b.id === bookingId);
-      const rawStart = currentBooking?.startedAt || (booking as any)?.startedAt || (booking as any)?.rawBooking?.startedAt || (booking as any)?.inProgressAt;
-      let startMs = fallbackStartMs.current;
-
-      if (rawStart) {
-        const parsed = new Date(rawStart).getTime();
-        if (!isNaN(parsed) && parsed > 0 && parsed <= Date.now() + 5000) {
-          startMs = Math.min(parsed, Date.now());
-          fallbackStartMs.current = startMs;
-        }
+      // A cancellation the customer didn't just trigger themselves (their own
+      // cancel flow already shows its own alert and navigates back before any
+      // socket echo could arrive) — surface who cancelled and why, instead of
+      // silently flipping the status with no feedback. 'Expired' is always
+      // system-initiated (no worker accepted in time), so it always alerts.
+      if ((newStatus === 'Cancelled' && data.cancelledBy && data.cancelledBy !== 'Customer') || newStatus === 'Expired') {
+        const who = newStatus === 'Expired'
+          ? "We couldn't find a partner for this request in time."
+          : data.cancelledBy === 'Worker'
+          ? 'The assigned professional has cancelled this booking.'
+          : 'This booking has been cancelled by Needs2U support.';
+        Alert.alert(
+          newStatus === 'Expired' ? 'No Worker Found' : 'Booking Cancelled',
+          data.cancelReason ? `${who} Reason: ${data.cancelReason}` : who,
+          [{ text: 'OK', onPress: () => navigation.goBack() }]
+        );
       }
-
-      const updateTimer = () => {
-        const diffSecs = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
-        setElapsedTime(diffSecs);
-      };
-
-      updateTimer();
-      progressTimer = setInterval(updateTimer, 1000);
-
-      appStateSub = AppState.addEventListener('change', (nextState) => {
-        if (nextState === 'active') {
-          updateTimer();
-        }
-      });
-    }
+    });
 
     const interval = setInterval(() => {
       setPulseScale((prev) => (prev === 1 ? 1.2 : 1));
@@ -244,12 +248,66 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
     return () => {
       clearInterval(interval);
-      if (progressTimer) clearInterval(progressTimer);
-      if (appStateSub) appStateSub.remove();
       if (locationSubscription) locationSubscription.remove();
       socket.disconnect();
     };
-  }, [bookingId, booking, liveBookingStatus, navigation, updateBookingStatus]);
+  }, [bookingId, navigation, updateBookingStatus]);
+
+  // Elapsed-time ("Xm Ys in progress") ticker — its own effect for the same
+  // reason the countdown below is: it only needs to restart when the status
+  // actually transitions into/out of InProgress, not on every 5s poll tick.
+  useEffect(() => {
+    if (liveBookingStatus !== 'InProgress') return;
+    const currentBooking = useStore.getState().bookings.find(b => b.id === bookingId);
+    const rawStart = currentBooking?.startedAt || (booking as any)?.startedAt || (booking as any)?.rawBooking?.startedAt || (booking as any)?.inProgressAt;
+    let startMs = fallbackStartMs.current;
+
+    if (rawStart) {
+      const parsed = new Date(rawStart).getTime();
+      if (!isNaN(parsed) && parsed > 0 && parsed <= Date.now() + 5000) {
+        startMs = Math.min(parsed, Date.now());
+        fallbackStartMs.current = startMs;
+      }
+    }
+
+    const updateTimer = () => {
+      const diffSecs = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+      setElapsedTime(diffSecs);
+    };
+
+    updateTimer();
+    const progressTimer = setInterval(updateTimer, 1000);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        updateTimer();
+      }
+    });
+
+    return () => {
+      clearInterval(progressTimer);
+      appStateSub.remove();
+    };
+  }, [liveBookingStatus, bookingId]);
+
+  // Kept as its own effect, keyed on the stable createdAt string rather than
+  // the whole `booking` object — the giant socket-setup effect above re-runs
+  // every ~5s (loadBookings() polling replaces the whole `bookings` array
+  // with new object references), which would tear this timer down and
+  // restart it constantly if it lived in there too.
+  useEffect(() => {
+    if (liveBookingStatus !== 'Pending') {
+      setSearchSecondsLeft(null);
+      return;
+    }
+    const createdMs = booking?.createdAt ? new Date(booking.createdAt).getTime() : Date.now();
+    const updateCountdown = () => {
+      const remaining = Math.max(0, PENDING_TIMEOUT_SECS - Math.floor((Date.now() - createdMs) / 1000));
+      setSearchSecondsLeft(remaining);
+    };
+    updateCountdown();
+    const searchTimer = setInterval(updateCountdown, 1000);
+    return () => clearInterval(searchTimer);
+  }, [liveBookingStatus, booking?.createdAt]);
 
   if (!booking) {
     return (
@@ -487,6 +545,13 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               <LucideIcon name="Search" size={26} color="#083281" className="opacity-80" />
             </View>
             <Text className="text-slate-900 font-black text-[18px] text-center mb-0.5">Finding Partners...</Text>
+            {searchSecondsLeft !== null && (
+              <Text className="text-slate-400 font-bold text-[12.5px] mb-1">
+                {searchSecondsLeft > 0
+                  ? `Auto-cancels in ${String(Math.floor(searchSecondsLeft / 60)).padStart(2, '0')}:${String(searchSecondsLeft % 60).padStart(2, '0')}`
+                  : 'Still searching...'}
+              </Text>
+            )}
             <TouchableOpacity className="py-1 active:scale-95" onPress={() => setCancelModalVisible(true)}>
               <Text className="text-red-500 font-bold text-[13.5px]">Cancel Request</Text>
             </TouchableOpacity>

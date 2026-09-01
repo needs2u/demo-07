@@ -72,7 +72,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
 
     // Dashboard Screen
     dash_help: 'Help',
-    dash_hello_partner: 'Hello Partner! 👋',
+    dash_hello_partner: 'Hello! 👋',
     dash_partner_fallback: 'Partner',
     dash_reviews_suffix: 'reviews',
     dash_online_desc: 'Receiving local job requests nearby',

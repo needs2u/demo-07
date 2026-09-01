@@ -135,6 +135,11 @@ interface InputProps extends Omit<TextInputProps, 'style'> {
   rightIcon?: React.ReactNode;
   error?: string;
   style?: any;
+  // Applied to the bordered input box itself, not the outer container (which
+  // also holds the label) — use this instead of `style` to reserve space for
+  // something overlaid on the box (e.g. an inline button), so the label text
+  // doesn't get squeezed into wrapping and throwing off the overlay's position.
+  wrapperStyle?: any;
 }
 
 export const Input: React.FC<InputProps> = ({
@@ -149,6 +154,7 @@ export const Input: React.FC<InputProps> = ({
   rightIcon,
   error,
   style,
+  wrapperStyle,
   ...rest
 }) => {
   return (
@@ -158,7 +164,7 @@ export const Input: React.FC<InputProps> = ({
           {label}{required && <Text style={styles.requiredAsterisk}> *</Text>}
         </Text>
       )}
-      <View style={[styles.inputWrapper, error ? styles.inputWrapperError : null]}>
+      <View style={[styles.inputWrapper, error ? styles.inputWrapperError : null, wrapperStyle]}>
         {icon && <View style={styles.inputIconLeft}>{icon}</View>}
         <TextInput
           placeholder={placeholder}

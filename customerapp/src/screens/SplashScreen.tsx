@@ -62,7 +62,7 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
       <View className="items-center mt-4">
         <Image
           source={require('../../assets/n2pics/logo-full-color.png')}
-          style={{ width: 176, height: 176 }}
+          style={{ width: 176, height: 176, borderRadius: 24 }}
           resizeMode="contain"
         />
         <Text className="text-slate-500 font-medium text-base -mt-2 text-center">
@@ -74,7 +74,7 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
       <View className="items-center justify-center my-6" style={[styles.illustrationContainer, { height: Math.min(380, screenWidth * 0.8) }]}>
         <Image
           source={require('../../assets/1.jpeg')}
-          style={{ width: '100%', height: '100%', resizeMode: 'contain' }}
+          style={{ width: '100%', height: '100%', resizeMode: 'cover', borderRadius: 28, overflow: 'hidden' }}
         />
       </View>
 

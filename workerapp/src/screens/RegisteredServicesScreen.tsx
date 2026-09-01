@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, RefreshControl, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, RefreshControl, ActivityIndicator, Platform } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { COLORS } from '../theme/colors';
 import { Card, Button } from '../components/UI';
 import { ChevronLeftIcon, WrenchIcon, SearchIcon, MicIcon, XCircleIcon, ZapIcon, SnowflakeIcon, HammerIcon, BrushIcon, UserIcon, CheckIcon } from '../components/CustomIcons';
@@ -179,6 +180,20 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
               price: 499
             });
           }
+
+          // The backend can independently return more than one live row for the
+          // same subcategory name within a category (e.g. a migration that added
+          // a new id for a subcategory that already existed under a different
+          // id, or one of the fallback pushes above duplicating a real row) —
+          // collapse those before they show up as duplicate list entries.
+          const seenSubKeys = new Set<string>();
+          processedSubs = processedSubs.filter((s: any) => {
+            const key = `${s.categoryId}_${s.name}`;
+            if (seenSubKeys.has(key)) return false;
+            seenSubKeys.add(key);
+            return true;
+          });
+
           setAllSubcategories(processedSubs);
         }
       } catch (err) {
@@ -252,13 +267,15 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
         <View style={{ width: 40 }} />
       </View>
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <ScrollView
+      <KeyboardAwareScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
         }
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={20}
       >
 
         <View style={styles.heroSection}>
@@ -392,8 +409,7 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
           style={{ marginTop: 20 }}
         />
 
-      </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
 
     </View>
   );

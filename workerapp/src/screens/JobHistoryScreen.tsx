@@ -252,6 +252,16 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
                 </View>
               )}
 
+              {job.status === 'Cancelled' && job.cancelReason && (
+                <View style={styles.cancelReasonBox}>
+                  <View style={styles.ratingStars}>
+                    <XCircleIcon color={COLORS.danger} size={14} />
+                    <Text style={styles.cancelReasonLabel}>Cancellation Reason</Text>
+                  </View>
+                  <Text style={styles.cancelReasonText} numberOfLines={3}>{job.cancelReason}</Text>
+                </View>
+              )}
+
               {job.status === 'Completed' && (
                 <TouchableOpacity 
                   style={{ marginTop: 12, paddingVertical: 10, backgroundColor: COLORS.surface, borderRadius: 8, alignItems: 'center', borderWidth: 1, borderColor: COLORS.borderLight }}
@@ -406,5 +416,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#cc9900',
     fontStyle: 'italic',
+  },
+  cancelReasonBox: {
+    marginTop: 12,
+    padding: 12,
+    backgroundColor: COLORS.dangerLight,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.danger + '40',
+  },
+  cancelReasonLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.danger,
+    marginLeft: 6,
+  },
+  cancelReasonText: {
+    fontSize: 12,
+    color: COLORS.danger,
+    marginTop: 4,
   }
 });

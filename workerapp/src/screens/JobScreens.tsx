@@ -19,6 +19,7 @@ import {
   KeyboardAvoidingView,
   Platform
 } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import MapViewDirections from 'react-native-maps-directions';
 import { COLORS } from '../theme/colors';
@@ -50,8 +51,9 @@ import {
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { useWorkerStore, Booking } from '../store/workerStore';
 import { useTranslation } from '../constants/translations';
-import { updateBookingStatus, acceptJob, uploadImage, resolveImageUrl, getNetWorkerPayout, toFiniteNumber } from '../lib/api';
+import { updateBookingStatus, acceptJob, cancelJob, uploadImage, resolveImageUrl, getNetWorkerPayout, toFiniteNumber } from '../lib/api';
 import SupportTicketModal from '../components/SupportTicketModal';
+import { CancelJobModal } from '../components/CancelJobModal';
 // In-app calling disabled — Phone icons now open the native dialer instead. See InAppCallScreen.tsx.
 // import InAppCallScreen from './InAppCallScreen';
 
@@ -261,9 +263,35 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [issueModalVisible, setIssueModalVisible] = useState(false);
   const [supportOptionsVisible, setSupportOptionsVisible] = useState(false);
   const [ticketModalVisible, setTicketModalVisible] = useState(false);
+  const [cancelJobModalVisible, setCancelJobModalVisible] = useState(false);
+  const [isCancellingJob, setIsCancellingJob] = useState(false);
 
   const { worker, bookings, setBookings, refreshWorker } = useWorkerStore();
   const { t, tName } = useTranslation();
+
+  // A worker can only back out before actually starting the job (OTP-verified
+  // start) — same cutoff the backend enforces in workers.ts. Past that point
+  // it needs a real refund/dispute flow, not a self-serve cancel.
+  const handleConfirmCancelJob = async (reason: string) => {
+    if (!worker || !selectedJob) return;
+    setIsCancellingJob(true);
+    try {
+      await cancelJob(worker._id, selectedJob.id, reason);
+      if (socketRef.current) {
+        socketRef.current.emit('update_booking_status', { bookingId: selectedJob.id, status: 'Cancelled', cancelReason: reason });
+      }
+      setBookings(bookings.filter(b => (b as any)._id !== selectedJob.id && (b as any).id !== selectedJob.id));
+      setCancelJobModalVisible(false);
+      setActiveJob(null);
+      setJobFlowStep('list');
+      Alert.alert('Job Cancelled', 'The customer has been notified.');
+    } catch (e: any) {
+      console.error('Failed to cancel job', e);
+      Alert.alert(t('error'), e?.response?.data?.message || 'Could not cancel this job. Please try again.');
+    } finally {
+      setIsCancellingJob(false);
+    }
+  };
 
   // Job "tag" (Urgent/Nearby/Highest Pay/Latest/Assigned/Active Service) and
   // filter pill values are compared by strict equality all over this file,
@@ -758,13 +786,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           1. AVAILABLE JOBS LIST SCREEN
           ========================================== */}
       {jobFlowStep === 'list' && (
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-        <ScrollView
+        <KeyboardAwareScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
           }
+          enableOnAndroid
+          keyboardShouldPersistTaps="handled"
+          extraScrollHeight={20}
         >
           <Text style={styles.screenHeading}>{t('jobs_available_jobs')}</Text>
           <Text style={styles.screenSub}>{t('jobs_available_jobs_sub')}</Text>
@@ -936,8 +966,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <Text style={styles.emptyDesc}>{t('jobs_offline_desc')}</Text>
             </Card>
           )}
-        </ScrollView>
-        </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
       )}
 
       {/* ==========================================
@@ -1090,6 +1119,13 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               size="lg"
               style={{ width: '100%', marginTop: 20 }}
             />
+
+            <TouchableOpacity
+              style={{ paddingVertical: 12, alignItems: 'center', marginTop: 8 }}
+              onPress={() => setCancelJobModalVisible(true)}
+            >
+              <Text style={{ color: COLORS.danger, fontWeight: '600', fontSize: 13 }}>Cancel Job</Text>
+            </TouchableOpacity>
           </Card>
         </View>
       )}
@@ -1268,6 +1304,22 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                       <Text style={{ color: COLORS.textSecondary, fontWeight: '500', fontSize: 12 }}>{t('support_modal_raise_ticket_sub')}</Text>
                     </View>
                   </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.dangerLight, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: COLORS.danger, marginTop: 12 }}
+                    onPress={() => {
+                      setSupportOptionsVisible(false);
+                      setCancelJobModalVisible(true);
+                    }}
+                  >
+                    <View style={{ backgroundColor: COLORS.danger, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginRight: 16 }}>
+                      <XCircleIcon color="#fff" size={20} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: COLORS.textPrimary, fontWeight: '800', fontSize: 14, marginBottom: 2 }}>Cancel This Job</Text>
+                      <Text style={{ color: COLORS.textSecondary, fontWeight: '500', fontSize: 12 }}>Notify the customer you can't complete this job</Text>
+                    </View>
+                  </TouchableOpacity>
                 </View>
               </View>
             </View>
@@ -1280,8 +1332,13 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           5. START WORK SCREEN (OTP & PHOTOS)
           ========================================== */}
       {jobFlowStep === 'start' && selectedJob && (
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        <KeyboardAwareScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          enableOnAndroid
+          keyboardShouldPersistTaps="handled"
+          extraScrollHeight={20}
+        >
           <Text style={styles.screenHeading}>{t('start_title')}</Text>
           <Text style={styles.screenSub}>{t('start_sub')}</Text>
 
@@ -1393,9 +1450,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               size="lg"
               style={{ width: '100%', marginTop: 24 }}
             />
+
+            <TouchableOpacity
+              style={{ paddingVertical: 12, alignItems: 'center', marginTop: 8 }}
+              onPress={() => setCancelJobModalVisible(true)}
+            >
+              <Text style={{ color: COLORS.danger, fontWeight: '600', fontSize: 13 }}>Cancel Job</Text>
+            </TouchableOpacity>
           </Card>
-        </ScrollView>
-        </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
       )}
 
       {/* ==========================================
@@ -1563,8 +1626,13 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           7. COMPLETE JOB SCREEN (INVOICE GENERATOR)
           ========================================== */}
       {jobFlowStep === 'complete' && selectedJob && (
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        <KeyboardAwareScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          enableOnAndroid
+          keyboardShouldPersistTaps="handled"
+          extraScrollHeight={20}
+        >
           <Text style={styles.screenHeading}>{t('complete_title')}</Text>
           <Text style={styles.screenSub}>{t('complete_sub')}</Text>
 
@@ -1737,8 +1805,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               style={{ width: '100%' }}
             />
           </Card>
-        </ScrollView>
-        </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
       )}
 
       {/* ==========================================
@@ -1967,10 +2034,17 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         </KeyboardAvoidingView>
       </Modal>
       
-      <SupportTicketModal 
+      <SupportTicketModal
         visible={ticketModalVisible}
         onClose={() => setTicketModalVisible(false)}
         workerId={worker?._id}
+      />
+
+      <CancelJobModal
+        visible={cancelJobModalVisible}
+        onClose={() => setCancelJobModalVisible(false)}
+        onConfirm={handleConfirmCancelJob}
+        isLoading={isCancellingJob}
       />
     </View>
   );

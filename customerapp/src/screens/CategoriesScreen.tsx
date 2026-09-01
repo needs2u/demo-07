@@ -162,11 +162,6 @@ const getServiceImage = (subcat: Subcategory) => {
   return SERVICE_IMAGES[key] || { uri: getServiceIcon(subcat.id) };
 };
 
-const truncateText = (text: string, maxLength = 15) => {
-  if (text.length <= maxLength) return text;
-  return text.substring(0, maxLength - 3) + '...';
-};
-
 const getCategoryImage = (categoryId: string) => {
   const mapping: Record<string, any> = {
     'house-workers': require('../../assets/picsn/hou.png'),
@@ -187,11 +182,11 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   // ==========================================
   // --- MANUAL COLOR CONFIGURATION ---
   // Change these hex codes to adjust text/background colors
-  const headerBgColor = '#57df6dff';       // Header background color
-  const activeTextColor = '#479237';     // Text color of the active chip (on white background)
-  const inactiveTextColor = '#1e1c1cff';   // Text color of inactive chips
-  const micIconColor = '#479237';        // Color of the search Mic icon
-  const exploreTextColor = '#479237';    // Color of the "Explore" link text
+  const headerBgColor = '#3e86ebff';       // Header background color
+  const activeTextColor = '#083281';     // Text color of the active chip (on white background)
+  const inactiveTextColor = '#ffffff';   // Text color of inactive chips
+  const micIconColor = '#083281';        // Color of the search Mic icon
+  const exploreTextColor = '#083281';    // Color of the "Explore" link text
   // ==========================================
   const {
     categories,
@@ -323,18 +318,18 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
       {/* HEADER SECTION - Solid Green Theme */}
       <View style={{ backgroundColor: headerBgColor, paddingTop: insets.top + 8 }} className="px-5 pb-4 z-10">
         <View className="flex-row items-center justify-between mb-4">
-          <View className="bg-white flex-row items-center flex-1 px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
-            <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
+          <View className="bg-white flex-row items-center flex-1 px-3.5 py-1.5 rounded-[20px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
+            <LucideIcon name="Search" size={14} color="#94a3b8" className="mr-2" />
             <TextInput
               placeholder="Search for services..."
               placeholderTextColor="#94a3b8"
-              className="flex-1 text-slate-800 font-bold text-xs p-0 h-8"
+              className="flex-1 text-slate-800 font-bold text-xs p-0 h-6"
               value={searchQuery}
               onChangeText={setSearchQuery}
             />
             {searchQuery.length > 0 ? (
               <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1 ml-1">
-                <LucideIcon name="X" size={15} color="#94a3b8" />
+                <LucideIcon name="X" size={13} color="#94a3b8" />
               </TouchableOpacity>
             ) : null}
             {/* Mic (voice search) button disabled — kept commented, not deleted.
@@ -398,7 +393,6 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                 {catSubcats.map((subcat, index) => {
                   const rawName = t(subcat.id);
                   const nameResolved = rawName === subcat.id ? subcat.name : rawName;
-                  const displayName = truncateText(nameResolved, 15);
 
                   return (
                     <TouchableOpacity
@@ -427,15 +421,16 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                         }}
                       >
                         <View style={{ width: '100%', height: 86, overflow: 'hidden', padding: 0 }}>
-                          <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%', marginTop: -6 }} contentFit="contain" />
+                          <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%' }} contentFit="cover" />
                         </View>
                         <View className="flex-1 justify-center items-center px-1.5 w-full">
-                          <Text 
-                            style={{ fontSize: 9.5, lineHeight: 11 }} 
+                          <Text
+                            style={{ fontSize: 9.5, lineHeight: 11 }}
                             className="text-slate-800 font-extrabold text-center uppercase tracking-wide"
                             numberOfLines={2}
+                            ellipsizeMode="tail"
                           >
-                            {displayName}
+                            {nameResolved}
                           </Text>
                         </View>
                       </View>

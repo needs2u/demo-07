@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, TextInput, StyleSheet, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, StyleSheet, Alert, Platform } from 'react-native';
+import { KeyboardAwareFlatList } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -66,12 +67,14 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
         </TouchableOpacity>
       </View>
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <FlatList
+      <KeyboardAwareFlatList
         data={transactions}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         refreshing={refreshing}
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={20}
         onRefresh={onRefresh}
         contentContainerStyle={{ padding: 20 }}
         ListHeaderComponent={
@@ -177,7 +180,6 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
           </View>
         )}
       />
-      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };

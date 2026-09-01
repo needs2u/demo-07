@@ -7,13 +7,14 @@ import {
   TextInput,
   StyleSheet,
   Alert,
-  KeyboardAvoidingView,
   Platform,
   Image,
   Modal,
   Animated,
-  ActivityIndicator
+  ActivityIndicator,
+  KeyboardAvoidingView
 } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { RootStackScreenProps } from '../navigation/types';
@@ -1406,10 +1407,13 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         className="flex-1"
       >
-        <ScrollView
+        <KeyboardAwareScrollView
           showsVerticalScrollIndicator={false}
           className="flex-1 px-5 pt-4"
           contentContainerStyle={{ paddingBottom: selectedVehicle ? 220 : 80 }}
+          enableOnAndroid
+          keyboardShouldPersistTaps="handled"
+          extraScrollHeight={20}
         >
           {renderProgressBar()}
 
@@ -2627,7 +2631,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
               </View>
             )}
           </Animated.View>
-        </ScrollView>
+        </KeyboardAwareScrollView>
 
         {/* Floating Bottom Booking Summary (if vehicle is selected, styled as a premium drawer) */}
         {selectedVehicle && (

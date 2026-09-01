@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Image, TextInput, ScrollView, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, Image, TextInput, ScrollView, StyleSheet, Platform } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -41,8 +42,13 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
     <SafeAreaView className="flex-1 bg-slate-50" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-6 pb-12">
+      <KeyboardAwareScrollView
+        showsVerticalScrollIndicator={false}
+        className="flex-1 px-5 pt-6 pb-12"
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={20}
+      >
         {/* Success Icon & Card */}
         <View className="bg-white rounded-[28px] p-6 border border-slate-100/80 shadow-sm items-center mb-6">
           <View className="bg-[#eaf5e8] p-4 rounded-full border border-[#2CA01C]/80 mb-4">
@@ -156,8 +162,7 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
             />
           </View>
         </View>
-      </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
 
       {/* Done & View Booking CTAs Sticky Bottom */}
       <View 

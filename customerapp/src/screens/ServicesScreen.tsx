@@ -14,6 +14,7 @@ import {
   KeyboardAvoidingView,
   Platform
 } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated, { useSharedValue, useAnimatedStyle, withTiming } from 'react-native-reanimated';
@@ -26,7 +27,7 @@ import { SERVICE_IMAGES } from '../constants/mockData';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
-import { resolveImageUrl, resolveThumbnailUrl } from '../api/client';
+import { resolveThumbnailUrl } from '../api/client';
 
 // Helper to convert hex to rgba gradient colors
 const getGradientColors = (hex: string): readonly [string, string, string] => {
@@ -63,7 +64,6 @@ const BENTO_CONFIG: Record<string, {
   iconColor: string;
   gradient: string[];
   rating: string;
-  imageStyle?: any;
 }> = {
   'house-workers': {
     image: require('../../assets/n2pics/householdhelper.png'),
@@ -78,8 +78,7 @@ const BENTO_CONFIG: Record<string, {
     iconBg: '#F3F0FF',
     iconColor: '#3c8973ff', // Dark green
     gradient: ['#ECFDF5', '#D1FAE5'], // Light green
-    rating: '4.8',
-    imageStyle: { right: -3, width: '100%', height: 400, top: 0, left: undefined, bottom: undefined }
+    rating: '4.8'
   },
   'skilled-professionals': {
     image: require('../../assets/n2pics/electrian.png'),
@@ -94,8 +93,7 @@ const BENTO_CONFIG: Record<string, {
     iconBg: '#EFF6FF',
     iconColor: '#6581ceff', // Dark blue
     gradient: ['#EFF6FF', '#bdd2efff'], // Light blue
-    rating: '4.9',
-    imageStyle: { right: 0, width: '100%', height: 410, top: 0, left: undefined, bottom: undefined }
+    rating: '4.9'
   },
   'daily-workers': {
     image: require('../../assets/n2pics/dailymain.png'),
@@ -110,8 +108,7 @@ const BENTO_CONFIG: Record<string, {
     iconBg: '#dff1ffff',
     iconColor: '#87cee6ff', // Dark orange
     gradient: ['#dff1ffff', '#a3cde8ff'], // Light orange
-    rating: '4.8',
-    imageStyle: { right: 0, width: '100%', height: 270, top: -10, left: undefined, bottom: undefined }
+    rating: '4.8'
   },
   'rentals': {
     image: require('../../assets/n2pics/rent.png'),
@@ -126,8 +123,7 @@ const BENTO_CONFIG: Record<string, {
     iconBg: '#e4e9ffff',
     iconColor: '#7095e6ca', // Dark purple
     gradient: ['#f3f6ffd8', '#495fc4e2'], // Light purple
-    rating: '4.8',
-    imageStyle: { right: 0, width: '100%', height: 200, top: 0, left: undefined, bottom: undefined }
+    rating: '4.8'
   },
   'apartment-community': {
     image: require('../../assets/n2pics/proffesinals.png'),
@@ -142,8 +138,7 @@ const BENTO_CONFIG: Record<string, {
     iconBg: '#FFF7ED',
     iconColor: '#9bb6f0ff', // Indigo
     gradient: ['#EEF2FF', '#E0E7FF'], // Light indigo
-    rating: '4.7',
-    imageStyle: { right: 0, width: '100%', height: 270, top: 0, left: undefined, bottom: undefined }
+    rating: '4.7'
   },
   'delivery-logistics': {
     image: require('../../assets/n2pics/delivery.png'),
@@ -158,8 +153,7 @@ const BENTO_CONFIG: Record<string, {
     iconBg: '#FFFBEB',
     iconColor: '#184ec2ff', // Dark pink
     gradient: ['#FDF2F8', '#FCE7F3'], // Light pink
-    rating: '4.7',
-    imageStyle: { right: 8, width: '95%', height: 350, top: 0, left: undefined, bottom: undefined }
+    rating: '4.7'
   },
   'b2b': {
     image: require('../../assets/n2pics/b2b.jpeg'),
@@ -174,8 +168,7 @@ const BENTO_CONFIG: Record<string, {
     iconBg: '#F0FDF4',
     iconColor: '#b1c8fcff', // Royal Blue theme
     gradient: ['#EFF6FF', '#DBEAFE'],
-    rating: '4.8',
-    imageStyle: { right: 0, width: '100%', height: 270, top: 0, left: undefined, bottom: undefined }
+    rating: '4.8'
   }
 };
 
@@ -186,7 +179,6 @@ const HERO_BANNERS: Array<{
   badge: string;
   image: any;
   color: string;
-  imageStyle?: any;
 }> = [
     {
       id: '1',
@@ -195,7 +187,6 @@ const HERO_BANNERS: Array<{
       badge: 'Popular',
       image: require('../../assets/n2pics/householdhelper.png'),
       color: '#059669', // Emerald Green
-      imageStyle: { right: 0, width: '90%', height: 400, top: 0, left: undefined, bottom: undefined }
     },
     {
       id: '2',
@@ -204,7 +195,6 @@ const HERO_BANNERS: Array<{
       badge: 'Limited Offer',
       image: require('../../assets/n2pics/homecleaning.png'),
       color: '#0284c7', // Sky Blue
-      imageStyle: { right: 0, width: '100%', height: 400, top: -10, left: undefined, bottom: undefined }
     },
     {
       id: '3',
@@ -213,7 +203,6 @@ const HERO_BANNERS: Array<{
       badge: 'Emergency',
       image: require('../../assets/n2pics/electrian.png'),
       color: '#1d4ed8', // Royal Blue
-      imageStyle: { right: 0, width: '100%', height: 400, top: 0, left: undefined, bottom: undefined }
     }
   ];
 
@@ -732,28 +721,19 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                     className="rounded-[32px] overflow-hidden shadow-sm shadow-slate-200/40"
                   >
                     <View className="flex-1 relative justify-end" style={{ height: 200 }}>
-                      {/* Background Image */}
-                      <Image
+                      {/* Background Image — anchored to the top and slightly
+                      taller than the card so cover-cropping trims the bottom
+                      instead of centering (which was cutting off faces). */}
+                      <ExpoImage
                         source={banner.image}
-                        style={
-                          banner.imageStyle
-                            ? [
-                              {
-                                position: 'absolute',
-                                left: 0,
-                                right: 0,
-                              },
-                              banner.imageStyle,
-                            ]
-                            : {
-                              position: 'absolute',
-                              left: 0,
-                              right: 0,
-                              top: 0,
-                              bottom: 0,
-                            }
-                        }
-                        resizeMode="cover"
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          right: 0,
+                          top: 0,
+                          height: '135%',
+                        }}
+                        contentFit="cover"
                       />
 
                       {/* Gradient Overlay */}
@@ -835,8 +815,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                   const bento = BENTO_CONFIG[category.id] || BENTO_CONFIG['house-workers'];
                   const cardWidth = isTablet ? (screenWidth - spacing.lg * 2 - spacing.md) / 2 : '100%';
                   // Admin-uploaded category photo (Category.image) takes priority over the
-                  // bundled illustration — real photos should fill the card edge-to-edge
-                  // rather than use the illustration's hand-tuned offset/positioning.
+                  // bundled illustration.
                   const adminImage = typeof category.image === 'string' && category.image.startsWith('http')
                     ? { uri: resolveThumbnailUrl(category.image, 500) }
                     : null;
@@ -852,27 +831,19 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       className="rounded-[32px] overflow-hidden shadow-sm shadow-slate-200/40"
                     >
                       <View style={{ minHeight: isTablet ? 220 : 200 }} className="relative justify-end">
-                        <Image
+                        {/* Anchored to the top and slightly taller than the
+                        card so cover-cropping trims the bottom instead of
+                        centering (which was cutting off faces). */}
+                        <ExpoImage
                           source={adminImage || bento.image}
-                          style={
-                            !adminImage && bento.imageStyle
-                              ? [
-                                {
-                                  position: 'absolute',
-                                  left: 0,
-                                  right: 0,
-                                },
-                                bento.imageStyle,
-                              ]
-                              : {
-                                position: 'absolute',
-                                left: 0,
-                                right: 0,
-                                top: 0,
-                                bottom: 0,
-                              }
-                          }
-                          resizeMode="cover"
+                          style={{
+                            position: 'absolute',
+                            left: 0,
+                            right: 0,
+                            top: 0,
+                            height: '135%',
+                          }}
+                          contentFit="cover"
                         />
 
                         {/* Rich Dark Overlay Gradient for Text Contrast */}
@@ -988,22 +959,38 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{ paddingHorizontal: 20 }}
               >
-                {trendingServices.map((item) => (
+                {trendingServices.map((item) => {
+                  // Trust the database's own `images[]`/`imageKey` value for
+                  // a trending item — as a real admin-uploaded URL if it is
+                  // one, otherwise as the literal local asset key the DB row
+                  // itself names (still "the database", not a guess) —
+                  // rather than pattern-matching item.id against the local
+                  // catalog, which can land on a completely unrelated image.
+                  // resolveImageUrl() never returns null for a plain local
+                  // asset key (it treats it as a relative backend path
+                  // instead), so it's only safe to call once we've confirmed
+                  // the value really is a real URL.
+                  const rawTrendingImg = (item.images && item.images.length > 0) ? item.images[0] : item.imageKey;
+                  const trendingImg = rawTrendingImg && rawTrendingImg.startsWith('http')
+                    ? { uri: resolveThumbnailUrl(rawTrendingImg, 300) }
+                    : SERVICE_IMAGES[rawTrendingImg || '']
+                      || { uri: 'https://images.unsplash.com/photo-1621905252507-b354bc25edac?q=80&w=300' };
+                  return (
                   <ScaleButton
                     key={item.id}
                     onPress={() => handleSubcategoryBook(item)}
                     style={{ width: 150, marginRight: 10 }}
-                    className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 p-2.5 overflow-hidden"
+                    className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 overflow-hidden"
                   >
-                    <Image source={{ uri: resolveImageUrl(item.images?.[0] || item.imageKey) || 'https://images.unsplash.com/photo-1621905252507-b354bc25edac?q=80&w=300' }} style={{ width: '100%', height: 95, borderRadius: 16 }} resizeMode="cover" />
+                    <Image source={trendingImg} style={{ width: '100%', height: 95, borderTopLeftRadius: 24, borderTopRightRadius: 24 }} resizeMode="cover" />
 
                     {!!item.discount && (
-                      <View className="absolute top-4 left-4 bg-red-500 px-1.5 py-0.5 rounded">
+                      <View className="absolute top-2.5 left-2.5 bg-red-500 px-1.5 py-0.5 rounded">
                         <Text className="text-white text-[8px] font-bold">{item.discountType === 'flat' ? `₹${item.discount} OFF` : `${item.discount}% OFF`}</Text>
                       </View>
                     )}
 
-                    <View className="pt-2">
+                    <View className="pt-2 px-2.5 pb-2.5">
                       <Text className="text-slate-800 font-extrabold text-[11px]" numberOfLines={1}>{item.name}</Text>
 
                       <View className="flex-row items-center mt-1">
@@ -1020,7 +1007,8 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       </View>
                     </View>
                   </ScaleButton>
-                ))}
+                  );
+                })}
               </ScrollView>
             </View>
 
@@ -1121,32 +1109,32 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                             if (matchedSubcat) handleSubcategoryBook(matchedSubcat);
                           }}
                           style={{ width: 150, marginRight: 10 }}
-                          className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 p-2.5 overflow-hidden"
+                          className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 overflow-hidden"
                         >
-                          <Image 
-                            source={typeof serviceImg === 'string' || (serviceImg && serviceImg.uri) ? (typeof serviceImg === 'string' ? { uri: serviceImg } : serviceImg) : serviceImg} 
-                            style={{ width: '100%', height: 95, borderRadius: 16 }} 
-                            resizeMode="contain" 
+                          <Image
+                            source={typeof serviceImg === 'string' || (serviceImg && serviceImg.uri) ? (typeof serviceImg === 'string' ? { uri: serviceImg } : serviceImg) : serviceImg}
+                            style={{ width: '100%', height: 95, borderTopLeftRadius: 24, borderTopRightRadius: 24 }}
+                            resizeMode="cover"
                           />
-                          
-                          <View className="pt-2">
+
+                          <View className="pt-2 px-2.5 pb-2.5">
                             <Text className="text-slate-800 font-extrabold text-[11px]" numberOfLines={1}>
                               {booking.serviceName}
                             </Text>
                             <Text className="text-slate-400 font-bold text-[8.5px] mt-0.5" numberOfLines={1}>
                               {dateText}
                             </Text>
-                          </View>
 
-                          <TouchableOpacity 
-                            onPress={() => {
-                              const matched = subcategories.find(s => s.id === subcatId);
-                              if (matched) handleSubcategoryBook(matched);
-                            }}
-                            className="bg-[#10B981] py-1.5 rounded-lg mt-2 items-center justify-center"
-                          >
-                            <Text className="text-white text-[9.5px] font-bold">Book Again</Text>
-                          </TouchableOpacity>
+                            <TouchableOpacity
+                              onPress={() => {
+                                const matched = subcategories.find(s => s.id === subcatId);
+                                if (matched) handleSubcategoryBook(matched);
+                              }}
+                              className="bg-[#10B981] py-1.5 rounded-lg mt-2 items-center justify-center"
+                            >
+                              <Text className="text-white text-[9.5px] font-bold">Book Again</Text>
+                            </TouchableOpacity>
+                          </View>
                         </ScaleButton>
                       );
                     })}
@@ -1174,11 +1162,11 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                         <ScaleButton
                           key={rec.id}
                           onPress={() => handleSubcategoryBook(rec)}
-                          className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 p-3.5 flex-row items-center justify-between"
+                          className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 flex-row items-center justify-between overflow-hidden"
                         >
-                          <View className="flex-row items-center">
-                            <Image source={recImage} style={{ width: 56, height: 56, borderRadius: 14 }} resizeMode="cover" />
-                            <View className="ml-3.5">
+                          <View className="flex-row items-center flex-1">
+                            <Image source={recImage} style={{ width: 56, height: 56, borderTopLeftRadius: 24, borderBottomLeftRadius: 24 }} resizeMode="cover" />
+                            <View className="ml-3.5 py-3.5">
                               <Text className="text-slate-900 font-bold text-xs">{rec.name}</Text>
                               <View className="flex-row items-center mt-1">
                                 <LucideIcon name="Star" size={10} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
@@ -1188,7 +1176,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                             </View>
                           </View>
 
-                          <View className="bg-slate-50 border border-slate-100 p-2.5 rounded-full">
+                          <View className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-3.5">
                             <LucideIcon name="ArrowRight" size={12} color="#1E293B" />
                           </View>
                         </ScaleButton>
