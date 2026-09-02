@@ -1,5 +1,6 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
+import { authenticateToken, AuthRequest } from '../middleware/auth';
 
 const router = express.Router();
 
@@ -93,9 +94,13 @@ const getBookingChatHistory: RequestHandler = async (req, res): Promise<void> =>
 // --- PROPERTY CHAT ROUTES ---
 
 // Get all property chats for a specific user (either as enquirer or owner)
-const getPropertyChats: RequestHandler = async (req, res): Promise<void> => {
+const getPropertyChats: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const userId = req.params.userId as string;
+    if (req.user?.role !== 'admin' && req.user?.id !== userId) {
+      res.status(403).json({ message: 'You can only view your own chats' });
+      return;
+    }
     const chats = await prisma.propertyChat.findMany({
       where: {
         OR: [
@@ -121,9 +126,20 @@ const getPropertyChats: RequestHandler = async (req, res): Promise<void> => {
 };
 
 // Get messages for a specific property chat
-const getPropertyChatMessages: RequestHandler = async (req, res): Promise<void> => {
+const getPropertyChatMessages: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const chatId = req.params.chatId as string;
+    const chat = await prisma.propertyChat.findUnique({ where: { id: chatId } });
+    if (!chat) {
+      res.status(404).json({ message: 'Chat not found' });
+      return;
+    }
+    const isParticipant = req.user?.id === chat.enquirerId || req.user?.id === chat.ownerId;
+    if (req.user?.role !== 'admin' && !isParticipant) {
+      res.status(403).json({ message: 'You are not part of this chat' });
+      return;
+    }
+
     const messages = await prisma.propertyMessage.findMany({
       where: { chatId },
       orderBy: { createdAt: 'asc' },
@@ -134,12 +150,32 @@ const getPropertyChatMessages: RequestHandler = async (req, res): Promise<void> 
   }
 };
 
-// Start or get existing property chat
-const startPropertyChat: RequestHandler = async (req, res): Promise<void> => {
+// Start or get existing property chat. enquirerId/ownerId are derived
+// server-side from the authenticated requester and the property's real
+// owner, never trusted from the request body — otherwise anyone could
+// create a chat that impersonates either party, or one that never
+// actually reaches the real owner.
+const startPropertyChat: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { propertyId, enquirerId, ownerId } = req.body;
+    const { propertyId } = req.body;
+    if (!propertyId || !req.user?.id) {
+      res.status(400).json({ message: 'propertyId is required' });
+      return;
+    }
 
-    // Check if chat already exists
+    const property = await prisma.property.findUnique({ where: { id: propertyId }, select: { ownerId: true } });
+    if (!property) {
+      res.status(404).json({ message: 'Property not found' });
+      return;
+    }
+
+    const enquirerId = req.user.id;
+    const ownerId = property.ownerId;
+    if (enquirerId === ownerId) {
+      res.status(400).json({ message: 'You cannot chat with yourself about your own property' });
+      return;
+    }
+
     let chat = await prisma.propertyChat.findFirst({
       where: { propertyId, enquirerId, ownerId }
     });
@@ -160,11 +196,24 @@ const startPropertyChat: RequestHandler = async (req, res): Promise<void> => {
 // broadcast as the 'send_property_message' socket event (server.ts), for
 // callers that can't rely on holding a live socket connection open (e.g. a
 // one-shot form submission) or as a fallback if the socket is down.
-const sendPropertyMessage: RequestHandler = async (req, res): Promise<void> => {
+// senderId comes from the authenticated requester, never the request body —
+// otherwise anyone could post messages impersonating either party.
+const sendPropertyMessage: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { chatId, senderId, text } = req.body;
+    const { chatId, text } = req.body;
+    const senderId = req.user?.id;
     if (!chatId || !senderId || !text) {
-      res.status(400).json({ message: 'chatId, senderId and text are required' });
+      res.status(400).json({ message: 'chatId and text are required' });
+      return;
+    }
+
+    const chat = await prisma.propertyChat.findUnique({ where: { id: chatId } });
+    if (!chat) {
+      res.status(404).json({ message: 'Chat not found' });
+      return;
+    }
+    if (senderId !== chat.enquirerId && senderId !== chat.ownerId) {
+      res.status(403).json({ message: 'You are not part of this chat' });
       return;
     }
 
@@ -192,9 +241,9 @@ router.get('/history/:userId', getChatHistory);
 router.get('/booking/:bookingId', getBookingChatHistory);
 router.get('/users', getChatUsers);
 
-router.get('/property/user/:userId', getPropertyChats);
-router.get('/property/messages/:chatId', getPropertyChatMessages);
-router.post('/property/start', startPropertyChat);
-router.post('/property/send', sendPropertyMessage);
+router.get('/property/user/:userId', authenticateToken as RequestHandler, getPropertyChats);
+router.get('/property/messages/:chatId', authenticateToken as RequestHandler, getPropertyChatMessages);
+router.post('/property/start', authenticateToken as RequestHandler, startPropertyChat);
+router.post('/property/send', authenticateToken as RequestHandler, sendPropertyMessage);
 
 export default router;
