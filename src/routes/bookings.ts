@@ -282,6 +282,50 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
           console.error('Error sending push notifications:', pushError);
         }
       }
+    } else if (isPropertyBooking && propertyOwnerId) {
+      // Property visits skip the worker-paging block above entirely, so
+      // the owner otherwise has no way to know a visit was requested and
+      // paid for short of manually checking My Properties. Kept as a
+      // separate minimal lookup (not an `include` on the booking query
+      // above) so the owner's User record — passwordHash included —
+      // never ends up spread into the booking response sent back to the
+      // customer who just booked the visit.
+      try {
+        const [ownerForNotify, propertyForNotify] = await Promise.all([
+          prisma.user.findUnique({ where: { id: propertyOwnerId }, select: { expoPushToken: true } }),
+          prisma.property.findUnique({ where: { id: propertyId }, select: { title: true } })
+        ]);
+        const propertyTitle = propertyForNotify?.title || 'your property';
+
+        await prisma.notification.create({
+          data: {
+            userId: propertyOwnerId,
+            title: 'New Visit Request',
+            message: `A visit has been requested for "${propertyTitle}" on ${date} at ${time}.`,
+            type: 'booking'
+          }
+        });
+
+        if (ownerForNotify?.expoPushToken) {
+          await fetch('https://exp.host/--/api/v2/push/send', {
+            method: 'POST',
+            headers: {
+              'Accept': 'application/json',
+              'Accept-encoding': 'gzip, deflate',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify([{
+              to: ownerForNotify.expoPushToken,
+              sound: 'default',
+              title: 'New Visit Request',
+              body: `Someone wants to visit "${propertyTitle}" on ${date} at ${time}.`,
+              data: { bookingId: booking.id, type: 'property_visit_request' },
+            }]),
+          });
+        }
+      } catch (notifyError) {
+        console.error('Error notifying property owner of new visit request:', notifyError);
+      }
     }
 
   } catch (error: any) {
