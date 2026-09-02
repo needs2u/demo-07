@@ -118,6 +118,18 @@ router.get('/:id', async (req, res) => {
     }
 
     const requester = getRequester(req);
+    const isOwner = requester.id && property.ownerId === requester.id;
+
+    // Same visibility rule the list endpoint applies via whereClause.verified
+    // — a pending/rejected listing's full details (title, photos,
+    // description, price) shouldn't be fetchable by id just because
+    // owner-contact redaction was already handled separately. 404, not 403,
+    // so a stranger can't tell the difference between "never existed" and
+    // "exists but isn't public."
+    if (!property.verified && !isOwner && !requester.isAdmin) {
+      return res.status(404).json({ error: 'Property not found' });
+    }
+
     let paidPropertyIds = new Set<string>();
     if (requester.id && !requester.isAdmin) {
       const paidBooking = await prisma.booking.findFirst({
