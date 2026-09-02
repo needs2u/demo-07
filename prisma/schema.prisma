@@ -208,7 +208,10 @@ model Booking {
   workerId       String?
   worker         Worker?  @relation(fields: [workerId], references: [id])
   propertyId     String?
-  property       Property? @relation(fields: [propertyId], references: [id])
+  // SetNull, not Cascade — a booking is a financial/audit record (wallet
+  // deduction, dates, amounts); deleting the listing it was for shouldn't
+  // erase that history, just detach it.
+  property       Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
   propertyOwnerId String?
   propertyOwner  User?     @relation("PropertyOwnerBookings", fields: [propertyOwnerId], references: [id])
   subcategoryId  String?
@@ -429,7 +432,9 @@ model Favorite {
 model PropertyChat {
   id         String   @id @default(uuid())
   propertyId String
-  property   Property @relation(fields: [propertyId], references: [id])
+  // Cascade — a chat (and its messages, cascaded further below) has no
+  // standalone value once the listing it was about no longer exists.
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   enquirerId String
   enquirer   User     @relation("EnquirerChats", fields: [enquirerId], references: [id])
   ownerId    String
