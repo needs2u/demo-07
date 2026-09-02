@@ -19,9 +19,13 @@ const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): P
       include: {
         worker: true,
         subcategory: true,
-        user: true,
+        // select, not `true` — a bare `true` here previously fetched the
+        // full User row (passwordHash included), which then leaked into
+        // the response below via the `...b` spread since only `worker`
+        // gets overridden/sanitized after the spread, not `user`.
+        user: { select: { id: true, name: true, phone: true } },
         property: true,
-        propertyOwner: true,
+        propertyOwner: { select: { id: true, name: true, phone: true } },
         callLogs: true
       },
       orderBy: { createdAt: 'desc' }
@@ -50,9 +54,10 @@ const getAllBookings: RequestHandler = async (req: Request, res: Response): Prom
       include: {
         worker: true,
         subcategory: true,
-        user: true,
+        // select, not `true` — see identical note in getMyBookings above.
+        user: { select: { id: true, name: true, phone: true } },
         property: true,
-        propertyOwner: true,
+        propertyOwner: { select: { id: true, name: true, phone: true } },
         callLogs: true
       },
       orderBy: { createdAt: 'desc' }
@@ -573,7 +578,10 @@ const assignWorkerToBooking: RequestHandler = async (req: AuthRequest, res: Resp
 
     const updated = await prisma.booking.findUnique({
       where: { id: bookingId },
-      include: { user: true, subcategory: true, worker: true }
+      // select, not `true` — same passwordHash-leak reasoning as
+      // getMyBookings/getAllBookings above; res.json below spreads this
+      // raw and only overrides `worker`, not `user`.
+      include: { user: { select: { id: true, name: true, phone: true } }, subcategory: true, worker: true }
     });
     if (!updated) {
       res.status(404).json({ message: 'Booking not found' });
@@ -714,7 +722,7 @@ const addReview: RequestHandler = async (req: AuthRequest, res: Response): Promi
   }
 };
 
-router.get('/all', getAllBookings as RequestHandler);
+router.get('/all', authenticateToken as RequestHandler, requireAdmin as RequestHandler, getAllBookings as RequestHandler);
 router.get('/', authenticateToken as RequestHandler, getMyBookings as RequestHandler);
 router.post('/', authenticateToken as RequestHandler, createBooking as RequestHandler);
 router.patch('/:id/status', authenticateToken as RequestHandler, updateBookingStatus as RequestHandler);
