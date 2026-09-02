@@ -389,6 +389,11 @@ model Property {
   bathrooms   Int?
   type        String   // House, Apartment, PG/Hostel, etc.
   verified    Boolean  @default(false)
+  // Admin explicitly declined this listing (distinct from just not-yet-
+  // reviewed) — still excluded from public browsing same as unverified, but
+  // lets the owner's own "My Properties" view tell Pending apart from
+  // Rejected instead of showing everything not-yet-verified as "Pending".
+  rejected    Boolean  @default(false)
   noBrokerage Boolean  @default(false)
   // Contact details shown for this specific listing — lets the poster list
   // on behalf of someone else, or give a dedicated enquiry number, instead

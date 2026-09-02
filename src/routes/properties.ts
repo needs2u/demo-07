@@ -127,13 +127,32 @@ router.get('/:id', async (req, res) => {
 // Create a new property. Auth required so ownerId can't be spoofed by the
 // client — every property is owned by whoever's token created it (including
 // admin, giving admin-created listings a real, valid owner instead of the
-// placeholder id the admin panel used to send).
+// placeholder id the admin panel used to send). A regular customer's
+// verified/rejected are always forced to false — a listing only goes live
+// once an admin reviews it via updateProperty below. Admin's own "New
+// Property" form is exempt, since there's no point making admin review
+// something admin just authored themselves.
 const createProperty: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const propertyData = { ...req.body, ownerId: req.user!.id };
+    const isAdmin = req.user?.role === 'admin';
+    const propertyData = isAdmin
+      ? { ...req.body, ownerId: req.user!.id }
+      : { ...req.body, ownerId: req.user!.id, verified: false, rejected: false };
     const property = await prisma.property.create({
       data: propertyData
     });
+
+    if (!isAdmin) {
+      await prisma.notification.create({
+        data: {
+          userId: property.ownerId,
+          title: 'Listing Submitted',
+          message: `"${property.title}" has been submitted and is pending admin review.`,
+          type: 'system'
+        }
+      });
+    }
+
     res.status(201).json(property);
   } catch (error) {
     console.error('Error creating property:', error);
@@ -141,9 +160,10 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
   }
 };
 
-// Update a property (e.g. for admin verification). Only the property's own
-// owner or an admin may update it — otherwise anyone with a valid token
-// could edit (or silently self-verify) someone else's listing.
+// Update a property (e.g. for admin verification/rejection, or the owner
+// editing their own listing details). Only the property's own owner or an
+// admin may update it — otherwise anyone with a valid token could edit (or
+// silently self-verify) someone else's listing.
 const updateProperty: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const id = req.params.id as string;
@@ -172,13 +192,43 @@ const updateProperty: RequestHandler = async (req: AuthRequest, res: Response): 
     delete updateData.createdAt;
     delete updateData.updatedAt;
 
+    // Only an admin may move a listing between Pending/Verified/Rejected —
+    // an owner editing their own title/price/photos can't self-approve.
+    if (!isAdmin) {
+      delete updateData.verified;
+      delete updateData.rejected;
+    } else {
+      // Verified and rejected are mutually exclusive statuses.
+      if (updateData.verified === true) updateData.rejected = false;
+      if (updateData.rejected === true) updateData.verified = false;
+    }
+
     const property = await prisma.property.update({
       where: { id },
       data: updateData
     });
 
-    if (!existing.verified && updateData.verified === true && existing.owner?.email) {
-      await sendRentalVerificationEmail(existing.owner.email, existing.owner.name || 'Property Owner', property.title || 'Your Property');
+    if (isAdmin && !existing.verified && updateData.verified === true) {
+      if (existing.owner?.email) {
+        await sendRentalVerificationEmail(existing.owner.email, existing.owner.name || 'Property Owner', property.title || 'Your Property');
+      }
+      await prisma.notification.create({
+        data: {
+          userId: property.ownerId,
+          title: 'Listing Verified',
+          message: `"${property.title}" has been verified and is now live for renters to see.`,
+          type: 'system'
+        }
+      });
+    } else if (isAdmin && !existing.rejected && updateData.rejected === true) {
+      await prisma.notification.create({
+        data: {
+          userId: property.ownerId,
+          title: 'Listing Not Approved',
+          message: `"${property.title}" was not approved by our team. Please review and edit your listing, or contact support for details.`,
+          type: 'system'
+        }
+      });
     }
 
     res.json(property);
