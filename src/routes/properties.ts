@@ -2,6 +2,7 @@ import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import prisma from '../prismaClient';
 import { sendRentalVerificationEmail } from '../utils/emailService';
+import { authenticateToken, AuthRequest } from '../middleware/auth';
 
 const router = Router();
 
@@ -123,10 +124,13 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// Create a new property
-router.post('/', async (req, res) => {
+// Create a new property. Auth required so ownerId can't be spoofed by the
+// client — every property is owned by whoever's token created it (including
+// admin, giving admin-created listings a real, valid owner instead of the
+// placeholder id the admin panel used to send).
+router.post('/', authenticateToken as any, async (req: AuthRequest, res) => {
   try {
-    const propertyData = req.body;
+    const propertyData = { ...req.body, ownerId: req.user!.id };
     const property = await prisma.property.create({
       data: propertyData
     });
@@ -137,32 +141,44 @@ router.post('/', async (req, res) => {
   }
 });
 
-// Update a property (e.g. for admin verification)
-router.put('/:id', async (req, res) => {
+// Update a property (e.g. for admin verification). Only the property's own
+// owner or an admin may update it — otherwise anyone with a valid token
+// could edit (or silently self-verify) someone else's listing.
+router.put('/:id', authenticateToken as any, async (req: AuthRequest, res) => {
   try {
     const { id } = req.params;
     const updateData = req.body;
-    
-    // Remove relational and read-only fields before updating
-    delete updateData.owner;
-    delete updateData.id;
-    delete updateData.createdAt;
-    delete updateData.updatedAt;
 
     const existing = await prisma.property.findUnique({
       where: { id },
       include: { owner: true }
     });
-    
+
+    if (!existing) {
+      return res.status(404).json({ error: 'Property not found' });
+    }
+
+    const isAdmin = req.user?.role === 'admin';
+    if (!isAdmin && existing.ownerId !== req.user?.id) {
+      return res.status(403).json({ error: 'You do not have permission to update this property' });
+    }
+
+    // Remove relational and read-only fields before updating
+    delete updateData.owner;
+    delete updateData.id;
+    delete updateData.ownerId;
+    delete updateData.createdAt;
+    delete updateData.updatedAt;
+
     const property = await prisma.property.update({
       where: { id },
       data: updateData
     });
 
-    if (existing && !existing.verified && updateData.verified === true && existing.owner?.email) {
+    if (!existing.verified && updateData.verified === true && existing.owner?.email) {
       await sendRentalVerificationEmail(existing.owner.email, existing.owner.name || 'Property Owner', property.title || 'Your Property');
     }
-    
+
     res.json(property);
   } catch (error) {
     console.error('Error updating property:', error);
@@ -170,15 +186,25 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-export default router;
-
-// Delete a property
-router.delete('/:id', async (req, res) => {
+// Delete a property. Same owner-or-admin check as update.
+router.delete('/:id', authenticateToken as any, async (req: AuthRequest, res) => {
   try {
+    const existing = await prisma.property.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Property not found' });
+    }
+
+    const isAdmin = req.user?.role === 'admin';
+    if (!isAdmin && existing.ownerId !== req.user?.id) {
+      return res.status(403).json({ error: 'You do not have permission to delete this property' });
+    }
+
     await prisma.property.delete({ where: { id: req.params.id } });
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Internal Server Error' });
   }
 });
+
+export default router;
 
