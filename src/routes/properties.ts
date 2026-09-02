@@ -25,17 +25,27 @@ const getRequester = (req: any): { id: string | null; isAdmin: boolean } => {
 // own owner, admins, or a customer who has an actual paid booking for that
 // specific property — otherwise a customer could see the number on any
 // listing and contact the owner directly, bypassing the visit-booking payment.
-const redactOwnerContact = <T extends { ownerId?: string | null; owner?: any }>(
+// Covers both the account owner's own contact (`.owner`) AND the per-listing
+// override fields (`ownerName`/`ownerPhone`) — the latter are mandatory on
+// every listing posted via the app, so skipping them here made the payment
+// gate meaningless: the phone number was already visible before paying.
+const redactOwnerContact = <T extends { ownerId?: string | null; owner?: any; ownerName?: string | null; ownerPhone?: string | null }>(
   property: T,
   requester: { id: string | null; isAdmin: boolean },
   paidPropertyIds: Set<string>,
   propertyIdKey: 'id' | '_id' = 'id'
 ): T => {
-  if (!property.owner) return property;
   const isOwner = requester.id && property.ownerId === requester.id;
   const hasPaidBooking = paidPropertyIds.has((property as any)[propertyIdKey]);
   if (isOwner || requester.isAdmin || hasPaidBooking) return property;
-  return { ...property, owner: { ...property.owner, phone: null, email: null } };
+
+  // Name stays visible either way (same as owner.name below) — only the
+  // phone number is the actual bypass risk.
+  const redacted: T = { ...property, ownerPhone: null };
+  if (property.owner) {
+    redacted.owner = { ...property.owner, phone: null, email: null };
+  }
+  return redacted;
 };
 
 
