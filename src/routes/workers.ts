@@ -555,9 +555,11 @@ router.get('/:id/jobs/available', async (req, res): Promise<void> => {
     
     const subcategoryIds = worker.subcategories.map(s => s.id);
     
-    // Find pending bookings matching worker's subcategories, or all pending if worker has explicitly been assigned
-    let whereClause: any = { 
-      status: 'Pending', 
+    // Find pending bookings matching worker's subcategories, or all pending if worker has explicitly been assigned.
+    // Property-visit bookings (propertyId set) always route to the property owner, not a worker — see bookings.ts.
+    let whereClause: any = {
+      status: 'Pending',
+      propertyId: null,
       OR: [
         { workerId: null },
         { workerId: req.params.id }
