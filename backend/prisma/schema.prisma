@@ -135,6 +135,12 @@ model SubService {
   estimatedTime String?
   serviceCode   String?  @unique
   isTrending    Boolean  @default(false)
+  // Own default rather than inherit-from-parent (unlike the pricing fields
+  // above) — Postgres backfills existing rows with this default the moment
+  // the column is added, so every pre-existing sub-service ends up
+  // "Direct Worker" rather than picking up whatever its parent happens to
+  // be set to.
+  serviceRequestType String? @default("Direct Worker") // "Direct Worker" | "Our Team"
   whatsIncluded      String[] @default([])
   whatsNotIncluded   String[] @default([])
   whyChooseUs        String[] @default([])
