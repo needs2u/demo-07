@@ -115,8 +115,12 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       }
     }
 
-    // Secure calculation for Property Visits using Wallet
-    if (paymentMethod === 'Wallet' && propertyId && subcategoryId) {
+    // Secure calculation for Property Visits — recompute server-side
+    // regardless of payment method (was gated to Wallet-only, which was
+    // fine while Wallet was the only option; now that UPI is available
+    // too, a client sending a mismatched totalAmount over UPI would have
+    // skipped this validation entirely).
+    if (propertyId && subcategoryId) {
       if (subcategory) {
         const pastVisits = await prisma.booking.count({
           where: { userId: user.id, subcategoryId, status: { not: 'Cancelled' } }
