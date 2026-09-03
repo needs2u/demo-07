@@ -176,6 +176,21 @@ const startPropertyChat: RequestHandler = async (req: AuthRequest, res: Response
       return;
     }
 
+    // Same rule as owner-contact visibility (redactOwnerContact in
+    // properties.ts): chat only opens once this customer has an actual
+    // paid visit booking for this property — enforced here too, not just
+    // hidden client-side, otherwise a direct API call bypasses it entirely.
+    if (req.user.role !== 'admin') {
+      const paidBooking = await prisma.booking.findFirst({
+        where: { userId: enquirerId, propertyId, paymentStatus: 'Paid' },
+        select: { id: true }
+      });
+      if (!paidBooking) {
+        res.status(403).json({ message: 'Schedule and pay for a visit before contacting the owner.' });
+        return;
+      }
+    }
+
     let chat = await prisma.propertyChat.findFirst({
       where: { propertyId, enquirerId, ownerId }
     });
