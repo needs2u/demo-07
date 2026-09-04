@@ -24,6 +24,8 @@ const cols: Column<any>[] = [
   { key: "rating", label: "Rating", mono: true, className: "text-right",
     render: (r) => <span className="num">★ {r.rating || 0}</span> },
   { key: "jobs", label: "Jobs", mono: true, className: "text-right", render: (r) => r.completedJobs || 0 },
+  { key: "walletBalance", label: "Wallet", mono: true, className: "text-right",
+    render: (r) => <span className="num">₹{Number(r.walletBalance || 0).toFixed(2)}</span> },
   { key: "onlineStatus", label: "Status",
     render: (r) => <StatusBadge value={r.onlineStatus ? "Online" : "Offline"} /> },
   { key: "verification", label: "KYC", status: true, render: (r) => r.kyc?.status || "Not Submitted" },
@@ -174,7 +176,34 @@ function WorkersPage() {
                   </div>
                 </div>
 
-                {/* 2. KYC Details & Images */}
+                {/* 2. Wallet & Earnings */}
+                <div className="border rounded-lg p-4 bg-slate-50 space-y-3">
+                  <h4 className="font-semibold text-slate-900 border-b pb-1 text-sm">Wallet & Earnings</h4>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-slate-900">Current Wallet Balance</span>
+                    <span className="text-lg font-bold text-emerald-700">₹{Number(selectedWorker.walletBalance || 0).toFixed(2)}</span>
+                  </div>
+                  <div className="text-xs font-semibold text-slate-500 mt-2">Recent Transactions:</div>
+                  {selectedWorker.transactions && selectedWorker.transactions.length > 0 ? (
+                    <div className="divide-y divide-slate-200 bg-white rounded border">
+                      {selectedWorker.transactions.map((txn: any) => (
+                        <div key={txn.id} className="flex items-center justify-between px-3 py-2 text-xs">
+                          <div>
+                            <div className="font-medium text-slate-900">{txn.title || txn.type}</div>
+                            <div className="text-slate-400">{new Date(txn.createdAt).toLocaleString()} · {txn.status}</div>
+                          </div>
+                          <span className={`font-mono font-semibold ${Number(txn.amount) < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                            {Number(txn.amount) < 0 ? '-' : '+'}₹{Math.abs(Number(txn.amount)).toFixed(2)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-xs text-slate-500 italic">No transactions yet.</div>
+                  )}
+                </div>
+
+                {/* 3. KYC Details & Images */}
                 <div className="border rounded-lg p-4 bg-slate-50 space-y-3">
                   <div className="flex justify-between items-center border-b pb-1">
                     <h4 className="font-semibold text-slate-900 text-sm">KYC Documents</h4>
@@ -235,7 +264,7 @@ function WorkersPage() {
                   )}
                 </div>
 
-                {/* 3. Bank Payout Info */}
+                {/* 4. Bank Payout Info */}
                 <div className="border rounded-lg p-4 bg-slate-50 space-y-3">
                   <div className="flex justify-between items-center border-b pb-1">
                     <h4 className="font-semibold text-slate-900 text-sm">Bank Payout details</h4>
@@ -262,7 +291,7 @@ function WorkersPage() {
                   )}
                 </div>
 
-                {/* 4. Vehicle Details */}
+                {/* 5. Vehicle Details */}
                 <div className="border rounded-lg p-4 bg-slate-50 space-y-3">
                   <div className="flex justify-between items-center border-b pb-1">
                     <h4 className="font-semibold text-slate-900 text-sm">Vehicle Details</h4>

@@ -17,6 +17,7 @@ export interface Subcategory {
   price?: number;
   discount?: number;
   discountType?: 'percent' | 'flat';
+  strikeoutPrice?: number;
   gstRate?: number;
   convenienceRate?: number;
   insuranceFee?: number;
@@ -87,6 +88,9 @@ export interface Booking {
   lng?: number;
   subServicePreference?: string | null;
   createdAt?: string;
+  // Rentals property-visit bookings only — null for regular service bookings
+  propertyId?: any;
+  propertyOwnerId?: any;
 }
 
 export interface Transaction {

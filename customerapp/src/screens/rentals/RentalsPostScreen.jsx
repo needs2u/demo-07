@@ -8,16 +8,27 @@ import FilterChip from './components/FilterChip';
 import PrimaryButton from './components/PrimaryButton';
 import { amenitiesList } from './data/mockData';
 import * as ImagePicker from 'expo-image-picker';
-import apiClient, { uploadImage } from '../../api/client';
+import { uploadImage } from '../../api/client';
 import { useStore } from '../../store/useStore';
+import { useTranslation } from '../../constants/translations';
+
+// Used only if the admin-managed rentals subcategories haven't loaded yet —
+// mirrors the same load/fallback pattern RentalsHomeScreen.jsx uses.
+const FALLBACK_PROPERTY_TYPES = ['House', 'Apartment', 'PG/Hostel', 'Villa', 'Commercial Space', 'Coworking', 'Warehouse'];
 
 export default function PostPropertyScreen({ navigation }) {
-  const { user, location, addProperty, loadProperties } = useStore();
+  const { user, location, addProperty, subcategories } = useStore();
+  const { t } = useTranslation();
   const [isUploading, setIsUploading] = useState(false);
+
+  const rentalTypeSubcats = subcategories.filter(s => s.categoryId === 'rentals');
+  const propertyTypes = rentalTypeSubcats.length > 0
+    ? rentalTypeSubcats.map(s => s.name)
+    : FALLBACK_PROPERTY_TYPES;
 
   const [form, setForm] = useState({
     title: '',
-    type: 'Apartment',
+    type: '',
     purpose: 'Rent',
     price: '',
     address: location || '',
@@ -29,27 +40,42 @@ export default function PostPropertyScreen({ navigation }) {
     seats: '',
     furnishing: 'Semi Furnished',
     description: '',
+    ownerName: '',
+    ownerMobile: '',
   });
+  const [useMyDetails, setUseMyDetails] = useState(false);
   const [photos, setPhotos] = useState([]);
   const [selectedAmenities, setSelectedAmenities] = useState([]);
 
   const updateForm = (key, value) => setForm({ ...form, [key]: value });
 
+  const toggleUseMyDetails = () => {
+    const next = !useMyDetails;
+    setUseMyDetails(next);
+    setForm((prev) => ({
+      ...prev,
+      ownerName: next ? (user?.name || prev.ownerName) : '',
+      ownerMobile: next ? (user?.phone || prev.ownerMobile) : '',
+    }));
+  };
+
   const pickImage = async () => {
+    // allowsEditing (crop UI) isn't supported alongside multi-select in
+    // expo-image-picker, so it's dropped here in favor of picking several
+    // photos at once.
     let result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      aspect: [4, 3],
+      allowsMultipleSelection: true,
       quality: 0.7,
     });
     if (!result.canceled) {
-      setPhotos((prev) => [...prev, result.assets[0].uri]);
+      setPhotos((prev) => [...prev, ...result.assets.map((a) => a.uri)]);
     }
   };
 
   const handleSubmit = async () => {
-    if (!form.title || !form.price || !form.address) {
-      Alert.alert('Error', 'Please fill all required fields (Title, Price, Address).');
+    if (!form.title || !form.price || !form.address || !form.ownerName || !form.ownerMobile) {
+      Alert.alert(t('error'), t('rentalspost_fill_required'));
       return;
     }
     setIsUploading(true);
@@ -69,18 +95,22 @@ export default function PostPropertyScreen({ navigation }) {
         );
       }
 
-      const defaultImagesByType = {
-        'House': 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800',
-        'Apartment': 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800',
-        'PG/Hostel': 'https://images.unsplash.com/photo-1555854877-bab0e564b8d5?w=800',
-        'Villa': 'https://images.unsplash.com/photo-1613490493576-7fde63acd811?w=800',
-        'Commercial Space': 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=800',
-        'Warehouse': 'https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=800',
-        'Coworking': 'https://images.unsplash.com/photo-1527192491265-7e15c55b1ed2?w=800',
+      // Keyed by the subcategory's stable id, not its admin-editable name —
+      // the name can be renamed in the admin panel at any time (it already
+      // has been, see 'Apartmants'), which would silently break a name-keyed
+      // lookup the same way it broke visit-booking pricing.
+      const defaultImagesById = {
+        'rental-house': 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800',
+        'rental-apartment': 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800',
+        'rental-pg': 'https://images.unsplash.com/photo-1555854877-bab0e564b8d5?w=800',
+        'rental-commercial': 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=800',
+        'rental-warehouse': 'https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=800',
+        'rental-coworking': 'https://images.unsplash.com/photo-1527192491265-7e15c55b1ed2?w=800',
       };
+      const selectedTypeId = rentalTypeSubcats.find(s => s.name === form.type)?.id;
 
       const finalImages = uploadedUrls.length > 0 ? uploadedUrls : [
-        defaultImagesByType[form.type] || 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800'
+        defaultImagesById[selectedTypeId] || 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800'
       ];
 
       const propertyData = {
@@ -93,34 +123,39 @@ export default function PostPropertyScreen({ navigation }) {
         bedrooms: parseInt(form.bedrooms) || 1,
         bathrooms: parseInt(form.bathrooms) || 1,
         type: form.type,
-        verified: true,
+        // The backend forces this false for a regular customer regardless
+        // of what's sent — a listing only goes live once admin verifies it.
         noBrokerage: true,
         images: finalImages,
         description: form.description || 'Modern and spacious property with high connectivity and essential amenities.',
         amenities: selectedAmenities.length > 0 ? selectedAmenities : ['Parking', 'Water Supply', 'Security'],
         hostelType: isPGHostel ? form.hostelType : null,
         ownerId: user?.id || 'owner_user',
-        owner: {
-          name: user?.name || 'Property Owner',
-          phone: user?.phone || '+91 98765 43210',
-          image: user?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
-        },
+        ownerName: form.ownerName,
+        ownerPhone: form.ownerMobile,
       };
 
-      if (addProperty) {
-        await addProperty(propertyData);
-      } else {
-        await apiClient.post('/properties', propertyData);
-        if (loadProperties) await loadProperties();
+      const { isOffline } = await addProperty(propertyData);
+
+      if (isOffline) {
+        // Never reached the real backend — saved only on this device, so
+        // admin can't see it and it can never actually get verified until
+        // it's resubmitted with a working connection. Don't claim success.
+        Alert.alert(
+          t('rentalspost_offline_title'),
+          t('rentalspost_offline_body'),
+          [{ text: t('ok') }]
+        );
+        return;
       }
-      
+
       Alert.alert(
-        'Property Posted Successfully!',
-        'Your listing is now live. You can manage, edit, and track leads in My Properties.',
+        t('rentalspost_submitted_title'),
+        t('rentalspost_submitted_body'),
         [
-          { text: 'Done', onPress: () => navigation.goBack() },
+          { text: t('done'), onPress: () => navigation.goBack() },
           {
-            text: 'View My Properties',
+            text: t('rentalspost_view_my_properties'),
             onPress: () => {
               navigation.goBack();
               navigation.navigate('RentalsMyProperties');
@@ -130,13 +165,12 @@ export default function PostPropertyScreen({ navigation }) {
       );
     } catch (error) {
       console.error('Error posting property:', error);
-      Alert.alert('Error', 'Failed to post property. Please try again.');
+      Alert.alert(t('error'), t('rentalspost_submit_failed'));
     } finally {
       setIsUploading(false);
     }
   };
 
-  const propertyTypes = ['House', 'Apartment', 'PG/Hostel', 'Villa', 'Commercial Space', 'Coworking', 'Warehouse'];
   const bedroomOptions = ['1', '2', '3', '4', '5+'];
   const bathroomOptions = ['1', '2', '3', '4+'];
   const furnishingOptions = ['Furnished', 'Semi Furnished', 'Unfurnished'];
@@ -145,6 +179,15 @@ export default function PostPropertyScreen({ navigation }) {
 
   const isPGHostel = form.type === 'PG/Hostel';
   const isCommercial = form.type === 'Commercial Space' || form.type === 'Coworking' || form.type === 'Warehouse';
+
+  // Default to the first admin-managed rentals type once the list is
+  // available (form starts with type: '' so we never submit a type that
+  // doesn't actually match a real subcategory).
+  useEffect(() => {
+    if (!form.type && propertyTypes.length > 0) {
+      updateForm('type', propertyTypes[0]);
+    }
+  }, [propertyTypes.join('|'), form.type]);
 
   // Synchronize form fields when property type switches
   useEffect(() => {
@@ -212,17 +255,17 @@ export default function PostPropertyScreen({ navigation }) {
           >
             <Ionicons name="arrow-back" size={20} color="#111827" />
           </TouchableOpacity>
-          <Text className="text-lg font-bold text-text-primary">Post Property</Text>
+          <Text className="text-lg font-bold text-text-primary">{t('rentalspost_title')}</Text>
         </View>
 
-        <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} className="px-5">
+        <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} className="px-5" keyboardShouldPersistTaps="handled">
           {/* Property Title */}
           <View className="mb-5">
-            <Text className="text-sm font-bold text-text-primary mb-2">Property Title</Text>
+            <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_property_title_label')}</Text>
             <TextInput
               value={form.title}
               onChangeText={(v) => updateForm('title', v)}
-              placeholder="Enter property title"
+              placeholder={t('rentalspost_property_title_placeholder')}
               placeholderTextColor="#9CA3AF"
               className="bg-gray-50 rounded-xl px-4 py-3.5 text-base text-text-primary border border-gray-100"
             />
@@ -230,7 +273,7 @@ export default function PostPropertyScreen({ navigation }) {
 
           {/* Property Type */}
           <View className="mb-5">
-            <Text className="text-sm font-bold text-text-primary mb-2">Property Type</Text>
+            <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_property_type_label')}</Text>
             <View className="flex-row flex-wrap">
               {propertyTypes.map((type) => (
                 <FilterChip
@@ -245,7 +288,7 @@ export default function PostPropertyScreen({ navigation }) {
 
           {/* Purpose */}
           <View className="mb-5">
-            <Text className="text-sm font-bold text-text-primary mb-2">Purpose</Text>
+            <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_purpose_label')}</Text>
             <View className="flex-row bg-gray-50 rounded-xl p-1">
               {['Rent', 'Sale'].map((p) => (
                 <TouchableOpacity
@@ -263,11 +306,11 @@ export default function PostPropertyScreen({ navigation }) {
 
           {/* Price */}
           <View className="mb-5">
-            <Text className="text-sm font-bold text-text-primary mb-2">Price (₹)</Text>
+            <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_price_label')}</Text>
             <TextInput
               value={form.price}
               onChangeText={(v) => updateForm('price', v)}
-              placeholder="Enter price"
+              placeholder={t('rentalspost_price_placeholder')}
               placeholderTextColor="#9CA3AF"
               keyboardType="numeric"
               className="bg-gray-50 rounded-xl px-4 py-3.5 text-base text-text-primary border border-gray-100"
@@ -276,11 +319,11 @@ export default function PostPropertyScreen({ navigation }) {
 
           {/* Address */}
           <View className="mb-5">
-            <Text className="text-sm font-bold text-text-primary mb-2">Address</Text>
+            <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_address_label')}</Text>
             <TextInput
               value={form.address}
               onChangeText={(v) => updateForm('address', v)}
-              placeholder="Enter full address"
+              placeholder={t('rentalspost_address_placeholder')}
               placeholderTextColor="#9CA3AF"
               multiline
               numberOfLines={3}
@@ -289,14 +332,50 @@ export default function PostPropertyScreen({ navigation }) {
             />
           </View>
 
+          {/* Owner Details */}
+          <View className="mb-5">
+            <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_owner_details_label')}</Text>
+
+            <TouchableOpacity
+              onPress={toggleUseMyDetails}
+              activeOpacity={0.7}
+              className="flex-row items-center mb-3"
+            >
+              <View
+                className={`w-5 h-5 rounded-md items-center justify-center mr-2 border ${
+                  useMyDetails ? 'bg-primary border-primary' : 'bg-gray-50 border-gray-300'
+                }`}
+              >
+                {useMyDetails && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
+              </View>
+              <Text className="text-xs font-semibold text-text-secondary">{t('rentalspost_use_my_details')}</Text>
+            </TouchableOpacity>
+
+            <TextInput
+              value={form.ownerName}
+              onChangeText={(v) => updateForm('ownerName', v)}
+              placeholder={t('rentalspost_owner_name_placeholder')}
+              placeholderTextColor="#7a808aff"
+              className="bg-gray-50 rounded-xl px-4 py-3.5 text-base text-text-primary border border-gray-100 mb-3"
+            />
+            <TextInput
+              value={form.ownerMobile}
+              onChangeText={(v) => updateForm('ownerMobile', v)}
+              placeholder={t('rentalspost_owner_mobile_placeholder')}
+              placeholderTextColor="#7a808aff"
+              keyboardType="phone-pad"
+              className="bg-gray-50 rounded-xl px-4 py-3.5 text-base text-text-primary border border-gray-100"
+            />
+          </View>
+
           {/* Area (sqft) - Visible only for Office */}
           {isCommercial && (
             <View className="mb-5">
-              <Text className="text-sm font-bold text-text-primary mb-2">Area (sqft)</Text>
+              <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_area_label')}</Text>
               <TextInput
                 value={form.area}
                 onChangeText={(v) => updateForm('area', v)}
-                placeholder="Enter area in sqft (e.g. 1500)"
+                placeholder={t('rentalspost_area_placeholder')}
                 placeholderTextColor="#9CA3AF"
                 keyboardType="numeric"
                 className="bg-gray-50 rounded-xl px-4 py-3.5 text-base text-text-primary border border-gray-100"
@@ -307,11 +386,11 @@ export default function PostPropertyScreen({ navigation }) {
           {/* Number of Seats - Visible only for Coworking */}
           {form.type === 'Coworking' && (
             <View className="mb-5">
-              <Text className="text-sm font-bold text-text-primary mb-2">Number of Seats</Text>
+              <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_seats_label')}</Text>
               <TextInput
                 value={form.seats}
                 onChangeText={(v) => updateForm('seats', v)}
-                placeholder="Enter number of seats (e.g. 10)"
+                placeholder={t('rentalspost_seats_placeholder')}
                 placeholderTextColor="#9CA3AF"
                 keyboardType="numeric"
                 className="bg-gray-50 rounded-xl px-4 py-3.5 text-base text-text-primary border border-gray-100"
@@ -325,7 +404,7 @@ export default function PostPropertyScreen({ navigation }) {
               {isPGHostel ? (
                 /* Sharing Capacity */
                 <View className="flex-1">
-                  <Text className="text-sm font-bold text-text-primary mb-2">Sharing (Beds)</Text>
+                  <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_sharing_label')}</Text>
                   <View className="flex-row flex-wrap">
                     {sharingOptions.map((opt) => {
                       const isSelected = form.sharing && form.sharing.includes(opt);
@@ -348,7 +427,7 @@ export default function PostPropertyScreen({ navigation }) {
               ) : (
                 /* Bedrooms Selection */
                 <View className="flex-1">
-                  <Text className="text-sm font-bold text-text-primary mb-2">Bedrooms</Text>
+                  <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_bedrooms_label')}</Text>
                   <View className="flex-row flex-wrap">
                     {bedroomOptions.map((opt) => (
                       <TouchableOpacity
@@ -368,7 +447,7 @@ export default function PostPropertyScreen({ navigation }) {
               )}
               
               <View className="flex-1">
-                <Text className="text-sm font-bold text-text-primary mb-2">Bathrooms</Text>
+                <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_bathrooms_label')}</Text>
                 <View className="flex-row flex-wrap">
                   {isPGHostel ? (
                     /* Common vs Attached Bathrooms for PG/Hostel */
@@ -409,7 +488,7 @@ export default function PostPropertyScreen({ navigation }) {
           {/* Hostel Type (Only for PG/Hostel) */}
           {isPGHostel && (
             <View className="mb-5">
-              <Text className="text-sm font-bold text-text-primary mb-2">Hostel Type</Text>
+              <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_hostel_type_label')}</Text>
               <View className="flex-row flex-wrap">
                 {['Mens', 'Womens', 'Co-living'].map((opt) => (
                   <FilterChip
@@ -426,7 +505,7 @@ export default function PostPropertyScreen({ navigation }) {
           {/* Amenities (Visible for PG/Hostel or Office) */}
           {(isPGHostel || isCommercial) && (
             <View className="mb-5">
-              <Text className="text-sm font-bold text-text-primary mb-2">Amenities</Text>
+              <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_amenities_label')}</Text>
               <View className="flex-row flex-wrap">
                 {displayedAmenities && displayedAmenities.map((amenity) => {
                   const isSelected = selectedAmenities.includes(amenity.name);
@@ -446,7 +525,7 @@ export default function PostPropertyScreen({ navigation }) {
           {/* Furnishing */}
           {!isPGHostel && (
             <View className="mb-5">
-              <Text className="text-sm font-bold text-text-primary mb-2">Furnishing</Text>
+              <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_furnishing_label')}</Text>
               <View className="flex-row flex-wrap">
                 {furnishingOptions.map((opt) => (
                   <FilterChip
@@ -462,11 +541,11 @@ export default function PostPropertyScreen({ navigation }) {
 
           {/* Description */}
           <View className="mb-5">
-            <Text className="text-sm font-bold text-text-primary mb-2">Description</Text>
+            <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_description_label')}</Text>
             <TextInput
               value={form.description}
               onChangeText={(v) => updateForm('description', v)}
-              placeholder="Describe your property..."
+              placeholder={t('rentalspost_description_placeholder')}
               placeholderTextColor="#9CA3AF"
               multiline
               numberOfLines={5}
@@ -477,7 +556,7 @@ export default function PostPropertyScreen({ navigation }) {
 
           {/* Photo Upload */}
           <View className="mb-8">
-            <Text className="text-sm font-bold text-text-primary mb-2">Photos</Text>
+            <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_photos_label')}</Text>
             <View className="flex-row flex-wrap">
               {photos.map((uri, index) => (
                 <View key={index} className="w-20 h-20 rounded-xl mr-3 mb-3 relative overflow-hidden border border-gray-200">
@@ -496,7 +575,7 @@ export default function PostPropertyScreen({ navigation }) {
                 activeOpacity={0.7}
               >
                 <Ionicons name="camera-outline" size={24} color="#083281" />
-                <Text className="text-[10px] text-primary mt-0.5">Add</Text>
+                <Text className="text-[10px] text-primary mt-0.5">{t('rentalspost_add_photo')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -506,11 +585,11 @@ export default function PostPropertyScreen({ navigation }) {
             {isUploading ? (
               <View className="h-14 bg-primary rounded-xl items-center justify-center flex-row">
                 <ActivityIndicator color="#fff" />
-                <Text className="text-white font-bold text-base ml-2">Posting...</Text>
+                <Text className="text-white font-bold text-base ml-2">{t('rentalspost_posting')}</Text>
               </View>
             ) : (
               <PrimaryButton
-                title="Post Property"
+                title={t('rentalspost_title')}
                 onPress={handleSubmit}
               />
             )}

@@ -15,9 +15,11 @@ import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
 import { useStore } from '../../store/useStore';
 import { useFocusEffect } from '@react-navigation/native';
 import { getPropertyImage } from './utils/imageUtils';
+import { useTranslation } from '../../constants/translations';
 
 export default function RentalsMyPropertiesScreen({ navigation }) {
   const { user, properties, loadProperties, updateProperty, deleteProperty, getMyProperties } = useStore();
+  const { t } = useTranslation();
   const [refreshing, setRefreshing] = useState(false);
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'AVAILABLE' | 'RENTED'
 
@@ -49,16 +51,19 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
     const newStatus = !item.isRented;
     const propertyId = item.id || item._id;
     Alert.alert(
-      newStatus ? 'Mark as Rented Out?' : 'Mark as Available?',
+      newStatus ? t('rentalsmyprops_mark_rented_title') : t('rentalsmyprops_mark_available_title'),
       newStatus
-        ? 'This listing will be marked as rented and will temporarily stop receiving new inquiries.'
-        : 'This listing will be marked as available and made live for prospective tenants.',
+        ? t('rentalsmyprops_mark_rented_body')
+        : t('rentalsmyprops_mark_available_body'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('cancel'), style: 'cancel' },
         {
-          text: 'Confirm',
+          text: t('confirm'),
           onPress: async () => {
-            await updateProperty(propertyId, { isRented: newStatus });
+            const result = await updateProperty(propertyId, { isRented: newStatus });
+            if (result?.success === false) {
+              Alert.alert(t('rentalsmyprops_update_failed_title'), result.error || t('rentalsmyprops_update_failed_body'));
+            }
           },
         },
       ]
@@ -68,15 +73,18 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
   const handleDelete = (item) => {
     const propertyId = item.id || item._id;
     Alert.alert(
-      'Delete Listing',
-      `Are you sure you want to delete "${item.title}"? This action cannot be undone.`,
+      t('rentalsmyprops_delete_title'),
+      t('rentalsmyprops_delete_body').replace('{title}', item.title),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: t('rentalsmyprops_delete'),
           style: 'destructive',
           onPress: async () => {
-            await deleteProperty(propertyId);
+            const result = await deleteProperty(propertyId);
+            if (result?.success === false) {
+              Alert.alert(t('rentalsmyprops_delete_failed_title'), result.error || t('rentalsmyprops_delete_failed_body'));
+            }
           },
         },
       ]
@@ -96,8 +104,8 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
             <Ionicons name="arrow-back" size={20} color="#111827" />
           </TouchableOpacity>
           <View>
-            <Text className="text-xl font-black text-slate-900">My Properties</Text>
-            <Text className="text-xs text-slate-500 font-medium">{totalCount} Listed {totalCount === 1 ? 'Property' : 'Properties'}</Text>
+            <Text className="text-xl font-black text-slate-900">{t('rentalsmyprops_title')}</Text>
+            <Text className="text-xs text-slate-500 font-medium">{totalCount} {t('rentalsmyprops_listed')} {totalCount === 1 ? t('rentalsmyprops_property') : t('rentalsmyprops_properties')}</Text>
           </View>
         </View>
 
@@ -107,7 +115,7 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
           activeOpacity={0.8}
         >
           <Ionicons name="add" size={18} color="#FFFFFF" />
-          <Text className="text-white text-xs font-bold ml-1">Post New</Text>
+          <Text className="text-white text-xs font-bold ml-1">{t('rentalsmyprops_post_new')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -118,28 +126,28 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
       >
         {/* KPI Strip */}
         <View className="flex-row px-4 pt-4 gap-2.5">
-          <View className="flex-1 bg-white p-3.5 rounded-2xl border border-slate-100 shadow-sm">
-            <View className="flex-row items-center justify-between mb-1">
-              <Text className="text-xs text-slate-500 font-semibold">Total Listings</Text>
-              <Ionicons name="business-outline" size={16} color="#083281" />
+          <View className="flex-1 bg-white p-3 rounded-2xl border border-slate-100 shadow-sm">
+            <View className="w-7 h-7 rounded-lg bg-primary/10 items-center justify-center mb-2">
+              <Ionicons name="business-outline" size={15} color="#083281" />
             </View>
-            <Text className="text-xl font-black text-slate-900">{totalCount}</Text>
+            <Text className="text-xl font-black text-slate-900 mb-0.5">{totalCount}</Text>
+            <Text className="text-[11px] text-slate-500 font-semibold" numberOfLines={1}>{t('rentalsmyprops_total_listings')}</Text>
           </View>
 
-          <View className="flex-1 bg-emerald-50/70 p-3.5 rounded-2xl border border-emerald-100">
-            <View className="flex-row items-center justify-between mb-1">
-              <Text className="text-xs text-emerald-700 font-semibold">Available</Text>
-              <Ionicons name="checkmark-circle-outline" size={16} color="#059669" />
+          <View className="flex-1 bg-emerald-50/70 p-3 rounded-2xl border border-emerald-100">
+            <View className="w-7 h-7 rounded-lg bg-emerald-600/10 items-center justify-center mb-2">
+              <Ionicons name="checkmark-circle-outline" size={15} color="#059669" />
             </View>
-            <Text className="text-xl font-black text-emerald-900">{availableCount}</Text>
+            <Text className="text-xl font-black text-emerald-900 mb-0.5">{availableCount}</Text>
+            <Text className="text-[11px] text-emerald-700 font-semibold" numberOfLines={1}>{t('rentalsmyprops_available')}</Text>
           </View>
 
-          <View className="flex-1 bg-amber-50/70 p-3.5 rounded-2xl border border-amber-100">
-            <View className="flex-row items-center justify-between mb-1">
-              <Text className="text-xs text-amber-700 font-semibold">Rented Out</Text>
-              <Ionicons name="key-outline" size={16} color="#D97706" />
+          <View className="flex-1 bg-amber-50/70 p-3 rounded-2xl border border-amber-100">
+            <View className="w-7 h-7 rounded-lg bg-amber-600/10 items-center justify-center mb-2">
+              <Ionicons name="key-outline" size={15} color="#D97706" />
             </View>
-            <Text className="text-xl font-black text-amber-900">{rentedCount}</Text>
+            <Text className="text-xl font-black text-amber-900 mb-0.5">{rentedCount}</Text>
+            <Text className="text-[11px] text-amber-700 font-semibold" numberOfLines={1}>{t('rentalsmyprops_rented_out')}</Text>
           </View>
         </View>
 
@@ -149,21 +157,21 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
             onPress={() => setStatusFilter('ALL')}
             className={`px-3.5 py-1.5 rounded-full border ${statusFilter === 'ALL' ? 'bg-[#083281] border-[#083281]' : 'bg-white border-slate-200'}`}
           >
-            <Text className={`text-xs font-bold ${statusFilter === 'ALL' ? 'text-white' : 'text-slate-600'}`}>All ({totalCount})</Text>
+            <Text className={`text-xs font-bold ${statusFilter === 'ALL' ? 'text-white' : 'text-slate-600'}`}>{t('rentalsmyprops_filter_all').replace('{count}', totalCount)}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             onPress={() => setStatusFilter('AVAILABLE')}
             className={`px-3.5 py-1.5 rounded-full border ${statusFilter === 'AVAILABLE' ? 'bg-emerald-600 border-emerald-600' : 'bg-white border-slate-200'}`}
           >
-            <Text className={`text-xs font-bold ${statusFilter === 'AVAILABLE' ? 'text-white' : 'text-slate-600'}`}>Active / Live ({availableCount})</Text>
+            <Text className={`text-xs font-bold ${statusFilter === 'AVAILABLE' ? 'text-white' : 'text-slate-600'}`}>{t('rentalsmyprops_filter_active').replace('{count}', availableCount)}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             onPress={() => setStatusFilter('RENTED')}
             className={`px-3.5 py-1.5 rounded-full border ${statusFilter === 'RENTED' ? 'bg-amber-600 border-amber-600' : 'bg-white border-slate-200'}`}
           >
-            <Text className={`text-xs font-bold ${statusFilter === 'RENTED' ? 'text-white' : 'text-slate-600'}`}>Rented Out ({rentedCount})</Text>
+            <Text className={`text-xs font-bold ${statusFilter === 'RENTED' ? 'text-white' : 'text-slate-600'}`}>{t('rentalsmyprops_filter_rented').replace('{count}', rentedCount)}</Text>
           </TouchableOpacity>
         </View>
 
@@ -175,10 +183,10 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
                 <Ionicons name="home-outline" size={38} color="#083281" />
               </View>
               <Text className="text-lg font-black text-slate-900 text-center mb-1">
-                {statusFilter === 'ALL' ? 'No Properties Uploaded Yet' : `No ${statusFilter.toLowerCase()} properties`}
+                {statusFilter === 'ALL' ? t('rentalsmyprops_empty_title') : (statusFilter === 'AVAILABLE' ? t('rentalsmyprops_empty_available') : t('rentalsmyprops_empty_rented'))}
               </Text>
               <Text className="text-xs text-slate-500 text-center px-4 leading-5 mb-6">
-                Post your villas, apartments, houses, or commercial spaces to connect with prospective tenants and manage your leads.
+                {t('rentalsmyprops_empty_body')}
               </Text>
               <TouchableOpacity
                 onPress={() => navigation.navigate('RentalsPost')}
@@ -186,7 +194,7 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
                 activeOpacity={0.8}
               >
                 <Ionicons name="add-circle" size={20} color="#FFFFFF" />
-                <Text className="text-white text-sm font-black ml-2">Post Your Property</Text>
+                <Text className="text-white text-sm font-black ml-2">{t('rentalsmyprops_post_your_property')}</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -209,14 +217,26 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
                       transition={200}
                     />
                     
-                    {/* Status Badge */}
+                    {/* Verification Status Badge */}
                     <View className="absolute top-3 left-3 flex-row gap-1.5">
-                      <View className={`px-2.5 py-1 rounded-lg flex-row items-center ${isRented ? 'bg-amber-600' : 'bg-emerald-600'}`}>
-                        <View className="w-1.5 h-1.5 rounded-full bg-white mr-1.5" />
-                        <Text className="text-[11px] font-black text-white uppercase tracking-wider">
-                          {isRented ? 'Rented Out' : 'Live & Active'}
-                        </Text>
-                      </View>
+                      {item.rejected ? (
+                        <View className="px-2.5 py-1 rounded-lg flex-row items-center bg-red-600">
+                          <View className="w-1.5 h-1.5 rounded-full bg-white mr-1.5" />
+                          <Text className="text-[11px] font-black text-white uppercase tracking-wider">{t('rentalsmyprops_rejected')}</Text>
+                        </View>
+                      ) : !item.verified ? (
+                        <View className="px-2.5 py-1 rounded-lg flex-row items-center bg-yellow-500">
+                          <View className="w-1.5 h-1.5 rounded-full bg-white mr-1.5" />
+                          <Text className="text-[11px] font-black text-white uppercase tracking-wider">{t('rentalsmyprops_pending_review')}</Text>
+                        </View>
+                      ) : (
+                        <View className={`px-2.5 py-1 rounded-lg flex-row items-center ${isRented ? 'bg-amber-600' : 'bg-emerald-600'}`}>
+                          <View className="w-1.5 h-1.5 rounded-full bg-white mr-1.5" />
+                          <Text className="text-[11px] font-black text-white uppercase tracking-wider">
+                            {isRented ? t('rentalsmyprops_rented_out') : t('rentalsmyprops_live_active')}
+                          </Text>
+                        </View>
+                      )}
 
                       {item.type && (
                         <View className="px-2.5 py-1 rounded-lg bg-black/60 backdrop-blur-sm">
@@ -227,9 +247,9 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
 
                     {/* Price Tag Overlay */}
                     <View className="absolute bottom-3 right-3 bg-white/95 px-3 py-1.5 rounded-xl shadow-sm border border-slate-100">
-                      <Text className="text-[10px] text-slate-500 font-semibold">Rent</Text>
+                      <Text className="text-[10px] text-slate-500 font-semibold">{t('rentalsmyprops_rent_label')}</Text>
                       <Text className="text-base font-black text-[#083281]">
-                        ₹{Number(item.price || 0).toLocaleString('en-IN')}<Text className="text-xs font-normal text-slate-500">/mo</Text>
+                        ₹{Number(item.price || 0).toLocaleString('en-IN')}<Text className="text-xs font-normal text-slate-500">{t('rentalsmyprops_per_month_short')}</Text>
                       </Text>
                     </View>
                   </View>
@@ -243,7 +263,7 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
                     <View className="flex-row items-center mb-3">
                       <Ionicons name="location-outline" size={14} color="#64748B" />
                       <Text className="text-xs text-slate-500 ml-1 flex-1 font-medium" numberOfLines={1}>
-                        {item.location || 'Bangalore'}
+                        {item.location || t('rentalsdetail_default_location')}
                       </Text>
                     </View>
 
@@ -259,7 +279,7 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
                       {item.bathrooms ? (
                         <View className="flex-row items-center bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-100">
                           <MaterialCommunityIcons name="shower" size={13} color="#475569" />
-                          <Text className="text-[11px] font-bold text-slate-700 ml-1.5">{item.bathrooms} Bath</Text>
+                          <Text className="text-[11px] font-bold text-slate-700 ml-1.5">{item.bathrooms} {t('rentalsmyprops_bath_suffix')}</Text>
                         </View>
                       ) : null}
 
@@ -285,16 +305,16 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
                         activeOpacity={0.7}
                       >
                         <Feather name="edit-2" size={14} color="#083281" />
-                        <Text className="text-xs font-black text-[#083281] ml-1.5">Edit</Text>
+                        <Text className="text-xs font-black text-[#083281] ml-1.5">{t('rentalsmyprops_edit')}</Text>
                       </TouchableOpacity>
 
                       <TouchableOpacity
-                        onPress={() => navigation.navigate('RentalsPropertyDetail', { id: propertyId })}
+                        onPress={() => navigation.navigate('RentalsPropertyDetail', { id: propertyId, property: item })}
                         className="flex-1 bg-blue-50 py-2.5 rounded-xl flex-row items-center justify-center border border-blue-100"
                         activeOpacity={0.7}
                       >
                         <Ionicons name="eye-outline" size={15} color="#083281" />
-                        <Text className="text-xs font-black text-[#083281] ml-1.5">Preview</Text>
+                        <Text className="text-xs font-black text-[#083281] ml-1.5">{t('rentalsmyprops_preview')}</Text>
                       </TouchableOpacity>
 
                       <TouchableOpacity
@@ -304,7 +324,7 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
                       >
                         <Ionicons name={isRented ? 'checkmark-circle' : 'key'} size={15} color={isRented ? '#059669' : '#D97706'} />
                         <Text className={`text-xs font-black ml-1 ${isRented ? 'text-emerald-800' : 'text-amber-800'}`}>
-                          {isRented ? 'Mark Live' : 'Rented'}
+                          {isRented ? t('rentalsmyprops_mark_live') : t('rentalsmyprops_rented')}
                         </Text>
                       </TouchableOpacity>
 
@@ -319,16 +339,16 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
 
                     {/* Quick Inquiries Shortcut */}
                     <TouchableOpacity
-                      onPress={() => navigation.navigate('RentalsChats')}
+                      onPress={() => navigation.navigate('RentalsChats', { propertyId: item.id || item._id })}
                       className="mt-3 bg-slate-50 p-2.5 rounded-xl flex-row items-center justify-between border border-slate-100"
                       activeOpacity={0.7}
                     >
                       <View className="flex-row items-center">
                         <Ionicons name="chatbubbles-outline" size={16} color="#083281" />
-                        <Text className="text-xs font-bold text-slate-700 ml-2">Property Leads & Inquiries</Text>
+                        <Text className="text-xs font-bold text-slate-700 ml-2">{t('rentalsmyprops_leads_inquiries')}</Text>
                       </View>
                       <View className="flex-row items-center">
-                        <Text className="text-xs font-semibold text-slate-400 mr-1">View chats</Text>
+                        <Text className="text-xs font-semibold text-slate-400 mr-1">{t('rentalsmyprops_view_chats')}</Text>
                         <Ionicons name="chevron-forward" size={14} color="#94A3B8" />
                       </View>
                     </TouchableOpacity>

@@ -337,6 +337,8 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     setSelectedSubcategory,
     trendingServices,
     loadTrendingServices,
+    recommendedServices,
+    loadRecommendedServices,
     loadCategories,
     loadAllSubcategories,
     cart,
@@ -394,6 +396,9 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     }
     if (trendingServices.length === 0) {
       loadTrendingServices();
+    }
+    if (recommendedServices.length === 0) {
+      loadRecommendedServices();
     }
     if (coupons.length === 0) {
       loadCoupons();
@@ -484,6 +489,21 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       iconBg: '#EEF2FF'
     };
 
+    // subcat.price is the base/original price; discount is applied on top
+    // of it (same convention as BookingScreen.tsx, which uses this exact
+    // calculation for what actually gets charged) to get the current
+    // price — this card used to show a hardcoded "₹999" strikethrough
+    // regardless of the real price or whether any discount was configured.
+    const cardBasePrice = subcat.price || 299;
+    const cardDiscountAmount = subcat.discount
+      ? (subcat.discountType === 'flat' ? subcat.discount : (cardBasePrice * subcat.discount) / 100)
+      : 0;
+    const cardCurrentPrice = Math.max(0, cardBasePrice - cardDiscountAmount);
+    // A directly admin-entered strikeout price (no discount math needed on
+    // their end) takes priority over the discount-derived one when set.
+    const cardOriginalPrice = (subcat.strikeoutPrice && subcat.strikeoutPrice > cardCurrentPrice) ? subcat.strikeoutPrice : cardBasePrice;
+    const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
+
     const isDirectToDetails = subcat.categoryId === 'house-workers' || subcat.categoryId === 'daily-workers';
 
     const subcatSub = subcat.id.includes('electrician')
@@ -561,11 +581,13 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
               </Text>
               <View className="flex-row items-baseline">
                 <Text className="text-primary-600 font-bold leading-5" style={{ fontSize: typography.body + 2 }}>
-                  ₹{Number(subcat.price || metadata.price.replace('₹', '') || 0).toFixed(2)}
+                  ₹{cardCurrentPrice.toFixed(2)}
                 </Text>
-                <Text className="font-medium text-neutral-500 line-through ml-1.5" style={{ fontSize: typography.small + 2 }}>
-                  ₹999
-                </Text>
+                {cardHasDiscount && (
+                  <Text className="font-medium text-neutral-500 line-through ml-1.5" style={{ fontSize: typography.small + 2 }}>
+                    ₹{cardOriginalPrice.toFixed(2)}
+                  </Text>
+                )}
               </View>
             </View>
 
@@ -972,37 +994,37 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                   // the value really is a real URL.
                   const rawTrendingImg = (item.images && item.images.length > 0) ? item.images[0] : item.imageKey;
                   const trendingImg = rawTrendingImg && rawTrendingImg.startsWith('http')
-                    ? { uri: resolveThumbnailUrl(rawTrendingImg, 300) }
+                    ? { uri: resolveThumbnailUrl(rawTrendingImg, 390, 250) }
                     : SERVICE_IMAGES[rawTrendingImg || '']
                       || { uri: 'https://images.unsplash.com/photo-1621905252507-b354bc25edac?q=80&w=300' };
                   return (
                   <ScaleButton
                     key={item.id}
                     onPress={() => handleSubcategoryBook(item)}
-                    style={{ width: 150, marginRight: 10 }}
+                    style={{ width: 195, marginRight: 12 }}
                     className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 overflow-hidden"
                   >
-                    <Image source={trendingImg} style={{ width: '100%', height: 95, borderTopLeftRadius: 24, borderTopRightRadius: 24 }} resizeMode="cover" />
+                    <Image source={trendingImg} style={{ width: '100%', height: 125, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F1F5F9' }} resizeMode="cover" />
 
                     {!!item.discount && (
-                      <View className="absolute top-2.5 left-2.5 bg-red-500 px-1.5 py-0.5 rounded">
-                        <Text className="text-white text-[8px] font-bold">{item.discountType === 'flat' ? `₹${item.discount} OFF` : `${item.discount}% OFF`}</Text>
+                      <View className="absolute top-3 left-3 bg-red-500 px-2 py-1 rounded">
+                        <Text className="text-white text-[10px] font-bold">{item.discountType === 'flat' ? `₹${item.discount} OFF` : `${item.discount}% OFF`}</Text>
                       </View>
                     )}
 
-                    <View className="pt-2 px-2.5 pb-2.5">
-                      <Text className="text-slate-800 font-extrabold text-[11px]" numberOfLines={1}>{item.name}</Text>
+                    <View className="pt-2.5 px-3.5 pb-3.5">
+                      <Text className="text-slate-800 font-extrabold text-[14px]" numberOfLines={1}>{item.name}</Text>
 
-                      <View className="flex-row items-center mt-1">
-                        <LucideIcon name="Star" size={9} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
-                        <Text className="text-slate-800 font-bold text-[9px]">4.8</Text>
-                        <Text className="text-slate-400 font-semibold text-[8px] ml-1">({item.estimatedTime || '1 hr'})</Text>
+                      <View className="flex-row items-center mt-1.5">
+                        <LucideIcon name="Star" size={11} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
+                        <Text className="text-slate-800 font-bold text-[11px]">4.8</Text>
+                        <Text className="text-slate-400 font-semibold text-[10px] ml-1">({item.estimatedTime || '1 hr'})</Text>
                       </View>
 
-                      <View className="flex-row items-center justify-between mt-2 pt-1.5 border-t border-slate-50">
-                        <Text className="text-[#10B981] font-bold text-[11px]">₹{Number(item.price || 0).toFixed(2)}</Text>
-                        <View className="bg-[#10B981] p-1.5 rounded-lg">
-                          <LucideIcon name="ArrowRight" size={9} color="#ffffff" />
+                      <View className="flex-row items-center justify-between mt-2.5 pt-2 border-t border-slate-50">
+                        <Text className="text-[#10B981] font-bold text-[14px]">₹{Number(item.price || 0).toFixed(2)}</Text>
+                        <View className="bg-[#10B981] p-2 rounded-lg">
+                          <LucideIcon name="ArrowRight" size={11} color="#ffffff" />
                         </View>
                       </View>
                     </View>
@@ -1089,7 +1111,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       // static local map, which only covers the old hardcoded catalog.
                       const matchedSubcat = subcategories.find(s => s.id === subcatId);
                       let serviceImg: any = matchedSubcat?.imageKey && matchedSubcat.imageKey.startsWith('http')
-                        ? { uri: resolveThumbnailUrl(matchedSubcat.imageKey, 300) }
+                        ? { uri: resolveThumbnailUrl(matchedSubcat.imageKey, 390, 250) }
                         : null;
                       if (!serviceImg) serviceImg = SERVICE_IMAGES[subcatId];
                       if (!serviceImg) {
@@ -1108,20 +1130,20 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                           onPress={() => {
                             if (matchedSubcat) handleSubcategoryBook(matchedSubcat);
                           }}
-                          style={{ width: 150, marginRight: 10 }}
+                          style={{ width: 195, marginRight: 12 }}
                           className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 overflow-hidden"
                         >
                           <Image
                             source={typeof serviceImg === 'string' || (serviceImg && serviceImg.uri) ? (typeof serviceImg === 'string' ? { uri: serviceImg } : serviceImg) : serviceImg}
-                            style={{ width: '100%', height: 95, borderTopLeftRadius: 24, borderTopRightRadius: 24 }}
+                            style={{ width: '100%', height: 125, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F1F5F9' }}
                             resizeMode="cover"
                           />
 
-                          <View className="pt-2 px-2.5 pb-2.5">
-                            <Text className="text-slate-800 font-extrabold text-[11px]" numberOfLines={1}>
+                          <View className="pt-2.5 px-3.5 pb-3.5">
+                            <Text className="text-slate-800 font-extrabold text-[14px]" numberOfLines={1}>
                               {booking.serviceName}
                             </Text>
-                            <Text className="text-slate-400 font-bold text-[8.5px] mt-0.5" numberOfLines={1}>
+                            <Text className="text-slate-400 font-bold text-[11px] mt-1" numberOfLines={1}>
                               {dateText}
                             </Text>
 
@@ -1130,9 +1152,9 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                                 const matched = subcategories.find(s => s.id === subcatId);
                                 if (matched) handleSubcategoryBook(matched);
                               }}
-                              className="bg-[#10B981] py-1.5 rounded-lg mt-2 items-center justify-center"
+                              className="bg-[#10B981] py-2 rounded-lg mt-2.5 items-center justify-center"
                             >
-                              <Text className="text-white text-[9.5px] font-bold">Book Again</Text>
+                              <Text className="text-white text-[12px] font-bold">Book Again</Text>
                             </TouchableOpacity>
                           </View>
                         </ScaleButton>
@@ -1143,49 +1165,58 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
               );
             })()}
 
-            {/* RECOMMENDED SERVICES — admin-marked trending subcategories (isTrending) */}
-            {(() => {
-              const trending = subcategories.filter((s) => s.isTrending).slice(0, 6);
-              if (trending.length === 0) return null;
+            {/* RECOMMENDED SERVICES — admin's own isRecommended toggle (separate from isTrending), same card style as Trending Services above */}
+            {recommendedServices.length > 0 && (
+              <View className="mt-7">
+                <Text className="text-slate-800 text-[16px] font-bold mb-3.5 px-6">Recommended Services</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ paddingHorizontal: 20 }}
+                >
+                  {recommendedServices.map((item) => {
+                    const rawRecommendedImg = (item.images && item.images.length > 0) ? item.images[0] : item.imageKey;
+                    const recommendedImg = rawRecommendedImg && rawRecommendedImg.startsWith('http')
+                      ? { uri: resolveThumbnailUrl(rawRecommendedImg, 390, 250) }
+                      : SERVICE_IMAGES[rawRecommendedImg || '']
+                        || { uri: 'https://images.unsplash.com/photo-1621905252507-b354bc25edac?q=80&w=300' };
+                    return (
+                    <ScaleButton
+                      key={item.id}
+                      onPress={() => handleSubcategoryBook(item)}
+                      style={{ width: 195, marginRight: 12 }}
+                      className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 overflow-hidden"
+                    >
+                      <Image source={recommendedImg} style={{ width: '100%', height: 125, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F1F5F9' }} resizeMode="cover" />
 
-              return (
-                <View className="px-5 mt-7">
-                  <Text className="text-slate-800 text-[16px] font-bold mb-3.5 px-1">Recommended Services</Text>
+                      {!!item.discount && (
+                        <View className="absolute top-3 left-3 bg-red-500 px-2 py-1 rounded">
+                          <Text className="text-white text-[10px] font-bold">{item.discountType === 'flat' ? `₹${item.discount} OFF` : `${item.discount}% OFF`}</Text>
+                        </View>
+                      )}
 
-                  <View className="space-y-3">
-                    {trending.map((rec) => {
-                      const recImage = rec.imageKey && rec.imageKey.startsWith('http')
-                        ? { uri: resolveThumbnailUrl(rec.imageKey, 200) }
-                        : (SERVICE_IMAGES[rec.imageKey || ''] || SERVICE_IMAGES[rec.id] || SERVICE_IMAGES[rec.id.replace(/-/g, '_')] || require('../../assets/n2pics/help.png'));
+                      <View className="pt-2.5 px-3.5 pb-3.5">
+                        <Text className="text-slate-800 font-extrabold text-[14px]" numberOfLines={1}>{item.name}</Text>
 
-                      return (
-                        <ScaleButton
-                          key={rec.id}
-                          onPress={() => handleSubcategoryBook(rec)}
-                          className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 flex-row items-center justify-between overflow-hidden"
-                        >
-                          <View className="flex-row items-center flex-1">
-                            <Image source={recImage} style={{ width: 56, height: 56, borderTopLeftRadius: 24, borderBottomLeftRadius: 24 }} resizeMode="cover" />
-                            <View className="ml-3.5 py-3.5">
-                              <Text className="text-slate-900 font-bold text-xs">{rec.name}</Text>
-                              <View className="flex-row items-center mt-1">
-                                <LucideIcon name="Star" size={10} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
-                                <Text className="text-slate-800 font-extrabold text-[9.5px]">4.8</Text>
-                                <Text className="text-[#10B981] font-bold text-[10.5px] ml-3">₹{rec.price || 299}</Text>
-                              </View>
-                            </View>
+                        <View className="flex-row items-center mt-1.5">
+                          <LucideIcon name="Star" size={11} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
+                          <Text className="text-slate-800 font-bold text-[11px]">4.8</Text>
+                          <Text className="text-slate-400 font-semibold text-[10px] ml-1">({item.estimatedTime || '1 hr'})</Text>
+                        </View>
+
+                        <View className="flex-row items-center justify-between mt-2.5 pt-2 border-t border-slate-50">
+                          <Text className="text-[#10B981] font-bold text-[14px]">₹{Number(item.price || 0).toFixed(2)}</Text>
+                          <View className="bg-[#10B981] p-2 rounded-lg">
+                            <LucideIcon name="ArrowRight" size={11} color="#ffffff" />
                           </View>
-
-                          <View className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-3.5">
-                            <LucideIcon name="ArrowRight" size={12} color="#1E293B" />
-                          </View>
-                        </ScaleButton>
-                      );
-                    })}
-                  </View>
-                </View>
-              );
-            })()}
+                        </View>
+                      </View>
+                    </ScaleButton>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
 
             {/* WHY CHOOSE NEEDS2U */}
             <View className="px-5 mt-8">

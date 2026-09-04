@@ -14,7 +14,8 @@ import {
   Modal,
   ActivityIndicator,
   TextInput,
-  Alert
+  Alert,
+  DeviceEventEmitter
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -267,8 +268,14 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     return acc + priceNum * (item.quantity || 1);
   }, 0);
 
+  // Cart items resolving to the same subcategory become one combined
+  // booking at checkout (see executeFinalBooking) — so they share one
+  // visit slot too, instead of each item silently keeping its own pick and
+  // all but the first being discarded when the booking is created.
+  const getSlotKey = (item: any) => getOriginalSubcategoryId(item.id, subcategories);
+
   const selectedCount = Object.keys(selectedSlots).length;
-  const totalCount = cart.length;
+  const totalCount = new Set(cart.map((item) => getSlotKey(item))).size;
   const allSlotsSelected = selectedCount === totalCount && totalCount > 0;
   const next7Days = getNext7Days();
 
@@ -339,12 +346,26 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       }
       await executeFinalBooking(selectedPaymentMethod);
     } else if (selectedPaymentMethod === 'UPI') {
+      // The booking(s) are only ever created AFTER Razorpay reports a real
+      // success (see executeFinalBooking below) — cancelling or failing the
+      // payment never books anything. The signed proof is forwarded to each
+      // booking's create call, which independently re-verifies it
+      // server-side and marks it Paid right there.
       const orderId = `order_${Date.now()}`;
-      const subscription = import('react-native').then(({ DeviceEventEmitter }) => {
-        const sub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${orderId}`, async (paymentId: string) => {
-          await executeFinalBooking('UPI');
-          sub.remove();
-        });
+      const cleanup = () => {
+        successSub.remove();
+        failSub.remove();
+        cancelSub.remove();
+      };
+      const successSub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${orderId}`, async (proof: any) => {
+        cleanup();
+        await executeFinalBooking('UPI', proof);
+      });
+      const failSub = DeviceEventEmitter.addListener(`PAYMENT_FAILED_${orderId}`, () => {
+        cleanup();
+      });
+      const cancelSub = DeviceEventEmitter.addListener(`PAYMENT_CANCELLED_${orderId}`, () => {
+        cleanup();
       });
       navigation.navigate('RazorpayCheckout', {
         amount: grandTotal * 100,
@@ -353,30 +374,64 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     }
   };
 
-  const executeFinalBooking = async (method: 'UPI' | 'Wallet') => {
+  const executeFinalBooking = async (method: 'UPI' | 'Wallet', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }) => {
     setIsPlaceOrderLoading(true);
     try {
       let firstBookingId: string | null = null;
 
+      // Cart items that resolve to the same subcategory (e.g. "Tap Repair",
+      // "Flush Tank Repair", "Pipe Leakage Repair" all under Plumber) become
+      // ONE combined booking/job for that visit instead of one job per pick
+      // — a plumber accepting it sees and handles every requested task in a
+      // single visit rather than the customer's picks being scattered
+      // across unrelated jobs that different workers might pick up.
+      const groups = new Map<string, typeof cart>();
       for (const item of cart) {
-        const slot = selectedSlots[item.id];
         const resolvedSubcategoryId = getOriginalSubcategoryId(item.id, subcategories);
+        const group = groups.get(resolvedSubcategoryId);
+        if (group) group.push(item);
+        else groups.set(resolvedSubcategoryId, [item]);
+      }
+
+      for (const [resolvedSubcategoryId, items] of groups) {
         const resolvedSubcat = subcategories.find((s: any) => (s.id || s._id) === resolvedSubcategoryId);
 
-        // Each cart item becomes its own Booking row, so it needs its own share
+        // HouseWorkerDetailsScreen names a cart item for a specific
+        // sub-service pick as "<subcategory name> - <option>" (e.g. "Plumber
+        // - Tap Repair"). Recovering that bare option per item and joining
+        // them is what lets the worker see every requested task on this one
+        // combined booking (see subServicePreference below and the comma-
+        // separated chip rendering in JobScreens.tsx).
+        const subcatPrefix = resolvedSubcat ? `${resolvedSubcat.name} - ` : null;
+        const specificOptions = items
+          .map((item) => (subcatPrefix && item.name?.startsWith(subcatPrefix) ? item.name.slice(subcatPrefix.length) : null))
+          .filter((opt): opt is string => !!opt);
+
+        // Each group becomes its own Booking row, so it needs its own share
         // of the cart-level totals (gst/platform fee/discount/coins are computed
         // once for the whole cart) — otherwise every booking gets created with
         // totalAmount/baseAmount left undefined, which the backend defaults to 0,
         // so the record (and the invoice PDF) shows ₹0 regardless of what was
         // actually charged, and a Wallet checkout never triggers the real
         // server-side balance deduction since that's gated on amount > 0.
-        const itemBase = (item.price || 299) * (item.quantity || 1);
-        const itemShare = totalAmount > 0 ? itemBase / totalAmount : 1 / cart.length;
-        const itemGst = Math.round(itemBase * 0.05);
-        const itemConvenienceFee = Math.round(platformFee * itemShare);
-        const itemDiscount = Math.round(discountAmount * itemShare);
-        const itemCoinsUsed = Math.round((useCoins ? coinsUsed : 0) * itemShare);
-        const itemTotal = Math.max(0, itemBase + itemGst + itemConvenienceFee - itemDiscount - itemCoinsUsed);
+        let groupBase = 0;
+        let groupQuantity = 0;
+        for (const item of items) {
+          groupBase += (item.price || 299) * (item.quantity || 1);
+          groupQuantity += item.quantity || 1;
+        }
+        const groupShare = totalAmount > 0 ? groupBase / totalAmount : items.length / cart.length;
+        const groupGst = Math.round(groupBase * 0.05);
+        const groupConvenienceFee = Math.round(platformFee * groupShare);
+        const groupDiscount = Math.round(discountAmount * groupShare);
+        const groupCoinsUsed = Math.round((useCoins ? coinsUsed : 0) * groupShare);
+        const groupTotal = Math.max(0, groupBase + groupGst + groupConvenienceFee - groupDiscount - groupCoinsUsed);
+
+        // All items in the group share one visit, so one slot/address for
+        // the whole booking — selected under this same subcategory key in
+        // the slot-picker UI above (see getSlotKey), not per individual item.
+        const firstItem = items[0];
+        const slot = selectedSlots[resolvedSubcategoryId];
 
         const bookingData = {
           subcategoryId: resolvedSubcategoryId,
@@ -386,18 +441,21 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           address: location || 'Current Location',
           lat: userCoordinates?.latitude,
           lng: userCoordinates?.longitude,
-          duration: resolvedSubcat?.estimatedTime || item.estimatedTime || '1 - 2 Hours',
+          duration: resolvedSubcat?.estimatedTime || firstItem.estimatedTime || '1 - 2 Hours',
           paymentMethod: method,
-          totalAmount: itemTotal,
-          finalAmount: itemTotal,
-          baseAmount: itemBase,
-          gstAmount: itemGst,
-          convenienceFee: itemConvenienceFee,
+          totalAmount: groupTotal,
+          finalAmount: groupTotal,
+          baseAmount: groupBase,
+          gstAmount: groupGst,
+          convenienceFee: groupConvenienceFee,
           priorityFee: 0,
-          quantity: item.quantity || 1,
+          quantity: groupQuantity,
           couponCode: appliedCoupon?.code,
-          discountAmount: itemDiscount,
-          coinsUsed: itemCoinsUsed,
+          discountAmount: groupDiscount,
+          coinsUsed: groupCoinsUsed,
+          razorpayOrderId: razorpayProof?.orderId,
+          razorpayPaymentId: razorpayProof?.paymentId,
+          razorpaySignature: razorpayProof?.signature,
           flatType: undefined,
           rooms: undefined,
           bathrooms: undefined,
@@ -405,7 +463,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           pets: undefined,
           durationType: undefined,
           durationValue: undefined,
-          subServicePreference: undefined,
+          subServicePreference: specificOptions.length > 0 ? specificOptions.join(', ') : undefined,
           packages: undefined,
           weight: undefined,
           numWorkers: undefined,
@@ -669,8 +727,9 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                 <View>
                   {/* Service Cards for slot selections */}
                   {cart.map((item) => {
-                    const isExpanded = expandedServiceId === item.id;
-                    const slot = selectedSlots[item.id];
+                    const slotKey = getSlotKey(item);
+                    const isExpanded = expandedServiceId === slotKey;
+                    const slot = selectedSlots[slotKey];
                     const fallbackImage = (item.imageKey && item.imageKey.startsWith('http'))
                       ? { uri: resolveThumbnailUrl(item.imageKey, 300) }
                       : (item.imageKey && SERVICE_IMAGES[item.imageKey])
@@ -701,7 +760,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
                           {/* Right: Slot Selection trigger button */}
                           <TouchableOpacity
-                            onPress={() => toggleAccordion(item.id)}
+                            onPress={() => toggleAccordion(slotKey)}
                             className="bg-primary-50 border border-[#083281]/60 px-4 py-2.5 rounded-xl active:scale-95"
                           >
                             <Text className="text-[#083281] font-extrabold text-xs">
@@ -738,7 +797,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                             <Text className="text-slate-500 font-bold text-[15px] tracking-wider mb-2.5">Choose Date</Text>
                             <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-5 py-1">
                               {next7Days.map((day) => {
-                                const isDateActive = (tempSelectedDate[item.id]?.id || next7Days[0].id) === day.id;
+                                const isDateActive = (tempSelectedDate[slotKey]?.id || next7Days[0].id) === day.id;
                                 return (
                                   <TouchableOpacity
                                     key={day.id}
@@ -746,7 +805,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                                       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
                                       setTempSelectedDate(prev => ({
                                         ...prev,
-                                        [item.id]: day
+                                        [slotKey]: day
                                       }));
                                     }}
                                     className={`mr-3 items-center justify-center p-3 rounded-2xl border ${
@@ -776,14 +835,14 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                               {ALL_SLOTS.map((timeChip, index) => {
                                 const isChipSelected = slot?.time.startsWith(timeChip);
                                 const isLastInRow = index % 3 === 2;
-                                const activeDate = tempSelectedDate[item.id] || next7Days[0];
+                                const activeDate = tempSelectedDate[slotKey] || next7Days[0];
                                 const isToday = activeDate.id === next7Days[0].id;
                                 const isDisabled = isToday && isTimeInPast(timeChip);
                                 return (
                                   <TouchableOpacity
                                     key={timeChip}
                                     disabled={isDisabled}
-                                    onPress={() => selectSlotChip(item.id, timeChip)}
+                                    onPress={() => selectSlotChip(slotKey, timeChip)}
                                     activeOpacity={0.7}
                                     style={[
                                       timeSlotStyles.chip,
@@ -832,7 +891,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                               {item.name} {item.quantity && item.quantity > 1 ? `x ${item.quantity}` : ''}
                             </Text>
                             <Text className="text-[#2CA01C] font-semibold text-xxs mt-0.5">
-                              Slot: {selectedSlots[item.id]?.date}, {selectedSlots[item.id]?.time}
+                              Slot: {selectedSlots[getSlotKey(item)]?.date}, {selectedSlots[getSlotKey(item)]?.time}
                             </Text>
                           </View>
                           <Text className="text-slate-800 font-bold text-sm">₹{((item.price || 299) * (item.quantity || 1)).toFixed(2)}</Text>

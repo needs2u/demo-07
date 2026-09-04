@@ -20,9 +20,9 @@ export default function CategoryCard({
     <TouchableOpacity
       onPress={onPress}
       activeOpacity={0.7}
-      className="items-center justify-center py-3.5 px-1 rounded-2xl m-1"
-      style={{ 
-        width: '22%', 
+      className="items-center overflow-hidden rounded-2xl m-1"
+      style={{
+        width: '22%',
         backgroundColor: isActive ? color : bgLight,
         borderWidth: dashed ? 1.5 : 0,
         borderColor: color,
@@ -30,17 +30,18 @@ export default function CategoryCard({
       }}
     >
       <View
-        className="w-12 h-12 rounded-full items-center justify-center mb-1 overflow-hidden"
+        className="w-full items-center justify-center overflow-hidden"
         style={{
-          backgroundColor: dashed 
-            ? (isActive ? 'rgba(255, 255, 255, 0.2)' : color) 
+          aspectRatio: 1,
+          backgroundColor: dashed
+            ? (isActive ? 'rgba(255, 255, 255, 0.2)' : color)
             : 'transparent',
         }}
       >
         {image ? (
           <Image
             source={typeof image === 'string' ? { uri: image } : (image.uri ? image : image)}
-            style={{ width: 44, height: 44, borderRadius: 22 }}
+            style={{ width: '100%', height: '100%' }}
             contentFit="cover"
             transition={200}
           />
@@ -53,7 +54,7 @@ export default function CategoryCard({
         )}
       </View>
       <Text
-        className="text-[10px] font-bold text-center mt-1 px-1"
+        className="text-[10px] font-bold text-center px-1 py-1.5"
         style={{
           color: isActive ? '#FFFFFF' : '#1E293B',
         }}

@@ -11,6 +11,8 @@ import ReanimatedAnimated from 'react-native-reanimated';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import CancelBookingModal from '../components/CancelBookingModal';
+import apiClient from '../api/client';
+import { getPropertyImage } from './rentals/utils/imageUtils';
 
 export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ navigation }) => {
   const { bookings, loadBookings, cancelBooking, addBookingTip } = useStore();
@@ -21,8 +23,34 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [bookingToCancel, setBookingToCancel] = useState<string | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [chattingBookingId, setChattingBookingId] = useState<string | null>(null);
   const handleScroll = useTabBarScrollHandler();
   const { t } = useTranslation();
+
+  // Chat unlocks only once this booking's visit is actually paid for (see
+  // redactOwnerContact / startPropertyChat on the backend) — a booking
+  // still Pending payment gets a clear rejection message instead of a
+  // generic error.
+  const handleChatWithOwner = async (property: any) => {
+    if (chattingBookingId) return;
+    setChattingBookingId(property.id || property._id);
+    try {
+      const { data: chat } = await apiClient.post('/chat/property/start', {
+        propertyId: property.id || property._id,
+      });
+      const chatId = chat?.id || chat?._id;
+      if (!chatId) throw new Error('Invalid chat response');
+      navigation.navigate('RentalsChatRoom', {
+        chatId,
+        property,
+        otherUser: { id: property.ownerId, name: property.ownerName, phone: property.ownerPhone },
+      });
+    } catch (error: any) {
+      Alert.alert('Error', error?.response?.data?.message || 'Could not open chat. Please try again later.');
+    } finally {
+      setChattingBookingId(null);
+    }
+  };
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -224,6 +252,333 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
     );
   };
 
+  const renderServiceBookingCard = (item: any) => (
+    <View
+      className="bg-white rounded-[28px] p-5 border border-slate-100 shadow-sm mb-4"
+      style={styles.bookingCard}
+    >
+      {/* Header info */}
+      <View className="flex-row justify-between items-start border-b border-slate-100/60 pb-3 mb-3.5">
+        <View className="flex-1 pr-4" style={{ flexShrink: 1, overflow: 'hidden' }}>
+          <Text className="text-slate-800 font-extrabold text-base" numberOfLines={1}>
+            {t(item.subcategoryId?.name || item.serviceName) || item.subcategoryId?.name || 'Service'}
+          </Text>
+          <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider mt-0.5" numberOfLines={1} ellipsizeMode="tail">ID: {item.id}</Text>
+        </View>
+        {renderStatusBadge(item.status)}
+      </View>
+
+      {/* Helper avatar and name */}
+      <View className="flex-row items-center mb-4">
+        {item.worker?.avatar && item.worker.avatar.startsWith('http') ? (
+          <Image
+            source={{ uri: item.worker.avatar }}
+            className="w-10 h-10 rounded-[12px] bg-slate-100 border border-slate-100 mr-3"
+          />
+        ) : (
+          <View className="w-10 h-10 rounded-[12px] bg-primary-50 border border-[#083281] mr-3 items-center justify-center">
+            <Text className="text-lg">{item.worker?.avatar || '👨‍🔧'}</Text>
+          </View>
+        )}
+        <View className="flex-1">
+          <Text className="text-slate-800 font-extrabold text-sm">{item.workerId?.name || 'Pending Assignment'}</Text>
+          <Text className="text-slate-400 text-xxs font-semibold mt-0.5" numberOfLines={1}>
+            {item.workerId ? t(item.workerId.profession || 'Partner') : 'Searching for partner...'}
+          </Text>
+        </View>
+        <View className="items-end">
+          <Text className="text-[#083281] font-extrabold text-sm">₹{Number(item.amount || 0).toFixed(2)}</Text>
+          <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{t(item.paymentMethod) || item.paymentMethod}</Text>
+        </View>
+      </View>
+
+      {/* Date Time info */}
+      <View className="bg-slate-50/50 rounded-2xl p-3 border border-slate-200/50 flex-row items-center justify-between mb-4">
+        <View className="flex-row items-center flex-1 mr-2">
+          <LucideIcon name="Calendar" size={12} color="#083281" className="mr-2" />
+          <Text className="text-slate-600 text-xxs font-semibold" numberOfLines={1}>
+            {item.date}
+          </Text>
+        </View>
+        <View className="flex-row items-center">
+          <LucideIcon name="Clock" size={12} color="#083281" className="mr-2" />
+          <Text className="text-slate-600 text-xxs font-semibold">
+            {item.time}
+          </Text>
+        </View>
+      </View>
+
+      {/* Start OTP — same unlock condition as LiveTrackingScreen.tsx, shown
+          here too so the customer doesn't have to open tracking just to
+          find the code to hand the worker. */}
+      {['Accepted', 'Enroute', 'Arrived'].includes(item.status) && item.startOtp && (
+        <View className="bg-primary-50 border border-[#083281]/30 rounded-2xl p-3 mb-4 items-center">
+          <Text className="text-slate-600 font-bold text-[10px] uppercase tracking-wider">Share OTP to Start Service</Text>
+          <Text className="text-[#083281] font-black text-xl mt-0.5" style={{ letterSpacing: 4 }}>{item.startOtp}</Text>
+        </View>
+      )}
+
+      {/* Cancellation / expiry reason */}
+      {(item.status === 'Cancelled' || item.status === 'Expired') && item.cancelReason && (
+        <View className="bg-red-50 border border-red-100 rounded-2xl p-3 mb-4 flex-row items-start">
+          <LucideIcon name="XCircle" size={14} color="#dc2626" className="mr-2 mt-0.5" />
+          <View className="flex-1">
+            <Text className="text-red-700 text-xxs font-extrabold uppercase tracking-wider mb-0.5">
+              {item.status === 'Expired' ? 'No Worker Found' : 'Cancellation Reason'}
+            </Text>
+            <Text className="text-red-600 text-xs font-semibold" numberOfLines={3}>
+              {item.cancelReason}
+            </Text>
+          </View>
+        </View>
+      )}
+
+      {/* Bottom Actions based on status */}
+      <View className="flex-row space-x-2">
+        {item.status === 'Ongoing' && (
+          <TouchableOpacity
+            className="bg-[#083281] py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-[#083281] active:scale-95"
+            style={styles.actionBtn}
+            onPress={() => navigation.navigate('LiveTracking', { bookingId: item.id })}
+          >
+            <Text className="text-white font-extrabold text-xs">{t('track_location')}</Text>
+          </TouchableOpacity>
+        )}
+        {item.status === 'Completed' && (
+          <View className="flex-1 flex-row">
+            {!item.rating && (
+              <TouchableOpacity
+                className="bg-amber-550 py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-amber-600 active:scale-95 mr-2"
+                style={styles.rateBtn}
+                onPress={() => navigation.navigate('BookingCompleted', { bookingId: item.id })}
+              >
+                <Text className="text-white font-extrabold text-xs">{t('rate_service')}</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              className="bg-slate-800 py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-slate-700 active:scale-95"
+              onPress={() => handleDownloadInvoice(item)}
+            >
+              <Text className="text-white font-extrabold text-xs">Invoice (PDF)</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+        {item.status === 'Pending' && (
+          <View className="flex-1 flex-row">
+            <TouchableOpacity
+              className="bg-[#083281] py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-[#083281] active:scale-95 mr-2"
+              style={styles.actionBtn}
+              onPress={() => navigation.navigate('LiveTracking', { bookingId: item.id })}
+            >
+              <Text className="text-white font-extrabold text-xs">View Search</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              className="bg-red-50 border border-red-200/80 py-3 rounded-2xl items-center flex-1 active:bg-red-100 active:scale-95"
+              onPress={() => openCancelModal(item.id)}
+            >
+              <Text className="text-red-600 font-bold text-xs">{t('cancel') || 'Cancel'}</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+        {item.workerId ? (
+          <TouchableOpacity
+            className="bg-slate-50 border border-slate-200/80 py-3 rounded-2xl items-center flex-1 active:bg-slate-100 active:scale-95"
+            onPress={() => navigation.navigate('WorkerDetails', { workerId: item.workerId._id || item.workerId })}
+          >
+            <Text className="text-slate-700 font-bold text-xs">{t('view_partner_profile')}</Text>
+          </TouchableOpacity>
+        ) : (
+          <View className="bg-slate-100 border border-slate-200/80 py-3 rounded-2xl items-center flex-1 opacity-50">
+            <Text className="text-slate-500 font-bold text-xs">Waiting for Partner...</Text>
+          </View>
+        )}
+      </View>
+
+      {/* Tip Boost Section for Pending Jobs */}
+      {item.status === 'Pending' && (
+        <View className="mt-4 pt-4 border-t border-slate-100">
+          <View className="flex-row items-center justify-between mb-2">
+            <Text className="text-slate-700 font-bold text-xs">Boost Priority Tip</Text>
+            <Text className="text-amber-600 text-[10px] font-bold">100% goes to the worker</Text>
+          </View>
+
+          {tippingBookingId === item.id ? (
+            <View className="flex-row items-center gap-2">
+              <TouchableOpacity
+                onPress={() => handleAddTip(item.id, 20)}
+                className="bg-amber-500/10 border border-amber-500/25 px-3 py-2 rounded-xl flex-1 items-center"
+              >
+                <Text className="text-amber-800 font-bold text-xs">+₹20</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => handleAddTip(item.id, 50)}
+                className="bg-amber-500/10 border border-amber-500/25 px-3 py-2 rounded-xl flex-1 items-center"
+              >
+                <Text className="text-amber-800 font-bold text-xs">+₹50</Text>
+              </TouchableOpacity>
+              <View className="flex-row items-center border border-slate-200 rounded-xl px-2 h-9 flex-1">
+                <Text className="text-slate-500 text-xs font-bold mr-1">₹</Text>
+                <TextInput
+                  placeholder="Custom"
+                  keyboardType="number-pad"
+                  value={customTip}
+                  onChangeText={setCustomTip}
+                  className="flex-1 p-0 text-xs font-bold text-slate-700 h-full"
+                />
+              </View>
+              <TouchableOpacity
+                onPress={() => {
+                  const amt = parseInt(customTip, 10);
+                  if (!isNaN(amt) && amt > 0) handleAddTip(item.id, amt);
+                }}
+                className="bg-amber-500 px-3 h-9 rounded-xl items-center justify-center"
+              >
+                <LucideIcon name="Check" size={16} color="white" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setTippingBookingId(null)}
+                className="p-2"
+              >
+                <LucideIcon name="X" size={16} color="#94a3b8" />
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <TouchableOpacity
+              onPress={() => setTippingBookingId(item.id)}
+              className="bg-amber-50 border border-amber-200 py-2.5 rounded-xl items-center flex-row justify-center active:scale-95"
+            >
+              <LucideIcon name="Zap" size={14} color="#d97706" className="mr-1.5 fill-amber-500" />
+              <Text className="text-amber-700 font-bold text-xs">Add Tip for faster response</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+    </View>
+  );
+
+  // A property-visit booking has no worker to search for, track, or tip —
+  // it's a scheduled visit with a property owner. Distinct card: property
+  // thumbnail/address instead of a worker row, visit status instead of
+  // LiveTracking, and Chat with Owner instead of a partner profile link.
+  const renderPropertyVisitCard = (item: any) => {
+    const property = item.propertyId;
+    const isChatting = chattingBookingId === (property.id || property._id);
+    return (
+      <View
+        className="bg-white rounded-[28px] p-5 border border-slate-100 shadow-sm mb-4"
+        style={styles.bookingCard}
+      >
+        {/* Header info */}
+        <View className="flex-row justify-between items-start border-b border-slate-100/60 pb-3 mb-3.5">
+          <View className="flex-1 pr-4" style={{ flexShrink: 1, overflow: 'hidden' }}>
+            <Text className="text-slate-800 font-extrabold text-base" numberOfLines={1}>
+              Property Visit
+            </Text>
+            <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider mt-0.5" numberOfLines={1} ellipsizeMode="tail">ID: {item.id}</Text>
+          </View>
+          {renderStatusBadge(item.status)}
+        </View>
+
+        {/* Property card */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          className="flex-row items-center mb-4"
+          onPress={() => navigation.navigate('RentalsPropertyDetail', { id: property.id || property._id })}
+        >
+          <Image
+            source={{ uri: getPropertyImage(property) }}
+            className="w-14 h-14 rounded-2xl bg-slate-100 border border-slate-100 mr-3"
+          />
+          <View className="flex-1">
+            <Text className="text-slate-800 font-extrabold text-sm" numberOfLines={1}>{property.title || 'Property'}</Text>
+            <Text className="text-slate-400 text-xxs font-semibold mt-0.5" numberOfLines={1}>
+              {property.location || item.address}
+            </Text>
+          </View>
+          <View className="items-end">
+            <Text className="text-[#083281] font-extrabold text-sm">₹{Number(item.amount || 0).toFixed(2)}</Text>
+            <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{t(item.paymentMethod) || item.paymentMethod}</Text>
+          </View>
+        </TouchableOpacity>
+
+        {/* Date Time info */}
+        <View className="bg-slate-50/50 rounded-2xl p-3 border border-slate-200/50 flex-row items-center justify-between mb-4">
+          <View className="flex-row items-center flex-1 mr-2">
+            <LucideIcon name="Calendar" size={12} color="#083281" className="mr-2" />
+            <Text className="text-slate-600 text-xxs font-semibold" numberOfLines={1}>
+              {item.date}
+            </Text>
+          </View>
+          <View className="flex-row items-center">
+            <LucideIcon name="Clock" size={12} color="#083281" className="mr-2" />
+            <Text className="text-slate-600 text-xxs font-semibold">
+              {item.time}
+            </Text>
+          </View>
+        </View>
+
+        {/* Cancellation reason */}
+        {item.status === 'Cancelled' && item.cancelReason && (
+          <View className="bg-red-50 border border-red-100 rounded-2xl p-3 mb-4 flex-row items-start">
+            <LucideIcon name="XCircle" size={14} color="#dc2626" className="mr-2 mt-0.5" />
+            <View className="flex-1">
+              <Text className="text-red-700 text-xxs font-extrabold uppercase tracking-wider mb-0.5">
+                Cancellation Reason
+              </Text>
+              <Text className="text-red-600 text-xs font-semibold" numberOfLines={3}>
+                {item.cancelReason}
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {/* Visit status */}
+        {item.status === 'Pending' && (
+          <View className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3 mb-4 flex-row items-center">
+            <LucideIcon name="Clock" size={14} color="#64748b" className="mr-2" />
+            <Text className="text-slate-500 font-bold text-xs">Awaiting Owner Response</Text>
+          </View>
+        )}
+
+        {/* Bottom Actions */}
+        <View className="flex-row space-x-2">
+          <TouchableOpacity
+            className="bg-slate-50 border border-slate-200/80 py-3 rounded-2xl items-center flex-1 active:bg-slate-100 active:scale-95"
+            onPress={() => navigation.navigate('RentalsPropertyDetail', { id: property.id || property._id })}
+          >
+            <Text className="text-slate-700 font-bold text-xs">View Property</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            className="bg-[#083281] py-3 rounded-2xl items-center flex-1 shadow-sm active:scale-95"
+            style={styles.actionBtn}
+            disabled={isChatting}
+            onPress={() => handleChatWithOwner(property)}
+          >
+            <Text className="text-white font-extrabold text-xs">{isChatting ? 'Opening…' : 'Chat with Owner'}</Text>
+          </TouchableOpacity>
+        </View>
+
+        {item.status === 'Pending' && (
+          <TouchableOpacity
+            className="bg-red-50 border border-red-200/80 py-3 rounded-2xl items-center mt-2 active:bg-red-100 active:scale-95"
+            onPress={() => openCancelModal(item.id)}
+          >
+            <Text className="text-red-600 font-bold text-xs">{t('cancel') || 'Cancel Visit'}</Text>
+          </TouchableOpacity>
+        )}
+
+        {item.status === 'Completed' && (
+          <TouchableOpacity
+            className="bg-slate-800 py-3 rounded-2xl items-center mt-2 shadow-sm active:bg-slate-700 active:scale-95"
+            onPress={() => handleDownloadInvoice(item)}
+          >
+            <Text className="text-white font-extrabold text-xs">Invoice (PDF)</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    );
+  };
+
   return (
     <SafeAreaView className="flex-1 bg-slate-50" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
@@ -289,197 +644,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
           </View>
         }
         renderItem={({ item }) => (
-          <View 
-            className="bg-white rounded-[28px] p-5 border border-slate-100 shadow-sm mb-4"
-            style={styles.bookingCard}
-          >
-            {/* Header info */}
-            <View className="flex-row justify-between items-start border-b border-slate-100/60 pb-3 mb-3.5">
-              <View className="flex-1 pr-4" style={{ flexShrink: 1, overflow: 'hidden' }}>
-                <Text className="text-slate-800 font-extrabold text-base" numberOfLines={1}>
-                  {t(item.subcategoryId?.name || item.serviceName) || item.subcategoryId?.name || 'Service'}
-                </Text>
-                <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider mt-0.5" numberOfLines={1} ellipsizeMode="tail">ID: {item.id}</Text>
-              </View>
-              {renderStatusBadge(item.status)}
-            </View>
-
-            {/* Helper avatar and name */}
-            <View className="flex-row items-center mb-4">
-              {item.worker?.avatar && item.worker.avatar.startsWith('http') ? (
-                <Image 
-                  source={{ uri: item.worker.avatar }} 
-                  className="w-10 h-10 rounded-[12px] bg-slate-100 border border-slate-100 mr-3" 
-                />
-              ) : (
-                <View className="w-10 h-10 rounded-[12px] bg-primary-50 border border-[#083281] mr-3 items-center justify-center">
-                  <Text className="text-lg">{item.worker?.avatar || '👨‍🔧'}</Text>
-                </View>
-              )}
-              <View className="flex-1">
-                <Text className="text-slate-800 font-extrabold text-sm">{item.workerId?.name || 'Pending Assignment'}</Text>
-                <Text className="text-slate-400 text-xxs font-semibold mt-0.5" numberOfLines={1}>
-                  {item.workerId ? t(item.workerId.profession || 'Partner') : 'Searching for partner...'}
-                </Text>
-              </View>
-              <View className="items-end">
-                <Text className="text-[#083281] font-extrabold text-sm">₹{Number(item.amount || 0).toFixed(2)}</Text>
-                <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{t(item.paymentMethod) || item.paymentMethod}</Text>
-              </View>
-            </View>
-
-            {/* Date Time info */}
-            <View className="bg-slate-50/50 rounded-2xl p-3 border border-slate-200/50 flex-row items-center justify-between mb-4">
-              <View className="flex-row items-center flex-1 mr-2">
-                <LucideIcon name="Calendar" size={12} color="#083281" className="mr-2" />
-                <Text className="text-slate-600 text-xxs font-semibold" numberOfLines={1}>
-                  {item.date}
-                </Text>
-              </View>
-              <View className="flex-row items-center">
-                <LucideIcon name="Clock" size={12} color="#083281" className="mr-2" />
-                <Text className="text-slate-600 text-xxs font-semibold">
-                  {item.time}
-                </Text>
-              </View>
-            </View>
-
-            {/* Cancellation / expiry reason */}
-            {(item.status === 'Cancelled' || item.status === 'Expired') && item.cancelReason && (
-              <View className="bg-red-50 border border-red-100 rounded-2xl p-3 mb-4 flex-row items-start">
-                <LucideIcon name="XCircle" size={14} color="#dc2626" className="mr-2 mt-0.5" />
-                <View className="flex-1">
-                  <Text className="text-red-700 text-xxs font-extrabold uppercase tracking-wider mb-0.5">
-                    {item.status === 'Expired' ? 'No Worker Found' : 'Cancellation Reason'}
-                  </Text>
-                  <Text className="text-red-600 text-xs font-semibold" numberOfLines={3}>
-                    {item.cancelReason}
-                  </Text>
-                </View>
-              </View>
-            )}
-
-            {/* Bottom Actions based on status */}
-            <View className="flex-row space-x-2">
-              {item.status === 'Ongoing' && (
-                <TouchableOpacity 
-                  className="bg-[#083281] py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-[#083281] active:scale-95"
-                  style={styles.actionBtn}
-                  onPress={() => navigation.navigate('LiveTracking', { bookingId: item.id })}
-                >
-                  <Text className="text-white font-extrabold text-xs">{t('track_location')}</Text>
-                </TouchableOpacity>
-              )}
-              {item.status === 'Completed' && (
-                <View className="flex-1 flex-row">
-                  {!item.rating && (
-                    <TouchableOpacity 
-                      className="bg-amber-550 py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-amber-600 active:scale-95 mr-2"
-                      style={styles.rateBtn}
-                      onPress={() => navigation.navigate('BookingCompleted', { bookingId: item.id })}
-                    >
-                      <Text className="text-white font-extrabold text-xs">{t('rate_service')}</Text>
-                    </TouchableOpacity>
-                  )}
-                  <TouchableOpacity 
-                    className="bg-slate-800 py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-slate-700 active:scale-95"
-                    onPress={() => handleDownloadInvoice(item)}
-                  >
-                    <Text className="text-white font-extrabold text-xs">Invoice (PDF)</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-              {item.status === 'Pending' && (
-                <View className="flex-1 flex-row">
-                  <TouchableOpacity 
-                    className="bg-[#083281] py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-[#083281] active:scale-95 mr-2"
-                    style={styles.actionBtn}
-                    onPress={() => navigation.navigate('LiveTracking', { bookingId: item.id })}
-                  >
-                    <Text className="text-white font-extrabold text-xs">View Search</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity 
-                    className="bg-red-50 border border-red-200/80 py-3 rounded-2xl items-center flex-1 active:bg-red-100 active:scale-95"
-                    onPress={() => openCancelModal(item.id)}
-                  >
-                    <Text className="text-red-600 font-bold text-xs">{t('cancel') || 'Cancel'}</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-              {item.workerId ? (
-                <TouchableOpacity 
-                  className="bg-slate-50 border border-slate-200/80 py-3 rounded-2xl items-center flex-1 active:bg-slate-100 active:scale-95"
-                  onPress={() => navigation.navigate('WorkerDetails', { workerId: item.workerId._id || item.workerId })}
-                >
-                  <Text className="text-slate-700 font-bold text-xs">{t('view_partner_profile')}</Text>
-                </TouchableOpacity>
-              ) : (
-                <View className="bg-slate-100 border border-slate-200/80 py-3 rounded-2xl items-center flex-1 opacity-50">
-                  <Text className="text-slate-500 font-bold text-xs">Waiting for Partner...</Text>
-                </View>
-              )}
-            </View>
-
-            {/* Tip Boost Section for Pending Jobs */}
-            {item.status === 'Pending' && (
-              <View className="mt-4 pt-4 border-t border-slate-100">
-                <View className="flex-row items-center justify-between mb-2">
-                  <Text className="text-slate-700 font-bold text-xs">Boost Priority Tip</Text>
-                  <Text className="text-amber-600 text-[10px] font-bold">100% goes to the worker</Text>
-                </View>
-                
-                {tippingBookingId === item.id ? (
-                  <View className="flex-row items-center gap-2">
-                    <TouchableOpacity
-                      onPress={() => handleAddTip(item.id, 20)}
-                      className="bg-amber-500/10 border border-amber-500/25 px-3 py-2 rounded-xl flex-1 items-center"
-                    >
-                      <Text className="text-amber-800 font-bold text-xs">+₹20</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() => handleAddTip(item.id, 50)}
-                      className="bg-amber-500/10 border border-amber-500/25 px-3 py-2 rounded-xl flex-1 items-center"
-                    >
-                      <Text className="text-amber-800 font-bold text-xs">+₹50</Text>
-                    </TouchableOpacity>
-                    <View className="flex-row items-center border border-slate-200 rounded-xl px-2 h-9 flex-1">
-                      <Text className="text-slate-500 text-xs font-bold mr-1">₹</Text>
-                      <TextInput 
-                        placeholder="Custom"
-                        keyboardType="number-pad"
-                        value={customTip}
-                        onChangeText={setCustomTip}
-                        className="flex-1 p-0 text-xs font-bold text-slate-700 h-full"
-                      />
-                    </View>
-                    <TouchableOpacity
-                      onPress={() => {
-                        const amt = parseInt(customTip, 10);
-                        if (!isNaN(amt) && amt > 0) handleAddTip(item.id, amt);
-                      }}
-                      className="bg-amber-500 px-3 h-9 rounded-xl items-center justify-center"
-                    >
-                      <LucideIcon name="Check" size={16} color="white" />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() => setTippingBookingId(null)}
-                      className="p-2"
-                    >
-                      <LucideIcon name="X" size={16} color="#94a3b8" />
-                    </TouchableOpacity>
-                  </View>
-                ) : (
-                  <TouchableOpacity
-                    onPress={() => setTippingBookingId(item.id)}
-                    className="bg-amber-50 border border-amber-200 py-2.5 rounded-xl items-center flex-row justify-center active:scale-95"
-                  >
-                    <LucideIcon name="Zap" size={14} color="#d97706" className="mr-1.5 fill-amber-500" />
-                    <Text className="text-amber-700 font-bold text-xs">Add Tip for faster response</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            )}
-          </View>
+          item.propertyId ? renderPropertyVisitCard(item) : renderServiceBookingCard(item)
         )}
       />
       </KeyboardAvoidingView>

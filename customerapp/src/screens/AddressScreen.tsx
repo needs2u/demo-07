@@ -20,7 +20,7 @@ type AddressItem = {
   id: string;
   title: string;
   subtitle: string;
-  type: 'home' | 'work' | 'other' | 'recent';
+  type: 'home' | 'work' | 'friend' | 'other' | 'recent';
   isDefault?: boolean;
   flatNo?: string;
   apartmentName?: string;
@@ -49,7 +49,9 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
   const [cityName, setCityName] = useState('Hyderabad');
   const [stateName, setStateName] = useState('Telangana');
   const [pinCode, setPinCode] = useState('');
-  const [addressType, setAddressType] = useState<'home' | 'work' | 'other'>('home');
+  const [addressType, setAddressType] = useState<'home' | 'work' | 'friend' | 'other'>('home');
+  const [customLabel, setCustomLabel] = useState('');
+  const [showCustomLabelInput, setShowCustomLabelInput] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   // Saved Addresses State
@@ -171,7 +173,9 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     setLocality(item.locality || '');
     setLandmark(item.landmark || '');
     setPinCode(item.pinCode || '');
-    setAddressType(item.type as any || 'home');
+    setAddressType((item.type as any) || 'home');
+    setCustomLabel(item.type === 'other' ? (item.title || '') : '');
+    setShowCustomLabelInput(item.type === 'other');
     setCurrentView('form');
   };
 
@@ -210,9 +214,14 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     setLocation(fullFormattedLocation);
     setUserCoordinates({ latitude: mapRegion.latitude, longitude: mapRegion.longitude });
 
+    const labelTitle = addressType === 'home' ? 'Home'
+      : addressType === 'work' ? 'Office'
+      : addressType === 'friend' ? 'Friend'
+      : (customLabel.trim() || flatNo);
+
     const newAddr: ManagedAddressItem = {
       id: editingId || Date.now().toString(),
-      title: addressType === 'home' ? 'Home' : addressType === 'work' ? 'Office' : flatNo,
+      title: labelTitle,
       subtitle: `${flatNo}, ${apartmentName ? apartmentName + ', ' : ''}${locality}, Hyderabad - ${pinCode}`,
       type: addressType as any,
       flatNo,
@@ -235,6 +244,9 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     setLocality('');
     setLandmark('');
     setPinCode('');
+    setAddressType('home');
+    setCustomLabel('');
+    setShowCustomLabelInput(false);
     setErrors({});
     setCurrentView('overview');
   };
@@ -354,7 +366,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                     <View className="flex-row items-center flex-1 mr-4">
                       <View className={`${item.type === 'home' ? 'bg-[#eaf5e8]' : 'bg-primary-50'} w-11 h-11 rounded-2xl items-center justify-center mr-3.5 border border-slate-100/40`}>
                         <LucideIcon
-                          name={item.type === 'home' ? 'Home' : item.type === 'work' ? 'Briefcase' : 'MapPin'}
+                          name={item.type === 'home' ? 'Home' : item.type === 'work' ? 'Briefcase' : item.type === 'friend' ? 'Users' : 'MapPin'}
                           size={18}
                           color={item.type === 'home' ? '#2CA01C' : '#083281'}
                         />
@@ -395,16 +407,17 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
 
             {/* Quick Actions */}
             <Text className="text-slate-800 text-[15px] font-extrabold tracking-tight mb-3.5 px-1">Quick Actions</Text>
-            <View className="flex-row justify-between mb-6">
+            <View className="flex-row justify-between mb-6" style={{ gap: 12 }}>
               {[
                 { title: 'Use Current Location', subtitle: 'Detect instantly', icon: 'Navigation', color: '#2CA01C', bg: '#ECFDF5', action: handleGPSLocate },
-                { title: 'Search Address', subtitle: 'Search area, landmark or pincode', icon: 'Search', color: '#083281', bg: '#EFF6FF', action: () => setCurrentView('search') },
+                // "Search Address" quick action disabled — kept commented, not deleted.
+                // { title: 'Search Address', subtitle: 'Search area, landmark or pincode', icon: 'Search', color: '#083281', bg: '#EFF6FF', action: () => setCurrentView('search') },
                 { title: 'Add New Address', subtitle: 'Enter manually', icon: 'Plus', color: '#F59E0B', bg: '#FFFBEB', action: () => setCurrentView('form') }
               ].map((action, idx) => (
                 <TouchableOpacity
                   key={idx}
                   onPress={action.action}
-                  className="bg-white border border-slate-100/60 rounded-[24px] p-3.5 items-center justify-center shadow-sm w-[31%] active:scale-95"
+                  className="bg-white border border-slate-100/60 rounded-[24px] p-3.5 items-center justify-center shadow-sm flex-1 active:scale-95"
                 >
                   <View style={{ backgroundColor: action.bg }} className="w-10 h-10 rounded-full items-center justify-center mb-2.5">
                     <LucideIcon name={action.icon} size={18} color={action.color} />
@@ -493,6 +506,55 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                 <Rect x="9" y="20" width="4" height="4" fill="#ffffff" opacity="0.6" />
                 <Rect x="42" y="25" width="4" height="4" fill="#ffffff" opacity="0.6" />
               </Svg>
+            </View>
+
+            {/* Save Address As (Label) */}
+            <View style={{ marginBottom: 16 }}>
+              <Text className="text-slate-500 font-extrabold text-[11px] uppercase tracking-wider mb-1.5 ml-1">Save Address As</Text>
+              <View className="flex-row items-center" style={{ gap: 8 }}>
+                {([
+                  { key: 'home', label: 'Home', icon: 'Home' },
+                  { key: 'work', label: 'Office', icon: 'Briefcase' },
+                  { key: 'friend', label: 'Friend', icon: 'Users' },
+                ] as const).map((opt) => {
+                  const isActive = addressType === opt.key;
+                  return (
+                    <TouchableOpacity
+                      key={opt.key}
+                      onPress={() => {
+                        setAddressType(opt.key);
+                        setShowCustomLabelInput(false);
+                      }}
+                      className={`flex-row items-center px-3.5 py-2.5 rounded-xl border ${isActive ? 'bg-[#2CA01C]/10 border-[#2CA01C]' : 'bg-white border-slate-200/80'}`}
+                    >
+                      <LucideIcon name={opt.icon} size={14} color={isActive ? '#2CA01C' : '#64748b'} className="mr-1.5" />
+                      <Text className={`font-bold text-xs ${isActive ? 'text-[#2CA01C]' : 'text-slate-600'}`}>{opt.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+                <TouchableOpacity
+                  onPress={() => {
+                    setAddressType('other');
+                    setShowCustomLabelInput(true);
+                  }}
+                  className={`w-10 h-10 rounded-xl border items-center justify-center ${addressType === 'other' ? 'bg-[#2CA01C]/10 border-[#2CA01C]' : 'bg-white border-slate-200/80'}`}
+                >
+                  <LucideIcon name="Plus" size={16} color={addressType === 'other' ? '#2CA01C' : '#64748b'} />
+                </TouchableOpacity>
+              </View>
+              {showCustomLabelInput && (
+                <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-3.5 shadow-sm mt-2.5">
+                  <LucideIcon name="Tag" size={16} color="#94a3b8" className="mr-3" />
+                  <TextInput
+                    placeholder="e.g. Mom's House, Gym"
+                    placeholderTextColor="#94a3b8"
+                    className="text-slate-800 font-extrabold text-xs p-0 flex-1"
+                    value={customLabel}
+                    onChangeText={setCustomLabel}
+                    autoFocus
+                  />
+                </View>
+              )}
             </View>
 
             {/* Fields List */}
@@ -650,6 +712,9 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                     setLocality('');
                     setLandmark('');
                     setPinCode('');
+                    setAddressType('home');
+                    setCustomLabel('');
+                    setShowCustomLabelInput(false);
                     setErrors({});
                     setCurrentView('overview');
                   }}

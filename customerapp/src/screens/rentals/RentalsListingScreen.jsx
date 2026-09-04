@@ -4,10 +4,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import PropertyListCard from './components/PropertyListCard';
 import { useStore } from '../../store/useStore';
+import { useTranslation } from '../../constants/translations';
 
 export default function ListingScreen({ navigation, route }) {
-  const { properties } = useStore();
-  const [favorites, setFavorites] = useState([]);
+  const { properties, favoritePropertyIds, toggleFavorite } = useStore();
+  const { t } = useTranslation();
   const [sortBy, setSortBy] = useState('newest');
 
   const selectedType = route.params?.selectedType;
@@ -19,15 +20,12 @@ export default function ListingScreen({ navigation, route }) {
     if ((catName === 'Commercial' || catName === 'Commercial Space') && (propertyType === 'Commercial' || propertyType === 'Commercial Space')) return true;
     return false;
   };
+  // Pending/rejected listings never show in general browsing — only in My
+  // Properties, where status is tracked.
+  const verifiedProperties = properties.filter(p => p.verified);
   const filteredProperties = selectedType
-    ? properties.filter(p => matchesCategory(p.type, selectedType))
-    : properties;
-
-  const toggleFavorite = (id) => {
-    setFavorites((prev) =>
-      prev.includes(id) ? prev.filter((fid) => fid !== id) : [...prev, id]
-    );
-  };
+    ? verifiedProperties.filter(p => matchesCategory(p.type, selectedType))
+    : verifiedProperties;
 
   return (
     <SafeAreaView style={{ flex: 1 }} className="bg-bg">
@@ -42,9 +40,9 @@ export default function ListingScreen({ navigation, route }) {
           </TouchableOpacity>
           <View>
             <Text className="text-lg font-bold text-text-primary">
-              {selectedType ? `${selectedType}s` : 'Properties'}
+              {selectedType ? `${selectedType}s` : t('rentalslisting_default_title')}
             </Text>
-            <Text className="text-xs text-text-secondary">{filteredProperties.length} properties found</Text>
+            <Text className="text-xs text-text-secondary">{filteredProperties.length} {t('rentalslisting_count_suffix')}</Text>
           </View>
         </View>
         <View className="flex-row gap-2">
@@ -66,20 +64,22 @@ export default function ListingScreen({ navigation, route }) {
 
       {/* Sort Chips */}
       <View className="flex-row px-5 mb-3">
-        {['Newest', 'Price: Low', 'Price: High', 'Rating'].map((label) => {
-          const key = label.toLowerCase().replace(/[:\s]+/g, '_');
-          return (
-            <TouchableOpacity
-              key={key}
-              onPress={() => setSortBy(key)}
-              className={`px-3.5 py-2 rounded-xl mr-2 ${sortBy === key ? 'bg-primary' : 'bg-gray-50'}`}
-            >
-              <Text className={`text-xs font-semibold ${sortBy === key ? 'text-white' : 'text-text-secondary'}`}>
-                {label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
+        {[
+          { key: 'newest', label: t('rentalslisting_sort_newest') },
+          { key: 'price_low', label: t('rentalslisting_sort_price_low') },
+          { key: 'price_high', label: t('rentalslisting_sort_price_high') },
+          { key: 'rating', label: t('rentalslisting_sort_rating') },
+        ].map(({ key, label }) => (
+          <TouchableOpacity
+            key={key}
+            onPress={() => setSortBy(key)}
+            className={`px-3.5 py-2 rounded-xl mr-2 ${sortBy === key ? 'bg-primary' : 'bg-gray-50'}`}
+          >
+            <Text className={`text-xs font-semibold ${sortBy === key ? 'text-white' : 'text-text-secondary'}`}>
+              {label}
+            </Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
       {/* Property List */}
@@ -91,7 +91,7 @@ export default function ListingScreen({ navigation, route }) {
         renderItem={({ item }) => (
           <PropertyListCard
             property={item}
-            isFavorited={favorites.includes(item.id || item._id)}
+            isFavorited={favoritePropertyIds.includes(item.id || item._id)}
             onFavorite={() => toggleFavorite(item.id || item._id)}
             onPress={() => navigation.navigate('RentalsPropertyDetail', { id: item.id || item._id, property: item })}
           />

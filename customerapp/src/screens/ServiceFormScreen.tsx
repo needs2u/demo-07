@@ -1363,6 +1363,24 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                     const customId = `${subcat?.id || 'service'}-${opt.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
                     const isInCart = cart.some(x => x.id === customId);
 
+                    // subcat.price is the base/original price; discount is
+                    // applied on top of it (same convention as
+                    // BookingScreen.tsx, which uses this exact calculation
+                    // for what actually gets charged) — this card used to
+                    // fabricate a fake "strikeout" price as 1.8x the real
+                    // price on every card, regardless of whether any real
+                    // discount was configured at all.
+                    const cardBasePrice = subcat?.price || 299;
+                    const cardDiscountAmount = subcat?.discount
+                      ? (subcat.discountType === 'flat' ? subcat.discount : (cardBasePrice * subcat.discount) / 100)
+                      : 0;
+                    const cardCurrentPrice = Math.max(0, cardBasePrice - cardDiscountAmount);
+                    // A directly admin-entered strikeout price (no discount
+                    // math needed on their end) takes priority over the
+                    // discount-derived one when set.
+                    const cardOriginalPrice = (subcat?.strikeoutPrice && subcat.strikeoutPrice > cardCurrentPrice) ? subcat.strikeoutPrice : cardBasePrice;
+                    const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
+
                     const metadata = {
                       rating: '4.8',
                       reviews: '1.2K',
@@ -1457,11 +1475,13 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                             <View className="flex-row justify-between items-center mt-2 pt-2 border-t border-slate-100/60">
                               <View className="flex-row items-baseline">
                                 <Text className="text-[#083281] font-black text-[17px] leading-5 mr-2">
-                                  ₹{Number(subcat?.price || 299).toFixed(2)}
+                                  ₹{cardCurrentPrice.toFixed(2)}
                                 </Text>
-                                <Text style={{ textDecorationLine: 'line-through' }} className="text-slate-400 text-xs font-bold">
-                                  ₹{((subcat?.price || 299) * 1.8).toFixed(2)}
-                                </Text>
+                                {cardHasDiscount && (
+                                  <Text style={{ textDecorationLine: 'line-through' }} className="text-slate-400 text-xs font-bold">
+                                    ₹{cardOriginalPrice.toFixed(2)}
+                                  </Text>
+                                )}
                               </View>
                             </View>
                           </View>

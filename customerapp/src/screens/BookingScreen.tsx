@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, ActivityIndicator, Image, Platform } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, ActivityIndicator, Image, Platform, DeviceEventEmitter } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -10,7 +10,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
-import { loadAddressesFromStorage } from '../utils/addressManager';
+import { loadAddressesFromStorage, AddressItem } from '../utils/addressManager';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { resolveThumbnailUrl } from '../api/client';
 
@@ -79,6 +79,36 @@ const isTimeInPast = (slotStr: string) => {
   return false;
 };
 
+// Expo's reverseGeocodeAsync has no single "formatted address" field (see
+// expo-location's LocationGeocodedAddress type) — building one from only
+// name/street/subregion/city/postalCode (as this used to) drops
+// streetNumber, region, and country, so the result reads more like an
+// area/city/pincode summary than a real, complete address. This uses every
+// field the API actually returns, in address order, de-duplicating any
+// part that repeats (e.g. `name` often just repeats `street`).
+const buildFullAddressFromGeocode = (item: Location.LocationGeocodedAddress): string => {
+  const streetLine = [item.streetNumber, item.street].filter(Boolean).join(' ');
+  const parts = [
+    streetLine,
+    item.name,
+    item.district,
+    item.subregion,
+    item.city,
+    item.region,
+    item.postalCode,
+    item.country,
+  ].filter((p): p is string => !!p && p.trim().length > 0);
+
+  const seen = new Set<string>();
+  const uniqueParts = parts.filter((p) => {
+    if (seen.has(p)) return false;
+    seen.add(p);
+    return true;
+  });
+
+  return uniqueParts.join(', ');
+};
+
 export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route, navigation }) => {
   const params = (route.params || {}) as any;
   const { workerId, formRequirements } = params;
@@ -136,6 +166,9 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     return getInitialTimeStr();
   });
   const [address, setAddress] = useState(location || '');
+  const [showAddressPicker, setShowAddressPicker] = useState(false);
+  const [savedAddressesList, setSavedAddressesList] = useState<AddressItem[]>([]);
+  const [isLocatingAddress, setIsLocatingAddress] = useState(false);
   const initialDuration = formRequirements?.durationValue 
     ? `${formRequirements.durationValue} ${t(formRequirements.durationType || 'days') || formRequirements.durationType}`
     : '8 Hours';
@@ -241,10 +274,45 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     addressEditTimeoutRef.current = setTimeout(() => resolveCoordsForAddress(text), 800);
   };
 
+  const handleSelectSavedAddress = (addr: AddressItem) => {
+    setAddress(addr.subtitle);
+    if (addr.lat != null && addr.lng != null) {
+      setUserCoordinates({ latitude: addr.lat, longitude: addr.lng });
+    } else {
+      resolveCoordsForAddress(addr.subtitle);
+    }
+    setShowAddressPicker(false);
+  };
+
+  const handleUseCurrentLocationForBooking = async () => {
+    if (isLocatingAddress) return;
+    setIsLocatingAddress(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Required', 'Location permission is needed to use your current location.');
+        return;
+      }
+      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      setUserCoordinates({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+      const geocode = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+      if (geocode && geocode.length > 0) {
+        const liveAddr = buildFullAddressFromGeocode(geocode[0]);
+        if (liveAddr) setAddress(liveAddr);
+      }
+      setShowAddressPicker(false);
+    } catch (e) {
+      Alert.alert('Error', 'Could not fetch your current location. Please check your location settings.');
+    } finally {
+      setIsLocatingAddress(false);
+    }
+  };
+
   useEffect(() => {
     const loadFullAddress = async () => {
       try {
         const saved = await loadAddressesFromStorage();
+        setSavedAddressesList(saved);
         const fullAddr = await AsyncStorage.getItem('selected_full_address');
 
         if (fullAddr && fullAddr.trim().length > 0) {
@@ -278,10 +346,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
           setUserCoordinates({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
           const geocode = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
           if (geocode && geocode.length > 0) {
-            const item = geocode[0];
-            const streetPart = [item.name, item.street, item.subregion || item.district].filter(Boolean).join(', ');
-            const cityPart = [item.city, item.postalCode].filter(Boolean).join(' - ');
-            const liveAddr = [streetPart, cityPart].filter(Boolean).join(', ');
+            const liveAddr = buildFullAddressFromGeocode(geocode[0]);
             if (liveAddr) {
               setAddress(liveAddr);
               return;
@@ -392,46 +457,10 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     setIsPaymentModalOpen(true);
   };
 
-  const handleProceedPayment = async () => {
-    setIsPaymentModalOpen(false);
-    setPaymentMethod(selectedPaymentMethod);
-
-    if (selectedPaymentMethod === 'Wallet') {
-      const success = deductWalletFunds(finalAmount);
-      if (!success) {
-        Alert.alert(
-          t('insufficient_funds'),
-          t('insufficient_funds_msg')
-            .replace('{balance}', Number(walletBalance || 0).toFixed(2))
-            .replace('{fee}', Number(finalAmount || 0).toFixed(2)),
-          [{ text: t('ok') }]
-        );
-        return;
-      }
-      await executeFinalBooking(selectedPaymentMethod);
-    } else if (selectedPaymentMethod === 'UPI') {
-      const orderId = `order_${Date.now()}`;
-      const subscription = import('react-native').then(({ DeviceEventEmitter }) => {
-        const sub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${orderId}`, async (paymentId: string) => {
-          await executeFinalBooking('UPI');
-          sub.remove();
-        });
-      });
-      navigation.navigate('RazorpayCheckout', {
-        amount: finalAmount * 100,
-        bookingId: orderId,
-      });
-    }
-  };
-
-  const executeFinalBooking = async (method: 'UPI' | 'Wallet') => {
+  const buildNewBookingData = (method: 'UPI' | 'Wallet', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }) => {
     const resolvedSubcategoryId = worker?.subcategories?.[0]?.id || selectedSubcategory?.id;
-    if (!resolvedSubcategoryId) {
-      Alert.alert('Error', 'Could not determine the service for this booking. Please go back and select a service again.');
-      return;
-    }
-
-    const newBooking = {
+    if (!resolvedSubcategoryId) return null;
+    return {
       subcategoryId: resolvedSubcategoryId,
       workerId: worker?.id || null,
       date: date,
@@ -452,7 +481,65 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       lng: userCoordinates?.longitude,
       subServicePreference: formRequirements?.subServicePreference || null,
       paymentMethod: method,
+      razorpayOrderId: razorpayProof?.orderId,
+      razorpayPaymentId: razorpayProof?.paymentId,
+      razorpaySignature: razorpayProof?.signature,
     };
+  };
+
+  const handleProceedPayment = async () => {
+    setIsPaymentModalOpen(false);
+    setPaymentMethod(selectedPaymentMethod);
+
+    if (selectedPaymentMethod === 'Wallet') {
+      const success = deductWalletFunds(finalAmount);
+      if (!success) {
+        Alert.alert(
+          t('insufficient_funds'),
+          t('insufficient_funds_msg')
+            .replace('{balance}', Number(walletBalance || 0).toFixed(2))
+            .replace('{fee}', Number(finalAmount || 0).toFixed(2)),
+          [{ text: t('ok') }]
+        );
+        return;
+      }
+      await executeFinalBooking('Wallet');
+      return;
+    }
+
+    // UPI — the booking is only ever created AFTER Razorpay reports a real
+    // success, so cancelling or failing the payment never books anything.
+    // The signed proof is forwarded to the create call, which independently
+    // re-verifies it server-side and marks the booking Paid right there.
+    const orderId = `order_${Date.now()}`;
+    const cleanup = () => {
+      successSub.remove();
+      failSub.remove();
+      cancelSub.remove();
+    };
+    const successSub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${orderId}`, async (proof: any) => {
+      cleanup();
+      await executeFinalBooking('UPI', proof);
+    });
+    const failSub = DeviceEventEmitter.addListener(`PAYMENT_FAILED_${orderId}`, () => {
+      cleanup();
+    });
+    const cancelSub = DeviceEventEmitter.addListener(`PAYMENT_CANCELLED_${orderId}`, () => {
+      cleanup();
+    });
+
+    navigation.navigate('RazorpayCheckout', {
+      amount: finalAmount * 100,
+      bookingId: orderId,
+    });
+  };
+
+  const executeFinalBooking = async (method: 'UPI' | 'Wallet', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }) => {
+    const newBooking = buildNewBookingData(method, razorpayProof);
+    if (!newBooking) {
+      Alert.alert('Error', 'Could not determine the service for this booking. Please go back and select a service again.');
+      return;
+    }
 
     try {
       const createdBooking = await addBooking(newBooking);
@@ -718,7 +805,16 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
             {/* Address input */}
             <View className="border-t border-slate-100 pt-4">
-              <Text className="text-slate-600 text-s font-bold tracking-wide mb-2">{t('Address')}</Text>
+              <View className="flex-row items-center justify-between mb-2">
+                <Text className="text-slate-600 text-s font-bold tracking-wide">{t('Address')}</Text>
+                <TouchableOpacity
+                  onPress={() => setShowAddressPicker(true)}
+                  className="flex-row items-center bg-primary-50 px-3 py-1.5 rounded-full active:scale-95"
+                >
+                  <LucideIcon name="MapPin" size={12} color="#083281" className="mr-1.5" />
+                  <Text className="text-[#083281] text-xs font-bold">Add Address</Text>
+                </TouchableOpacity>
+              </View>
               <View className="bg-transparent rounded-2xl px-4 py-3.5 flex-row items-start">
                 <LucideIcon name="MapPin" size={16} color="#083281" className="mr-3 mt-0.5" />
                 <TextInput
@@ -1106,6 +1202,79 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
               onPress={() => setIsTimePickerOpen(false)}
             >
               <Text style={styles.closeModalBtnText}>{t('cancel') || 'Cancel'}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Address Picker Modal — saved addresses + current location */}
+      <Modal
+        visible={showAddressPicker}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowAddressPicker(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' }}>
+          <View className="bg-white rounded-t-[28px] p-5" style={{ maxHeight: '75%' }}>
+            <Text className="text-slate-800 font-extrabold text-lg mb-4">Select Address</Text>
+
+            <TouchableOpacity
+              onPress={handleUseCurrentLocationForBooking}
+              disabled={isLocatingAddress}
+              className="flex-row items-center py-3.5 border-b border-slate-100"
+            >
+              {isLocatingAddress ? (
+                <ActivityIndicator size="small" color="#2CA01C" style={{ marginRight: 12 }} />
+              ) : (
+                <LucideIcon name="Navigation" size={18} color="#2CA01C" className="mr-3" />
+              )}
+              <Text className="text-[#2CA01C] font-bold text-sm">
+                {isLocatingAddress ? 'Locating...' : 'Use Current Location'}
+              </Text>
+            </TouchableOpacity>
+
+            <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+              {savedAddressesList.length === 0 ? (
+                <Text className="text-slate-400 text-sm text-center py-6">No saved addresses yet.</Text>
+              ) : (
+                savedAddressesList.map((addr) => (
+                  <TouchableOpacity
+                    key={addr.id}
+                    onPress={() => handleSelectSavedAddress(addr)}
+                    className="flex-row items-center py-3.5 border-b border-slate-100"
+                  >
+                    <View className="w-9 h-9 rounded-full bg-primary-50 items-center justify-center mr-3">
+                      <LucideIcon
+                        name={addr.type === 'home' ? 'Home' : addr.type === 'work' ? 'Briefcase' : addr.type === 'friend' ? 'Users' : 'MapPin'}
+                        size={16}
+                        color="#083281"
+                      />
+                    </View>
+                    <View className="flex-1 pr-2">
+                      <Text className="text-slate-800 font-bold text-sm">{addr.title}</Text>
+                      <Text className="text-slate-500 text-xs mt-0.5" numberOfLines={1}>{addr.subtitle}</Text>
+                    </View>
+                  </TouchableOpacity>
+                ))
+              )}
+            </ScrollView>
+
+            <TouchableOpacity
+              onPress={() => {
+                setShowAddressPicker(false);
+                navigation.navigate('Address');
+              }}
+              className="flex-row items-center justify-center py-3.5 mt-3 bg-primary-50 rounded-xl active:scale-95"
+            >
+              <LucideIcon name="Plus" size={16} color="#083281" className="mr-2" />
+              <Text className="text-[#083281] font-bold text-sm">Add New Address</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => setShowAddressPicker(false)}
+              className="py-3.5"
+            >
+              <Text className="text-slate-500 font-semibold text-sm text-center">Cancel</Text>
             </TouchableOpacity>
           </View>
         </View>

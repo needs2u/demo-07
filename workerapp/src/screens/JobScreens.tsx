@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { ActivityIndicator, Alert, AppState } from 'react-native';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
@@ -82,119 +82,50 @@ const { width, height } = Dimensions.get('window');
 interface JobScreensProps {
   isOnline: boolean;
   onNavigateTo: (screen: string) => void;
-  activeJob: Job | null;
   setActiveJob: (job: Job | null) => void;
+  launchJob: Job | null;
+  onLaunchConsumed: () => void;
 }
 
 export const JobScreens: React.FC<JobScreensProps> = ({
   isOnline,
   onNavigateTo,
-  activeJob,
-  setActiveJob
+  setActiveJob,
+  launchJob,
+  onLaunchConsumed
 }) => {
   // Navigation inside the Job screens:
   // 'list' -> 'details' -> 'accepted' -> 'navigation' -> 'start' -> 'wip' -> 'complete' -> 'success'
   const [jobFlowStep, setJobFlowStep] = useState<'list' | 'details' | 'accepted' | 'navigation' | 'start' | 'wip' | 'complete' | 'success'>('list');
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [activeFilter, setActiveFilter] = useState<'Nearby' | 'Urgent' | 'Highest Pay' | 'Latest'>('Nearby');
-  
-  // Guards the auto-redirect-into-flow logic below so it only fires once per
-  // newly-active job, not on every `bookings` refresh (socket/poll updates
-  // fire constantly). Without this, a worker with one ongoing job could
-  // never stay on the list to see other upcoming/available jobs — every
-  // background refresh would yank them straight back into the ongoing
-  // job's flow screen, even after they'd manually navigated back to 'list'.
-  const lastAutoRoutedJobIdRef = useRef<string | null>(null);
-  const hasRestoredOnMountRef = useRef(false);
 
-  // Sync selectedJob with activeJob prop or persistent store when JobScreens mounts or updates
+  // This tab always opens on the available-jobs list — an active/accepted
+  // job's status and progress live entirely on the separate Active Jobs
+  // screens (Dashboard's "Upcoming Job Request" list, or the full Active
+  // Jobs screen), not here. The only way into a specific job's flow step is
+  // an explicit `launchJob` handed down from App.tsx — set right before
+  // navigating here from: accepting a job (below), accepting an incoming
+  // job push, or picking a job from the Active Jobs list.
   useEffect(() => {
-    if (activeJob) {
-      const jobId = activeJob.id || (activeJob as any)._id;
-      if (jobId && jobId === lastAutoRoutedJobIdRef.current) {
-        // Same active job as last time this effect ran — keep its data
-        // fresh (status may have changed) without forcing the screen away
-        // from wherever the worker currently is (e.g. back on 'list').
-        setSelectedJob(prev => (prev && (prev.id === jobId || (prev as any)._id === jobId) ? activeJob : prev));
-        return;
-      }
-      lastAutoRoutedJobIdRef.current = jobId || null;
-      setSelectedJob(activeJob);
-      if (activeJob.status === 'Accepted' || activeJob.status === 'Enroute') {
-        setJobFlowStep('navigation');
-      } else if (activeJob.status === 'Arrived') {
-        setJobFlowStep('start');
-      } else if (activeJob.status === 'InProgress') {
-        setJobFlowStep('wip');
-      } else if (activeJob.status === 'PaymentPending') {
-        setJobFlowStep('complete');
-      } else {
-        setJobFlowStep('details');
-      }
-      return;
+    if (!launchJob) return;
+    setSelectedJob(launchJob);
+    if (launchJob.status === 'Accepted' || launchJob.status === 'Enroute') {
+      // Land on the job-summary card, not the live map — the map only
+      // opens when the worker taps "Start Navigation" on that card.
+      setJobFlowStep('accepted');
+    } else if (launchJob.status === 'Arrived') {
+      setJobFlowStep('start');
+    } else if (launchJob.status === 'InProgress') {
+      setJobFlowStep('wip');
+    } else if (launchJob.status === 'PaymentPending') {
+      setJobFlowStep('complete');
+    } else {
+      setJobFlowStep('details');
     }
+    onLaunchConsumed();
+  }, [launchJob]);
 
-    // Auto-detect & restore active job from persistent store if app was
-    // closed & reopened — only on the very first run (cold start), not on
-    // every subsequent bookings refresh. Once shown, the worker can freely
-    // navigate to the list (where the active job still appears as a
-    // resumable card) without being pulled back automatically.
-    if (!hasRestoredOnMountRef.current) {
-      hasRestoredOnMountRef.current = true;
-      const activeBooking = bookings.find(b =>
-        ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status)
-      );
-
-      if (activeBooking) {
-        const restoredJob: Job = {
-          id: activeBooking._id || (activeBooking as any).id,
-          tag: 'Active Service',
-          amount: getNetWorkerPayout(activeBooking),
-          priorityFee: activeBooking.priorityFee || 0,
-          serviceType: tName(activeBooking.subcategory?.id, activeBooking.subcategory?.name || activeBooking.serviceName || 'General Service') + ((activeBooking.quantity || 1) > 1 ? ` × ${activeBooking.quantity}` : ''),
-          address: typeof activeBooking.address === 'object' ? `${activeBooking.address.street || ''}, ${activeBooking.address.city || ''}` : (activeBooking.address || 'Customer Location'),
-          eta: '15 mins',
-          distance: '3.2 km',
-          customerName: activeBooking.user?.name || 'Customer',
-          customerPhone: activeBooking.user?.phone || activeBooking.user?.phoneNumber || '1234567890',
-          duration: activeBooking.subcategory?.estimatedTime || '1 hr',
-          notes: 'Active ongoing service',
-          checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
-          rawBooking: activeBooking,
-          status: activeBooking.status
-        };
-
-        lastAutoRoutedJobIdRef.current = restoredJob.id;
-        setSelectedJob(restoredJob);
-        setActiveJob(restoredJob);
-
-        if (activeBooking.status === 'Accepted' || activeBooking.status === 'Enroute') {
-          setJobFlowStep('navigation');
-        } else if (activeBooking.status === 'Arrived') {
-          setJobFlowStep('start');
-        } else if (activeBooking.status === 'InProgress') {
-          setJobFlowStep('wip');
-        } else if (activeBooking.status === 'PaymentPending') {
-          setJobFlowStep('complete');
-        }
-        return;
-      }
-    }
-
-    // We were showing an active job but it's no longer active (e.g. cleared
-    // by App.tsx after a customer cancellation received while this screen
-    // wasn't mounted, or while sitting on the post-accept screen before
-    // starting navigation) and there's nothing to restore — drop back to
-    // the list instead of leaving stale job details on screen. Scoped to
-    // the active-job flow steps only, so this doesn't clobber a worker
-    // who's just browsing an unaccepted job's details (jobFlowStep
-    // 'details').
-    if (['accepted', 'navigation', 'start', 'wip', 'complete'].includes(jobFlowStep)) {
-      setSelectedJob(null);
-      setJobFlowStep('list');
-    }
-  }, [activeJob, bookings]);
-  
   // Interaction States
   const [customerRating, setCustomerRating] = useState(5);
   const [otpValue, setOtpValue] = useState('');
@@ -561,7 +492,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       tag: (b.priorityFee && b.priorityFee > 0) ? 'Urgent' : 'Nearby',
       amount: getNetWorkerPayout(b),
       priorityFee: b.priorityFee || 0,
-      serviceType: tName(b.subcategory?.id, b.subcategory?.name || b.serviceName || 'General Service') + ((b.quantity || 1) > 1 ? ` × ${b.quantity}` : ''),
+      serviceType: tName(b.subcategory?.id, b.subcategory?.name || b.serviceName || 'General Service') + (b.subServicePreference ? ` - ${b.subServicePreference}` : '') + ((b.quantity || 1) > 1 ? ` × ${b.quantity}` : ''),
       address: b.address,
       eta: distanceKm !== null ? `${Math.max(1, Math.round((distanceKm / 20) * 60))} mins` : '—',
       distance: distanceKm !== null ? `${distanceKm.toFixed(1)} km` : '—',
@@ -642,7 +573,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       await acceptJob(worker._id, job.id);
       setActiveJob(job);
       setSelectedJob(job);
-      setJobFlowStep('navigation');
+      setJobFlowStep('accepted');
 
       // Update local store status
       const updatedBookings = bookings.map(b => b._id === job.id ? { ...b, status: 'Accepted' } : b);
@@ -826,70 +757,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             placeholderHint={t('jobs_voice_hint')}
             sampleSuggestions={['Cleaning', 'Electrician', 'Plumber', 'AC Service', 'Madhapur']}
           />
-
-          {/* Active Ongoing Job Card */}
-          {(() => {
-            const activeB = bookings.find(b => ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status));
-            if (!activeB) return null;
-            const statusLabel = activeB.status === 'Arrived'
-              ? t('jobs_status_arrived')
-              : activeB.status === 'InProgress'
-                ? t('jobs_status_inprogress')
-                : activeB.status === 'PaymentPending'
-                  ? t('jobs_status_payment_pending')
-                  : t('jobs_status_enroute');
-
-            const buttonLabel = activeB.status === 'PaymentPending' ? t('jobs_collect_payment_btn') : t('jobs_resume_active_btn');
-            return (
-              <Card style={{ backgroundColor: '#0f172a', borderRadius: 16, padding: 16, marginBottom: 16, borderLeftWidth: 4, borderLeftColor: activeB.status === 'PaymentPending' ? '#f59e0b' : '#10b981' }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: activeB.status === 'PaymentPending' ? '#f59e0b' : '#10b981', marginRight: 6 }} />
-                    <Text style={{ color: activeB.status === 'PaymentPending' ? '#f59e0b' : '#10b981', fontSize: 11, fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase' }}>
-                      {statusLabel}
-                    </Text>
-                  </View>
-                  <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800' }}>₹{Number(getNetWorkerPayout(activeB) || 0).toFixed(2)}</Text>
-                </View>
-                <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800', marginBottom: 4 }}>
-                  {tName(activeB.subcategory?.id, activeB.subcategory?.name || activeB.serviceName || t('dash_service_fallback'))}
-                </Text>
-                <Text style={{ color: '#94a3b8', fontSize: 12, marginBottom: 12 }} numberOfLines={1}>
-                  {t('dash_customer_prefix')} {activeB.user?.name || t('dash_customer_fallback')} • {typeof activeB.address === 'object' ? `${activeB.address.street || ''}, ${activeB.address.city || ''}` : (activeB.address || 'Customer Location')}
-                </Text>
-                <TouchableOpacity
-                  onPress={() => {
-                    const restoredJob: Job = {
-                      id: activeB._id || (activeB as any).id,
-                      tag: 'Active Service',
-                      amount: getNetWorkerPayout(activeB),
-                      priorityFee: activeB.priorityFee || 0,
-                      serviceType: tName(activeB.subcategory?.id, activeB.subcategory?.name || activeB.serviceName || 'General Service') + ((activeB.quantity || 1) > 1 ? ` × ${activeB.quantity}` : ''),
-                      address: typeof activeB.address === 'object' ? `${activeB.address.street || ''}, ${activeB.address.city || ''}` : (activeB.address || 'Customer Location'),
-                      eta: '15 mins',
-                      distance: '3.2 km',
-                      customerName: activeB.user?.name || 'Customer',
-                      customerPhone: activeB.user?.phone || activeB.user?.phoneNumber || '1234567890',
-                      duration: activeB.subcategory?.estimatedTime || '1 hr',
-                      notes: 'Active ongoing service',
-                      checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
-                      rawBooking: activeB,
-                      status: activeB.status
-                    };
-                    setSelectedJob(restoredJob);
-                    setActiveJob(restoredJob);
-                    if (activeB.status === 'Arrived') setJobFlowStep('start');
-                    else if (activeB.status === 'InProgress') setJobFlowStep('wip');
-                    else if (activeB.status === 'PaymentPending') setJobFlowStep('complete');
-                    else setJobFlowStep('navigation');
-                  }}
-                  style={{ backgroundColor: activeB.status === 'PaymentPending' ? '#d97706' : '#2563eb', paddingVertical: 10, borderRadius: 10, alignItems: 'center' }}
-                >
-                  <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '800' }}>{buttonLabel}</Text>
-                </TouchableOpacity>
-              </Card>
-            );
-          })()}
 
           {/* Filter Pills */}
           <View style={styles.filterContainer}>

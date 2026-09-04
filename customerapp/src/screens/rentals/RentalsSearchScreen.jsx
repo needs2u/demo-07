@@ -8,11 +8,13 @@ import PropertyListCard from './components/PropertyListCard';
 import PrimaryButton from './components/PrimaryButton';
 import { filterOptions, amenitiesList } from './data/mockData';
 import { useStore } from '../../store/useStore';
+import { useTranslation } from '../../constants/translations';
 
 export default function SearchScreen({ navigation, route }) {
   const { openFilters } = route.params || {};
-  
-  const { subcategories, properties } = useStore();
+
+  const { subcategories, properties, favoritePropertyIds, toggleFavorite } = useStore();
+  const { t } = useTranslation();
   const dbCategories = subcategories.filter(s => s.categoryId === 'rentals').map(s => s.name);
   const propertyTypes = dbCategories.length > 0 ? [...dbCategories, 'Others'] : filterOptions.propertyTypes;
 
@@ -47,7 +49,6 @@ export default function SearchScreen({ navigation, route }) {
   
   // Track whether filter panel is open or showing search results
   const [showFilters, setShowFilters] = useState(true);
-  const [favorites, setFavorites] = useState([]);
 
   const isPGHostel = selectedType === 'PG/Hostel';
   const isWarehouse = selectedType === 'Warehouse';
@@ -125,11 +126,6 @@ export default function SearchScreen({ navigation, route }) {
     setSeatsMin('');
   };
 
-  const toggleFavorite = (id) => {
-    setFavorites((prev) =>
-      prev.includes(id) ? prev.filter((fid) => fid !== id) : [...prev, id]
-    );
-  };
 
   const toggleSharing = (opt) => {
     setSelectedSharing(prev =>
@@ -149,8 +145,11 @@ export default function SearchScreen({ navigation, route }) {
     }
   };
 
-  // Filter properties logic
+  // Filter properties logic. Pending/rejected listings never show in
+  // general browsing/search — only in My Properties, where status is tracked.
   const filteredProperties = properties.filter((property) => {
+    if (!property.verified) return false;
+
     // 1. Search Query
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
@@ -190,7 +189,7 @@ export default function SearchScreen({ navigation, route }) {
 
       // 5. Furnishing
       if (selectedFurnishing && selectedFurnishing !== 'Any') {
-        const propFurn = property.furnishing.toLowerCase();
+        const propFurn = (property.furnishing || '').toLowerCase();
         const selFurn = selectedFurnishing.toLowerCase();
         if (selFurn === 'furnished') {
           if (!propFurn.includes('fully') && !propFurn.includes('furnished')) return false;
@@ -226,7 +225,7 @@ export default function SearchScreen({ navigation, route }) {
 
     // 8. Area (sqft) Filter for Commercial/Warehouse/Coworking
     if (isCommercial) {
-      const propertyArea = parseInt(property.area.replace(/[^0-9]/g, '')) || 0;
+      const propertyArea = parseInt((property.area || '').replace(/[^0-9]/g, '')) || 0;
       if (areaMin) {
         const minVal = parseInt(areaMin);
         if (minVal && propertyArea < minVal) {
@@ -284,10 +283,10 @@ export default function SearchScreen({ navigation, route }) {
           <Ionicons name={showFilters ? "close" : "arrow-back"} size={20} color="#111827" />
         </TouchableOpacity>
         <Text className="text-lg font-bold text-text-primary">
-          {showFilters ? "Filters" : "Search & Filter"}
+          {showFilters ? t('rentalssearch_filters') : t('rentalssearch_search_and_filter')}
         </Text>
         <TouchableOpacity onPress={clearAll}>
-          <Text className="text-sm font-semibold text-danger">Clear All</Text>
+          <Text className="text-sm font-semibold text-danger">{t('rentalssearch_clear_all')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -299,7 +298,7 @@ export default function SearchScreen({ navigation, route }) {
             setSearchQuery(text);
             if (showFilters) setShowFilters(false);
           }}
-          placeholder="Search location, property..."
+          placeholder={t('rentalssearch_search_placeholder')}
           onFilterPress={() => setShowFilters(!showFilters)}
         />
       </View>
@@ -314,15 +313,15 @@ export default function SearchScreen({ navigation, route }) {
           >
             {/* Budget Range */}
             <View className="px-5 mb-6">
-              <Text className="text-base font-bold text-text-primary mb-3">Budget Range</Text>
+              <Text className="text-base font-bold text-text-primary mb-3">{t('rentalssearch_budget_range')}</Text>
               <View className="bg-primary-light rounded-2xl p-4">
                 <View className="flex-row justify-between mb-3">
                   <View className="bg-white px-4 py-2.5 rounded-xl flex-1 mr-3">
-                    <Text className="text-xs text-text-secondary mb-0.5">Min</Text>
+                    <Text className="text-xs text-text-secondary mb-0.5">{t('rentalssearch_min')}</Text>
                     <Text className="text-base font-bold text-primary">₹{budgetMin.toLocaleString()}</Text>
                   </View>
                   <View className="bg-white px-4 py-2.5 rounded-xl flex-1">
-                    <Text className="text-xs text-text-secondary mb-0.5">Max</Text>
+                    <Text className="text-xs text-text-secondary mb-0.5">{t('rentalssearch_max')}</Text>
                     <Text className="text-base font-bold text-primary">₹{budgetMax.toLocaleString()}</Text>
                   </View>
                 </View>
@@ -392,7 +391,7 @@ export default function SearchScreen({ navigation, route }) {
 
             {/* Property Type */}
             <View className="px-5 mb-6">
-              <Text className="text-base font-bold text-text-primary mb-3">Property Type</Text>
+              <Text className="text-base font-bold text-text-primary mb-3">{t('rentalspost_property_type_label')}</Text>
               <View className="flex-row flex-wrap">
                 {propertyTypes.map((type) => (
                   <FilterChip
@@ -408,14 +407,14 @@ export default function SearchScreen({ navigation, route }) {
             {/* Area Filter (Only for Commercial/Warehouse/Coworking) */}
             {isCommercial && (
               <View className="px-5 mb-6">
-                <Text className="text-base font-bold text-text-primary mb-3">Area (sqft)</Text>
+                <Text className="text-base font-bold text-text-primary mb-3">{t('rentalsedit_area_label')}</Text>
                 <View className="flex-row items-center gap-3">
                   <View className="flex-1 bg-gray-50 rounded-xl px-4 py-2 border border-gray-100">
-                    <Text className="text-[10px] text-text-secondary mb-0.5">Min sqft</Text>
+                    <Text className="text-[10px] text-text-secondary mb-0.5">{t('rentalssearch_min_sqft')}</Text>
                     <TextInput
                       value={areaMin}
                       onChangeText={setAreaMin}
-                      placeholder="e.g. 500"
+                      placeholder={t('rentalssearch_area_min_placeholder')}
                       placeholderTextColor="#9CA3AF"
                       keyboardType="numeric"
                       className="text-base font-bold text-primary p-0"
@@ -423,11 +422,11 @@ export default function SearchScreen({ navigation, route }) {
                   </View>
                   <Text className="text-text-secondary font-bold">-</Text>
                   <View className="flex-1 bg-gray-50 rounded-xl px-4 py-2 border border-gray-100">
-                    <Text className="text-[10px] text-text-secondary mb-0.5">Max sqft</Text>
+                    <Text className="text-[10px] text-text-secondary mb-0.5">{t('rentalssearch_max_sqft')}</Text>
                     <TextInput
                       value={areaMax}
                       onChangeText={setAreaMax}
-                      placeholder="e.g. 5000"
+                      placeholder={t('rentalssearch_area_max_placeholder')}
                       placeholderTextColor="#9CA3AF"
                       keyboardType="numeric"
                       className="text-base font-bold text-primary p-0"
@@ -440,12 +439,12 @@ export default function SearchScreen({ navigation, route }) {
             {/* Seats Filter (Only for Coworking) */}
             {selectedType === 'Coworking' && (
               <View className="px-5 mb-6">
-                <Text className="text-base font-bold text-text-primary mb-3">Min Seats</Text>
+                <Text className="text-base font-bold text-text-primary mb-3">{t('rentalssearch_min_seats')}</Text>
                 <View className="bg-gray-50 rounded-xl px-4 py-2 border border-gray-100">
                   <TextInput
                     value={seatsMin}
                     onChangeText={setSeatsMin}
-                    placeholder="e.g. 5"
+                    placeholder={t('rentalssearch_seats_placeholder')}
                     placeholderTextColor="#9CA3AF"
                     keyboardType="numeric"
                     className="text-base font-bold text-primary p-0"
@@ -457,7 +456,7 @@ export default function SearchScreen({ navigation, route }) {
             {/* Sharing (Only for PG/Hostel) */}
             {isPGHostel && (
               <View className="px-5 mb-6">
-                <Text className="text-base font-bold text-text-primary mb-3">Sharing (Beds)</Text>
+                <Text className="text-base font-bold text-text-primary mb-3">{t('rentalspost_sharing_label')}</Text>
                 <View className="flex-row flex-wrap">
                   {filterOptions.sharingOptions && filterOptions.sharingOptions.map((opt) => (
                     <FilterChip
@@ -474,7 +473,7 @@ export default function SearchScreen({ navigation, route }) {
             {/* Bathrooms (Only for PG/Hostel) */}
             {isPGHostel && (
               <View className="px-5 mb-6">
-                <Text className="text-base font-bold text-text-primary mb-3">Bathrooms</Text>
+                <Text className="text-base font-bold text-text-primary mb-3">{t('rentalspost_bathrooms_label')}</Text>
                 <View className="flex-row flex-wrap">
                   {filterOptions.bathroomOptions && filterOptions.bathroomOptions.map((opt) => (
                     <FilterChip
@@ -491,7 +490,7 @@ export default function SearchScreen({ navigation, route }) {
             {/* Hostel Type (Only for PG/Hostel) */}
             {isPGHostel && (
               <View className="px-5 mb-6">
-                <Text className="text-base font-bold text-text-primary mb-3">Hostel Type</Text>
+                <Text className="text-base font-bold text-text-primary mb-3">{t('rentalspost_hostel_type_label')}</Text>
                 <View className="flex-row flex-wrap">
                   {['Mens', 'Womens', 'Co-living'].map((opt) => (
                     <FilterChip
@@ -508,7 +507,7 @@ export default function SearchScreen({ navigation, route }) {
             {/* Bedroom - Hidden if PG/Hostel or Commercial Space */}
             {!isPGHostel && !isCommercial && (
               <View className="px-5 mb-6">
-                <Text className="text-base font-bold text-text-primary mb-3">Bedroom</Text>
+                <Text className="text-base font-bold text-text-primary mb-3">{t('rentalssearch_bedroom')}</Text>
                 <View className="flex-row flex-wrap">
                    {filterOptions.bedroomOptions.map((opt) => (
                     <FilterChip
@@ -525,7 +524,7 @@ export default function SearchScreen({ navigation, route }) {
             {/* Tenants Type - Hidden if PG/Hostel or Commercial Space */}
             {!isPGHostel && !isCommercial && (
               <View className="px-5 mb-6">
-                <Text className="text-base font-bold text-text-primary mb-3">Tenants Type</Text>
+                <Text className="text-base font-bold text-text-primary mb-3">{t('rentalssearch_tenants_type')}</Text>
                 <View className="flex-row flex-wrap">
                   {filterOptions.tenantOptions.map((opt) => (
                     <FilterChip
@@ -541,7 +540,7 @@ export default function SearchScreen({ navigation, route }) {
 
             {/* Parking Availability */}
             <View className="px-5 mb-6">
-              <Text className="text-base font-bold text-text-primary mb-3">Parking Availability</Text>
+              <Text className="text-base font-bold text-text-primary mb-3">{t('rentalssearch_parking_availability')}</Text>
               <View className="flex-row flex-wrap">
                 {filterOptions.parkingOptions && filterOptions.parkingOptions.map((opt) => (
                   <FilterChip
@@ -557,7 +556,7 @@ export default function SearchScreen({ navigation, route }) {
             {/* Furnishing - Hidden if PG/Hostel or Warehouse */}
             {!isPGHostel && !isWarehouse && (
               <View className="px-5 mb-6">
-                <Text className="text-base font-bold text-text-primary mb-3">Furnishing</Text>
+                <Text className="text-base font-bold text-text-primary mb-3">{t('rentalspost_furnishing_label')}</Text>
                 <View className="flex-row flex-wrap">
                   {filterOptions.furnishingOptions.map((opt) => (
                     <FilterChip
@@ -573,7 +572,7 @@ export default function SearchScreen({ navigation, route }) {
 
             {/* Amenities Filter */}
             <View className="px-5 mb-6">
-              <Text className="text-base font-bold text-text-primary mb-3">Amenities</Text>
+              <Text className="text-base font-bold text-text-primary mb-3">{t('rentalsamenities_title')}</Text>
               <View className="flex-row flex-wrap">
                 {displayedAmenities && displayedAmenities.map((amenity) => {
                   const isSelected = selectedAmenities.includes(amenity.name);
@@ -597,7 +596,7 @@ export default function SearchScreen({ navigation, route }) {
 
             {/* Availability */}
             <View className="px-5 mb-6">
-              <Text className="text-base font-bold text-text-primary mb-3">Availability</Text>
+              <Text className="text-base font-bold text-text-primary mb-3">{t('rentalssearch_availability')}</Text>
               <View className="flex-row flex-wrap">
                 {filterOptions.availabilityOptions.map((opt) => (
                   <FilterChip
@@ -618,7 +617,7 @@ export default function SearchScreen({ navigation, route }) {
             className="bg-white px-5 pt-3 pb-8 border-t border-gray-100"
           >
             <PrimaryButton
-              title={`Apply Filters (${filteredProperties.length} Properties)`}
+              title={t('rentalssearch_apply_filters').replace('{count}', filteredProperties.length)}
               onPress={() => setShowFilters(false)}
             />
           </View>
@@ -633,7 +632,7 @@ export default function SearchScreen({ navigation, route }) {
           renderItem={({ item }) => (
             <PropertyListCard
               property={item}
-              isFavorited={favorites.includes(item.id)}
+              isFavorited={favoritePropertyIds.includes(item.id)}
               onFavorite={() => toggleFavorite(item.id)}
               onPress={() => navigation.navigate('RentalsPropertyDetail', { id: item.id })}
             />
@@ -643,15 +642,15 @@ export default function SearchScreen({ navigation, route }) {
               <View className="w-20 h-20 bg-primary/10 rounded-full items-center justify-center mb-4">
                 <Ionicons name="search" size={40} color="#083281" />
               </View>
-              <Text className="text-lg font-bold text-text-primary text-center mb-1">No Properties Found</Text>
+              <Text className="text-lg font-bold text-text-primary text-center mb-1">{t('rentalssearch_no_properties_found')}</Text>
               <Text className="text-sm text-text-secondary text-center mb-6">
-                We couldn't find any properties matching your current criteria. Try adjusting the search or filters.
+                {t('rentalssearch_no_properties_body')}
               </Text>
-              <TouchableOpacity 
+              <TouchableOpacity
                 onPress={clearAll}
                 className="px-6 py-3 bg-primary rounded-xl"
               >
-                <Text className="text-white font-semibold">Clear Filters</Text>
+                <Text className="text-white font-semibold">{t('rentalssearch_clear_filters')}</Text>
               </TouchableOpacity>
             </View>
           }

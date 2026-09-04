@@ -9,11 +9,14 @@ import CategoryCard from './components/CategoryCard';
 import PropertyCard from './components/PropertyCard';
 import { useStore } from '../../store/useStore';
 import { categories as mockCategories } from '../../constants/rentalsMockData';
+import { resolveImageUrl } from '../../api/client';
 
 import { useFocusEffect } from '@react-navigation/native';
+import { useTranslation } from '../../constants/translations';
 
 export default function HomeScreen({ navigation, route }) {
-  const { location, subcategories, properties, loadProperties, loadAllSubcategories } = useStore();
+  const { location, subcategories, properties, loadProperties, loadAllSubcategories, favoritePropertyIds, toggleFavorite } = useStore();
+  const { t } = useTranslation();
   const [refreshing, setRefreshing] = useState(false);
 
   const onRefresh = useCallback(async () => {
@@ -125,12 +128,16 @@ export default function HomeScreen({ navigation, route }) {
 
   const dbCategories = subcategories
     .filter(s => s.categoryId === 'rentals')
-    .map(s => ({
-      id: s.id,
-      name: s.name,
-      icon: iconMapping[s.icon] || s.icon || 'home',
-      color: '#083281'
-    }));
+    .map(s => {
+      const rawImg = (s.images && s.images.length > 0) ? s.images[0] : s.imageKey;
+      return {
+        id: s.id,
+        name: s.name,
+        icon: iconMapping[s.icon] || s.icon || 'home',
+        color: '#083281',
+        image: rawImg && rawImg.startsWith('http') ? { uri: resolveImageUrl(rawImg) } : null
+      };
+    });
     
   let baseCategories = dbCategories.length > 0
     ? [...dbCategories]
@@ -143,24 +150,17 @@ export default function HomeScreen({ navigation, route }) {
           color: c.color || '#083281'
         }));
 
-  // Ensure 'Villa' is always included in the categories list
-  if (!baseCategories.some(c => c.name === 'Villa' || c.name === 'Villas')) {
-    const insertIdx = baseCategories.findIndex(c => c.name === 'PG/Hostel' || c.name === 'PG / Hostel') + 1;
-    const targetIdx = insertIdx > 0 ? insertIdx : 2;
-    baseCategories.splice(targetIdx, 0, {
-      id: 'villa-cat',
-      name: 'Villa',
-      icon: 'home',
-      color: '#EA580C'
-    });
-  }
+  // Alphabetical order (by the label actually shown on the card), with
+  // 'Add Property' pinned last since it's an action, not a category.
+  baseCategories.sort((a, b) =>
+    (labelMapping[a.name] || a.name).localeCompare(labelMapping[b.name] || b.name)
+  );
 
   const categories = [
     ...baseCategories,
     { id: 'add-property', name: 'Add Property', icon: 'add-circle', color: '#2CA01C' }
   ];
 
-  const [favorites, setFavorites] = useState([]);
   const [activeCategory, setActiveCategory] = useState(route?.params?.activeCategory || null);
 
   React.useEffect(() => {
@@ -168,12 +168,6 @@ export default function HomeScreen({ navigation, route }) {
       setActiveCategory(route?.params?.activeCategory);
     }
   }, [route?.params?.activeCategory]);
-
-  const toggleFavorite = (id) => {
-    setFavorites((prev) =>
-      prev.includes(id) ? prev.filter((fid) => fid !== id) : [...prev, id]
-    );
-  };
 
   const activeCategoryName = activeCategory
     ? categories.find(c => c.id === activeCategory)?.name
@@ -188,19 +182,24 @@ export default function HomeScreen({ navigation, route }) {
     return false;
   };
 
+  // Pending/rejected listings (including the viewer's own) never show in
+  // general browsing — only in My Properties, where status is tracked.
+  const verifiedProperties = properties.filter(p => p.verified);
+
   const filteredFeatured = activeCategoryName
-    ? properties.filter(p => matchesCategory(p.type, activeCategoryName))
-    : properties;
+    ? verifiedProperties.filter(p => matchesCategory(p.type, activeCategoryName))
+    : verifiedProperties;
 
   const filteredRecommended = activeCategoryName
-    ? [...properties].reverse().filter(p => matchesCategory(p.type, activeCategoryName))
-    : [...properties].reverse().slice(0, 6);
+    ? [...verifiedProperties].reverse().filter(p => matchesCategory(p.type, activeCategoryName))
+    : [...verifiedProperties].reverse().slice(0, 6);
 
   return (
     <SafeAreaView style={{ flex: 1 }} className="bg-bg">
       <ScrollView
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 100 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -211,7 +210,7 @@ export default function HomeScreen({ navigation, route }) {
         }
       >
         <Header
-          location={location || 'Select Location'}
+          location={location || t('rentalshome_select_location')}
           onLocationPress={() => navigation.navigate('Address')}
           onMyPropertiesPress={() => navigation.navigate('RentalsMyProperties')}
           onChatsPress={() => navigation.navigate('RentalsChats')}
@@ -237,12 +236,12 @@ export default function HomeScreen({ navigation, route }) {
                 <Ionicons name="key" size={20} color="#FFFFFF" />
               </View>
               <View className="flex-1">
-                <Text className="text-white font-black text-sm">Landlord & Owner Hub</Text>
-                <Text className="text-blue-100 text-xs font-medium">Manage your properties & leads</Text>
+                <Text className="text-white font-black text-sm">{t('rentalshome_landlord_hub_title')}</Text>
+                <Text className="text-blue-100 text-xs font-medium">{t('rentalshome_landlord_hub_subtitle')}</Text>
               </View>
             </View>
             <View className="bg-white/20 px-3 py-1.5 rounded-full flex-row items-center">
-              <Text className="text-white text-xs font-bold mr-1">My Properties</Text>
+              <Text className="text-white text-xs font-bold mr-1">{t('rentalshome_my_properties')}</Text>
               <Ionicons name="chevron-forward" size={12} color="#FFFFFF" />
             </View>
           </TouchableOpacity>
@@ -253,12 +252,12 @@ export default function HomeScreen({ navigation, route }) {
         {/* Popular Categories */}
         <View className="px-5 mb-5">
           <View className="flex-row items-center justify-between mb-3">
-            <Text className="text-lg font-bold text-text-primary">Popular Categories</Text>
+            <Text className="text-lg font-bold text-text-primary">{t('rentalshome_popular_categories')}</Text>
             <Text
               className="text-sm font-semibold text-primary"
               onPress={() => setActiveCategory(null)}
             >
-              Clear
+              {t('rentalshome_clear')}
             </Text>
           </View>
           <View className="flex-row flex-wrap justify-between">
@@ -269,14 +268,14 @@ export default function HomeScreen({ navigation, route }) {
                 color: cat.color || '#083281',
                 bgLight: '#F3F0FF',
               };
-              const displayLabel = labelMapping[cat.name] || cat.name;
+              const displayLabel = cat.name === 'Add Property' ? t('rentalshome_add_property') : (labelMapping[cat.name] || cat.name);
 
               return (
                 <CategoryCard
                   key={cat.id}
                   icon={styleConfig.icon}
                   iconFamily={styleConfig.iconFamily}
-                  image={styleConfig.image}
+                  image={cat.image || styleConfig.image}
                   label={displayLabel}
                   color={styleConfig.color}
                   bgLight={styleConfig.bgLight}
@@ -298,12 +297,12 @@ export default function HomeScreen({ navigation, route }) {
         {/* Featured Properties */}
         <View className="mb-8">
           <View className="flex-row items-center justify-between px-5 mb-3">
-            <Text className="text-lg font-bold text-text-primary">Featured Properties</Text>
+            <Text className="text-lg font-bold text-text-primary">{t('rentalshome_featured_properties')}</Text>
             <Text
               className="text-sm font-semibold text-primary"
               onPress={() => navigation.navigate('RentalsListing')}
             >
-              View All
+              {t('rentalshome_view_all')}
             </Text>
           </View>
           <FlatList
@@ -315,7 +314,7 @@ export default function HomeScreen({ navigation, route }) {
             renderItem={({ item }) => (
               <PropertyCard
                 property={item}
-                isFavorited={favorites.includes(item.id || item._id)}
+                isFavorited={favoritePropertyIds.includes(item.id || item._id)}
                 onFavorite={() => toggleFavorite(item.id || item._id)}
                 onPress={() => navigation.navigate('RentalsPropertyDetail', { id: item.id || item._id, property: item })}
               />
@@ -323,7 +322,7 @@ export default function HomeScreen({ navigation, route }) {
             ListEmptyComponent={
               <View className="py-10 px-5 items-center justify-center bg-gray-50/50 rounded-2xl border border-dashed border-gray-200" style={{ width: 335, marginHorizontal: 20 }}>
                 <Text className="text-sm font-medium text-text-secondary text-center">
-                  No {activeCategoryName} properties found
+                  {t('rentalshome_no_properties_found').replace('{category}', activeCategoryName || '')}
                 </Text>
               </View>
             }
@@ -333,8 +332,8 @@ export default function HomeScreen({ navigation, route }) {
         {/* Recommended Near You */}
         <View className="mb-8">
           <View className="flex-row items-center justify-between px-5 mb-3">
-            <Text className="text-lg font-bold text-text-primary">Recommended Near You</Text>
-            <Text className="text-sm font-semibold text-primary" onPress={() => navigation.navigate('RentalsListing')}>See All</Text>
+            <Text className="text-lg font-bold text-text-primary">{t('rentalshome_recommended_near_you')}</Text>
+            <Text className="text-sm font-semibold text-primary" onPress={() => navigation.navigate('RentalsListing')}>{t('rentalsdetail_see_all')}</Text>
           </View>
           <FlatList
             data={filteredRecommended}
@@ -345,7 +344,7 @@ export default function HomeScreen({ navigation, route }) {
             renderItem={({ item }) => (
               <PropertyCard
                 property={item}
-                isFavorited={favorites.includes(item.id || item._id)}
+                isFavorited={favoritePropertyIds.includes(item.id || item._id)}
                 onFavorite={() => toggleFavorite(item.id || item._id)}
                 onPress={() => navigation.navigate('RentalsPropertyDetail', { id: item.id || item._id, property: item })}
               />
@@ -353,7 +352,7 @@ export default function HomeScreen({ navigation, route }) {
             ListEmptyComponent={
               <View className="py-10 px-5 items-center justify-center bg-gray-50/50 rounded-2xl border border-dashed border-gray-200" style={{ width: 335, marginHorizontal: 20 }}>
                 <Text className="text-sm font-medium text-text-secondary text-center">
-                  No recommended {activeCategoryName} properties found
+                  {t('rentalshome_no_recommended_found').replace('{category}', activeCategoryName || '')}
                 </Text>
               </View>
             }

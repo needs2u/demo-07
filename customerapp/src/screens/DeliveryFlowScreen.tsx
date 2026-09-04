@@ -1090,27 +1090,11 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       return;
     }
 
-    // 'delivery-bike'/'delivery-auto'/'delivery-trolley' are the legacy seed
-    // slugs, not guaranteed DB ids — subcategories created/edited via the admin
-    // panel get real UUIDs, and the admin panel has no way to set imageKey to a
-    // plain slug (it's only ever set from an uploaded image's URL), so matching
-    // by imageKey/id only ever worked for the 3 originally-seeded vehicles.
-    // Every other vehicle tier (tata-ace/bolero-pickup/eicher-14ft/container-20ft
-    // — 4 of the 6 shown here) silently fell through to the same 'delivery-trolley'
-    // id, so those bookings were actually created and priced as Mini Trolley
-    // Delivery regardless of what the customer picked, and admin had nothing
-    // separate to see/configure for them. Match by the subcategory's name
-    // instead — the one identifying field the admin panel actually lets you
-    // set freely for every category, including Delivery & Logistics.
-    const VEHICLE_SUBCAT_NAMES: Record<string, string> = {
-      'bike': 'Bike Delivery',
-      'auto': 'Auto Delivery',
-      'tata-ace': 'Mini Truck Delivery',
-      'bolero-pickup': 'Truck Delivery',
-      'eicher-14ft': '14ft Truck Delivery',
-      'container-20ft': 'Container Delivery',
-    };
-    const expectedName = (selectedVehicle && VEHICLE_SUBCAT_NAMES[selectedVehicle]) || '';
+    // Match by the vehicle's own display name — the admin panel gives these
+    // subcategories real UUIDs (no stable slug to key off), and it's the
+    // name the admin keeps in sync with what's shown here, so it's the only
+    // reliable link back to the real subcategory row.
+    const expectedName = (selectedVehicle && VEHICLES.find(v => v.id === selectedVehicle)?.name) || '';
     const resolvedVehicleSubcat = subcategories.find(
       (s: any) => (s.name || '').trim().toLowerCase() === expectedName.toLowerCase()
     );
@@ -1357,7 +1341,24 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     );
   };
 
-  const displayedVehicles = showAllVehicles ? VEHICLES : VEHICLES.slice(0, 4);
+  // Overlay whatever image/description the admin has actually set on the
+  // matching subcategory, so uploading a new photo or editing the copy in
+  // the admin panel shows up here instead of always showing the bundled
+  // launch-time placeholders.
+  const vehiclesWithAdminData = VEHICLES.map((v) => {
+    const subcat: any = subcategories.find(
+      (s: any) => (s.name || '').trim().toLowerCase() === v.name.trim().toLowerCase()
+    );
+    if (!subcat) return v;
+
+    const rawImg = (subcat.images && subcat.images.length > 0) ? subcat.images[0] : subcat.imageKey;
+    const image = rawImg && rawImg.startsWith('http') ? { uri: rawImg } : v.image;
+    const subtitle = subcat.description || v.subtitle;
+
+    return { ...v, image, subtitle };
+  });
+
+  const displayedVehicles = showAllVehicles ? vehiclesWithAdminData : vehiclesWithAdminData.slice(0, 4);
 
   return (
     <SafeAreaView className="flex-1 bg-[#F7F9FC]">
@@ -1489,61 +1490,63 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                           shadowRadius: 6,
                           elevation: isSelected ? 3 : 1,
                         }}
-                        className={`rounded-[24px] border p-3.5 flex-row items-center justify-between ${isSelected ? 'border-[#2CA01C] border-2 bg-white' : 'border-slate-100 bg-white'
+                        className={`rounded-[24px] border overflow-hidden flex-row items-center ${isSelected ? 'border-[#2CA01C] border-2 bg-white' : 'border-slate-100 bg-white'
                           }`}
                       >
-                        {/* Left Side: Larger Vehicle Image */}
+                        {/* Left Side: Vehicle Image — flush against the card edges, no gap */}
                         <Image
                           source={vehicle.image}
-                          style={{ width: 88, height: 60, marginRight: 12 }}
-                          resizeMode="contain"
+                          style={{ width: 100, alignSelf: 'stretch' }}
+                          resizeMode="cover"
                         />
 
-                        {/* Center Column: Vehicle Information */}
-                        <View className="flex-1 pr-2 justify-center">
-                          {/* Title & Badge */}
-                          <View className="flex-row flex-wrap items-center gap-1.5 mb-0.5">
-                            <Text className="text-slate-800 font-extrabold text-[15px] leading-5">
-                              {vehicle.name}
-                            </Text>
-                            <View className="bg-[#eaf5e8] border border-[#2CA01C]/30 px-1.5 py-0.5 rounded-full">
-                              <Text className="text-[#2CA01C] text-[8.5px] font-bold">
-                                {vehicle.capacity}
+                        <View className="flex-1 flex-row items-center justify-between p-3.5">
+                          {/* Center Column: Vehicle Information */}
+                          <View className="flex-1 pr-2 justify-center">
+                            {/* Title & Badge */}
+                            <View className="flex-row flex-wrap items-center gap-1.5 mb-0.5">
+                              <Text className="text-slate-800 font-extrabold text-[15px] leading-5">
+                                {vehicle.name}
                               </Text>
+                              <View className="bg-[#eaf5e8] border border-[#2CA01C]/30 px-1.5 py-0.5 rounded-full">
+                                <Text className="text-[#2CA01C] text-[8.5px] font-bold">
+                                  {vehicle.capacity}
+                                </Text>
+                              </View>
+                            </View>
+
+                            {/* Subtitle */}
+                            <Text className="text-slate-400 text-[11px] font-medium leading-4" numberOfLines={2}>
+                              {vehicle.subtitle}
+                            </Text>
+
+                            {/* ETA Badge */}
+                            <View className="flex-row items-center mt-2 bg-slate-50 border border-slate-100 self-start px-2 py-0.5 rounded-md">
+                              <LucideIcon name="Clock" size={10} color="#64748B" className="mr-1" />
+                              <Text className="text-slate-500 text-[9px] font-bold">ETA: {vehicle.time}</Text>
                             </View>
                           </View>
 
-                          {/* Subtitle */}
-                          <Text className="text-slate-400 text-[11px] font-medium leading-4" numberOfLines={2}>
-                            {vehicle.subtitle}
-                          </Text>
+                          {/* Right Column: Pricing & Radio Button */}
+                          <View className="items-end justify-between self-stretch py-0.5 pl-1 min-w-[65px]">
+                            <View className="items-end">
+                              <Text className="text-[#2CA01C] font-black text-[17px] leading-5">
+                                ₹{Number(calculatedFare || 0).toFixed(2)}
+                              </Text>
+                              <Text className="text-slate-400 text-[10px] font-bold tracking-wider mt-0.5">
+                                {pickupCoords && dropoffCoords ? `${calculatedDistance} km` : 'Distance Price'}
+                              </Text>
+                            </View>
 
-                          {/* ETA Badge */}
-                          <View className="flex-row items-center mt-2 bg-slate-50 border border-slate-100 self-start px-2 py-0.5 rounded-md">
-                            <LucideIcon name="Clock" size={10} color="#64748B" className="mr-1" />
-                            <Text className="text-slate-500 text-[9px] font-bold">ETA: {vehicle.time}</Text>
-                          </View>
-                        </View>
-
-                        {/* Right Column: Pricing & Radio Button */}
-                        <View className="items-end justify-between self-stretch py-0.5 pl-1 min-w-[65px]">
-                          <View className="items-end">
-                            <Text className="text-[#2CA01C] font-black text-[17px] leading-5">
-                              ₹{Number(calculatedFare || 0).toFixed(2)}
-                            </Text>
-                            <Text className="text-slate-400 text-[10px] font-bold tracking-wider mt-0.5">
-                              {pickupCoords && dropoffCoords ? `${calculatedDistance} km` : 'Distance Price'}
-                            </Text>
-                          </View>
-
-                          {/* Radio Button Custom Selector */}
-                          <View
-                            className={`w-5 h-5 rounded-full border items-center justify-center mt-2 ${isSelected ? 'border-[#2CA01C] bg-[#2CA01C]' : 'border-slate-300 bg-white'
-                              }`}
-                          >
-                            {isSelected && (
-                              <View className="w-2 h-2 rounded-full bg-white" />
-                            )}
+                            {/* Radio Button Custom Selector */}
+                            <View
+                              className={`w-5 h-5 rounded-full border items-center justify-center mt-2 ${isSelected ? 'border-[#2CA01C] bg-[#2CA01C]' : 'border-slate-300 bg-white'
+                                }`}
+                            >
+                              {isSelected && (
+                                <View className="w-2 h-2 rounded-full bg-white" />
+                              )}
+                            </View>
                           </View>
                         </View>
                       </TouchableOpacity>
@@ -1818,7 +1821,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                           }}
                           className="bg-white border border-slate-200 px-3 py-2 rounded-full mr-2 flex-row items-center shadow-xs active:scale-95"
                         >
-                          <LucideIcon name={addr.type === 'home' ? 'Home' : addr.type === 'work' ? 'Briefcase' : 'MapPin'} size={12} color="#083281" className="mr-1.5" />
+                          <LucideIcon name={addr.type === 'home' ? 'Home' : addr.type === 'work' ? 'Briefcase' : addr.type === 'friend' ? 'Users' : 'MapPin'} size={12} color="#083281" className="mr-1.5" />
                           <Text className="text-[#083281] font-bold text-xs mr-1">{addr.title}:</Text>
                           <Text className="text-slate-600 font-semibold text-xs max-w-[140px]" numberOfLines={1}>{addr.subtitle}</Text>
                         </TouchableOpacity>

@@ -27,24 +27,21 @@ const formatWorkerDistance = (
   return `${km < 1 ? Math.max(0.1, Math.round(km * 10) / 10) : Math.round(km * 10) / 10} km away`;
 };
 
+// Apartment & Community is now a fully normal, admin-managed category (real
+// subcategories with real UUIDs, e.g. its current Standard/Silver/Gold/
+// Platinum Package tiers) — it no longer needs remapping to other
+// categories' subcategories. The apt-* entries this used to carry are
+// gone: several pointed at ids that were never actually seeded
+// (adult_care, car_cleaning, sweeping_mopping, security_guard), and the
+// mapping chain (e.g. apt-maid -> maid -> utensils) silently booked the
+// wrong service for others. What's left here is unrelated: real-but-still-
+// client-injected stub subcategories for skilled-professionals/
+// daily-workers (see loadSubcategories/loadAllSubcategories below) whose
+// ids also aren't real DB rows.
 const SUBCAT_MAPPING: Record<string, string> = {
-  'apt-babysitter': 'babysitter',
-  'apt-adult-care': 'adult_care',
-  'apt-car-wash': 'car_cleaning',
-  'apt-pest-control': 'pest_control_house',
-  'apt-housekeeping': 'sweeping_mopping',
-  'apt-maid': 'maid',
-  'maid': 'utensils',
-  'pest_control_house': 'utensils',
   'pest_control_skilled': 'electrician',
   'pest_control_daily': 'construction_labor',
-  'lift_maintenance': 'electrician',
-  'apt-electrician': 'electrician',
-  'apt-plumbing': 'plumber',
-  'apt-ac': 'ac-cooling',
-  'apt-laundry': 'laundry',
-  'apt-security': 'security_guard',
-  'apt-lift': 'lift_maintenance'
+  'lift_maintenance': 'electrician'
 };
 
 const mapBookingBackendToFrontend = (b: any): Booking => {
@@ -169,6 +166,8 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
     lng: b.lng,
     subServicePreference: subServicePreference,
     createdAt: b.createdAt,
+    propertyId: b.propertyId,
+    propertyOwnerId: b.propertyOwnerId,
   };
 };
 
@@ -188,6 +187,13 @@ interface AppState {
   setLanguage: (lang: Language) => void;
   isLanguageSelected: boolean;
   setIsLanguageSelected: (selected: boolean) => void;
+  // Admin-entered content (category/subcategory names, descriptions, etc.)
+  // translated on demand via the backend's MyMemory-backed cache — this is
+  // a client-side cache on top of that, keyed by "lang:text", so a screen
+  // re-render or revisit never re-requests a string already seen this
+  // session.
+  dynamicTranslations: Record<string, string>;
+  translateTexts: (texts: string[]) => Promise<string[]>;
 
   // Push Notifications
   pushNotifications: boolean;
@@ -204,6 +210,7 @@ interface AppState {
   categories: Category[];
   subcategories: Subcategory[];
   trendingServices: Subcategory[];
+  recommendedServices: Subcategory[];
   selectedCategory: Category | null;
   selectedSubcategory: Subcategory | null;
   selectedWorker: Worker | null;
@@ -218,6 +225,11 @@ interface AppState {
   removeFromCart: (itemId: string) => Promise<void>;
   updateCartQuantity: (itemId: string, quantity: number) => Promise<void>;
   clearCart: () => Promise<void>;
+
+  // Favorites — Rentals property favorites, persisted server-side
+  favoritePropertyIds: string[];
+  loadFavorites: () => Promise<void>;
+  toggleFavorite: (propertyId: string) => Promise<void>;
 
   // API Loading States
   isLoading: boolean;
@@ -252,6 +264,7 @@ interface AppState {
   loadSubcategories: (categoryId: string) => Promise<void>;
   loadAllSubcategories: () => Promise<void>;
   loadTrendingServices: () => Promise<void>;
+  loadRecommendedServices: () => Promise<void>;
   loadWorkers: (subcategoryId?: string) => Promise<Worker[]>;
   loadBookings: () => Promise<void>;
   fetchTransactions: () => Promise<void>;
@@ -261,7 +274,7 @@ interface AppState {
   loadProperties: () => Promise<void>;
   addProperty: (propertyData: any) => Promise<any>;
   updateProperty: (id: string, updatedData: any) => Promise<any>;
-  deleteProperty: (id: string) => Promise<void>;
+  deleteProperty: (id: string) => Promise<any>;
   getMyProperties: () => any[];
 
   // Tab Bar Visibility
@@ -282,51 +295,6 @@ const processSubcategories = (subcats: any[]) => {
 
   // Filter out the combined card apt-care
   list = list.filter((s: any) => s.id !== 'apt-care');
-
-  // Inject apt-babysitter
-  if (!list.some((s: any) => s.id === 'apt-babysitter')) {
-    list.push({
-      id: 'apt-babysitter',
-      _id: 'apt-babysitter',
-      name: 'Babysitter',
-      description: 'Professional babysitting and childcare assistance in community.',
-      price: 999,
-      estimatedTime: '2 - 4 Hours',
-      categoryId: 'apartment-community',
-      icon: 'heart',
-      imageKey: 'babysitter'
-    });
-  }
-
-  // Inject apt-adult-care
-  if (!list.some((s: any) => s.id === 'apt-adult-care')) {
-    list.push({
-      id: 'apt-adult-care',
-      _id: 'apt-adult-care',
-      name: 'Adult Care',
-      description: 'Dedicated senior citizen care and adult companion support.',
-      price: 1199,
-      estimatedTime: '2 - 4 Hours',
-      categoryId: 'apartment-community',
-      icon: 'heart',
-      imageKey: 'adult_care'
-    });
-  }
-
-  // Inject maid to house-workers
-  if (!list.some((s: any) => s.id === 'maid')) {
-    list.push({
-      id: 'maid',
-      _id: 'maid',
-      name: 'Maid Service',
-      description: 'Regular daily cleaning, sweeping, mopping, and utensils cleaning.',
-      price: 499,
-      estimatedTime: '1 - 2 Hours',
-      categoryId: 'house-workers',
-      icon: 'brush',
-      imageKey: 'maid'
-    });
-  }
 
   return list;
 };
@@ -390,6 +358,7 @@ export const useStore = create<AppState>((set, get) => ({
       });
       if (token && auth === 'true') {
         get().loadCart();
+        get().loadFavorites();
       }
     } catch (e) {
       setAuthToken(null);
@@ -410,6 +379,7 @@ export const useStore = create<AppState>((set, get) => ({
     setAuthToken(res.data.token);
     set({ isAuthenticated: true, user: res.data.user, walletBalance: res.data.user.walletBalance || 0, rewardCoins: res.data.user.rewardCoins || 0 });
     get().loadCart();
+    get().loadFavorites();
     return res.data;
   },
   register: async (data: any) => {
@@ -420,6 +390,7 @@ export const useStore = create<AppState>((set, get) => ({
     setAuthToken(res.data.token);
     set({ isAuthenticated: true, user: res.data.user, walletBalance: res.data.user.walletBalance || 0, rewardCoins: res.data.user.rewardCoins || 0 });
     get().loadCart();
+    get().loadFavorites();
   },
   updateUser: async (data: { name?: string; email?: string; phone?: string }) => {
     try {
@@ -451,6 +422,53 @@ export const useStore = create<AppState>((set, get) => ({
   setIsLanguageSelected: (isLanguageSelected) => {
     AsyncStorage.setItem('appIsLanguageSelected', isLanguageSelected ? 'true' : 'false');
     set({ isLanguageSelected });
+  },
+
+  dynamicTranslations: {},
+  translateTexts: async (texts) => {
+    const state = get();
+    const lang = state.language;
+    if (lang === 'en' || texts.length === 0) return texts;
+
+    const cache = state.dynamicTranslations;
+    const results: string[] = new Array(texts.length);
+    const missing: { index: number; text: string }[] = [];
+
+    texts.forEach((text, i) => {
+      if (!text || !text.trim()) {
+        results[i] = text;
+        return;
+      }
+      const key = `${lang}:${text}`;
+      if (cache[key] !== undefined) {
+        results[i] = cache[key];
+      } else {
+        missing.push({ index: i, text });
+      }
+    });
+
+    if (missing.length === 0) return results;
+
+    try {
+      const res = await apiClient.post('/translate', {
+        texts: missing.map((m) => m.text),
+        targetLang: lang,
+      });
+      const translated: string[] = res.data?.translations || [];
+      const newCacheEntries: Record<string, string> = {};
+      missing.forEach(({ index, text }, i) => {
+        const value = translated[i] || text;
+        results[index] = value;
+        newCacheEntries[`${lang}:${text}`] = value;
+      });
+      set((s) => ({ dynamicTranslations: { ...s.dynamicTranslations, ...newCacheEntries } }));
+    } catch (err) {
+      // Translation is a nice-to-have here — fall back to the original text
+      // for whatever couldn't be translated rather than breaking the screen.
+      missing.forEach(({ index, text }) => { results[index] = text; });
+    }
+
+    return results;
   },
 
   // Push Notifications
@@ -487,6 +505,7 @@ export const useStore = create<AppState>((set, get) => ({
   categories: [],
   subcategories: [],
   trendingServices: [],
+  recommendedServices: [],
   selectedCategory: null,
   selectedSubcategory: null,
   selectedWorker: null,
@@ -562,6 +581,35 @@ export const useStore = create<AppState>((set, get) => ({
     }
   },
 
+  favoritePropertyIds: [],
+  loadFavorites: async () => {
+    try {
+      const res = await apiClient.get('/favorites');
+      set({ favoritePropertyIds: Array.isArray(res.data) ? res.data : [] });
+    } catch (err: any) {
+      console.warn('Failed to load favorites:', err.message);
+    }
+  },
+  toggleFavorite: async (propertyId) => {
+    const previous = get().favoritePropertyIds;
+    const isFavorited = previous.includes(propertyId);
+    set({
+      favoritePropertyIds: isFavorited
+        ? previous.filter((id) => id !== propertyId)
+        : [...previous, propertyId]
+    });
+    try {
+      if (isFavorited) {
+        await apiClient.delete(`/favorites/${encodeURIComponent(propertyId)}`);
+      } else {
+        await apiClient.post(`/favorites/${encodeURIComponent(propertyId)}`);
+      }
+    } catch (err: any) {
+      console.warn('Failed to sync favorite, reloading from server:', err.message);
+      await get().loadFavorites();
+    }
+  },
+
   // Async API Actions
   loadCategories: async () => {
     set({ isLoading: true, error: null });
@@ -581,18 +629,6 @@ export const useStore = create<AppState>((set, get) => ({
     try {
       const res = await apiClient.get(`/categories/${categoryId}/subcategories`);
       let mapped = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
-      
-      const mockPestControlHouse = {
-        id: 'pest_control_house',
-        _id: 'pest_control_house',
-        name: 'Pest Control',
-        description: 'Professional termite, bedbug, and general pest control services.',
-        price: 999,
-        estimatedTime: '2 - 3 Hours',
-        categoryId: 'house-workers',
-        icon: 'bug',
-        imageKey: 'pest_control_house'
-      };
 
       const mockPestControlSkilled = {
         id: 'pest_control_skilled',
@@ -630,9 +666,6 @@ export const useStore = create<AppState>((set, get) => ({
         imageKey: 'lift_maintenance'
       };
 
-      if (categoryId === 'house-workers' && !mapped.some((s: any) => s.id === 'pest_control_house')) {
-        mapped.push(mockPestControlHouse);
-      }
       if (categoryId === 'skilled-professionals' && !mapped.some((s: any) => s.id === 'pest_control_skilled')) {
         mapped.push(mockPestControlSkilled);
       }
@@ -663,18 +696,6 @@ export const useStore = create<AppState>((set, get) => ({
     try {
       const res = await apiClient.get(`/categories/subcategories/all`);
       let mapped = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
-      
-      const mockPestControlHouse = {
-        id: 'pest_control_house',
-        _id: 'pest_control_house',
-        name: 'Pest Control',
-        description: 'Professional termite, bedbug, and general pest control services.',
-        price: 999,
-        estimatedTime: '2 - 3 Hours',
-        categoryId: 'house-workers',
-        icon: 'bug',
-        imageKey: 'pest_control_house'
-      };
 
       const mockPestControlSkilled = {
         id: 'pest_control_skilled',
@@ -712,9 +733,6 @@ export const useStore = create<AppState>((set, get) => ({
         imageKey: 'lift_maintenance'
       };
 
-      if (!mapped.some((s: any) => s.id === 'pest_control_house')) {
-        mapped.push(mockPestControlHouse);
-      }
       if (!mapped.some((s: any) => s.id === 'pest_control_skilled')) {
         mapped.push(mockPestControlSkilled);
       }
@@ -742,6 +760,18 @@ export const useStore = create<AppState>((set, get) => ({
     } catch (err: any) {
       console.warn('Backend trending subcategories failed:', err.message);
       set({ trendingServices: [], isLoading: false, error: err.message });
+    }
+  },
+
+  loadRecommendedServices: async () => {
+    set({ isLoading: true, error: null });
+    try {
+      const res = await apiClient.get('/categories/subcategories/recommended');
+      const mapped = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
+      set({ recommendedServices: mapped, isLoading: false });
+    } catch (err: any) {
+      console.warn('Backend recommended subcategories failed:', err.message);
+      set({ recommendedServices: [], isLoading: false, error: err.message });
     }
   },
   loadWorkers: async (subcategoryId?: string) => {
@@ -795,16 +825,6 @@ export const useStore = create<AppState>((set, get) => ({
   },
   addBooking: async (bookingData) => {
     try {
-      const mockIds = [
-        'pest_control_house',
-        'pest_control_skilled',
-        'pest_control_daily',
-        'lift_maintenance',
-        'apt-babysitter',
-        'apt-adult-care',
-        'maid'
-      ];
-      
       let finalBookingData = { ...bookingData };
       const requestedId = bookingData.subcategoryId;
       
@@ -824,7 +844,13 @@ export const useStore = create<AppState>((set, get) => ({
         });
       }
       
-      const res = await apiClient.post('/bookings', finalBookingData);
+      // Booking creation does real multi-step work server-side (wallet
+      // deduction, price re-validation, owner/worker notification lookups)
+      // — the shared 10s client default was firing "network error" on
+      // requests that were actually still succeeding, leaving the customer
+      // to retry (and get charged again) for what was really just a slow
+      // response, not a failed one.
+      const res = await apiClient.post('/bookings', finalBookingData, { timeout: 30000 });
       const mapped = mapBookingBackendToFrontend(res.data);
       set((state) => ({
         bookings: [mapped, ...state.bookings]
@@ -848,18 +874,23 @@ export const useStore = create<AppState>((set, get) => ({
     }
   },
   completeBooking: async (bookingId, rating, review) => {
-    try {
-      await apiClient.patch(`/bookings/${bookingId}/review`, { rating, review });
-      set((state) => ({
-        bookings: state.bookings.map((b) => 
-          b.id === bookingId 
-            ? { ...b, status: 'Completed', rating, review } 
-            : b
-        )
-      }));
-    } catch (err) {
-      console.error('Failed to submit review:', err);
-    }
+    // Previously swallowed the error here — the caller (BookingCompletedScreen)
+    // had no way to know the PATCH failed, so it navigated away claiming
+    // success while the booking's local rating/review silently never
+    // updated. Rethrowing lets the screen actually show a failure and keep
+    // the user on the rating screen to retry instead. The response itself
+    // isn't remapped wholesale — the backend's PATCH /:id/review returns
+    // the bare updated row with no worker/subcategory include, and
+    // replacing the rich local booking with that would blank out the
+    // worker name/profession already shown for it.
+    await apiClient.patch(`/bookings/${bookingId}/review`, { rating, review });
+    set((state) => ({
+      bookings: state.bookings.map((b) =>
+        b.id === bookingId
+          ? { ...b, status: 'Completed', rating, review }
+          : b
+      )
+    }));
   },
   updateBookingStatus: (bookingId, status) => set((state) => ({
     bookings: state.bookings.map((b) => 
@@ -950,24 +981,26 @@ export const useStore = create<AppState>((set, get) => ({
   properties: [],
   addProperty: async (propertyData: any) => {
     let created: any = null;
+    let isOffline = false;
     try {
       const res = await apiClient.post('/properties', propertyData);
       created = res.data;
     } catch (err: any) {
       console.warn('Backend addProperty failed, storing local copy:', err.message);
+      isOffline = true;
       created = {
         ...propertyData,
         id: 'prop-' + Date.now(),
         isLocalOwner: true,
         rating: 5.0,
-        verified: true,
+        verified: false,
+        rejected: false,
         noBrokerage: true,
         createdAt: new Date().toISOString(),
       };
     }
 
     if (created) {
-      created.isLocalOwner = true;
       set((state) => ({
         properties: [created, ...state.properties.filter((p: any) => (p.id || p._id) !== (created.id || created._id))],
       }));
@@ -982,7 +1015,11 @@ export const useStore = create<AppState>((set, get) => ({
         console.warn('Failed to cache property locally:', e);
       }
     }
-    return created;
+    // isOffline tells the caller this never actually reached the real
+    // backend — it's saved only on this device (e.g. AsyncStorage cache),
+    // so admin will never see it and it can't be verified until the user
+    // retries with a working connection.
+    return { property: created, isOffline };
   },
   updateProperty: async (id: string, updatedData: any) => {
     let updated: any = null;
@@ -990,7 +1027,18 @@ export const useStore = create<AppState>((set, get) => ({
       const res = await apiClient.put(`/properties/${id}`, updatedData);
       updated = res.data;
     } catch (err: any) {
-      console.warn('Backend updateProperty failed, updating locally:', err.message);
+      // Same reasoning as deleteProperty: a 403 means the backend
+      // explicitly refused a real listing — applying the edit locally
+      // anyway would show it as saved until the next reload silently
+      // reverts it. A 404 means this is a local-only phantom that never
+      // had a real backend row (or was deleted elsewhere) — nothing to
+      // refuse, so fall through to the local-only update below instead
+      // of getting permanently stuck unable to edit or dismiss it.
+      if (err?.response && err.response.status !== 404) {
+        console.warn('Backend rejected updateProperty:', err.response.status, err.response.data?.error);
+        return { success: false, error: err.response.data?.error || 'Failed to update property.' };
+      }
+      console.warn('updateProperty: backend unreachable or already gone, updating locally:', err.message);
       updated = updatedData;
     }
 
@@ -1008,13 +1056,25 @@ export const useStore = create<AppState>((set, get) => ({
     } catch (e) {
       console.warn('Failed to update cached property:', e);
     }
-    return updated;
+    return { success: true, property: updated };
   },
   deleteProperty: async (id: string) => {
     try {
       await apiClient.delete(`/properties/${id}`);
     } catch (err: any) {
-      console.warn('Backend deleteProperty failed, deleting locally:', err.message);
+      // A 403 means the property still exists and the backend explicitly
+      // refused — keep it visible with an error rather than pretend it's
+      // gone (it would just silently reappear on the next reload). A 404
+      // means there's nothing there to protect: either it's a phantom
+      // that was only ever saved to this device's local cache (created
+      // back when the backend POST was failing) and never had a real row
+      // to begin with, or it's already been deleted elsewhere — either
+      // way, removing it locally is the correct outcome, not a failure.
+      if (err?.response && err.response.status !== 404) {
+        console.warn('Backend rejected deleteProperty:', err.response.status, err.response.data?.error);
+        return { success: false, error: err.response.data?.error || 'Failed to delete property.' };
+      }
+      console.warn('deleteProperty: treating as already gone, removing locally:', err.message);
     }
 
     set((state) => ({
@@ -1031,28 +1091,39 @@ export const useStore = create<AppState>((set, get) => ({
     } catch (e) {
       console.warn('Failed to remove cached property:', e);
     }
+    return { success: true };
   },
   getMyProperties: () => {
     const user = get().user;
     const all = get().properties || [];
     if (!user) {
-      return all.filter((p: any) => p.isLocalOwner || p.ownerId === 'owner_user' || p.ownerId === 'default_owner');
+      // isLocalOwner-only — 'owner_user'/'default_owner' were legacy
+      // placeholder ownerIds from before the backend started deriving
+      // ownerId from the authenticated token server-side. Treating that
+      // literal string as "mine" would show ANY property left over with
+      // that placeholder (or created by a bug) as belonging to every
+      // logged-out viewer.
+      return all.filter((p: any) => p.isLocalOwner);
     }
-    return all.filter((p: any) => 
+    return all.filter((p: any) =>
       p.isLocalOwner ||
-      p.ownerId === user.id || 
+      p.ownerId === user.id ||
       p.ownerId === user._id ||
-      p.ownerId === 'owner_user' ||
       (user.phone && (p.owner?.phone === user.phone || p.owner?.phoneNumber === user.phone)) ||
       (user.phoneNumber && (p.owner?.phone === user.phoneNumber || p.owner?.phoneNumber === user.phoneNumber))
     );
   },
   loadProperties: async () => {
     let remoteProps: any[] = [];
+    let remoteFetchSucceeded = false;
     try {
       const res = await apiClient.get('/properties?includeUnverified=true');
-      if (Array.isArray(res.data) && res.data.length > 0) {
+      if (Array.isArray(res.data)) {
         remoteProps = res.data;
+        // A genuinely empty result (e.g. everything got deleted) is still
+        // a successful fetch — it must not fall through to stale cached
+        // data below, or a fully-emptied backend would look unchanged.
+        remoteFetchSucceeded = true;
       }
     } catch (err: any) {
       console.warn('Backend properties fetch failed:', err.message);
@@ -1066,14 +1137,27 @@ export const useStore = create<AppState>((set, get) => ({
       }
     } catch (e) {}
 
-    // Combine local uploaded + remote properties (Strictly real data)
-    const combined: any[] = [...localProps];
+    let combined: any[];
+    if (remoteFetchSucceeded) {
+      // The backend is the source of truth whenever we can reach it — a
+      // cached local copy must never shadow fresher remote data (admin
+      // verifying/rejecting a listing, or it being deleted by the owner
+      // from another session or by admin, previously kept showing the
+      // stale local copy forever since it matched by id and won). Local
+      // entries are only kept when the backend genuinely doesn't have
+      // them yet — i.e. created while offline and not yet synced.
+      const remoteIds = new Set(remoteProps.map((p: any) => p.id || p._id));
+      const unsyncedLocal = localProps.filter((p: any) => !remoteIds.has(p.id || p._id));
+      combined = [...remoteProps, ...unsyncedLocal];
 
-    for (const item of remoteProps) {
-      const itemId = item.id || item._id;
-      if (!combined.some((p: any) => (p.id || p._id) === itemId)) {
-        combined.push(item);
+      try {
+        await AsyncStorage.setItem('@needs2u_my_properties', JSON.stringify(unsyncedLocal));
+      } catch (e) {
+        console.warn('Failed to prune cached properties:', e);
       }
+    } else {
+      // Couldn't reach the backend at all — fall back to whatever's cached.
+      combined = localProps;
     }
 
     set({ properties: combined, isLoading: false });

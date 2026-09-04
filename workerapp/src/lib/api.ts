@@ -1,7 +1,8 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import * as FileSystem from 'expo-file-system/legacy';
+import { File } from 'expo-file-system';
+import { supabase } from './supabase';
 
 const getBaseURL = () => {
   return 'https://backend-production-e4c3.up.railway.app';
@@ -281,62 +282,41 @@ export const updateWorkerProfile = async (workerId: string, profileData: any) =>
   };
 };
 
-// Generic Image Upload Helper
+// Generic Image Upload Helper — uploads directly to Supabase Storage, the
+// same bucket customerapp/admin already use, so worker photos (avatar, KYC
+// docs, job proof, vehicle/RC) survive backend redeploys. The backend's own
+// /api/upload writes to local disk on Railway, which is wiped on every
+// redeploy (see backend/src/server.ts's UPLOADS_DIR comment) — that endpoint
+// is no longer used here for the same reason customerapp moved off it.
 export const uploadImage = async (uri: string): Promise<string> => {
   if (!uri) return '';
   if (uri.startsWith('http://') || uri.startsWith('https://')) {
     return resolveImageUrl(uri) || uri;
   }
 
+  const filename = uri.split('/').pop()?.split('?')[0] || `upload-${Date.now()}.jpg`;
+  const extMatch = /\.(\w+)$/.exec(filename);
+  const ext = extMatch ? extMatch[1] : 'jpg';
+  const contentType = `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+  const path = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+
+  let uploadBody: ArrayBuffer | Blob;
   if (Platform.OS === 'web') {
     const response = await fetch(uri);
-    const blob = await response.blob();
-    const formData = new FormData();
-    formData.append('image', blob, 'upload.jpg');
-
-    const res = await fetch(`${API_URL}/api/upload`, {
-      method: 'POST',
-      body: formData,
-    });
-
-    if (!res.ok) {
-      throw new Error('Image upload failed');
-    }
-
-    const data = await res.json();
-    const rawUrl = data?.url || data?.imageUrl || data?.path || data?.fileUrl || data?.file?.path || data?.file?.url || '';
-    return resolveImageUrl(rawUrl) || rawUrl;
+    uploadBody = await response.blob();
   } else {
-    try {
-      const formData = new FormData();
-      const filename = uri.split('/').pop() || 'upload.jpg';
-      const match = /\.(\w+)$/.exec(filename);
-      const type = match ? `image/${match[1]}` : 'image/jpeg';
-
-      // @ts-ignore
-      formData.append('image', {
-        uri: uri,
-        name: filename,
-        type,
-      });
-
-      const res = await fetch(`${API_URL}/api/upload`, {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (!res.ok) {
-        throw new Error(`Upload failed with status ${res.status}`);
-      }
-
-      const data = await res.json();
-      const rawUrl = data?.url || data?.imageUrl || data?.path || data?.fileUrl || data?.file?.path || data?.file?.url || '';
-      return resolveImageUrl(rawUrl) || rawUrl;
-    } catch (e: any) {
-      console.error("fetch FormData upload failed:", e?.message, e?.stack);
-      throw e;
-    }
+    // expo-file-system's File.arrayBuffer(), not fetch(uri).then(r => r.blob())
+    // — React Native's Blob polyfill from fetch() is known to produce blobs
+    // Supabase's upload() silently mishandles (uploads succeed but land
+    // empty/corrupt). See customerapp/src/api/client.ts for the same fix.
+    const file = new File(uri);
+    uploadBody = await file.arrayBuffer();
   }
+
+  const { error } = await supabase.storage.from('images').upload(path, uploadBody, { contentType });
+  if (error) throw error;
+  const { data } = supabase.storage.from('images').getPublicUrl(path);
+  return data.publicUrl;
 };
 
 export const getCategories = async () => {

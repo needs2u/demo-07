@@ -8,11 +8,12 @@ import { amenitiesList } from './data/mockData';
 import { useStore } from '../../store/useStore';
 import apiClient from '../../api/client';
 import { getPropertyImages } from './utils/imageUtils';
+import { useTranslation } from '../../constants/translations';
 
 export default function PropertyDetailScreen({ navigation, route }) {
-  const { properties, user } = useStore();
+  const { properties, user, favoritePropertyIds, toggleFavorite } = useStore();
+  const { t } = useTranslation();
   const { id, property: initialProperty } = route.params || {};
-  const [isFavorited, setIsFavorited] = useState(false);
   const [showFullDescription, setShowFullDescription] = useState(false);
   const [startingChat, setStartingChat] = useState(false);
 
@@ -21,15 +22,17 @@ export default function PropertyDetailScreen({ navigation, route }) {
     properties.find((p) => p.id === id || p._id === id) ||
     null;
 
+  const isFavorited = property ? favoritePropertyIds.includes(property.id || property._id) : false;
+
   if (!property) {
     return (
       <View style={{ flex: 1 }} className="bg-bg items-center justify-center p-5">
-        <Text className="text-base font-bold text-text-primary mb-4">Property details unavailable</Text>
+        <Text className="text-base font-bold text-text-primary mb-4">{t('rentalsdetail_unavailable')}</Text>
         <TouchableOpacity
           onPress={() => navigation.goBack()}
           className="px-5 py-2.5 bg-primary rounded-xl"
         >
-          <Text className="text-white font-bold">Go Back</Text>
+          <Text className="text-white font-bold">{t('rentalsdetail_go_back')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -41,7 +44,7 @@ export default function PropertyDetailScreen({ navigation, route }) {
 
   const handleStartChat = async () => {
     if (!user) {
-      Alert.alert('Login Required', 'Please log in to chat with the owner.');
+      Alert.alert(t('rentalsamenities_login_required_title'), t('rentalsamenities_login_required_body'));
       return;
     }
 
@@ -50,11 +53,20 @@ export default function PropertyDetailScreen({ navigation, route }) {
     const myId = user.id || user._id;
 
     if (!ownerId) {
-      Alert.alert('Unavailable', 'Owner contact details are not available for this listing.');
+      Alert.alert(t('rentalsamenities_unavailable_title'), t('rentalsamenities_unavailable_body'));
       return;
     }
     if (myId === ownerId) {
-      Alert.alert('Invalid Action', 'You cannot chat with yourself on your own property.');
+      Alert.alert(t('rentalsamenities_invalid_action_title'), t('rentalsamenities_invalid_action_body'));
+      return;
+    }
+
+    // Same unlock signal the Call button uses — property.ownerPhone/owner.phone
+    // are only present once redactOwnerContact (properties.ts) sees a paid
+    // booking for this property, so their presence here already means "this
+    // customer has paid to schedule a visit."
+    if (!(property.ownerPhone || property.owner?.phone)) {
+      Alert.alert(t('rentalsamenities_contact_locked_title'), t('rentalsamenities_chat_locked_body'));
       return;
     }
 
@@ -76,7 +88,7 @@ export default function PropertyDetailScreen({ navigation, route }) {
       });
     } catch (error) {
       console.error('[Chat] Failed to start:', error?.response?.data || error?.message);
-      Alert.alert('Error', 'Could not open chat. Please try again later.');
+      Alert.alert(t('error'), error?.response?.data?.message || t('rentalsamenities_chat_error_fallback'));
     } finally {
       setStartingChat(false);
     }
@@ -89,6 +101,25 @@ export default function PropertyDetailScreen({ navigation, route }) {
       property.ownerId === user._id ||
       (user.phone && property.owner?.phone === user.phone) ||
       (user.phoneNumber && property.owner?.phone === user.phoneNumber));
+
+  // A pending/rejected listing is only visible in full to its own owner —
+  // everyone else (a stale deep link, a favorited-before-rejection id, or
+  // anything else that got an unverified property's id in front of them)
+  // sees the same "unavailable" state as a missing property, not the
+  // listing's real details, photos, or a way to book/contact the owner.
+  if (!isOwner && (!property.verified || property.rejected)) {
+    return (
+      <View style={{ flex: 1 }} className="bg-bg items-center justify-center p-5">
+        <Text className="text-base font-bold text-text-primary mb-4">{t('rentalsdetail_unavailable')}</Text>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          className="px-5 py-2.5 bg-primary rounded-xl"
+        >
+          <Text className="text-white font-bold">{t('rentalsdetail_go_back')}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   const propertyPrice = Number(property.price || 0);
   const furnishingLabel = property.furnishing ? String(property.furnishing).split(' ')[0] : 'Semi';
@@ -123,7 +154,7 @@ export default function PropertyDetailScreen({ navigation, route }) {
                 <Ionicons name="share-outline" size={20} color="#111827" />
               </TouchableOpacity>
               <TouchableOpacity
-                onPress={() => setIsFavorited(!isFavorited)}
+                onPress={() => toggleFavorite(property.id || property._id)}
                 className="w-10 h-10 rounded-full bg-white/90 items-center justify-center"
                 activeOpacity={0.7}
               >
@@ -140,21 +171,21 @@ export default function PropertyDetailScreen({ navigation, route }) {
         {/* Property Info */}
         <View className="px-5 pt-5 pb-3">
           <View className="flex-row items-center gap-2 mb-2">
-            {property.verified && <Badge label="Verified" variant="success" />}
-            {property.noBrokerage && <Badge label="No Brokerage" variant="info" />}
+            {property.verified && <Badge label={t('rentalsdetail_verified')} variant="success" />}
+            {property.noBrokerage && <Badge label={t('rentalsdetail_no_brokerage')} variant="info" />}
             {property.type && <Badge label={property.type} variant="info" />}
           </View>
 
-          <Text className="text-2xl font-bold text-text-primary">{property.title || 'Rental Property'}</Text>
+          <Text className="text-2xl font-bold text-text-primary">{property.title || t('rentalsdetail_default_title')}</Text>
 
           <View className="flex-row items-center mt-2">
             <Ionicons name="location" size={16} color="#083281" />
-            <Text className="text-sm text-text-secondary ml-1">{property.location || 'Bangalore'}</Text>
+            <Text className="text-sm text-text-secondary ml-1">{property.location || t('rentalsdetail_default_location')}</Text>
           </View>
 
           <Text className="text-3xl font-bold text-primary mt-4">
             ₹{propertyPrice.toLocaleString('en-IN')}
-            <Text className="text-base font-normal text-text-secondary">/month</Text>
+            <Text className="text-base font-normal text-text-secondary">{t('rentalsapply_per_month')}</Text>
           </Text>
         </View>
 
@@ -164,41 +195,41 @@ export default function PropertyDetailScreen({ navigation, route }) {
             <View className="w-10 h-10 rounded-xl bg-white items-center justify-center mb-1.5">
               <Ionicons name="resize-outline" size={20} color="#083281" />
             </View>
-            <Text className="text-sm font-bold text-text-primary">{property.area || '1,200 sqft'}</Text>
-            <Text className="text-xs text-text-secondary">Area</Text>
+            <Text className="text-sm font-bold text-text-primary">{property.area || t('rentalsdetail_default_area')}</Text>
+            <Text className="text-xs text-text-secondary">{t('rentalsdetail_area')}</Text>
           </View>
           <View className="flex-1 items-center">
             <View className="w-10 h-10 rounded-xl bg-white items-center justify-center mb-1.5">
               <Ionicons name="bed-outline" size={20} color="#083281" />
             </View>
             <Text className="text-sm font-bold text-text-primary">{property.bedrooms || '2'} BHK</Text>
-            <Text className="text-xs text-text-secondary">Bedrooms</Text>
+            <Text className="text-xs text-text-secondary">{t('rentalsdetail_bedrooms')}</Text>
           </View>
           <View className="flex-1 items-center">
             <View className="w-10 h-10 rounded-xl bg-white items-center justify-center mb-1.5">
               <Ionicons name="water-outline" size={20} color="#083281" />
             </View>
             <Text className="text-sm font-bold text-text-primary">{property.bathrooms || '2'}</Text>
-            <Text className="text-xs text-text-secondary">Bathrooms</Text>
+            <Text className="text-xs text-text-secondary">{t('rentalsdetail_bathrooms')}</Text>
           </View>
           <View className="flex-1 items-center">
             <View className="w-10 h-10 rounded-xl bg-white items-center justify-center mb-1.5">
               <Ionicons name="home-outline" size={20} color="#083281" />
             </View>
             <Text className="text-xs font-bold text-text-primary" numberOfLines={1}>{furnishingLabel}</Text>
-            <Text className="text-xs text-text-secondary">Furnish</Text>
+            <Text className="text-xs text-text-secondary">{t('rentalsdetail_furnish')}</Text>
           </View>
         </View>
 
         {/* Description */}
         <View className="px-5 mb-5">
-          <Text className="text-base font-bold text-text-primary mb-2">Description</Text>
+          <Text className="text-base font-bold text-text-primary mb-2">{t('rentalsdetail_description')}</Text>
           <Text className="text-sm text-text-secondary leading-5" numberOfLines={showFullDescription ? undefined : 3}>
-            {property.description || 'Spacious, well-ventilated property located in a prime neighborhood with close proximity to transit hubs, daily necessities, and schools.'}
+            {property.description || t('rentalsdetail_default_description')}
           </Text>
           <TouchableOpacity onPress={() => setShowFullDescription(!showFullDescription)} className="mt-1.5">
             <Text className="text-sm font-semibold text-primary">
-              {showFullDescription ? 'Show Less' : 'Read More'}
+              {showFullDescription ? t('rentalsdetail_show_less') : t('rentalsdetail_read_more')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -206,9 +237,9 @@ export default function PropertyDetailScreen({ navigation, route }) {
         {/* Amenities */}
         <View className="px-5 mb-5">
           <View className="flex-row items-center justify-between mb-3">
-            <Text className="text-base font-bold text-text-primary">Amenities</Text>
+            <Text className="text-base font-bold text-text-primary">{t('rentalsamenities_title')}</Text>
             <TouchableOpacity onPress={() => navigation.navigate('RentalsAmenities', { id: property.id || property._id })}>
-              <Text className="text-sm font-semibold text-primary">See All</Text>
+              <Text className="text-sm font-semibold text-primary">{t('rentalsdetail_see_all')}</Text>
             </TouchableOpacity>
           </View>
           <View className="flex-row flex-wrap">
@@ -249,7 +280,7 @@ export default function PropertyDetailScreen({ navigation, route }) {
               style={{ borderRadius: 12 }}
             >
               <Ionicons name="create-outline" size={18} color="#FFFFFF" />
-              <Text className="text-white font-bold text-sm ml-2">Edit My Listing</Text>
+              <Text className="text-white font-bold text-sm ml-2">{t('rentalsdetail_edit_listing')}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -259,17 +290,19 @@ export default function PropertyDetailScreen({ navigation, route }) {
               style={{ borderRadius: 12 }}
             >
               <Ionicons name="key-outline" size={18} color="#083281" />
-              <Text className="text-[#083281] font-bold text-sm ml-1.5">My Listings</Text>
+              <Text className="text-[#083281] font-bold text-sm ml-1.5">{t('rentalsdetail_my_listings')}</Text>
             </TouchableOpacity>
           </View>
         ) : (
           <View className="flex-1 flex-row gap-3">
             <TouchableOpacity
               onPress={() => {
-                if (property.owner?.phone) {
-                  Alert.alert('Calling Owner', `Connecting to ${property.owner.name || 'Owner'} (${property.owner.phone})...`);
+                const displayPhone = property.ownerPhone || property.owner?.phone;
+                const displayName = property.ownerName || property.owner?.name || t('rentalsdetail_owner_fallback');
+                if (displayPhone) {
+                  Alert.alert(t('rentalsamenities_call_title'), t('rentalsamenities_call_connecting').replace('{name}', displayName).replace('{phone}', displayPhone));
                 } else {
-                  Alert.alert('Contact Locked', 'Owner contact details unlock after you schedule and pay for a visit.');
+                  Alert.alert(t('rentalsamenities_contact_locked_title'), t('rentalsamenities_contact_locked_body'));
                 }
               }}
               className="w-12 h-12 rounded-xl bg-gray-50 items-center justify-center border border-gray-100"
@@ -297,7 +330,7 @@ export default function PropertyDetailScreen({ navigation, route }) {
               className="flex-1 bg-primary rounded-xl items-center justify-center"
               style={{ borderRadius: 12 }}
             >
-              <Text className="text-white font-bold text-sm">Schedule Visit</Text>
+              <Text className="text-white font-bold text-sm">{t('rentalsamenities_schedule_visit')}</Text>
             </TouchableOpacity>
           </View>
         )}

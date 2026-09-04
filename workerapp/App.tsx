@@ -70,6 +70,7 @@ import { EditProfileScreen } from './src/screens/EditProfileScreen';
 import { RegisteredServicesScreen } from './src/screens/RegisteredServicesScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { JobHistoryScreen } from './src/screens/JobHistoryScreen';
+import { ActiveJobsScreen } from './src/screens/ActiveJobsScreen';
 import { IncomingJobModal } from './src/components/IncomingJobModal';
 // In-app calling disabled — Phone icons now open the native dialer instead. See InAppCallScreen.tsx.
 // import { InAppCallScreen } from './src/screens/InAppCallScreen';
@@ -142,7 +143,7 @@ let _pollingInterval: NodeJS.Timeout | null = null;
 function buildJobFromSnapshot(bookingId: string, snapshot: any): Job {
   return {
     id: bookingId,
-    serviceType: (snapshot.serviceName || 'Service') + ((snapshot.quantity || 1) > 1 ? ` × ${snapshot.quantity}` : ''),
+    serviceType: (snapshot.serviceName || 'Service') + (snapshot.subServicePreference ? ` - ${snapshot.subServicePreference}` : '') + ((snapshot.quantity || 1) > 1 ? ` × ${snapshot.quantity}` : ''),
     address: typeof snapshot.address === 'object'
       ? `${snapshot.address.street || ''}, ${snapshot.address.city || ''}`
       : snapshot.address || 'Customer Location',
@@ -163,11 +164,17 @@ function buildJobFromSnapshot(bookingId: string, snapshot: any): Job {
 export default function App() {
   // Navigation State
   const [activeScreen, setActiveScreen] = useState<
-    'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory'
+    'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory' | 'ActiveJobs'
   >('Splash');
   
   // App Global States
   const [activeJob, setActiveJob] = useState<Job | null>(null);
+  // One-shot instruction for the Jobs tab: "open straight into this job's
+  // flow step". Set right before navigating to 'Jobs' from accepting a job,
+  // accepting an incoming job push, or picking one from the Active Jobs
+  // list — JobScreens consumes it once (via onLaunchConsumed) and otherwise
+  // always shows the plain available-jobs list.
+  const [launchJob, setLaunchJob] = useState<Job | null>(null);
   const [loginMobile, setLoginMobile] = useState('');
   const [firebaseConfirmation, setFirebaseConfirmation] = useState<any>(null);
   const [isSimulationMode, setIsSimulationMode] = useState(false);
@@ -293,7 +300,9 @@ export default function App() {
         if (autoAccept) {
           acceptJob(currentWorker!._id, data.bookingId)
             .then(() => {
-              setActiveJob(buildJobFromSnapshot(data.bookingId, data));
+              const acceptedJob = buildJobFromSnapshot(data.bookingId, data);
+              setActiveJob(acceptedJob);
+              setLaunchJob(acceptedJob);
               navigateTo('Jobs');
               refreshWorker();
             })
@@ -312,7 +321,7 @@ export default function App() {
           Notifications.scheduleNotificationAsync({
             content: {
               title: autoAccept ? "Job Auto-Accepted" : "New Job Request!",
-              body: `A customer requested ${data.serviceName || 'a service'} nearby. Tap to view.`,
+              body: `A customer requested ${data.serviceName || 'a service'}${data.subServicePreference ? ` - ${data.subServicePreference}` : ''} nearby. Tap to view.`,
               sound: true,
               data: { bookingId: data.bookingId },
             },
@@ -589,7 +598,9 @@ export default function App() {
 
         // 3. Now build the activeJob object and navigate so the Jobs tab
         // opens with the job ready.
-        setActiveJob(buildJobFromSnapshot(bookingId, jobSnapshot));
+        const acceptedJob = buildJobFromSnapshot(bookingId, jobSnapshot);
+        setActiveJob(acceptedJob);
+        setLaunchJob(acceptedJob);
         navigateTo('Jobs');
         await refreshWorker();
       }
@@ -919,6 +930,7 @@ export default function App() {
             onNavigateTo={(screen, params) => {
               if (screen === 'JobDetails' && params?.job) {
                 setActiveJob(params.job);
+                setLaunchJob(params.job);
                 navigateTo('Jobs');
               } else {
                 navigateTo(screen);
@@ -928,11 +940,12 @@ export default function App() {
         );
       case 'Jobs':
         return (
-          <JobScreens 
-            isOnline={isOnline} 
-            onNavigateTo={(screen) => navigateTo(screen)} 
-            activeJob={activeJob}
+          <JobScreens
+            isOnline={isOnline}
+            onNavigateTo={(screen) => navigateTo(screen)}
             setActiveJob={setActiveJob}
+            launchJob={launchJob}
+            onLaunchConsumed={() => setLaunchJob(null)}
           />
         );
       case 'Wallet':
@@ -958,6 +971,17 @@ export default function App() {
         return <SettingsScreen onBack={() => navigateTo('Profile')} />;
       case 'JobHistory':
         return <JobHistoryScreen onNavigateTo={(screen) => navigateTo(screen)} />;
+      case 'ActiveJobs':
+        return (
+          <ActiveJobsScreen
+            onBack={() => navigateTo('Dashboard')}
+            onSelectJob={(job) => {
+              setActiveJob(job);
+              setLaunchJob(job);
+              navigateTo('Jobs');
+            }}
+          />
+        );
       default:
         return <DashboardScreen isOnline={isOnline} onToggleOnline={handleToggleOnline} onNavigateTo={(screen) => navigateTo(screen)} />;
     }

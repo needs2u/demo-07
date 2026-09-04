@@ -11,7 +11,8 @@ import { TRANSLATIONS } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Path, Rect, G, Ellipse } from 'react-native-svg';
 
-import apiClient, { resolveImageUrl } from '../api/client';
+import apiClient, { resolveImageUrl, resolveThumbnailUrl } from '../api/client';
+import { SERVICE_IMAGES } from '../constants/mockData';
 import * as Location from 'expo-location';
 import { useResponsive } from '../lib/useResponsive';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
@@ -102,19 +103,6 @@ const HELP_SLIDES = [
   }
 ];
 
-
-const RECOMMENDED_SERVICES = [
-  { id: 'rec1', title: 'Plumbing Checkup', rating: '4.9', price: '₹249', image: require('../../assets/n2pics/plumber.png'), catId: 'skilled-professionals', subcatId: 'plumber' },
-  { id: 'rec2', title: 'House Deep Clean', rating: '4.8', price: '₹399', image: require('../../assets/n2pics/homecleaning.png'), catId: 'house-workers', subcatId: 'sweeping-mopping' },
-  { id: 'rec3', title: 'Electrical Setup', rating: '4.9', price: '₹149', image: require('../../assets/n2pics/electrian.png'), catId: 'skilled-professionals', subcatId: 'electrician' },
-  { id: 'rec4', title: 'Shifting Truck', rating: '4.7', price: '₹999', image: require('../../assets/n2pics/delivery.png'), catId: 'delivery-logistics', subcatId: 'delivery-trolley' },
-];
-
-const TRENDING_SERVICES = [
-  { id: 'tr1', title: 'AC Filter Cleaning', rating: '4.9', price: '₹499', image: require('../../assets/n2pics/ac.png'), catId: 'skilled-professionals', subcatId: 'ac-cooling' },
-  { id: 'tr2', title: 'Fan Install & Setup', rating: '4.8', price: '₹99', image: require('../../assets/n2pics/fanclean.png'), catId: 'skilled-professionals', subcatId: 'electrician' },
-  { id: 'tr3', title: 'Switchboard Repair', rating: '4.9', price: '₹79', image: require('../../assets/n2pics/ele1.png'), catId: 'skilled-professionals', subcatId: 'electrician' },
-];
 
 const NEARBY_WORKERS = [
   { id: 'w1', name: 'Rohan Sharma', rating: '4.9', exp: '5+ years exp', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=150&auto=format&fit=crop', catId: 'skilled-professionals', subcatId: 'electrician' },
@@ -297,7 +285,11 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     bookings,
     loadBookings,
     cart,
-    addToCart
+    addToCart,
+    trendingServices,
+    loadTrendingServices,
+    recommendedServices,
+    loadRecommendedServices
   } = useStore();
 
   const insets = useSafeAreaInsets();
@@ -317,6 +309,8 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     loadCategories();
     loadAllSubcategories();
     loadBookings();
+    loadTrendingServices();
+    loadRecommendedServices();
   }, [loadBookings]);
 
   useEffect(() => {
@@ -326,9 +320,14 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     return unsubscribe;
   }, [navigation, user, loadBookings]);
 
-  const activeBooking = useMemo(() => {
-    return bookings.find(b => {
-      if (!b || !b.status) return false;
+  // A cart/multi-item checkout creates one Booking row per service, all
+  // active at once — .find() here used to surface only the first of them,
+  // silently hiding the rest from Home. Property-visit bookings are
+  // excluded: they have no worker to track, so LiveTracking below doesn't
+  // apply to them (see the equivalent split in BookingsScreen.tsx).
+  const activeBookings = useMemo(() => {
+    return bookings.filter(b => {
+      if (!b || !b.status || b.propertyId) return false;
       const s = String(b.status).toLowerCase().replace(/_/g, ' ').replace(/-/g, ' ').trim();
       return ['pending', 'accepted', 'assigned', 'en route', 'enroute', 'arrived', 'in progress', 'inprogress', 'started', 'ongoing', 'payment pending'].includes(s);
     });
@@ -341,7 +340,8 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     Promise.all([
       loadCategories(),
       loadAllSubcategories(),
-      loadBookings()
+      loadBookings(),
+      loadTrendingServices()
     ]).finally(() => setRefreshing(false));
   }, [loadCategories, loadAllSubcategories, loadBookings]);
 
@@ -532,7 +532,9 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     const subcat = subcategories.find((s) => s.id === item.subcatId);
     if (subcat) setSelectedSubcategory(subcat);
 
-    if (item.categoryId === 'delivery-logistics') {
+    if (item.categoryId === 'rentals') {
+      navigation.navigate('RentalsListing', { selectedType: item.subcatName });
+    } else if (item.categoryId === 'delivery-logistics') {
       navigation.navigate('DeliveryFlow');
     } else if (
       item.categoryId === 'house-workers' ||
@@ -681,31 +683,51 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
 
 
-  const handleRecommendPress = (item: typeof RECOMMENDED_SERVICES[0]) => {
-    const category = categories.find((c) => c.id === item.catId);
-    if (category) setSelectedCategory(category);
+  // "Recommended For You" used to be a hardcoded mock array with fabricated
+  // ratings/prices/images that never reflected admin's real catalog data —
+  // it now reuses the store's recommendedServices list (admin's own
+  // isRecommended toggle, a separate flag from isTrending, fetched via
+  // /categories/subcategories/recommended the same way trendingServices is),
+  // so both routing and image resolution can share
+  // handleTrendingPress/getTrendingImage below.
+  const recommendedForYou = recommendedServices;
 
-    const subcat = subcategories.find((s) => s.id === item.subcatId);
-    if (subcat) setSelectedSubcategory(subcat);
+  // Trending Services used to be a hardcoded mock array with fabricated
+  // ratings/prices that never reflected admin's actual trending picks —
+  // this now uses the real trendingServices store data (same endpoint
+  // ServicesScreen.tsx already uses), routed with the same category-aware
+  // logic as handleSubcategoryBook elsewhere (a
+  // skilled-professionals subcategory still needs the sub-service picker,
+  // it was never meant to skip straight to a raw Booking screen).
+  const handleTrendingPress = (subcat: any) => {
+    setSelectedSubcategory(subcat);
 
-    if (item.catId === 'delivery-logistics') {
+    if (subcat.categoryId === 'rentals') {
+      navigation.navigate('RentalsListing', { selectedType: subcat.name });
+    } else if (subcat.categoryId === 'delivery-logistics') {
       navigation.navigate('DeliveryFlow');
     } else if (
-      item.catId === 'house-workers' ||
-      item.catId === 'daily-workers' ||
-      (item.catId === 'apartment-community' && 
-       !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(item.subcatId))
+      subcat.categoryId === 'house-workers' ||
+      subcat.categoryId === 'daily-workers' ||
+      (subcat.categoryId === 'apartment-community' &&
+       !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcat.id))
     ) {
-      navigation.navigate('HouseWorkerDetails', { subcategoryId: item.subcatId });
+      navigation.navigate('HouseWorkerDetails', { subcategoryId: subcat.id });
     } else if (
-      item.catId === 'skilled-professionals' ||
-      (item.catId === 'apartment-community' && 
-       ['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(item.subcatId))
+      subcat.categoryId === 'skilled-professionals' ||
+      (subcat.categoryId === 'apartment-community' &&
+       ['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcat.id))
     ) {
-      navigation.navigate('ServiceForm', { subcategoryId: item.subcatId });
+      navigation.navigate('ServiceForm', { subcategoryId: subcat.id });
     } else {
       navigation.navigate('Booking', { workerId: 'broadcast' });
     }
+  };
+
+  const getTrendingImage = (subcat: any, width = 300, height = width) => {
+    const raw = (subcat.images && subcat.images.length > 0) ? subcat.images[0] : subcat.imageKey;
+    if (raw && raw.startsWith('http')) return { uri: resolveThumbnailUrl(raw, width, height) };
+    return SERVICE_IMAGES[raw || ''] || { uri: 'https://images.unsplash.com/photo-1621905252507-b354bc25edac?q=80&w=300' };
   };
 
   return (
@@ -837,25 +859,32 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
         />
         */}
         <View className="bg-white px-5 pt-1.5 flex-1">
-          {/* Active Booking Banner */}
-          {activeBooking && (
-            <TouchableOpacity
-              className="bg-[#5B5CEB] rounded-[24px] p-5 mb-6 shadow-lg shadow-indigo-100 flex-row items-center justify-between border border-indigo-500/10 active:scale-[0.98]"
-              onPress={() => navigation.navigate('LiveTracking', { bookingId: activeBooking.id })}
-            >
-              <View className="flex-row items-center flex-1">
-                <View className="bg-white/15 p-2.5 rounded-full mr-3.5">
-                  <LucideIcon name="Navigation" size={18} color="#ffffff" />
-                </View>
-                <View className="flex-1">
-                  <Text className="text-white font-extrabold text-sm mb-0.5">Active Service: {activeBooking.status}</Text>
-                  <Text className="text-indigo-100 font-bold text-xs" numberOfLines={1}>
-                    {activeBooking.serviceName} • Tap to track helper
-                  </Text>
-                </View>
-              </View>
-              <LucideIcon name="ChevronRight" size={16} color="#ffffff" />
-            </TouchableOpacity>
+          {/* Active Booking Banners — one per active service, so booking
+              several services at once (e.g. from Cart) shows all of them
+              here, not just the first. */}
+          {activeBookings.length > 0 && (
+            <View className="mb-6" style={{ gap: 12 }}>
+              {activeBookings.map((b) => (
+                <TouchableOpacity
+                  key={b.id}
+                  className="bg-[#5B5CEB] rounded-[24px] p-5 shadow-lg shadow-indigo-100 flex-row items-center justify-between border border-indigo-500/10 active:scale-[0.98]"
+                  onPress={() => navigation.navigate('LiveTracking', { bookingId: b.id })}
+                >
+                  <View className="flex-row items-center flex-1">
+                    <View className="bg-white/15 p-2.5 rounded-full mr-3.5">
+                      <LucideIcon name="Navigation" size={18} color="#ffffff" />
+                    </View>
+                    <View className="flex-1">
+                      <Text className="text-white font-extrabold text-sm mb-0.5">Active Service: {b.status}</Text>
+                      <Text className="text-indigo-100 font-bold text-xs" numberOfLines={1}>
+                        {b.serviceName} • Tap to track helper
+                      </Text>
+                    </View>
+                  </View>
+                  <LucideIcon name="ChevronRight" size={16} color="#ffffff" />
+                </TouchableOpacity>
+              ))}
+            </View>
           )}
 
 
@@ -904,41 +933,42 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
           </View>
 
           {/* 6. Recommended For You Horizontal Carousel */}
+          {recommendedForYou.length > 0 && (
           <View className="mb-6">
             <Text style={{ fontSize: typography.title2 }} className="text-slate-900 font-extrabold mb-4 px-1">Recommended For You</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5 px-5">
-              {RECOMMENDED_SERVICES.map((item) => (
+              {recommendedForYou.map((item: any) => (
                 <TouchableOpacity
                   key={item.id}
                   activeOpacity={0.9}
                   className="bg-white overflow-hidden border border-slate-100 shadow-md shadow-slate-200/20 mr-4 active:scale-[0.98]"
                   style={{ width: isTablet ? 240 : 208, borderRadius: layout.borderRadius(24) }}
-                  onPress={() => handleRecommendPress(item)}
+                  onPress={() => handleTrendingPress(item)}
                 >
                   {/* Top Image with Floating Rating */}
-                  <View className="relative w-full overflow-hidden" style={{ height: isTablet ? 180 : 155, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}>
+                  <View className="relative w-full overflow-hidden bg-slate-100" style={{ height: isTablet ? 180 : 155, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}>
                     <Image
-                      source={item.image}
-                      style={{ width: '100%', height: '120%', position: 'absolute', top: 0 }}
+                      source={getTrendingImage(item)}
+                      style={{ width: '100%', height: '100%' }}
                       contentFit="cover"
                     />
 
                     {/* Rating Badge (Top Right) */}
                     <View className="absolute top-2.5 right-2.5 bg-white/95 px-2 py-0.5 rounded-full flex-row items-center border border-slate-100 shadow-sm">
                       <LucideIcon name="Star" size={layout.iconSize(10)} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
-                      <Text style={{ fontSize: typography.small }} className="text-slate-800 font-extrabold">{item.rating}</Text>
+                      <Text style={{ fontSize: typography.small }} className="text-slate-800 font-extrabold">4.8</Text>
                     </View>
                   </View>
 
                   {/* Content Box with inner padding */}
                   <View style={{ padding: spacing.md }}>
                     <Text style={{ fontSize: typography.headline }} className="text-slate-800 font-extrabold mb-2" numberOfLines={1}>
-                      {item.title}
+                      {item.name}
                     </Text>
 
                     <View className="flex-row justify-between items-center mt-1">
                       <Text style={{ fontSize: typography.headline }} className="text-slate-900 font-bold">
-                        {item.price}
+                        ₹{Number(item.price || 0).toFixed(2)}
                       </Text>
                       <View style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.xs }} className="bg-indigo-50 rounded-full border border-indigo-100/30">
                         <Text style={{ fontSize: typography.caption }} className="text-indigo-600 font-bold uppercase tracking-wider">Book</Text>
@@ -949,34 +979,51 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
               ))}
             </ScrollView>
           </View>
+          )}
 
-          {/* 8. Trending Services Cards with Glass Effect */}
+          {/* 8. Trending Services Cards — same card style as the Services page's Trending Services section */}
           <View className="mb-6">
             <Text style={{ fontSize: typography.title2 }} className="text-slate-800 font-extrabold mb-4 px-1">Trending Services</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5 px-5">
-              {TRENDING_SERVICES.map((item) => (
+              {trendingServices.map((item: any) => (
                 <TouchableOpacity
                   key={item.id}
                   activeOpacity={0.9}
-                  className="bg-white/80 border border-slate-200/50 shadow-md shadow-slate-100/30 mr-4 active:scale-[0.98]"
-                  style={{ width: isTablet ? 280 : 240, padding: spacing.md, borderRadius: layout.borderRadius(28) }}
-                  onPress={() => handleRecommendPress(item)}
+                  className="bg-white border border-slate-100 shadow-sm shadow-slate-200/10 overflow-hidden mr-3 active:scale-[0.98]"
+                  style={{ width: isTablet ? 220 : 195, borderRadius: layout.borderRadius(24) }}
+                  onPress={() => handleTrendingPress(item)}
                 >
-                  <View className="flex-row">
+                  <View className="bg-slate-100">
                     <Image
-                      source={item.image}
-                      style={{ width: isTablet ? 80 : 70, height: isTablet ? 80 : 70, borderRadius: layout.borderRadius(16) }}
+                      source={getTrendingImage(item, isTablet ? 440 : 390, isTablet ? 290 : 250)}
+                      style={{ width: '100%', height: isTablet ? 145 : 125, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}
                       contentFit="cover"
                     />
-                    <View className="flex-1 ml-3.5 justify-center">
-                      <Text style={{ fontSize: typography.headline }} className="text-slate-800 font-extrabold" numberOfLines={1}>
-                        {item.title}
-                      </Text>
-                      <View className="flex-row items-center mt-1">
-                        <LucideIcon name="Star" size={layout.iconSize(10)} color="#f59e0b" fill="#f59e0b" className="mr-0.5" />
-                        <Text style={{ fontSize: typography.small }} className="text-slate-600 font-bold">{item.rating}</Text>
+                    {!!item.discount && (
+                      <View className="absolute top-3 left-3 bg-red-500 px-2 py-1 rounded">
+                        <Text style={{ fontSize: typography.small + 1 }} className="text-white font-bold">
+                          {item.discountType === 'flat' ? `₹${item.discount} OFF` : `${item.discount}% OFF`}
+                        </Text>
                       </View>
-                      <Text style={{ fontSize: typography.subheadline }} className="text-indigo-600 font-extrabold mt-1.5">{item.price}</Text>
+                    )}
+                  </View>
+
+                  <View style={{ paddingTop: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.md }}>
+                    <Text style={{ fontSize: typography.headline }} className="text-slate-800 font-extrabold" numberOfLines={1}>
+                      {item.name}
+                    </Text>
+
+                    <View className="flex-row items-center mt-1.5">
+                      <LucideIcon name="Star" size={layout.iconSize(11)} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
+                      <Text style={{ fontSize: typography.subheadline }} className="text-slate-800 font-bold">4.8</Text>
+                      <Text style={{ fontSize: typography.small }} className="text-slate-400 font-semibold ml-1">({item.estimatedTime || '1 hr'})</Text>
+                    </View>
+
+                    <View className="flex-row items-center justify-between mt-2.5 pt-2 border-t border-slate-50">
+                      <Text style={{ fontSize: typography.headline }} className="text-[#10B981] font-bold">₹{Number(item.price || 0).toFixed(2)}</Text>
+                      <View className="bg-[#10B981] p-2 rounded-lg">
+                        <LucideIcon name="ArrowRight" size={layout.iconSize(11)} color="#ffffff" />
+                      </View>
                     </View>
                   </View>
                 </TouchableOpacity>
@@ -1251,7 +1298,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                       >
                         <View className="bg-emerald-50 p-2.5 rounded-full mr-3.5 border border-emerald-100/30">
                           <LucideIcon
-                            name={item.type === 'home' ? 'Home' : item.type === 'work' ? 'Briefcase' : 'MapPin'}
+                            name={item.type === 'home' ? 'Home' : item.type === 'work' ? 'Briefcase' : item.type === 'friend' ? 'Users' : 'MapPin'}
                             size={16}
                             color="#10B981"
                           />

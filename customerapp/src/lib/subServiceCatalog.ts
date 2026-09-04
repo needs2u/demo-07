@@ -15,17 +15,13 @@ export interface SubServiceRow {
   sortOrder: number;
 }
 
-// Apartment & Community's electrician/plumber/AC/laundry subcategories reuse
-// the same underlying trade's sub-service catalog rather than having their
-// own — same remap ServiceFormScreen.tsx already applied before this catalog
-// existed. Shared here so HouseWorkerDetailsScreen.tsx (which receives
-// whatever subcategoryId the customer actually tapped, apt-* included)
-// resolves to the same rows instead of finding nothing.
+// Apartment & Community is now a fully normal, admin-managed category with
+// real subcategory ids — the apt-electrician/apt-plumbing/apt-ac/apt-laundry
+// ids this used to remap were never real DB rows to begin with, and nothing
+// in the app produces them anymore (see the SUBCAT_MAPPING removal in
+// useStore.ts). Kept as a passthrough rather than removed outright, since
+// ServiceFormScreen.tsx and HouseWorkerDetailsScreen.tsx both still call it.
 export function getEffectiveSubServiceCategoryId(id: string | undefined): string | undefined {
-  if (id === 'apt-electrician') return 'electrician';
-  if (id === 'apt-plumbing') return 'plumber';
-  if (id === 'apt-ac') return 'ac-cooling';
-  if (id === 'apt-laundry') return 'laundry';
   return id;
 }
 

@@ -112,7 +112,7 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
           
           <View style={styles.card}>
             <Text style={styles.serviceName}>
-              {jobData.serviceName || 'Requested Service'}{quantity > 1 ? ` × ${quantity}` : ''}
+              {jobData.serviceName || 'Requested Service'}{jobData.subServicePreference ? ` - ${jobData.subServicePreference}` : ''}{quantity > 1 ? ` × ${quantity}` : ''}
             </Text>
             
             <View style={styles.detailRow}>

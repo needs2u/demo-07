@@ -21,10 +21,20 @@ export const Route = createFileRoute("/properties")({
 });
 
 const DEFAULT_PROPERTY = {
-  title: "", type: "Apartment", location: "", price: 0, area: "", 
-  bedrooms: 1, bathrooms: 1, furnishing: "Unfurnished", 
+  title: "", type: "Apartment", location: "", price: 0, area: "",
+  bedrooms: 1, bathrooms: 1, furnishing: "Unfurnished",
   description: "", amenities: [], verified: true, ownerId: "admin_override" // Using a dummy owner for admin creation
 };
+
+function StatusBadge({ property }: { property: { verified?: boolean, rejected?: boolean } }) {
+  if (property.rejected) {
+    return <Badge variant="destructive">Rejected</Badge>;
+  }
+  if (property.verified) {
+    return <Badge variant="default" className="bg-green-600">Verified</Badge>;
+  }
+  return <Badge variant="secondary" className="bg-yellow-500 text-white">Pending</Badge>;
+}
 
 function Properties() {
   const queryClient = useQueryClient();
@@ -43,14 +53,17 @@ function Properties() {
     queryFn: api.getProperties 
   });
 
-  const verifyMutation = useMutation({
-    mutationFn: ({ id, verified }: { id: string, verified: boolean }) => api.verifyProperty(id, verified),
+  const [confirmAction, setConfirmAction] = useState<'verify' | 'unverify' | 'reject'>('verify');
+
+  const statusMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string, data: { verified?: boolean, rejected?: boolean } }) => api.updateProperty(id, data),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["properties"] });
-      toast.success(variables.verified ? "Property verified successfully" : "Property unverified");
+      const label = variables.data.rejected ? "Property rejected" : variables.data.verified ? "Property verified successfully" : "Property unverified";
+      toast.success(label);
       setConfirmOpen(false);
       if (selectedProperty) {
-        setSelectedProperty({ ...selectedProperty, verified: variables.verified });
+        setSelectedProperty({ ...selectedProperty, ...variables.data });
       }
     }
   });
@@ -83,9 +96,15 @@ function Properties() {
     }
   });
 
-  const handleConfirmVerification = () => {
+  const handleConfirmAction = () => {
     if (!selectedProperty) return;
-    verifyMutation.mutate({ id: selectedProperty.id, verified: !selectedProperty.verified });
+    if (confirmAction === 'reject') {
+      statusMutation.mutate({ id: selectedProperty.id, data: { rejected: true } });
+    } else if (confirmAction === 'unverify') {
+      statusMutation.mutate({ id: selectedProperty.id, data: { verified: false } });
+    } else {
+      statusMutation.mutate({ id: selectedProperty.id, data: { verified: true } });
+    }
   };
   
   const openEdit = (prop: any) => {
@@ -110,14 +129,10 @@ function Properties() {
     { key: "location", label: "Location", render: (r) => <div className="max-w-[150px] truncate" title={r.location}>{r.location}</div> },
     { key: "price", label: "Price", render: (r) => <span className="font-semibold">₹{r.price.toLocaleString()}</span> },
     { key: "owner", label: "Owner", render: (r) => r.owner?.name || "Admin/System" },
-    { 
-      key: "verified", 
-      label: "Status", 
-      render: (r) => (
-        <Badge variant={r.verified ? "default" : "secondary"} className={r.verified ? 'bg-green-600' : 'bg-yellow-500 text-white'}>
-          {r.verified ? 'Verified' : 'Pending'}
-        </Badge>
-      ) 
+    {
+      key: "verified",
+      label: "Status",
+      render: (r) => <StatusBadge property={r} />
     },
     { 
       key: "actions", 
@@ -278,7 +293,8 @@ function Properties() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <KpiCard label="Total Properties" value={properties.length.toString()} delta="" trend="up" />
           <KpiCard label="Verified" value={properties.filter((c:any) => c.verified).length.toString()} delta="" trend="up" />
-          <KpiCard label="Pending Verification" value={properties.filter((c:any) => !c.verified).length.toString()} delta="" trend="warn" />
+          <KpiCard label="Pending Review" value={properties.filter((c:any) => !c.verified && !c.rejected).length.toString()} delta="" trend="warn" />
+          <KpiCard label="Rejected" value={properties.filter((c:any) => c.rejected).length.toString()} delta="" trend="down" />
         </div>
         
         {isLoading ? (
@@ -319,9 +335,9 @@ function Properties() {
                       <MapPin className="h-4 w-4" /> {selectedProperty.location}
                     </DialogDescription>
                   </div>
-                  <Badge variant={selectedProperty.verified ? "default" : "secondary"} className={`text-sm px-3 py-1 ${selectedProperty.verified ? 'bg-green-600' : 'bg-yellow-500 text-white'}`}>
-                    {selectedProperty.verified ? 'VERIFIED' : 'PENDING REVIEW'}
-                  </Badge>
+                  <div className="text-sm">
+                    <StatusBadge property={selectedProperty} />
+                  </div>
                 </div>
               </DialogHeader>
 
@@ -449,23 +465,35 @@ function Properties() {
 
               <DialogFooter className="border-t pt-4 sm:justify-between items-center mt-2">
                 <Button variant="ghost" onClick={() => setSelectedProperty(null)}>Close Details</Button>
-                
-                {!selectedProperty.verified ? (
-                  <Button 
-                    size="lg"
-                    className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold"
-                    onClick={() => setConfirmOpen(true)}
-                  >
-                    <CheckCircle className="mr-2 h-5 w-5" /> Mark as Verified
-                  </Button>
-                ) : (
-                  <Button 
-                    variant="destructive"
-                    onClick={() => setConfirmOpen(true)}
-                  >
-                    <XCircle className="mr-2 h-4 w-4" /> Revoke Verification
-                  </Button>
-                )}
+
+                <div className="flex gap-2">
+                  {selectedProperty.verified ? (
+                    <Button
+                      variant="destructive"
+                      onClick={() => { setConfirmAction('unverify'); setConfirmOpen(true); }}
+                    >
+                      <XCircle className="mr-2 h-4 w-4" /> Revoke Verification
+                    </Button>
+                  ) : (
+                    <>
+                      {!selectedProperty.rejected && (
+                        <Button
+                          variant="destructive"
+                          onClick={() => { setConfirmAction('reject'); setConfirmOpen(true); }}
+                        >
+                          <XCircle className="mr-2 h-4 w-4" /> Reject
+                        </Button>
+                      )}
+                      <Button
+                        size="lg"
+                        className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold"
+                        onClick={() => { setConfirmAction('verify'); setConfirmOpen(true); }}
+                      >
+                        <CheckCircle className="mr-2 h-5 w-5" /> Mark as Verified
+                      </Button>
+                    </>
+                  )}
+                </div>
               </DialogFooter>
             </>
           )}
@@ -478,19 +506,21 @@ function Properties() {
           <DialogHeader>
             <DialogTitle>Confirm Action</DialogTitle>
             <DialogDescription>
-              {!selectedProperty?.verified 
-                ? "Are you sure you want to verify this property? Please ensure you have reviewed all images, descriptions, and owner details carefully to prevent spam or fake listings."
-                : "Are you sure you want to revoke verification for this property? It will be hidden from users until re-verified."}
+              {confirmAction === 'reject'
+                ? "Are you sure you want to reject this property? The owner will be notified and the listing will stay hidden from renters."
+                : confirmAction === 'unverify'
+                ? "Are you sure you want to revoke verification for this property? It will be hidden from users until re-verified."
+                : "Are you sure you want to verify this property? Please ensure you have reviewed all images, descriptions, and owner details carefully to prevent spam or fake listings."}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-4">
             <Button variant="outline" onClick={() => setConfirmOpen(false)}>Cancel</Button>
-            <Button 
-              variant={!selectedProperty?.verified ? "default" : "destructive"} 
-              onClick={handleConfirmVerification}
-              disabled={verifyMutation.isPending}
+            <Button
+              variant={confirmAction === 'verify' ? "default" : "destructive"}
+              onClick={handleConfirmAction}
+              disabled={statusMutation.isPending}
             >
-              {verifyMutation.isPending ? "Processing..." : "Yes, Confirm"}
+              {statusMutation.isPending ? "Processing..." : "Yes, Confirm"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Image, TextInput, ScrollView, StyleSheet, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, Image, TextInput, ScrollView, StyleSheet, Platform, Alert, ActivityIndicator } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
@@ -18,6 +18,7 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
   // Feedback states
   const [rating, setRating] = useState<number>(5);
   const [reviewText, setReviewText] = useState<string>('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!booking) {
     return (
@@ -28,13 +29,26 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
   }
 
   const handleFinishFlow = async (targetScreen: 'Home' | 'Bookings') => {
-    // Save feedback to backend and Zustand store
-    await completeBooking(booking.id, rating, reviewText);
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      // Save feedback to backend and Zustand store — only navigate away
+      // once this has actually succeeded. It used to navigate
+      // unconditionally, so a failed submission looked identical to a
+      // successful one and the rating/review silently never saved.
+      await completeBooking(booking.id, rating, reviewText);
 
-    if (targetScreen === 'Home') {
-      navigation.navigate('Main', { screen: 'HomeTab' });
-    } else {
-      navigation.navigate('Bookings');
+      if (targetScreen === 'Home') {
+        navigation.navigate('Main', { screen: 'HomeTab' });
+      } else {
+        navigation.navigate('Bookings');
+      }
+    } catch (err: any) {
+      setIsSubmitting(false);
+      Alert.alert(
+        'Error',
+        err?.response?.data?.message || 'Could not submit your rating. Please check your connection and try again.'
+      );
     }
   };
 
@@ -169,16 +183,21 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
         className="bg-white border-t border-slate-100 px-6 py-4 space-y-3"
         style={styles.bottomBar}
       >
-        <TouchableOpacity 
+        <TouchableOpacity
           className="w-full bg-[#083281] py-4 rounded-2xl items-center shadow-md shadow-indigo-100 active:bg-[#062a5c] active:scale-[0.98]"
-          style={styles.doneBtn}
+          style={[styles.doneBtn, isSubmitting && { opacity: 0.7 }]}
+          disabled={isSubmitting}
           onPress={() => handleFinishFlow('Home')}
         >
-          <Text className="text-white font-extrabold text-base">{t('done')}</Text>
+          {isSubmitting ? <ActivityIndicator color="#FFFFFF" /> : (
+            <Text className="text-white font-extrabold text-base">{t('done')}</Text>
+          )}
         </TouchableOpacity>
 
-        <TouchableOpacity 
+        <TouchableOpacity
           className="w-full bg-slate-50 border border-slate-200/80 py-3.5 rounded-2xl items-center active:bg-slate-100 active:scale-[0.98]"
+          style={isSubmitting ? { opacity: 0.7 } : undefined}
+          disabled={isSubmitting}
           onPress={() => handleFinishFlow('Bookings')}
         >
           <Text className="text-slate-700 font-semibold text-base">{t('view_booking')}</Text>

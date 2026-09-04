@@ -122,9 +122,13 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
   const completedBookings = bookings.filter(b => b.status === 'Completed');
   const totalEarnings = completedBookings.reduce((sum, b) => sum + getNetWorkerPayout(b), 0);
-  const activeJob = bookings.find(b => ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status));
-  const activeBookingsCount = bookings.filter(b => ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status)).length;
-  const upcomingJobs = bookings.filter(b => b.status === 'Pending' || b.status === 'Assigned' || b.status === 'Accepted').slice(0, 2);
+  const activeBookings = bookings.filter(b => ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status));
+  const activeJob = activeBookings[0];
+  const activeBookingsCount = activeBookings.length;
+  // "Upcoming Job Request" now shows every active/accepted job, not just a
+  // 2-item preview of a different (Pending/Assigned) status set — the
+  // horizontal scroll handles however many there are.
+  const upcomingJobs = activeBookings;
   const recentJobs = bookings.filter(b => b.status === 'Completed').slice(0, 3);
 
   const stats = [
@@ -283,6 +287,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             shadowRadius: 8,
           }}
           onPress={() => {
+            // With more than one active booking there's no single job to jump
+            // into — send the worker to the full list instead so they can
+            // pick which one to resume (previously this always opened
+            // whichever booking happened to be first in the array, with no
+            // way to reach the others).
+            if (activeBookingsCount > 1) {
+              onNavigateTo('ActiveJobs');
+              return;
+            }
             const formattedJob = {
               id: activeJob._id,
               tag: 'Nearby',
@@ -309,10 +322,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ color: '#ffffff', fontWeight: '900', fontSize: 14, marginBottom: 2 }}>
-                {t('dash_active_job_prefix')} {activeJob.status}
+                {activeBookingsCount > 1 ? `${activeBookingsCount} Active Jobs` : `${t('dash_active_job_prefix')} ${activeJob.status}`}
               </Text>
               <Text style={{ color: 'rgba(255,255,255,0.9)', fontSize: 12, fontWeight: '600' }} numberOfLines={1}>
-                {tName(activeJob.subcategory?.id, activeJob.subcategory?.name || t('dash_service_fallback'))} • {t('dash_tap_to_resume')}
+                {activeBookingsCount > 1
+                  ? 'Tap to view all'
+                  : `${tName(activeJob.subcategory?.id, activeJob.subcategory?.name || t('dash_service_fallback'))} • ${t('dash_tap_to_resume')}`}
               </Text>
             </View>
           </View>
@@ -329,7 +344,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             style={[styles.statCard, { borderLeftColor: s.accentColor }]}
             activeOpacity={0.8}
             onPress={() => {
-              if (s.screen) onNavigateTo(s.screen);
+              if (s.screen === 'Jobs' && activeBookingsCount > 1) {
+                onNavigateTo('ActiveJobs');
+              } else if (s.screen) {
+                onNavigateTo(s.screen);
+              }
             }}
           >
             <View style={styles.statCardHeader}>
@@ -372,58 +391,62 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {/* 5. ACTIVE / UPCOMING JOB SCHEDULED */}
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>{t('dash_upcoming_job_request')}</Text>
-        <TouchableOpacity onPress={() => onNavigateTo('Jobs')}>
+        <TouchableOpacity onPress={() => onNavigateTo('ActiveJobs')}>
           <Text style={styles.seeAllText}>{t('view_all')}</Text>
         </TouchableOpacity>
       </View>
 
       {isOnline ? (
-        upcomingJobs.length > 0 ? upcomingJobs.map((job) => (
-          <Card key={job._id || Math.random().toString()} style={styles.jobCard} onPress={() => {
-            const formattedJob = {
-              id: job._id,
-              tag: 'Nearby',
-              amount: getNetWorkerPayout(job),
-              priorityFee: job.priorityFee || 0,
-              serviceType: tName(job.subcategory?.id, job.subcategory?.name || job.serviceName || 'General Service') + ((job.quantity || 1) > 1 ? ` × ${job.quantity}` : ''),
-              address: job.address,
-              eta: '15 mins',
-              distance: '3.2 km',
-              customerName: job.user?.name || 'Customer',
-              customerPhone: job.user?.phone || job.user?.phoneNumber || '1234567890',
-              duration: job.subcategory?.estimatedTime || '1 hr',
-              notes: 'Please call when you reach the gate.',
-              checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
-              rawBooking: job,
-              status: job.status
-            };
-            onNavigateTo('JobDetails', { job: formattedJob });
-          }}>
-            <View style={styles.jobCardHeader}>
-              <Badge label={job.status} type={job.status === 'Assigned' ? 'success' : 'warning'} />
-              <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, justifyContent: 'flex-end' }}>
-                {(job.priorityFee || 0) > 0 ? (
-                  <View style={{ backgroundColor: '#f3e8ff', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginRight: 8, borderWidth: 1, borderColor: '#7C3AED', flexShrink: 1 }}>
-                    <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#5b21b6' }} numberOfLines={1}>⚡ +₹{Number(job.priorityFee || 0).toFixed(2)} Tip</Text>
+        upcomingJobs.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+            {upcomingJobs.map((job) => (
+              <Card key={job._id || Math.random().toString()} style={styles.jobCard} onPress={() => {
+                const formattedJob = {
+                  id: job._id,
+                  tag: 'Nearby',
+                  amount: getNetWorkerPayout(job),
+                  priorityFee: job.priorityFee || 0,
+                  serviceType: tName(job.subcategory?.id, job.subcategory?.name || job.serviceName || 'General Service') + ((job.quantity || 1) > 1 ? ` × ${job.quantity}` : ''),
+                  address: job.address,
+                  eta: '15 mins',
+                  distance: '3.2 km',
+                  customerName: job.user?.name || 'Customer',
+                  customerPhone: job.user?.phone || job.user?.phoneNumber || '1234567890',
+                  duration: job.subcategory?.estimatedTime || '1 hr',
+                  notes: 'Please call when you reach the gate.',
+                  checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
+                  rawBooking: job,
+                  status: job.status
+                };
+                onNavigateTo('JobDetails', { job: formattedJob });
+              }}>
+                <View style={styles.jobCardHeader}>
+                  <Badge label={job.status} type={job.status === 'PaymentPending' ? 'warning' : job.status === 'Arrived' ? 'warning' : 'success'} />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, justifyContent: 'flex-end' }}>
+                    {(job.priorityFee || 0) > 0 ? (
+                      <View style={{ backgroundColor: '#f3e8ff', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginRight: 8, borderWidth: 1, borderColor: '#7C3AED', flexShrink: 1 }}>
+                        <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#5b21b6' }} numberOfLines={1}>⚡ +₹{Number(job.priorityFee || 0).toFixed(2)} Tip</Text>
+                      </View>
+                    ) : null}
+                    <Text style={styles.jobAmount}>₹{Number(getNetWorkerPayout(job) || 0).toFixed(2)}</Text>
                   </View>
-                ) : null}
-                <Text style={styles.jobAmount}>₹{Number(getNetWorkerPayout(job) || 0).toFixed(2)}</Text>
-              </View>
-            </View>
-            <Text style={styles.jobServiceTitle} numberOfLines={1}>{tName(job.subcategory?.id, job.subcategory?.name || t('dash_service_fallback'))}</Text>
-            <View style={styles.jobDetailRow}>
-              <MapPinIcon color={COLORS.textMuted} size={15} />
-              <Text style={styles.jobDetailText} numberOfLines={1}>{job.address}</Text>
-            </View>
-            <View style={styles.jobFooterRow}>
-              <Text style={[styles.jobFooterLeft, { flex: 1 }]} numberOfLines={1}>{t('dash_customer_prefix')} {job.user?.name || t('dash_customer_fallback')}</Text>
-              <View style={[styles.jobFooterRight, { flexShrink: 1, marginLeft: 8 }]}>
-                <Text style={styles.jobFooterEta} numberOfLines={1}>{job.date} - {job.time}</Text>
-                <ChevronRightIcon color={COLORS.textSecondary} size={18} />
-              </View>
-            </View>
-          </Card>
-        )) : (
+                </View>
+                <Text style={styles.jobServiceTitle} numberOfLines={1}>{tName(job.subcategory?.id, job.subcategory?.name || t('dash_service_fallback'))}</Text>
+                <View style={styles.jobDetailRow}>
+                  <MapPinIcon color={COLORS.textMuted} size={15} />
+                  <Text style={styles.jobDetailText} numberOfLines={1}>{job.address}</Text>
+                </View>
+                <View style={styles.jobFooterRow}>
+                  <Text style={[styles.jobFooterLeft, { flex: 1 }]} numberOfLines={1}>{t('dash_customer_prefix')} {job.user?.name || t('dash_customer_fallback')}</Text>
+                  <View style={[styles.jobFooterRight, { flexShrink: 1, marginLeft: 8 }]}>
+                    <Text style={styles.jobFooterEta} numberOfLines={1}>{job.date} - {job.time}</Text>
+                    <ChevronRightIcon color={COLORS.textSecondary} size={18} />
+                  </View>
+                </View>
+              </Card>
+            ))}
+          </ScrollView>
+        ) : (
           <Card style={styles.emptyCard}>
             <Text style={styles.emptyCardTitle}>{t('dash_no_upcoming_jobs')}</Text>
             <Text style={styles.emptyCardSub}>{t('dash_no_upcoming_jobs_desc')}</Text>
@@ -762,7 +785,8 @@ const styles = StyleSheet.create({
   jobCard: {
     padding: 16,
     borderRadius: 16,
-    marginBottom: 12,
+    width: 280,
+    marginRight: 12,
   },
   jobCardHeader: {
     flexDirection: 'row',

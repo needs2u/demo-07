@@ -20,6 +20,7 @@ import { Subcategory } from '../types';
 import { getServiceIcon } from '../constants/ServiceIcons';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { resolveThumbnailUrl } from '../api/client';
+import { useDynamicTexts } from '../lib/useDynamicTranslation';
 const SERVICE_IMAGES: Record<string, any> = {
   hourly_bookings: require('../../assets/withnobg/householdhelper.png'),
   bathroom_cleaning: require('../../assets/withnobg/bathcleaning.png'),
@@ -224,13 +225,38 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
       return idxA - idxB;
     });
 
+  // Category/subcategory names are admin-entered — a manually-curated
+  // static translation exists for a fixed set of known ids (see
+  // translations.ts), but anything the admin adds or renames later has no
+  // such entry. For those, fall back to the backend's on-demand translation
+  // (useDynamicTexts) instead of silently staying in English.
+  const untranslatedCategoryTitles = sortedCategories
+    .filter((c) => t(c.id) === c.id)
+    .map((c) => c.title);
+  const untranslatedSubcatNames = subcategories
+    .filter((s: any) => t(s.id) === s.id)
+    .map((s: any) => s.name);
+  const dynamicSourceTexts = [...untranslatedCategoryTitles, ...untranslatedSubcatNames];
+  const dynamicTranslated = useDynamicTexts(dynamicSourceTexts);
+  const dynamicMap: Record<string, string> = {};
+  dynamicSourceTexts.forEach((text, i) => { dynamicMap[text] = dynamicTranslated[i]; });
+
+  const resolveCategoryTitle = (cat: any) => {
+    if (language === 'en') return cat.title;
+    const trans = t(cat.id);
+    if (trans !== cat.id) return trans;
+    return dynamicMap[cat.title] || cat.title;
+  };
+  const resolveSubcatName = (subcat: any) => {
+    if (language === 'en') return subcat.name;
+    const trans = t(subcat.id);
+    if (trans !== subcat.id) return trans;
+    return dynamicMap[subcat.name] || subcat.name;
+  };
+
   const filterOptions = [
     { id: 'all', title: 'All' },
-    ...sortedCategories.map(c => {
-      const trans = t(c.id);
-      const title = trans === c.id ? c.title : trans;
-      return { id: c.id, title: language === 'en' ? c.title : title };
-    })
+    ...sortedCategories.map(c => ({ id: c.id, title: resolveCategoryTitle(c) }))
   ];
 
   useEffect(() => {
@@ -380,7 +406,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
             <View key={cat.id} className="mb-8">
               <View className="flex-row justify-between items-center mb-5 px-5">
                 <Text className="text-slate-900 text-lg font-bold capitalize flex-1 pr-4">
-                  {language === 'en' ? cat.title : (t(cat.id) === cat.id ? cat.title : t(cat.id))}
+                  {resolveCategoryTitle(cat)}
                 </Text>
                 <TouchableOpacity onPress={() => handleCategoryNavigation(cat)}>
                   <Text style={{ color: exploreTextColor }} className="text-[11px] font-bold uppercase tracking-wider">
@@ -391,8 +417,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
 
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
                 {catSubcats.map((subcat, index) => {
-                  const rawName = t(subcat.id);
-                  const nameResolved = rawName === subcat.id ? subcat.name : rawName;
+                  const nameResolved = resolveSubcatName(subcat);
 
                   return (
                     <TouchableOpacity

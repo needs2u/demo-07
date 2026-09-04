@@ -4,7 +4,7 @@ export interface AddressItem {
   id: string;
   title: string;
   subtitle: string;
-  type: 'home' | 'work' | 'other' | 'recent';
+  type: 'home' | 'work' | 'friend' | 'other' | 'recent';
   isDefault?: boolean;
   flatNo?: string;
   apartmentName?: string;

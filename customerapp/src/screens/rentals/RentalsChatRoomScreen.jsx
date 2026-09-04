@@ -16,10 +16,12 @@ import { StatusBar } from 'expo-status-bar';
 import { io } from 'socket.io-client';
 import apiClient, { SOCKET_URL } from '../../api/client';
 import { useStore } from '../../store/useStore';
+import { useTranslation } from '../../constants/translations';
 
 export default function RentalsChatRoomScreen({ navigation, route }) {
   const { chatId, property, otherUser } = route.params || {};
   const { user } = useStore();
+  const { t } = useTranslation();
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -237,12 +239,12 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
     return (
       <SafeAreaView style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F8FAFC' }}>
         <Ionicons name="chatbubble-ellipses-outline" size={56} color="#CBD5E1" />
-        <Text style={{ color: '#94A3B8', marginTop: 16, fontWeight: '600' }}>Chat unavailable</Text>
+        <Text style={{ color: '#94A3B8', marginTop: 16, fontWeight: '600' }}>{t('rentalschatroom_unavailable')}</Text>
         <TouchableOpacity
           onPress={() => navigation.goBack()}
           style={{ marginTop: 20, paddingHorizontal: 24, paddingVertical: 10, backgroundColor: '#083281', borderRadius: 12 }}
         >
-          <Text style={{ color: '#fff', fontWeight: '700' }}>Go Back</Text>
+          <Text style={{ color: '#fff', fontWeight: '700' }}>{t('rentalsdetail_go_back')}</Text>
         </TouchableOpacity>
       </SafeAreaView>
     );
@@ -269,10 +271,10 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
 
         <View style={{ flex: 1 }}>
           <Text style={{ fontWeight: '700', fontSize: 15, color: '#1E293B' }} numberOfLines={1}>
-            {otherUser?.name || 'Property Owner'}
+            {otherUser?.name || t('rentalschatroom_owner_fallback')}
           </Text>
           <Text style={{ fontSize: 12, color: '#083281', fontWeight: '600', marginTop: 1 }} numberOfLines={1}>
-            {property?.title || 'Property Inquiry'}
+            {property?.title || t('rentalschats_property_inquiry_fallback')}
           </Text>
         </View>
 
@@ -282,7 +284,7 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
             backgroundColor: '#22C55E',
             marginRight: 5,
           }} />
-          <Text style={{ fontSize: 11, fontWeight: '700', color: '#15803D' }}>Active</Text>
+          <Text style={{ fontSize: 11, fontWeight: '700', color: '#15803D' }}>{t('rentalschatroom_active')}</Text>
         </View>
       </View>
 
@@ -309,9 +311,9 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
                 <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: '#EEF2FF', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
                   <Ionicons name="chatbubble-ellipses-outline" size={36} color="#083281" />
                 </View>
-                <Text style={{ color: '#64748B', fontWeight: '600', fontSize: 15 }}>Start the Conversation</Text>
+                <Text style={{ color: '#64748B', fontWeight: '600', fontSize: 15 }}>{t('rentalschatroom_start_conversation')}</Text>
                 <Text style={{ color: '#94A3B8', fontSize: 13, marginTop: 6, textAlign: 'center', paddingHorizontal: 32 }}>
-                  Introduce yourself and ask about the property
+                  {t('rentalschatroom_start_conversation_body')}
                 </Text>
               </View>
             }
@@ -335,7 +337,7 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
             <TextInput
               value={inputText}
               onChangeText={setInputText}
-              placeholder="Type a message..."
+              placeholder={t('rentalschatroom_type_message')}
               placeholderTextColor="#94A3B8"
               style={{ flex: 1, fontSize: 14, color: '#1E293B', maxHeight: 100 }}
               multiline

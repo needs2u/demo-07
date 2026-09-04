@@ -11,6 +11,7 @@ import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
 import { useSubServiceOptions, getEffectiveSubServiceCategoryId } from '../lib/subServiceCatalog';
 import { resolveThumbnailUrl } from '../api/client';
+import { useDynamicText, useDynamicTexts } from '../lib/useDynamicTranslation';
 
 export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorkerDetails'>> = ({ route, navigation }) => {
   const { subcategoryId, selectedOption } = route.params;
@@ -19,8 +20,27 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
 
   const subcat = subcategories.find((s) => s.id === subcategoryId);
-  const translatedName = subcat ? t(subcat.id) : '';
-  const displayName = selectedOption || (subcat ? (translatedName === subcat.id ? subcat.name : translatedName) : 'Service Details');
+  const staticTranslatedName = subcat ? t(subcat.id) : '';
+  const nameNeedsDynamicTranslation = !!subcat && staticTranslatedName === subcat.id;
+  // subcat.name/whatsIncluded/etc. are admin-entered — a manually-curated
+  // static translation exists for a fixed set of known ids, but anything
+  // the admin adds/renames/edits has no such entry. For that content, fall
+  // back to the backend's on-demand translation instead of staying English.
+  const dynamicName = useDynamicText(nameNeedsDynamicTranslation ? subcat!.name : null);
+  const resolvedSubcatName = subcat
+    ? (nameNeedsDynamicTranslation ? (dynamicName || subcat.name) : staticTranslatedName)
+    : '';
+  const displayName = selectedOption || resolvedSubcatName || 'Service Details';
+
+  const adminInclusions = subcat?.whatsIncluded && subcat.whatsIncluded.length > 0 ? subcat.whatsIncluded : null;
+  const adminExclusions = subcat?.whatsNotIncluded && subcat.whatsNotIncluded.length > 0 ? subcat.whatsNotIncluded : null;
+  const adminWhyChoose = subcat?.whyChooseUs && subcat.whyChooseUs.length > 0 ? subcat.whyChooseUs : null;
+  const adminTrustSafety = subcat?.trustSafety && subcat.trustSafety.length > 0 ? subcat.trustSafety : null;
+
+  const translatedInclusions = useDynamicTexts(adminInclusions || []);
+  const translatedExclusions = useDynamicTexts(adminExclusions || []);
+  const translatedWhyChoose = useDynamicTexts(adminWhyChoose || []);
+  const translatedTrustSafety = useDynamicTexts(adminTrustSafety || []);
 
   const subServiceCatalog = useSubServiceOptions(getEffectiveSubServiceCategoryId(subcat?.id));
 
@@ -52,14 +72,25 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
     price: `₹${subcat?.price || 499}`
   };
 
-  // Pricing values
-  const currentPrice = subcat?.price || 499;
-  const originalPrice = 999;
+  // Pricing values — subcat.price is the base/original price; discount is
+  // applied on top of it to get what the customer actually pays (same
+  // convention as BookingScreen.tsx). Previously this screen showed a
+  // hardcoded "₹999" strikethrough regardless of the real price or whether
+  // any discount was even configured.
+  const basePrice = subcat?.price || 499;
+  const discountAmount = subcat?.discount
+    ? (subcat.discountType === 'flat' ? subcat.discount : (basePrice * subcat.discount) / 100)
+    : 0;
+  const currentPrice = Math.max(0, basePrice - discountAmount);
+  // A directly admin-entered strikeout price (no discount math needed on
+  // their end) takes priority over the discount-derived one when set.
+  const originalPrice = (subcat?.strikeoutPrice && subcat.strikeoutPrice > currentPrice) ? subcat.strikeoutPrice : basePrice;
+  const hasDiscount = originalPrice > currentPrice;
 
   // Inclusions depending on the subservice type
   const getInclusions = () => {
-    if (subcat?.whatsIncluded && subcat.whatsIncluded.length > 0) {
-      return subcat.whatsIncluded.map((item) => ({ label: item, icon: 'Check' }));
+    if (adminInclusions) {
+      return translatedInclusions.map((item) => ({ label: item, icon: 'Check' }));
     }
     const cleaningInclusions = [
       { label: 'Kitchen\nCleaning', icon: 'ChefHat' },
@@ -146,8 +177,8 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
 
   // Exclusions depending on the subservice type
   const getExclusions = () => {
-    if (subcat?.whatsNotIncluded && subcat.whatsNotIncluded.length > 0) {
-      return subcat.whatsNotIncluded.map((item) => ({ label: item }));
+    if (adminExclusions) {
+      return translatedExclusions.map((item) => ({ label: item }));
     }
     const cleaningExclusions = [
       { label: 'Deep stain removal' },
@@ -247,14 +278,29 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
     });
   };
 
-  const isInCart = cart.some((x) => x.id === subcategoryId);
+  // Distinct sub-service selections under the same subcategory (e.g. "AC
+  // Repair" vs "AC Installation") need their own cart identity — matching
+  // the composite id pattern ServiceFormScreen already uses (and CartScreen
+  // already knows how to resolve back to the real subcategoryId at
+  // checkout via getOriginalSubcategoryId). Using the bare subcategoryId
+  // here meant adding ANY one sub-service to the cart made every other
+  // sub-service option under that same subcategory show as already in the
+  // cart too, even though only the one actually added was there.
+  const cartItemId = selectedOption
+    ? `${subcategoryId}-${selectedOption.toLowerCase().replace(/[^a-z0-9]/g, '-')}`
+    : subcategoryId;
+  const isInCart = cart.some((x) => x.id === cartItemId);
 
   const handleCartAction = () => {
     if (subcat) {
       if (isInCart) {
         navigation.navigate('Cart');
       } else {
-        addToCart(subcat);
+        addToCart({
+          ...subcat,
+          id: cartItemId,
+          name: selectedOption ? `${subcat.name} - ${selectedOption}` : subcat.name,
+        });
         Alert.alert('Success', 'Service added to cart successfully!');
       }
     }
@@ -359,8 +405,8 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
         {/* Why Choose Section */}
         {(() => {
           const defaultWhyChooseIcons = ['Users', 'Sparkles', 'ShieldCheck', 'Clock'];
-          const whyChooseItems = subcat?.whyChooseUs && subcat.whyChooseUs.length > 0
-            ? subcat.whyChooseUs
+          const whyChooseItems = adminWhyChoose
+            ? translatedWhyChoose
             : [
                 'Trained & Verified Professionals',
                 'Safe & Eco-Friendly Cleaning Products',
@@ -388,8 +434,8 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
         {/* Trust & Safety Segment */}
         {(() => {
           const defaultTrustIcons = ['ShieldCheck', 'ShieldAlert', 'Lock', 'ThumbsUp'];
-          const trustSafetyItems = subcat?.trustSafety && subcat.trustSafety.length > 0
-            ? subcat.trustSafety
+          const trustSafetyItems = adminTrustSafety
+            ? translatedTrustSafety
             : [
                 'Background Verified Workers',
                 'Damage Protection Assured',
@@ -420,7 +466,9 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
         <View style={styles.footerContent}>
           <View className="flex-row items-baseline">
             <Text className="text-2xl font-bold text-slate-800">₹{Number(currentPrice || 0).toFixed(2)}</Text>
-            <Text className="text-sm font-semibold text-slate-400 line-through ml-2">₹{Number(originalPrice || 0).toFixed(2)}</Text>
+            {hasDiscount && (
+              <Text className="text-sm font-semibold text-slate-400 line-through ml-2">₹{Number(originalPrice || 0).toFixed(2)}</Text>
+            )}
           </View>
 
           <View className="flex-row items-center flex-1 ml-3" style={{ gap: 8 }}>

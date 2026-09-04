@@ -152,7 +152,6 @@ export const api = {
 
   // Properties
   getProperties: () => apiClient.get('/properties?includeUnverified=true').then(res => res.data),
-  verifyProperty: (id: string, verified: boolean) => apiClient.put(`/properties/${id}`, { verified }).then(res => res.data),
   createProperty: (data: any) => apiClient.post('/properties', data).then(res => res.data),
   updateProperty: (id: string, data: any) => apiClient.put(`/properties/${id}`, data).then(res => res.data),
   deleteProperty: (id: string) => apiClient.delete(`/properties/${id}`).then(res => res.data),

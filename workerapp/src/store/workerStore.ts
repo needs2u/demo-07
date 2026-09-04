@@ -1,7 +1,19 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getWorkerProfile, getWorkerBookings, getAvailableJobs } from '../lib/api';
+import { getWorkerProfile, getWorkerBookings, getAvailableJobs, api } from '../lib/api';
+
+// preferences.language stores the full English language name (see
+// SettingsScreen.tsx) — the backend's shared /api/translate endpoint (also
+// used by the customer app) expects an ISO 639-1 code instead.
+const LANGUAGE_TO_ISO: Record<string, string> = {
+  English: 'en',
+  Hindi: 'hi',
+  Telugu: 'te',
+  Tamil: 'ta',
+  Kannada: 'kn',
+  Malayalam: 'ml',
+};
 
 export interface Worker {
   _id: string;
@@ -76,6 +88,11 @@ interface WorkerState {
   setPreferences: (prefs: Partial<WorkerState['preferences']>) => void;
   refreshWorker: () => Promise<void>;
   logout: () => void;
+  // Admin-entered content (subcategory names/descriptions, etc.) translated
+  // on demand via the backend's cached MyMemory-backed /api/translate —
+  // mirrors customerapp/src/store/useStore.ts's identical mechanism.
+  dynamicTranslations: Record<string, string>;
+  translateTexts: (texts: string[]) => Promise<string[]>;
 }
 
 export const useWorkerStore = create<WorkerState>()(
@@ -135,6 +152,51 @@ export const useWorkerStore = create<WorkerState>()(
         }
       },
       logout: () => set({ worker: null, isOnline: false, bookings: [] }),
+
+      dynamicTranslations: {},
+      translateTexts: async (texts) => {
+        const state = get();
+        const isoLang = LANGUAGE_TO_ISO[state.preferences.language] || 'en';
+        if (isoLang === 'en' || texts.length === 0) return texts;
+
+        const cache = state.dynamicTranslations;
+        const results: string[] = new Array(texts.length);
+        const missing: { index: number; text: string }[] = [];
+
+        texts.forEach((text, i) => {
+          if (!text || !text.trim()) {
+            results[i] = text;
+            return;
+          }
+          const key = `${isoLang}:${text}`;
+          if (cache[key] !== undefined) {
+            results[i] = cache[key];
+          } else {
+            missing.push({ index: i, text });
+          }
+        });
+
+        if (missing.length === 0) return results;
+
+        try {
+          const res = await api.post('/translate', {
+            texts: missing.map((m) => m.text),
+            targetLang: isoLang,
+          });
+          const translated: string[] = res.data?.translations || [];
+          const newCacheEntries: Record<string, string> = {};
+          missing.forEach(({ index, text }, i) => {
+            const value = translated[i] || text;
+            results[index] = value;
+            newCacheEntries[`${isoLang}:${text}`] = value;
+          });
+          set((s) => ({ dynamicTranslations: { ...s.dynamicTranslations, ...newCacheEntries } }));
+        } catch (err) {
+          missing.forEach(({ index, text }) => { results[index] = text; });
+        }
+
+        return results;
+      },
     }),
     {
       name: 'worker-storage',

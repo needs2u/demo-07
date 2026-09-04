@@ -9,6 +9,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useTranslation } from '../constants/translations';
 import { resolveImageUrl, resolveThumbnailUrl } from '../api/client';
+import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 
@@ -97,10 +98,21 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
   // t() returns the key itself when no translation exists, so it's never
   // falsy — `t(s.id) || s.name` would always keep the (possibly untranslated,
   // raw-id) result and never actually reach s.name. Only fall through to the
-  // translation when it's genuinely different from the key.
+  // translation when it's genuinely different from the key. Anything admin
+  // added/renamed with no manually-curated static entry falls through again
+  // to the backend's on-demand translation (useDynamicTexts) instead of
+  // silently staying in English.
+  const untranslatedSubcatNames = subcategories
+    .filter((s) => s.categoryId === categoryId && t(s.id) === s.id)
+    .map((s) => s.name);
+  const dynamicTranslatedNames = useDynamicTexts(untranslatedSubcatNames);
+  const dynamicNameMap: Record<string, string> = {};
+  untranslatedSubcatNames.forEach((name, i) => { dynamicNameMap[name] = dynamicTranslatedNames[i]; });
+
   const resolvedName = (s: Subcategory) => {
     const translated = t(s.id);
-    return translated === s.id ? s.name : translated;
+    if (translated !== s.id) return translated;
+    return dynamicNameMap[s.name] || s.name;
   };
   const filteredSubcategories = subcategories
     .filter((s) => s.categoryId === categoryId)
@@ -225,6 +237,24 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
               iconColor: '#063970',
               iconBg: '#EEF2FF'
             };
+            // subcat.price is the base/original price; discount is applied
+            // on top of it (same convention as BookingScreen.tsx, which
+            // uses this exact calculation for what actually gets charged)
+            // to get the current price — this card used to show the base
+            // price as the prominent figure and a hardcoded "₹999"
+            // strikethrough above it, regardless of the real price or
+            // whether any discount was even configured.
+            const cardBasePrice = subcat.price || 299;
+            const cardDiscountAmount = subcat.discount
+              ? (subcat.discountType === 'flat' ? subcat.discount : (cardBasePrice * subcat.discount) / 100)
+              : 0;
+            const cardCurrentPrice = Math.max(0, cardBasePrice - cardDiscountAmount);
+            // A directly admin-entered strikeout price (no discount math
+            // needed on their end) takes priority over the discount-derived
+            // one when set.
+            const cardOriginalPrice = (subcat.strikeoutPrice && subcat.strikeoutPrice > cardCurrentPrice) ? subcat.strikeoutPrice : cardBasePrice;
+            const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
+
             const isInCart = cart.some(x => x.id === subcat.id);
             const needsForm = subcat.categoryId === 'house-workers' ||
                               subcat.categoryId === 'skilled-professionals' ||
@@ -315,7 +345,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                   <View>
                     {/* Title */}
                     <Text className="text-slate-800 font-extrabold leading-5" style={{ fontSize: typography.headline + 1 }} numberOfLines={1}>
-                      {t(subcat.id) === subcat.id ? subcat.name : t(subcat.id)}
+                      {resolvedName(subcat)}
                     </Text>
 
                     {/* Subtitle */}
@@ -367,11 +397,13 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                       </Text>
                       <View className="flex-row items-baseline">
                         <Text className="text-primary-600 font-bold leading-5" style={{ fontSize: typography.body + 2 }}>
-                          ₹{Number(subcat.price || metadata.price.replace('₹', '') || 0).toFixed(2)}
+                          ₹{cardCurrentPrice.toFixed(2)}
                         </Text>
-                        <Text className="font-medium text-neutral-500 line-through ml-1.5" style={{ fontSize: typography.small + 2 }}>
-                          ₹999
-                        </Text>
+                        {cardHasDiscount && (
+                          <Text className="font-medium text-neutral-500 line-through ml-1.5" style={{ fontSize: typography.small + 2 }}>
+                            ₹{cardOriginalPrice.toFixed(2)}
+                          </Text>
+                        )}
                       </View>
                     </View>
 

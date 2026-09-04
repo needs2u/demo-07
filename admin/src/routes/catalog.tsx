@@ -39,6 +39,7 @@ type Service = {
   price: number;
   discount?: number;
   discountType?: "percent" | "flat";
+  strikeoutPrice?: number | null;
   estimatedTime: string;
   gstRate?: number;
   convenienceRate?: number;
@@ -54,6 +55,7 @@ type Service = {
   active: boolean;
   cities: string[];
   isTrending: boolean;
+  isRecommended: boolean;
   whatsIncluded?: string[];
   whatsNotIncluded?: string[];
   whyChooseUs?: string[];
@@ -166,6 +168,7 @@ function Catalog() {
         estimatedTime: s.estimatedTime || "1 hr",
         active: true,
         isTrending: s.isTrending || false,
+        isRecommended: s.isRecommended || false,
         serviceRequestType: s.serviceRequestType || "Direct Worker",
         serviceCode: s.serviceCode || null,
         cities: [],
@@ -240,7 +243,8 @@ function Catalog() {
       name: "", description: "", imageUrl: "",
       price: "", discount: "", discountType: "percent",
       gstRate: "", convenienceRate: "", insuranceFee: "", insuranceType: "flat",
-      chargesType: "Inclusive", estimatedTime: "", serviceCode: "", isTrending: false,
+      chargesType: "Inclusive", estimatedTime: "", serviceCode: "", isTrending: false, isRecommended: false,
+      serviceRequestType: "Direct Worker",
       whatsIncludedStr: "", whatsNotIncludedStr: "", whyChooseUsStr: "", trustSafetyStr: "",
     });
     setSubServiceFormOpen(true);
@@ -253,7 +257,8 @@ function Catalog() {
       gstRate: ss.gstRate ?? "", convenienceRate: ss.convenienceRate ?? "",
       insuranceFee: ss.insuranceFee ?? "", insuranceType: ss.insuranceType || "flat",
       chargesType: ss.chargesType || "Inclusive", estimatedTime: ss.estimatedTime || "",
-      serviceCode: ss.serviceCode || "", isTrending: !!ss.isTrending,
+      serviceCode: ss.serviceCode || "", isTrending: !!ss.isTrending, isRecommended: !!ss.isRecommended,
+      serviceRequestType: ss.serviceRequestType || "Direct Worker",
       whatsIncludedStr: (ss.whatsIncluded || []).join('\n'),
       whatsNotIncludedStr: (ss.whatsNotIncluded || []).join('\n'),
       whyChooseUsStr: (ss.whyChooseUs || []).join('\n'),
@@ -277,6 +282,7 @@ function Catalog() {
         price: numOrNull(editingSubService.price),
         discount: numOrNull(editingSubService.discount),
         discountType: editingSubService.discountType || null,
+        strikeoutPrice: numOrNull(editingSubService.strikeoutPrice),
         gstRate: numOrNull(editingSubService.gstRate),
         convenienceRate: numOrNull(editingSubService.convenienceRate),
         insuranceFee: numOrNull(editingSubService.insuranceFee),
@@ -285,6 +291,8 @@ function Catalog() {
         estimatedTime: editingSubService.estimatedTime || null,
         serviceCode: (editingSubService.serviceCode || "").trim() || null,
         isTrending: Boolean(editingSubService.isTrending),
+        isRecommended: Boolean(editingSubService.isRecommended),
+        serviceRequestType: editingSubService.serviceRequestType || "Direct Worker",
         whatsIncluded: (editingSubService.whatsIncludedStr || '').split('\n').map((s: string) => s.trim()).filter(Boolean),
         whatsNotIncluded: (editingSubService.whatsNotIncludedStr || '').split('\n').map((s: string) => s.trim()).filter(Boolean),
         whyChooseUs: (editingSubService.whyChooseUsStr || '').split('\n').map((s: string) => s.trim()).filter(Boolean),
@@ -385,6 +393,7 @@ function Catalog() {
         price: Number(editingSrv.price) || 0,
         discount: Number(editingSrv.discount) || 0,
         discountType: editingSrv.discountType || "percent",
+        strikeoutPrice: editingSrv.strikeoutPrice ?? null,
         gstRate: editingSrv.gstRate !== undefined ? Number(editingSrv.gstRate) : 0,
         convenienceRate: editingSrv.convenienceRate !== undefined ? Number(editingSrv.convenienceRate) : 0,
         insuranceFee: Number(editingSrv.insuranceFee) || 0,
@@ -393,6 +402,7 @@ function Catalog() {
         freeVisitsPerUser: Number(editingSrv.freeVisitsPerUser) || 0,
         estimatedTime: editingSrv.estimatedTime || "1 hr",
         isTrending: Boolean(editingSrv.isTrending),
+        isRecommended: Boolean(editingSrv.isRecommended),
         serviceRequestType: editingSrv.serviceRequestType || "Direct Worker",
         serviceCode: (editingSrv.serviceCode || "").trim() || null
       };
@@ -490,7 +500,7 @@ function Catalog() {
       categoryId: catId, price: 0, discount: 0, discountType: "percent", 
       gstRate: 18, convenienceRate: 10, insuranceFee: 0, insuranceType: "flat", 
       chargesType: "Inclusive", freeVisitsPerUser: 0, estimatedTime: "1 hr",
-      cities: [], isTrending: false, serviceRequestType: "Direct Worker", serviceCode: "",
+      cities: [], isTrending: false, isRecommended: false, serviceRequestType: "Direct Worker", serviceCode: "",
       whatsIncludedStr: "",
       whatsNotIncludedStr: "",
       whyChooseUsStr: "",
@@ -626,6 +636,11 @@ function Catalog() {
                                   {srv.isTrending && (
                                     <span className="inline-flex items-center text-[9px] bg-orange-100 text-orange-700 font-medium px-1.5 py-0.5 rounded-sm">
                                       🔥 Trending
+                                    </span>
+                                  )}
+                                  {srv.isRecommended && (
+                                    <span className="inline-flex items-center text-[9px] bg-indigo-100 text-indigo-700 font-medium px-1.5 py-0.5 rounded-sm">
+                                      ⭐ Recommended
                                     </span>
                                   )}
                                 </div>
@@ -883,6 +898,10 @@ function Catalog() {
                     </select>
                   </div>
                 </div>
+                <div className="space-y-1.5">
+                  <Label>Strikeout Price (₹)</Label>
+                  <Input type="number" value={editingSrv.strikeoutPrice ?? ""} onChange={e => setEditingSrv(s => ({...s, strikeoutPrice: e.target.value === "" ? null : Number(e.target.value)}))} placeholder="e.g. 999 — the crossed-out price shown in the app" />
+                </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <Label>GST Tax Rate (%)</Label>
@@ -954,6 +973,13 @@ function Catalog() {
                   <div className="flex items-center gap-2 mt-2">
                     <Switch checked={!!editingSrv.isTrending} onCheckedChange={v => setEditingSrv(s => ({...s, isTrending: v}))} />
                     <span className="text-sm text-muted-foreground">Show in Trending section</span>
+                  </div>
+                </div>
+                <div className="space-y-1.5 flex flex-col justify-center">
+                  <Label>Is Recommended?</Label>
+                  <div className="flex items-center gap-2 mt-2">
+                    <Switch checked={!!editingSrv.isRecommended} onCheckedChange={v => setEditingSrv(s => ({...s, isRecommended: v}))} />
+                    <span className="text-sm text-muted-foreground">Show in Recommended section</span>
                   </div>
                 </div>
               </div>
@@ -1129,6 +1155,10 @@ function Catalog() {
                 </select>
               </div>
             </div>
+            <div className="space-y-1.5">
+              <Label>Strikeout Price (₹)</Label>
+              <Input type="number" value={editingSubService.strikeoutPrice ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, strikeoutPrice: e.target.value }))} placeholder="e.g. 999 — the crossed-out price shown in the app; blank = inherit parent" />
+            </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label>GST Tax Rate (%)</Label>
@@ -1160,11 +1190,36 @@ function Catalog() {
               </div>
             </div>
 
+            <div className="space-y-1.5">
+              <Label>Service Request</Label>
+              <select
+                className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm"
+                value={editingSubService.serviceRequestType || "Direct Worker"}
+                onChange={e => setEditingSubService((s: any) => ({ ...s, serviceRequestType: e.target.value }))}
+              >
+                <option value="Direct Worker">Direct Worker</option>
+                <option value="Our Team">Our Team</option>
+              </select>
+              <p className="text-[11px] text-muted-foreground">
+                {editingSubService.serviceRequestType === "Our Team"
+                  ? "New requests go to admin first (call the customer, then assign a worker)."
+                  : "New requests broadcast directly to matching workers, as today."}
+              </p>
+            </div>
+
             <div className="space-y-1.5 flex flex-col justify-center">
               <Label>Is Trending?</Label>
               <div className="flex items-center gap-2 mt-1">
                 <Switch checked={!!editingSubService.isTrending} onCheckedChange={v => setEditingSubService((s: any) => ({ ...s, isTrending: v }))} />
                 <span className="text-sm text-muted-foreground">Show in Trending section</span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 flex flex-col justify-center">
+              <Label>Is Recommended?</Label>
+              <div className="flex items-center gap-2 mt-1">
+                <Switch checked={!!editingSubService.isRecommended} onCheckedChange={v => setEditingSubService((s: any) => ({ ...s, isRecommended: v }))} />
+                <span className="text-sm text-muted-foreground">Show in Recommended section</span>
               </div>
             </div>
 

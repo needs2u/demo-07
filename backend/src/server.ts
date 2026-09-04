@@ -33,6 +33,7 @@ import settingsRoutes from './routes/settings';
 import milestonesRoutes from './routes/milestones';
 import payoutRoutes from './routes/payouts';
 import cartRoutes from './routes/cart';
+import translateRoutes from './routes/translate';
 
 dotenv.config();
 
@@ -98,6 +99,7 @@ app.use('/api/settings', settingsRoutes);
 app.use('/api/milestones', milestonesRoutes);
 app.use('/api/payouts', payoutRoutes);
 app.use('/api/cart', cartRoutes);
+app.use('/api/translate', translateRoutes);
 
 // Image Upload Configuration
 import multer from 'multer';

@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../store/useStore';
 import { getPropertyImage } from './utils/imageUtils';
+import apiClient from '../../api/client';
+import { useTranslation } from '../../constants/translations';
 
 export default function ApplyInterestScreen({ navigation, route }) {
   const { id } = route.params || {};
 
-  const { properties } = useStore();
+  const { properties, user } = useStore();
+  const { t } = useTranslation();
   const property = properties.find((p) => p.id === id || p._id === id) || properties[0];
 
   const [moveInDate, setMoveInDate] = useState(
@@ -20,18 +23,63 @@ export default function ApplyInterestScreen({ navigation, route }) {
   const [profession, setProfession] = useState('Private Job');
   const [incomeRange, setIncomeRange] = useState('₹1,00,000+');
   const [message, setMessage] = useState('I am interested in this property. Please contact me.');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmitInterest = () => {
-    Alert.alert(
-      'Interest Submitted!',
-      `Your application for ${property.title} has been sent to the owner, ${property.owner.name}.`,
-      [
-        {
-          text: 'Go to Home',
-          onPress: () => navigation.navigate('RentalsHome'),
-        }
-      ]
-    );
+  // No separate "application" backend exists — this lands the interest
+  // directly in the owner's existing property chat inbox (the same one
+  // "Chat with Owner" on the detail screen uses), instead of going nowhere.
+  const handleSubmitInterest = async () => {
+    if (isSubmitting) return;
+
+    if (!user) {
+      Alert.alert(t('rentalsapply_login_required_title'), t('rentalsapply_login_required_body'));
+      return;
+    }
+
+    const ownerId = property.ownerId || property.owner?.id || property.owner?._id;
+    const myId = user.id || user._id;
+    if (!ownerId) {
+      Alert.alert(t('rentalsapply_unavailable_title'), t('rentalsapply_unavailable_body'));
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const { data: chat } = await apiClient.post('/chat/property/start', {
+        propertyId: property.id || property._id,
+        enquirerId: myId,
+        ownerId,
+      });
+      const chatId = chat?.id || chat?._id;
+      if (!chatId) throw new Error('Invalid chat response');
+
+      const applicationSummary =
+        `New rental interest submitted:\n` +
+        `Move-in: ${moveInDate}\n` +
+        `Tenancy: ${tenancyType}, ${membersCount}\n` +
+        `Profession: ${profession}, Income: ${incomeRange}\n` +
+        (message.trim() ? `\n"${message.trim()}"` : '');
+
+      await apiClient.post('/chat/property/send', {
+        chatId,
+        senderId: myId,
+        text: applicationSummary,
+      });
+
+      Alert.alert(
+        t('rentalsapply_submitted_title'),
+        t('rentalsapply_submitted_body').replace('{title}', property.title).replace('{owner}', property.ownerName || property.owner?.name || t('rentalsapply_default_owner')),
+        [
+          { text: t('rentalsapply_view_chat'), onPress: () => navigation.replace('RentalsChatRoom', { chatId, property, otherUser: property.owner }) },
+          { text: t('rentalsapply_go_home'), onPress: () => navigation.navigate('RentalsHome') },
+        ]
+      );
+    } catch (error) {
+      console.error('[Apply] Failed to submit interest:', error?.response?.data || error?.message);
+      Alert.alert(t('error'), t('rentalsapply_submit_failed'));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -44,7 +92,7 @@ export default function ApplyInterestScreen({ navigation, route }) {
         >
           <Ionicons name="arrow-back" size={20} color="#111827" />
         </TouchableOpacity>
-        <Text className="text-lg font-bold text-text-primary">Application / Interest</Text>
+        <Text className="text-lg font-bold text-text-primary">{t('rentalsapply_title')}</Text>
       </View>
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
@@ -68,7 +116,7 @@ export default function ApplyInterestScreen({ navigation, route }) {
             </View>
             <Text className="text-sm font-bold text-primary mt-1.5">
               ₹{property.price.toLocaleString()}
-              <Text className="text-[10px] font-normal text-text-secondary">/month</Text>
+              <Text className="text-[10px] font-normal text-text-secondary">{t('rentalsapply_per_month')}</Text>
             </Text>
           </View>
         </View>
@@ -77,12 +125,12 @@ export default function ApplyInterestScreen({ navigation, route }) {
         <View className="mb-8 gap-5">
           {/* Move In Date */}
           <View>
-            <Text className="text-xs text-text-primary font-bold mb-2">Move In Date</Text>
+            <Text className="text-xs text-text-primary font-bold mb-2">{t('rentalsapply_movein_label')}</Text>
             <View className="flex-row items-center bg-gray-50 rounded-xl px-4 py-3 border border-gray-100">
               <TextInput
                 value={moveInDate}
                 onChangeText={setMoveInDate}
-                placeholder="Select date"
+                placeholder={t('rentalsapply_movein_placeholder')}
                 placeholderTextColor="#9CA3AF"
                 className="flex-1 text-sm text-text-primary"
                 style={{ padding: 0 }}
@@ -93,12 +141,12 @@ export default function ApplyInterestScreen({ navigation, route }) {
 
           {/* Tenancy Type */}
           <View>
-            <Text className="text-xs text-text-primary font-bold mb-2">You Are</Text>
+            <Text className="text-xs text-text-primary font-bold mb-2">{t('rentalsapply_youare_label')}</Text>
             <View className="flex-row items-center bg-gray-50 rounded-xl px-4 py-3 border border-gray-100">
               <TextInput
                 value={tenancyType}
                 onChangeText={setTenancyType}
-                placeholder="Family / Bachelor"
+                placeholder={t('rentalsapply_youare_placeholder')}
                 placeholderTextColor="#9CA3AF"
                 className="flex-1 text-sm text-text-primary"
                 style={{ padding: 0 }}
@@ -109,12 +157,12 @@ export default function ApplyInterestScreen({ navigation, route }) {
 
           {/* Number of Members */}
           <View>
-            <Text className="text-xs text-text-primary font-bold mb-2">Number of Members</Text>
+            <Text className="text-xs text-text-primary font-bold mb-2">{t('rentalsapply_members_label')}</Text>
             <View className="flex-row items-center bg-gray-50 rounded-xl px-4 py-3 border border-gray-100">
               <TextInput
                 value={membersCount}
                 onChangeText={setMembersCount}
-                placeholder="Number of members"
+                placeholder={t('rentalsapply_members_placeholder')}
                 placeholderTextColor="#9CA3AF"
                 className="flex-1 text-sm text-text-primary"
                 style={{ padding: 0 }}
@@ -125,12 +173,12 @@ export default function ApplyInterestScreen({ navigation, route }) {
 
           {/* Profession */}
           <View>
-            <Text className="text-xs text-text-primary font-bold mb-2">Profession</Text>
+            <Text className="text-xs text-text-primary font-bold mb-2">{t('rentalsapply_profession_label')}</Text>
             <View className="flex-row items-center bg-gray-50 rounded-xl px-4 py-3 border border-gray-100">
               <TextInput
                 value={profession}
                 onChangeText={setProfession}
-                placeholder="Profession"
+                placeholder={t('rentalsapply_profession_placeholder')}
                 placeholderTextColor="#9CA3AF"
                 className="flex-1 text-sm text-text-primary"
                 style={{ padding: 0 }}
@@ -141,12 +189,12 @@ export default function ApplyInterestScreen({ navigation, route }) {
 
           {/* Monthly Income */}
           <View>
-            <Text className="text-xs text-text-primary font-bold mb-2">Monthly Income</Text>
+            <Text className="text-xs text-text-primary font-bold mb-2">{t('rentalsapply_income_label')}</Text>
             <View className="flex-row items-center bg-gray-50 rounded-xl px-4 py-3 border border-gray-100">
               <TextInput
                 value={incomeRange}
                 onChangeText={setIncomeRange}
-                placeholder="Income range"
+                placeholder={t('rentalsapply_income_placeholder')}
                 placeholderTextColor="#9CA3AF"
                 className="flex-1 text-sm text-text-primary"
                 style={{ padding: 0 }}
@@ -157,11 +205,11 @@ export default function ApplyInterestScreen({ navigation, route }) {
 
           {/* Message to Owner */}
           <View>
-            <Text className="text-xs text-text-primary font-bold mb-2">Message to Owner (Optional)</Text>
+            <Text className="text-xs text-text-primary font-bold mb-2">{t('rentalsapply_message_label')}</Text>
             <TextInput
               value={message}
               onChangeText={setMessage}
-              placeholder="Write a message..."
+              placeholder={t('rentalsapply_message_placeholder')}
               placeholderTextColor="#9CA3AF"
               multiline
               numberOfLines={4}
@@ -183,10 +231,15 @@ export default function ApplyInterestScreen({ navigation, route }) {
         <TouchableOpacity
           onPress={handleSubmitInterest}
           activeOpacity={0.8}
+          disabled={isSubmitting}
           className="bg-primary py-4 rounded-xl items-center justify-center"
-          style={{ borderRadius: 12 }}
+          style={{ borderRadius: 12, opacity: isSubmitting ? 0.6 : 1 }}
         >
-          <Text className="text-white font-bold text-base">Submit Interest</Text>
+          {isSubmitting ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text className="text-white font-bold text-base">{t('rentalsapply_submit')}</Text>
+          )}
         </TouchableOpacity>
       </View>
     </SafeAreaView>

@@ -33,6 +33,24 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
 
   const t = TRANSLATIONS[language] || TRANSLATIONS.en;
 
+  // Returning, already-logged-in users hit this screen for a moment while
+  // checkAuth() resolves (it calls /auth/me over the network, so this isn't
+  // instant) before the redirect effect above sends them to Home. Show just
+  // the logo instead of the full Welcome layout (illustration, slogan,
+  // language button) so that window isn't mistaken for a real screen.
+  if (isAuthLoading || isAuthenticated) {
+    return (
+      <SafeAreaView className="flex-1 bg-white items-center justify-center">
+        <StatusBar style="dark" />
+        <Image
+          source={require('../../assets/n2pics/logo-full-color.png')}
+          style={{ width: 176, height: 176, borderRadius: 24 }}
+          resizeMode="contain"
+        />
+      </SafeAreaView>
+    );
+  }
+
   const languages = [
     { code: 'en' as const, label: 'English', subLabel: 'English' },
     { code: 'te' as const, label: 'తెలుగు', subLabel: 'Telugu' },

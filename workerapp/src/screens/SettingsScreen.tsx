@@ -42,6 +42,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
     { value: 'Telugu', labelKey: 'language_telugu' },
     { value: 'Tamil', labelKey: 'language_tamil' },
     { value: 'Kannada', labelKey: 'language_kannada' },
+    { value: 'Malayalam', labelKey: 'language_malayalam' },
   ];
 
   const handlePasswordSubmit = () => {
