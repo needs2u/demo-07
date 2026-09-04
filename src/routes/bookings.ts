@@ -1,4 +1,5 @@
 import express, { Request, Response, RequestHandler } from 'express';
+import crypto from 'crypto';
 import prisma from '../prismaClient';
 import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
 import { getDistanceFromLatLonInKm } from '../utils/geo';
@@ -81,7 +82,7 @@ const getAllBookings: RequestHandler = async (req: Request, res: Response): Prom
 
 const createBooking: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, totalAmount, paymentMethod, priorityFee, lat, lng, baseAmount, gstAmount, convenienceFee, insuranceFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity } = req.body;
+    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, totalAmount, paymentMethod, priorityFee, lat, lng, baseAmount, gstAmount, convenienceFee, insuranceFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
     
     // Ensure user exists before connecting
     if (!req.user?.id) {
@@ -115,6 +116,38 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       }
     }
 
+    // A request that times out client-side (slow connection, etc.) has
+    // often still reached and been fully processed by the server — the
+    // customer app shows "network error" and lets the customer retry, with
+    // no way to know the visit was already booked and paid for. Treat an
+    // identical very-recent request (same user, same property, same visit
+    // slot, not cancelled) as that same booking instead of creating (and
+    // charging for) a duplicate.
+    if (propertyId) {
+      const recentDuplicate = await prisma.booking.findFirst({
+        where: {
+          userId: user.id,
+          propertyId,
+          date,
+          time,
+          status: { not: 'Cancelled' },
+          createdAt: { gte: new Date(Date.now() - 10 * 60 * 1000) }
+        },
+        orderBy: { createdAt: 'desc' },
+        include: { worker: true, subcategory: true }
+      });
+      if (recentDuplicate) {
+        res.status(200).json({
+          ...recentDuplicate,
+          _id: recentDuplicate.id,
+          worker: recentDuplicate.worker ? sanitizeWorker(recentDuplicate.worker) : null,
+          workerId: recentDuplicate.worker ? { ...sanitizeWorker(recentDuplicate.worker), _id: recentDuplicate.worker.id } : null,
+          subcategoryId: recentDuplicate.subcategory ? { ...recentDuplicate.subcategory, _id: recentDuplicate.subcategory.id } : null
+        });
+        return;
+      }
+    }
+
     // Secure calculation for Property Visits — recompute server-side
     // regardless of payment method (was gated to Wallet-only, which was
     // fine while Wallet was the only option; now that UPI is available
@@ -134,6 +167,31 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         finalConvenienceFee = isFree ? 0 : (finalBaseAmount * ((subcategory.convenienceRate || 0) / 100));
         finalTotalAmount = finalBaseAmount + finalGstAmount + finalConvenienceFee;
       }
+    }
+
+    // A UPI booking is only ever created by the app AFTER Razorpay's own
+    // checkout reports success (see RazorpayCheckoutScreen.tsx / the
+    // PAYMENT_SUCCESS_ listeners) — nothing creates one on cancel/failure.
+    // The signature is re-verified here, independently, so a booking can
+    // only ever be marked Paid off a genuine, cryptographically-confirmed
+    // payment rather than trusting whatever the client claims — the same
+    // HMAC check /api/razorpay/verify-payment does. If the amount is 0
+    // (a free visit) there's nothing to have paid for, so this is skipped.
+    let upiPaymentVerified = false;
+    if (paymentMethod === 'UPI' && finalTotalAmount > 0) {
+      if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+        res.status(400).json({ message: 'Missing payment verification details.' });
+        return;
+      }
+      const expectedSignature = crypto
+        .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || '')
+        .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+        .digest('hex');
+      if (expectedSignature !== razorpaySignature) {
+        res.status(400).json({ message: 'Payment verification failed.' });
+        return;
+      }
+      upiPaymentVerified = true;
     }
 
     // Deduct from wallet if using wallet
@@ -201,10 +259,13 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         finalAmount: finalAmount !== undefined ? finalAmount : finalTotalAmount,
         status: 'Pending',
         // Wallet is deducted synchronously above, so it's genuinely paid the
-        // moment the row is created. UPI/Card start Pending and only become
-        // Paid once /api/razorpay/verify-payment confirms a real signature
-        // for this booking — Cash stays Pending until cash/QR is collected.
-        paymentStatus: paymentMethod === 'Wallet' ? 'Paid' : 'Pending',
+        // moment the row is created. UPI is marked Paid here only once its
+        // Razorpay signature has been independently re-verified above
+        // (upiPaymentVerified) — Cash, and any unverified UPI amount > 0,
+        // stays Pending.
+        paymentStatus: (paymentMethod === 'Wallet' || upiPaymentVerified) ? 'Paid' : 'Pending',
+        razorpayOrderId: upiPaymentVerified ? razorpayOrderId : undefined,
+        razorpayPaymentId: upiPaymentVerified ? razorpayPaymentId : undefined,
         startOtp
       },
       include: {
@@ -227,35 +288,23 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     const isOurTeam = !isPropertyBooking && subcategory?.serviceRequestType === 'Our Team';
 
     if (!isPropertyBooking && !isOurTeam) {
-      // Notify workers via Socket.io
-      const ioInstance = req.app.get('io');
-      if (ioInstance) {
-        ioInstance.emit('new_job_request', {
-          bookingId: booking.id,
-          subcategoryId: booking.subcategoryId,
-          serviceName: booking.subcategory?.name || 'Service Request',
-          address: booking.address,
-          totalAmount: booking.totalAmount,
-          date: booking.date,
-          time: booking.time,
-          quantity: booking.quantity,
-          message: 'New job available in your area!'
-        });
-      } else {
-        console.warn('Socket.io instance not found on app!');
-      }
-
-      // Send Expo Push Notifications
+      // Real-time popup and push notifications both need the same
+      // eligibility computation (online + registered for this exact
+      // subcategory + within range), so compute it once and target both
+      // channels off the same list — previously the socket broadcast used
+      // a blind `io.emit(...)` reaching every online worker regardless of
+      // their registered skills, while only the push step was actually
+      // scoped correctly.
       if (booking.subcategoryId) {
         try {
           const eligibleWorkers = await prisma.worker.findMany({
             where: {
               onlineStatus: true,
-              expoPushToken: { not: null },
               subcategories: {
                 some: { id: booking.subcategoryId }
               }
-            }
+            },
+            select: { id: true, lat: true, lng: true, expoPushToken: true }
           });
 
           let finalWorkers = eligibleWorkers;
@@ -267,15 +316,42 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
             });
           }
 
-          const messages = finalWorkers.map(worker => ({
-            to: worker.expoPushToken,
-            sound: 'default',
-            title: 'New Job Request!',
-            body: `A customer requested ${booking.subcategory?.name || 'a service'} nearby. Tap to view.`,
-            data: { bookingId: booking.id, type: 'new_job' },
-          }));
+          const ioInstance = req.app.get('io');
+          if (ioInstance && finalWorkers.length > 0) {
+            // Each worker's socket already joins its own `worker_<id>` room
+            // on connect (see App.tsx) — emitting to that set of rooms
+            // instead of broadcasting reaches only the workers actually
+            // eligible for this specific subcategory.
+            ioInstance.to(finalWorkers.map(w => `worker_${w.id}`)).emit('new_job_request', {
+              bookingId: booking.id,
+              subcategoryId: booking.subcategoryId,
+              serviceName: booking.subcategory?.name || 'Service Request',
+              // The specific sub-service picked (e.g. "AC Repair" vs "AC Gas
+              // Refill" under the same "AC & Cooling Services" subcategory) —
+              // without this, every job broadcast for a subcategory looks
+              // identical to a worker, even when it's a genuinely different job.
+              subServicePreference: booking.subServicePreference,
+              address: booking.address,
+              totalAmount: booking.totalAmount,
+              date: booking.date,
+              time: booking.time,
+              quantity: booking.quantity,
+              lat: booking.lat,
+              lng: booking.lng,
+              message: 'New job available in your area!'
+            });
+          }
 
-          if (messages.length > 0) {
+          const pushableWorkers = finalWorkers.filter(w => w.expoPushToken);
+          if (pushableWorkers.length > 0) {
+            const messages = pushableWorkers.map(worker => ({
+              to: worker.expoPushToken,
+              sound: 'default',
+              title: 'New Job Request!',
+              body: `A customer requested ${booking.subcategory?.name || 'a service'}${booking.subServicePreference ? ` - ${booking.subServicePreference}` : ''} nearby. Tap to view.`,
+              data: { bookingId: booking.id, type: 'new_job' },
+            }));
+
             await fetch('https://exp.host/--/api/v2/push/send', {
               method: 'POST',
               headers: {
@@ -287,8 +363,8 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
             });
             console.log(`Sent push notifications to ${messages.length} workers.`);
           }
-        } catch (pushError) {
-          console.error('Error sending push notifications:', pushError);
+        } catch (notifyError) {
+          console.error('Error notifying eligible workers:', notifyError);
         }
       }
     } else if (isPropertyBooking && propertyOwnerId) {
