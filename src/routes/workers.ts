@@ -21,9 +21,15 @@ const getWorkers: RequestHandler = async (req, res): Promise<void> => {
         }
       };
     }
-    const workers = await prisma.worker.findMany({ 
+    const workers = await prisma.worker.findMany({
       where: query,
-      include: { subcategories: true, vehicles: true, kyc: true, bankInfo: true }
+      include: {
+        subcategories: true,
+        vehicles: true,
+        kyc: true,
+        bankInfo: true,
+        transactions: { orderBy: { createdAt: 'desc' }, take: 10 },
+      }
     });
     res.json(workers.map(w => ({
       ...sanitizeWorker(w),

@@ -104,6 +104,7 @@ model Subcategory {
   platformCommission Float? @default(18)
   freeVisitsPerUser  Int?   @default(0)
   isTrending    Boolean  @default(false)
+  isRecommended Boolean  @default(false)
   whatsIncluded      String[] @default([])
   whatsNotIncluded   String[] @default([])
   whyChooseUs        String[] @default([])
@@ -143,6 +144,7 @@ model SubService {
   estimatedTime String?
   serviceCode   String?  @unique
   isTrending    Boolean  @default(false)
+  isRecommended Boolean  @default(false)
   // Own default rather than inherit-from-parent (unlike the pricing fields
   // above) — Postgres backfills existing rows with this default the moment
   // the column is added, so every pre-existing sub-service ends up
