@@ -601,7 +601,21 @@ router.post('/:id/jobs/:bookingId/accept', async (req, res): Promise<void> => {
       return;
     }
 
-    const worker = await prisma.worker.findUnique({ where: { id: workerId } });
+    const worker = await prisma.worker.findUnique({
+      where: { id: workerId },
+      include: { subcategories: { select: { id: true } } }
+    });
+
+    // The real-time job feed and push notifications are both scoped to a
+    // worker's registered subcategories, but accepting itself never
+    // verified that — any online worker who saw a job (via the earlier
+    // unscoped broadcast, or by any other means) could accept work they
+    // have no registered skill for. Enforced here too, not just by not
+    // showing it to them.
+    if (booking.subcategoryId && !worker?.subcategories.some(s => s.id === booking.subcategoryId)) {
+      res.status(403).json({ message: 'You are not registered for this service category.' });
+      return;
+    }
 
     // Conditional update, not a plain update — the status check above reads
     // the row, but nothing stops a customer's cancellation (or another

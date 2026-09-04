@@ -106,9 +106,10 @@
               if (verifyData.success) {
                 document.getElementById('status').innerText = 'Payment Successful!';
                 document.getElementById('loader').style.display = 'none';
-                notifyApp('payment.success', { 
-                  paymentId: response.razorpay_payment_id, 
-                  orderId: response.razorpay_order_id 
+                notifyApp('payment.success', {
+                  paymentId: response.razorpay_payment_id,
+                  orderId: response.razorpay_order_id,
+                  signature: response.razorpay_signature
                 });
               } else {
                 throw new Error(verifyData.message || "Verification failed");

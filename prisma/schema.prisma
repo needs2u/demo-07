@@ -89,6 +89,13 @@ model Subcategory {
   category      Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   discount      Float?   @default(0)
   discountType  String?  @default("percent") // percent or flat
+  // A directly admin-entered "was ₹X" marketing price, independent of
+  // discount/discountType — those still drive what's actually charged
+  // (see BookingScreen.tsx), but require doing percent/flat math to land on
+  // a specific strikethrough number. This lets admin just type the number
+  // they want shown crossed out, with no math involved. Only used for
+  // display when set and greater than the real price.
+  strikeoutPrice Float?
   gstRate       Float?   @default(18)
   convenienceRate Float? @default(10)
   insuranceFee  Float?   @default(0)
@@ -127,6 +134,7 @@ model SubService {
   price         Float?
   discount      Float?
   discountType  String?  // percent or flat
+  strikeoutPrice Float?  // see Subcategory.strikeoutPrice — same inherit-if-null behavior
   gstRate       Float?
   convenienceRate Float?
   insuranceFee  Float?
@@ -579,4 +587,22 @@ model CartItem {
   updatedAt     DateTime @updatedAt
 
   @@unique([userId, itemKey])
+}
+
+// Caches admin-entered content (category/subcategory names, descriptions,
+// "what's included" bullets, etc.) translated on demand via a translation
+// API — keyed by a hash of the source text + target language, since the
+// source text itself has no natural stable id and can be arbitrarily long.
+// Once a given string has been translated for a language, every later
+// customer/worker viewing it in that language gets an instant cache hit
+// instead of a fresh API call.
+model TranslationCache {
+  id             String   @id @default(uuid())
+  sourceHash     String
+  targetLang     String
+  sourceText     String
+  translatedText String
+  createdAt      DateTime @default(now())
+
+  @@unique([sourceHash, targetLang])
 }
