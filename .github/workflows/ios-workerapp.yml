@@ -90,7 +90,11 @@ jobs:
             exit 1
           fi
           WORKSPACE="${WORKSPACES[0]}"
-          SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" -json | /usr/bin/python3 -c "import json,sys;print(json.load(sys.stdin)['workspace']['schemes'][0])")
+          SCHEMES_JSON=$(xcodebuild -list -workspace "$WORKSPACE" -json)
+          echo "Available schemes in $WORKSPACE:"
+          echo "$SCHEMES_JSON" | /usr/bin/python3 -c "import json,sys;print(json.load(sys.stdin)['workspace']['schemes'])"
+          SCHEME=$(echo "$SCHEMES_JSON" | /usr/bin/python3 -c "import json,sys;schemes=json.load(sys.stdin)['workspace']['schemes'];candidates=[s for s in schemes if 'pods' not in s.lower()];print(candidates[0] if candidates else schemes[0])")
+          echo "Selected scheme: $SCHEME"
           echo "workspace=$WORKSPACE" >> "$GITHUB_OUTPUT"
           echo "scheme=$SCHEME" >> "$GITHUB_OUTPUT"
 
