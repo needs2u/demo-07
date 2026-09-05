@@ -6,10 +6,10 @@ on:
       export_method:
         description: 'IPA export method (must match your provisioning profile type)'
         required: true
-        default: 'app-store'
+        default: 'app-store-connect'
         type: choice
         options:
-          - app-store
+          - app-store-connect
           - ad-hoc
           - development
           - enterprise
