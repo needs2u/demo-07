@@ -40,7 +40,11 @@ jobs:
 
       - name: Install CocoaPods dependencies
         working-directory: customerapp/ios
-        run: pod install
+        run: pod install --verbose
+
+      - name: List ios/ contents after pod install (debug)
+        working-directory: customerapp/ios
+        run: ls -la
 
       - name: Import signing certificate and provisioning profile
         env:
@@ -78,7 +82,14 @@ jobs:
         working-directory: customerapp/ios
         run: |
           set -e
-          WORKSPACE=$(ls *.xcworkspace | head -1)
+          shopt -s nullglob
+          WORKSPACES=(*.xcworkspace)
+          if [ ${#WORKSPACES[@]} -eq 0 ]; then
+            echo "No .xcworkspace found in $(pwd) — pod install did not produce one. Directory contents:"
+            ls -la
+            exit 1
+          fi
+          WORKSPACE="${WORKSPACES[0]}"
           SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" -json | /usr/bin/python3 -c "import json,sys;print(json.load(sys.stdin)['workspace']['schemes'][0])")
           echo "workspace=$WORKSPACE" >> "$GITHUB_OUTPUT"
           echo "scheme=$SCHEME" >> "$GITHUB_OUTPUT"
