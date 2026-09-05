@@ -837,9 +837,11 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                   const bento = BENTO_CONFIG[category.id] || BENTO_CONFIG['house-workers'];
                   const cardWidth = isTablet ? (screenWidth - spacing.lg * 2 - spacing.md) / 2 : '100%';
                   // Admin-uploaded category photo (Category.image) takes priority over the
-                  // bundled illustration.
+                  // bundled illustration. Fetched in the card's actual wide-banner
+                  // aspect ratio (not a square) so `cover` below doesn't have to
+                  // crop an already-square thumbnail down into this shape.
                   const adminImage = typeof category.image === 'string' && category.image.startsWith('http')
-                    ? { uri: resolveThumbnailUrl(category.image, 500) }
+                    ? { uri: resolveThumbnailUrl(category.image, 800, 450) }
                     : null;
 
                   return (

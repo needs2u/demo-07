@@ -913,6 +913,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     className="items-center justify-center bg-white rounded-2xl border border-[#2563EB]/40 px-1 py-2"
                     style={{
                       width: 76,
+                      height: 96,
                       shadowColor: '#0f172a',
                       shadowOffset: { width: 0, height: 6 },
                       shadowOpacity: 0.28,
@@ -923,7 +924,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     <View className="items-center justify-center" style={{ width: 48, height: 48 }}>
                       <CategorySvgIcon type={cat.iconType} color={cat.iconColor} size={36} />
                     </View>
-                    <Text style={{ fontSize: 10 }} className="text-slate-900 font-extrabold text-center leading-3 mt-1" numberOfLines={2}>
+                    <Text style={{ fontSize: 10, height: 30 }} className="text-slate-900 font-extrabold text-center leading-3 mt-1" numberOfLines={2}>
                       {language === 'en' ? cat.title : (t[cat.id] || cat.title)}
                     </Text>
                   </View>
