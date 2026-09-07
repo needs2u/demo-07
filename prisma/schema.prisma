@@ -20,6 +20,15 @@ model User {
   expoPushToken  String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+  // Account deletion — soft delete pending admin approval. isDeleted blocks
+  // login/access immediately once approved; the row itself (and every
+  // relation below) is kept intact for permanentDeleteAt's 30-day window
+  // so booking/financial history isn't lost, then a scheduled sweep (see
+  // server.ts) permanently removes it. See AccountDeletionRequest and
+  // DeletedAccount below for the request/archive trail.
+  isDeleted         Boolean   @default(false)
+  deletedAt         DateTime?
+  permanentDeleteAt DateTime?
   bookings       Booking[]
   messages       Message[]
   tickets        Ticket[]
@@ -189,6 +198,10 @@ model Worker {
   expoPushToken  String?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
+  // Same soft-delete flow as User — see the comment there.
+  isDeleted         Boolean   @default(false)
+  deletedAt         DateTime?
+  permanentDeleteAt DateTime?
   subcategories  Subcategory[]
   bookings       Booking[]
   vehicles       Vehicle[]
@@ -613,4 +626,84 @@ model TranslationCache {
   createdAt      DateTime @default(now())
 
   @@unique([sourceHash, targetLang])
+}
+
+// A customer's or worker's self-service "Delete Account" request, pending
+// admin review. accountType/accountId is a polymorphic reference (User or
+// Worker are separate tables, and a real FK can't point at either) rather
+// than a real relation — resolved manually wherever this is read alongside
+// the account's own name/phone. Approving one soft-deletes the account
+// (see User.isDeleted / Worker.isDeleted) and snapshots it into
+// DeletedAccount below; rejecting just closes the request with no changes
+// to the account.
+model AccountDeletionRequest {
+  id          String    @id @default(uuid())
+  accountType String    // "user" | "worker"
+  accountId   String
+  reason      String?
+  status      String    @default("Pending") // Pending | Approved | Rejected
+  requestedAt DateTime  @default(now())
+  reviewedAt  DateTime?
+  reviewedBy  String?   // admin User.id who approved/rejected it
+
+  @@index([accountType, accountId])
+}
+
+// Archive snapshot created the moment an AccountDeletionRequest is
+// approved — the account row itself stays in User/Worker (flagged
+// isDeleted) so its booking/financial history and every FK relation to it
+// survive the 30-day window, but this table is the durable record of who
+// was deleted, when, and why, independent of that live row. The scheduled
+// sweep in server.ts permanently deletes both the live row and this
+// archive row once permanentDeleteAt passes.
+model DeletedAccount {
+  id                String    @id @default(uuid())
+  accountType       String    // "user" | "worker"
+  originalAccountId String
+
+  // Fields present on both User and Worker
+  name              String
+  email             String?
+  phone             String?
+  walletBalance     Float     @default(0)
+  expoPushToken     String?
+  originalCreatedAt DateTime?
+  originalUpdatedAt DateTime?
+  // passwordHash is intentionally NOT archived — keeping a deleted
+  // account's password hash around past the owner's control is a
+  // liability with no legitimate use once the account can't log in again.
+
+  // User-only fields
+  role              String?   // User.role
+  rewardCoins       Float     @default(0)
+
+  // Worker-only fields
+  isVerified        Boolean?
+  onlineStatus      Boolean?
+  rating            Float?
+  reviews           Int?
+  completedJobs     Int?
+  isAvailable       Boolean?
+  avatar            String?
+  qrCode            String?
+  lat               Float?
+  lng               Float?
+  address           String?
+  experienceYears   Int?
+  about             String?
+  skills            String[] @default([])
+  dob               String?
+  gender            String?
+  languages         String[] @default([])
+  prefArea          String?
+
+  // Deletion request/approval trail
+  reason            String?
+  requestedAt       DateTime?
+  approvedAt        DateTime  @default(now())
+  approvedBy        String?   // admin User.id
+  permanentDeleteAt DateTime
+
+  @@index([originalAccountId])
+  @@index([permanentDeleteAt])
 }
