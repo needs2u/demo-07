@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Alert, ActivityIndicator, Linking } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, Alert, ActivityIndicator, Linking, Share } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import PropertyCarousel from './components/PropertyCarousel';
 import Badge from './components/Badge';
@@ -124,6 +124,19 @@ export default function PropertyDetailScreen({ navigation, route }) {
   const propertyPrice = Number(property.price || 0);
   const furnishingLabel = property.furnishing ? String(property.furnishing).split(' ')[0] : 'Semi';
 
+  const handleShareProperty = async () => {
+    const title = property.title || t('rentalsdetail_default_title');
+    const location = property.location || t('rentalsdetail_default_location');
+    try {
+      await Share.share({
+        message: `${title} — ₹${propertyPrice.toFixed(0)}/mo\n${location}\n\nCheck out this property on needs2u!`,
+        title,
+      });
+    } catch (error) {
+      console.error('[Share] Failed to open share sheet:', error?.message);
+    }
+  };
+
   return (
     <View style={{ flex: 1 }} className="bg-bg">
       <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
@@ -150,7 +163,11 @@ export default function PropertyDetailScreen({ navigation, route }) {
                   <Ionicons name="create-outline" size={20} color="#083281" />
                 </TouchableOpacity>
               )}
-              <TouchableOpacity className="w-10 h-10 rounded-full bg-white/90 items-center justify-center" activeOpacity={0.7}>
+              <TouchableOpacity
+                onPress={handleShareProperty}
+                className="w-10 h-10 rounded-full bg-white/90 items-center justify-center"
+                activeOpacity={0.7}
+              >
                 <Ionicons name="share-outline" size={20} color="#111827" />
               </TouchableOpacity>
               <TouchableOpacity

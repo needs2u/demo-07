@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, Image } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 
-export default function PromoBanner({ onExplore }) {
+export default function PromoBanner({ onExplore, verifiedCount = 0, ownerCount = 0 }) {
   return (
     <View className="mx-5 mb-5 rounded-2xl overflow-hidden relative">
       <LinearGradient
@@ -19,12 +19,12 @@ export default function PromoBanner({ onExplore }) {
 
           <View className="flex-row gap-3 mb-4">
             <View className="items-center">
-              <Text className="text-white font-bold text-base">500+</Text>
+              <Text className="text-white font-bold text-base">{verifiedCount}</Text>
               <Text className="text-white/70 text-[10px]">Verified</Text>
             </View>
             <View className="w-px bg-white/30" />
             <View className="items-center">
-              <Text className="text-white font-bold text-base">1200+</Text>
+              <Text className="text-white font-bold text-base">{ownerCount}</Text>
               <Text className="text-white/70 text-[10px]">Owners</Text>
             </View>
             <View className="w-px bg-white/30" />

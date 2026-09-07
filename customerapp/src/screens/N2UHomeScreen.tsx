@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Dimensions, Image } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Dimensions } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../components/LucideIcon';
 import { getServiceIcon } from '../constants/ServiceIcons';
@@ -123,7 +124,7 @@ export default function N2UHomeScreen({ navigation }: MainTabScreenProps<'N2UTab
                 activeOpacity={0.8}
               >
                 <View style={styles.iconCircle}>
-                  <Image source={{ uri: getServiceIcon(cat.id) }} style={{ width: 28, height: 28 }} resizeMode="contain" />
+                  <Image source={{ uri: getServiceIcon(cat.id) }} style={{ width: 28, height: 28 }} contentFit="contain" />
                 </View>
                 <Text style={styles.cardText} numberOfLines={2}>
                   {cat.name}

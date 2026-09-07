@@ -8,7 +8,6 @@ import PromoBanner from './components/PromoBanner';
 import CategoryCard from './components/CategoryCard';
 import PropertyCard from './components/PropertyCard';
 import { useStore } from '../../store/useStore';
-import { categories as mockCategories } from '../../constants/rentalsMockData';
 import { resolveImageUrl } from '../../api/client';
 
 import { useFocusEffect } from '@react-navigation/native';
@@ -139,16 +138,7 @@ export default function HomeScreen({ navigation, route }) {
       };
     });
     
-  let baseCategories = dbCategories.length > 0
-    ? [...dbCategories]
-    : mockCategories
-        .filter(c => c.name !== 'Add Property')
-        .map(c => ({
-          id: c.id,
-          name: c.name,
-          icon: iconMapping[c.icon] || c.icon || 'home',
-          color: c.color || '#083281'
-        }));
+  let baseCategories = dbCategories;
 
   // Alphabetical order (by the label actually shown on the card), with
   // 'Add Property' pinned last since it's an action, not a category.
@@ -185,6 +175,7 @@ export default function HomeScreen({ navigation, route }) {
   // Pending/rejected listings (including the viewer's own) never show in
   // general browsing — only in My Properties, where status is tracked.
   const verifiedProperties = properties.filter(p => p.verified);
+  const distinctOwnerCount = new Set(verifiedProperties.map(p => p.ownerId).filter(Boolean)).size;
 
   const filteredFeatured = activeCategoryName
     ? verifiedProperties.filter(p => matchesCategory(p.type, activeCategoryName))
@@ -247,7 +238,11 @@ export default function HomeScreen({ navigation, route }) {
           </TouchableOpacity>
         </View>
 
-        <PromoBanner onExplore={() => navigation.navigate('RentalsListing')} />
+        <PromoBanner
+          onExplore={() => navigation.navigate('RentalsListing')}
+          verifiedCount={verifiedProperties.length}
+          ownerCount={distinctOwnerCount}
+        />
 
         {/* Popular Categories */}
         <View className="px-5 mb-5">

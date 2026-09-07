@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, Image, TextInput, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, TextInput, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MainTabScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -10,6 +11,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import apiClient from '../api/client';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
+import { DeleteAccountModal } from '../components/DeleteAccountModal';
 
 export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navigation }) => {
   const { walletBalance, rewardCoins, location, logout, user, checkAuth, bookings, loadBookings, updateUser, setLanguage, cart, pushNotifications, setPushNotifications } = useStore();
@@ -20,6 +22,9 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
 
   // Language modal state
   const [langModalVisible, setLangModalVisible] = useState(false);
+
+  // Delete account modal state
+  const [deleteAccountModalVisible, setDeleteAccountModalVisible] = useState(false);
 
   // Inline editing states
   const [isEditing, setIsEditing] = useState(false);
@@ -264,7 +269,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                   <Image
                     source={{ uri: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=150&auto=format&fit=crop' }}
                     className="w-16 h-16 rounded-full"
-                    resizeMode="cover"
+                    contentFit="cover"
                   />
                 </LinearGradient>
               </View>
@@ -351,7 +356,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                   <Image
                     source={{ uri: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=150&auto=format&fit=crop' }}
                     className="w-16 h-16 rounded-full"
-                    resizeMode="cover"
+                    contentFit="cover"
                   />
                 </LinearGradient>
                 {/* Verified badge absolute on photo */}
@@ -376,7 +381,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
           <View className="flex-row justify-between items-center mt-5 pt-4 border-t border-white/10 w-full">
             <View className="bg-white/15 border border-white/20 rounded-2xl p-2.5 items-center flex-1 mr-2.5">
               <Text className="text-[#2CA01C] font-extrabold text-[9px] uppercase tracking-wider">Wallet</Text>
-              <Text className="text-white font-bold text-sm mt-0.5">₹{Number(walletBalance || 0).toFixed(2)}</Text>
+              <Text className="text-white font-bold text-sm mt-0.5">₹{Number(walletBalance || 0).toFixed(0)}</Text>
             </View>
             <View className="bg-white/15 border border-white/20 rounded-2xl p-2.5 items-center flex-1 mr-2.5">
               <Text className="text-[#2CA01C] font-extrabold text-[9px] uppercase tracking-wider">Rewards</Text>
@@ -597,14 +602,27 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
 
         {/* Log Out CTA */}
         <TouchableOpacity
-          className="border-2 border-red-500/80 bg-red-50/30 py-4 rounded-[20px] flex-row items-center justify-center mb-6 active:bg-red-50 active:scale-[0.98] transition-all"
+          className="border-2 border-red-500/80 bg-red-50/30 py-4 rounded-[20px] flex-row items-center justify-center mb-3 active:bg-red-50 active:scale-[0.98] transition-all"
           onPress={handleLogout}
         >
           <LucideIcon name="LogOut" size={16} color="#ef4444" className="mr-2" />
           <Text className="text-red-500 font-extrabold text-sm">{t('log_out')}</Text>
         </TouchableOpacity>
+
+        {/* Delete Account CTA */}
+        <TouchableOpacity
+          className="py-3 flex-row items-center justify-center mb-6 active:opacity-60"
+          onPress={() => setDeleteAccountModalVisible(true)}
+        >
+          <Text className="text-slate-400 font-semibold text-xs">Delete Account</Text>
+        </TouchableOpacity>
       </ReanimatedAnimated.ScrollView>
       </KeyboardAvoidingView>
+
+      <DeleteAccountModal
+        visible={deleteAccountModalVisible}
+        onClose={() => setDeleteAccountModalVisible(false)}
+      />
 
       {/* Language Selection Modal */}
       <Modal

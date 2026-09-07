@@ -134,7 +134,7 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
               </View>
               <Text className="text-slate-600 font-bold text-xs">Wallet Balance</Text>
             </View>
-            <Text className="text-slate-800 font-extrabold text-sm">₹{Number(user?.walletBalance || 0).toFixed(2)}</Text>
+            <Text className="text-slate-800 font-extrabold text-sm">₹{Number(user?.walletBalance || 0).toFixed(0)}</Text>
           </View>
 
           <View className="flex-row items-center justify-between bg-slate-50 border border-slate-100 rounded-2xl p-4">

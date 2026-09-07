@@ -24,9 +24,3 @@ export const filterOptions = {
   furnishingOptions: ['Any', 'Furnished', 'Semi Furnished', 'None'],
   availabilityOptions: ['Immediate', 'Within 7 Days', 'Within 30 Days '],
 };
-
-export const promoStats = {
-  verifiedHomes: '500+',
-  trustedOwners: '1200+',
-  noBrokerage: '100%',
-};

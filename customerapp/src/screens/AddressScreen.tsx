@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, Platform, StyleSheet, Alert, Image, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, Platform, StyleSheet, Alert, ActivityIndicator } from 'react-native';
+import { Image } from 'expo-image';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
@@ -843,7 +844,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
               <Image
                 source={{ uri: 'https://images.unsplash.com/photo-1524813686514-a57563d77d61?q=80&w=100&auto=format&fit=crop' }}
                 className="w-14 h-14 rounded-2xl shadow-inner border border-slate-100"
-                resizeMode="cover"
+                contentFit="cover"
               />
             </View>
 

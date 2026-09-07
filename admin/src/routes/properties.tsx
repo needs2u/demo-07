@@ -47,6 +47,7 @@ function Properties() {
   const [editingProperty, setEditingProperty] = useState<any>(null);
   const [newProperty, setNewProperty] = useState(DEFAULT_PROPERTY);
   const [isUploading, setIsUploading] = useState(false);
+  const [isEditingInReview, setIsEditingInReview] = useState(false);
 
   const { data: properties = [], isLoading } = useQuery({ 
     queryKey: ["properties"], 
@@ -323,7 +324,7 @@ function Properties() {
       </Dialog>
 
       {/* Property Details & Review Modal */}
-      <Dialog open={!!selectedProperty} onOpenChange={(open) => !open && setSelectedProperty(null)}>
+      <Dialog open={!!selectedProperty} onOpenChange={(open) => { if (!open) { setSelectedProperty(null); setIsEditingInReview(false); } }}>
         <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
           {selectedProperty && (
             <>
@@ -335,12 +336,43 @@ function Properties() {
                       <MapPin className="h-4 w-4" /> {selectedProperty.location}
                     </DialogDescription>
                   </div>
-                  <div className="text-sm">
+                  <div className="flex items-center gap-3">
                     <StatusBadge property={selectedProperty} />
+                    {!isEditingInReview && (
+                      <Button variant="outline" size="sm" onClick={() => setIsEditingInReview(true)}>
+                        <Edit2 className="h-3.5 w-3.5 mr-1.5" /> Edit Details
+                      </Button>
+                    )}
                   </div>
                 </div>
               </DialogHeader>
 
+              {isEditingInReview ? (
+                <>
+                  {renderPropertyForm(selectedProperty, setSelectedProperty)}
+                  <DialogFooter className="border-t pt-4 mt-2">
+                    <Button variant="ghost" onClick={() => setIsEditingInReview(false)} disabled={updateMutation.isPending}>Cancel</Button>
+                    <Button
+                      loading={updateMutation.isPending}
+                      disabled={!selectedProperty.title || !selectedProperty.location || isUploading}
+                      onClick={() => {
+                        const payload = { ...selectedProperty };
+                        if (typeof payload.amenities === 'string') {
+                          payload.amenities = (payload.amenities as any).split(',').map((a: string) => a.trim()).filter((a: string) => a);
+                        }
+                        updateMutation.mutate({ id: selectedProperty.id, data: payload }, {
+                          onSuccess: (updated: any) => {
+                            setSelectedProperty(updated);
+                            setIsEditingInReview(false);
+                          }
+                        });
+                      }}
+                    >
+                      Save Changes
+                    </Button>
+                  </DialogFooter>
+                </>
+              ) : (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 py-4">
                 {/* Left Column: Images */}
                 <div className="lg:col-span-2 space-y-4">
@@ -348,15 +380,15 @@ function Properties() {
                   {selectedProperty.images && selectedProperty.images.length > 0 ? (
                     <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                       {selectedProperty.images.map((img: string, i: number) => (
-                        <button 
-                          key={i} 
+                        <button
+                          key={i}
                           onClick={() => setPreviewImage(resolveImageUrl(img))}
                           className="block relative group overflow-hidden rounded-md border aspect-video cursor-zoom-in focus:outline-none"
                         >
-                          <img 
-                            src={resolveImageUrl(img)} 
-                            alt="Property" 
-                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110" 
+                          <img
+                            src={resolveImageUrl(img)}
+                            alt="Property"
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
                           />
                           <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                             <Expand className="text-white h-6 w-6" />
@@ -462,7 +494,9 @@ function Properties() {
                   </Card>
                 </div>
               </div>
+              )}
 
+              {!isEditingInReview && (
               <DialogFooter className="border-t pt-4 sm:justify-between items-center mt-2">
                 <Button variant="ghost" onClick={() => setSelectedProperty(null)}>Close Details</Button>
 
@@ -495,6 +529,7 @@ function Properties() {
                   )}
                 </div>
               </DialogFooter>
+              )}
             </>
           )}
         </DialogContent>

@@ -159,7 +159,7 @@ const CartItemCard: React.FC<CardProps> = ({ item, onRemove, onUpdateQty }) => {
         {/* Price on left side (no starting at text) */}
         <View className="mt-4 pl-1">
           <Text className="text-amber-700 font-bold text-[22px]">
-            ₹{Number(item.price || 299).toFixed(2)}
+            ₹{Number(item.price || 299).toFixed(0)}
           </Text>
         </View>
       </View>
@@ -339,7 +339,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       if (!success) {
         Alert.alert(
           'Insufficient Funds',
-          `Your wallet balance (₹${Number(walletBalance || 0).toFixed(2)}) is lower than the service fee (₹${Number(grandTotal || 0).toFixed(2)}). Please recharge your wallet or choose a different payment method.`,
+          `Your wallet balance (₹${Number(walletBalance || 0).toFixed(0)}) is lower than the service fee (₹${Number(grandTotal || 0).toFixed(0)}). Please recharge your wallet or choose a different payment method.`,
           [{ text: 'OK' }]
         );
         return;
@@ -894,7 +894,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                               Slot: {selectedSlots[getSlotKey(item)]?.date}, {selectedSlots[getSlotKey(item)]?.time}
                             </Text>
                           </View>
-                          <Text className="text-slate-800 font-bold text-sm">₹{((item.price || 299) * (item.quantity || 1)).toFixed(2)}</Text>
+                          <Text className="text-slate-800 font-bold text-sm">₹{((item.price || 299) * (item.quantity || 1)).toFixed(0)}</Text>
                         </View>
                         {idx < cart.length - 1 && <View className="h-[1px] bg-slate-100/60" />}
                       </View>
@@ -1017,25 +1017,25 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                     
                     <View className="flex-row justify-between items-center mb-2.5">
                       <Text className="text-slate-500 font-semibold text-xs">Item Total</Text>
-                      <Text className="text-slate-700 font-bold text-xs">₹{Number(totalAmount || 0).toFixed(2)}</Text>
+                      <Text className="text-slate-700 font-bold text-xs">₹{Number(totalAmount || 0).toFixed(0)}</Text>
                     </View>
 
                     <View className="flex-row justify-between items-center mb-2.5">
                       <Text className="text-slate-500 font-semibold text-xs">Taxes and Fees</Text>
-                      <Text className="text-slate-700 font-bold text-xs">₹{Number((platformFee || 0) + (gstAmount || 0)).toFixed(2)}</Text>
+                      <Text className="text-slate-700 font-bold text-xs">₹{Number((platformFee || 0) + (gstAmount || 0)).toFixed(0)}</Text>
                     </View>
 
                     {discountAmount > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
                         <Text className="text-[#2CA01C] font-semibold text-xs">Coupon Discount</Text>
-                        <Text className="text-[#2CA01C] font-bold text-xs">-₹{Number(discountAmount || 0).toFixed(2)}</Text>
+                        <Text className="text-[#2CA01C] font-bold text-xs">-₹{Number(discountAmount || 0).toFixed(0)}</Text>
                       </View>
                     )}
 
                     {coinsUsed > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
                         <Text className="text-amber-600 font-semibold text-xs">Coins Used</Text>
-                        <Text className="text-amber-600 font-bold text-xs">-₹{Number(coinsUsed || 0).toFixed(2)}</Text>
+                        <Text className="text-amber-600 font-bold text-xs">-₹{Number(coinsUsed || 0).toFixed(0)}</Text>
                       </View>
                     )}
 
@@ -1044,7 +1044,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                     <View className="flex-row justify-between items-center">
                       <Text className="text-slate-800 font-extrabold text-[15px]">Grand Total</Text>
                       <Text className="text-[#083281] font-bold text-lg">
-                        ₹{Number(grandTotal || 0).toFixed(2)}
+                        ₹{Number(grandTotal || 0).toFixed(0)}
                       </Text>
                     </View>
                   </View>
@@ -1145,7 +1145,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                   </View>
                   <View>
                     <Text className="text-slate-800 font-extrabold text-sm">Wallet Balance</Text>
-                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(2)}</Text>
+                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(0)}</Text>
                   </View>
                 </View>
                 <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'Wallet' ? 'border-[#083281]' : 'border-slate-350'}`}>
@@ -1157,7 +1157,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
             {/* Total Pay Info */}
             <View className="flex-row justify-between items-center w-full mb-6 bg-slate-50/50 p-4 rounded-2xl border border-slate-100">
               <Text className="text-slate-500 font-bold text-xs">Total Amount:</Text>
-              <Text className="text-[#083281] font-extrabold text-lg">₹{Number(grandTotal || 0).toFixed(2)}</Text>
+              <Text className="text-[#083281] font-extrabold text-lg">₹{Number(grandTotal || 0).toFixed(0)}</Text>
             </View>
 
             {/* Action Buttons */}

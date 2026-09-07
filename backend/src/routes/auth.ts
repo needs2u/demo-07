@@ -78,7 +78,11 @@ const login: RequestHandler = async (req, res): Promise<void> => {
       res.status(400).json({ message: 'Invalid credentials' });
       return;
     }
-    
+    if (user.isDeleted) {
+      res.status(403).json({ message: 'This account has been deleted.' });
+      return;
+    }
+
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
       res.status(400).json({ message: 'Invalid credentials' });
@@ -111,7 +115,15 @@ const getMe = async (req: AuthRequest, res: Response): Promise<void> => {
       res.status(404).json({ message: 'User not found' });
       return;
     }
-    
+    // A still-valid JWT (30-day expiry) shouldn't keep working once the
+    // account is soft-deleted mid-session — checkAuth() calls this on every
+    // app start, so this is the point that actually revokes access rather
+    // than waiting for the token to expire naturally.
+    if (user.isDeleted) {
+      res.status(403).json({ message: 'This account has been deleted.' });
+      return;
+    }
+
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { passwordHash, ...safeUser } = user;
     res.status(200).json({ ...safeUser, _id: safeUser.id });
@@ -167,6 +179,11 @@ const verifyOtpHandler: RequestHandler = async (req, res): Promise<void> => {
           ]
         }
       });
+    }
+
+    if (user?.isDeleted) {
+      res.status(403).json({ message: 'This account has been deleted.' });
+      return;
     }
 
     if (user) {

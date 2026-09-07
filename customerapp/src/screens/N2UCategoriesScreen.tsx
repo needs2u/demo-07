@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Dimensions, Image, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Dimensions, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
+import { Image } from 'expo-image';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -169,13 +170,14 @@ export default function N2UCategoriesScreen({ route, navigation }: Props) {
                             <Image
                               source={{ uri: resolveImageUrl(sub.images && sub.images.length > 0 ? sub.images[0] : sub.imageKey) || '' }}
                               style={styles.productImage}
+                              contentFit="cover"
                             />
                           ) : (
                             <LucideIcon name={(sub.icon as any) || 'Package'} size={24} color="#083281" />
                           )}
                         </View>
                         <Text style={styles.gridItemText} numberOfLines={2}>{sub.name}</Text>
-                        <Text style={styles.priceText}>₹{Number(sub.price || 0).toFixed(2)}</Text>
+                        <Text style={styles.priceText}>₹{Number(sub.price || 0).toFixed(0)}</Text>
                       </TouchableOpacity>
                     ))}
                     {filteredProducts.length === 0 && (
@@ -326,7 +328,6 @@ const styles = StyleSheet.create({
   productImage: {
     width: '100%',
     height: '100%',
-    resizeMode: 'cover',
   },
   gridItemText: {
     fontSize: 11,

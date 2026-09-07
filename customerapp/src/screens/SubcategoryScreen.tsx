@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Image, RefreshControl, Alert, TextInput, ImageBackground, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, RefreshControl, Alert, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { Subcategory } from '../types';
@@ -8,15 +9,10 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useTranslation } from '../constants/translations';
-import { resolveImageUrl, resolveThumbnailUrl } from '../api/client';
+import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
-
-// Utility to fix localhost image URLs for physical devices
-const getImageUrl = (url?: string) => {
-  return resolveImageUrl(url);
-};
 
 const getIconColorSettings = (subcatId: string) => {
   const mapping: Record<string, { bg: string; color: string }> = {
@@ -81,10 +77,20 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
   useEffect(() => {
     if (categoryId === 'b2b') {
       navigation.replace('B2BMain');
-    } else {
-      loadSubcategories(categoryId);
     }
   }, [categoryId]);
+
+  // Previously only refetched when categoryId itself changed, so revisiting
+  // the same category (e.g. Skilled -> back -> Skilled again) kept showing
+  // whatever was fetched the first time — an admin price/image/service edit
+  // never appeared without a full app reload. Refetch on every focus too.
+  useEffect(() => {
+    if (categoryId === 'b2b') return;
+    const unsubscribe = navigation.addListener('focus', () => {
+      loadSubcategories(categoryId);
+    });
+    return unsubscribe;
+  }, [navigation, categoryId]);
 
 
 
@@ -146,53 +152,55 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
       <StatusBar style="dark" />
  
       {/* Header */}
-      <View className="bg-white px-6 py-4 border-b border-slate-100/60 flex-row items-center justify-between shadow-sm shadow-slate-100/40">
-        <View className="flex-row items-center flex-1">
+      <View className="bg-white px-6 py-4 border-b border-slate-100/60 shadow-sm shadow-slate-100/40">
+        <View className="flex-row items-center justify-between">
+          <View className="flex-row items-center flex-1">
+            <TouchableOpacity
+              className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95"
+              onPress={() => navigation.goBack()}
+            >
+              <LucideIcon name="ArrowLeft" size={18} color="#334155" />
+            </TouchableOpacity>
+            <Text className="text-slate-800 font-extrabold text-lg">
+              {t(currentCategory?.id || '') || currentCategory?.title || t('subcategories')}
+            </Text>
+          </View>
+
           <TouchableOpacity
-            className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95"
-            onPress={() => navigation.goBack()}
+            onPress={() => navigation.navigate('Cart')}
+            className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95"
           >
-            <LucideIcon name="ArrowLeft" size={18} color="#334155" />
+            <LucideIcon name="ShoppingCart" size={18} color="#334155" />
+            {cart.length > 0 && (
+              <View className="absolute -top-1 -right-1 bg-primary-600 w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+                <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
+              </View>
+            )}
           </TouchableOpacity>
-          <Text className="text-slate-800 font-extrabold text-lg">
-            {t(currentCategory?.id || '') || currentCategory?.title || t('subcategories')}
-          </Text>
         </View>
 
-        <TouchableOpacity 
-          onPress={() => navigation.navigate('Cart')}
-          className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95"
-        >
-          <LucideIcon name="ShoppingCart" size={18} color="#334155" />
-          {cart.length > 0 && (
-            <View className="absolute -top-1 -right-1 bg-primary-600 w-5 h-5 rounded-full items-center justify-center border-2 border-white">
-              <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
-            </View>
-          )}
-        </TouchableOpacity>
-      </View>
-
-      {/* Search Bar */}
-      <View className="px-5 py-3 bg-white border-b border-slate-100/60">
-        <View className="bg-white flex-row items-center px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
-          <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
-          <TextInput
-            placeholder="Search services..."
-            placeholderTextColor="#94a3b8"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            className="flex-1 text-slate-800 text-sm font-bold p-0"
-          />
-          {searchQuery.length > 0 ? (
-            <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1">
-              <LucideIcon name="X" size={15} color="#94a3b8" />
+        {/* Search Bar — inside the header, below the title row */}
+        <View className="pt-3">
+          <View className="bg-white flex-row items-center px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
+            <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
+            <TextInput
+              placeholder="Search services..."
+              placeholderTextColor="#94a3b8"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              className="flex-1 text-slate-800 text-sm font-bold p-0"
+            />
+            {searchQuery.length > 0 ? (
+              <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1">
+                <LucideIcon name="X" size={15} color="#94a3b8" />
+              </TouchableOpacity>
+            ) : null}
+            {/* Mic (voice search) button disabled — kept commented, not deleted.
+            <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 active:scale-90">
+                <LucideIcon name="Mic" size={16} color="#083281" />
             </TouchableOpacity>
-          ) : null}
-          {/* Mic (voice search) button disabled — kept commented, not deleted.
-          <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 active:scale-90">
-              <LucideIcon name="Mic" size={16} color="#083281" />
-          </TouchableOpacity>
-          */}
+            */}
+          </View>
         </View>
       </View>
       {/*
@@ -334,10 +342,11 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                 className="bg-white rounded-[24px] border border-slate-100/80 flex-row items-stretch shadow-sm shadow-slate-100/20 overflow-hidden"
               >
                 {/* Left side Service Cover Image (Stretched dynamically with NO padding) */}
-                <ImageBackground
+                <Image
                   source={finalImage}
                   style={{ width: imageWidth, height: '100%', overflow: 'hidden' }}
-                  resizeMode="cover"
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
                 />
 
                 {/* Right side Details layout */}
@@ -397,11 +406,11 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                       </Text>
                       <View className="flex-row items-baseline">
                         <Text className="text-primary-600 font-bold leading-5" style={{ fontSize: typography.body + 2 }}>
-                          ₹{cardCurrentPrice.toFixed(2)}
+                          ₹{cardCurrentPrice.toFixed(0)}
                         </Text>
                         {cardHasDiscount && (
                           <Text className="font-medium text-neutral-500 line-through ml-1.5" style={{ fontSize: typography.small + 2 }}>
-                            ₹{cardOriginalPrice.toFixed(2)}
+                            ₹{cardOriginalPrice.toFixed(0)}
                           </Text>
                         )}
                       </View>

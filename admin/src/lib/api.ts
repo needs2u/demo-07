@@ -156,6 +156,11 @@ export const api = {
   updateProperty: (id: string, data: any) => apiClient.put(`/properties/${id}`, data).then(res => res.data),
   deleteProperty: (id: string) => apiClient.delete(`/properties/${id}`).then(res => res.data),
 
+  // Account Deletion Requests
+  getAccountDeletionRequests: (status?: string) => apiClient.get(`/account-deletion/requests${status ? `?status=${status}` : ''}`).then(res => res.data),
+  approveAccountDeletion: (id: string) => apiClient.post(`/account-deletion/requests/${id}/approve`).then(res => res.data),
+  rejectAccountDeletion: (id: string) => apiClient.post(`/account-deletion/requests/${id}/reject`).then(res => res.data),
+
   // B2B Businesses
   getB2BBusinesses: () => apiClient.get('/b2b?includeUnverified=true').then(res => res.data),
   verifyB2BBusiness: (id: string, verified: boolean) => apiClient.put(`/b2b/${id}`, { isVerified: verified }).then(res => res.data),

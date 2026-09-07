@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Modal, Image, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Modal, Alert, ActivityIndicator, TextInput } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -963,6 +964,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
     }
     return activeFilter.options.length > 0 ? [activeFilter.options[0]] : [];
   });
+  const [subServiceSearch, setSubServiceSearch] = useState('');
 
   // Fan Installation Multi-Step Modal States
   const [fanModalVisible, setFanModalVisible] = useState(false);
@@ -1057,32 +1059,57 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
       <StatusBar style="dark" />
 
       {/* Header */}
-      <View className="bg-white px-6 py-4 border-b border-slate-100/60 flex-row items-center justify-between shadow-sm shadow-slate-100/40">
-        <View className="flex-row items-center flex-1">
-          <TouchableOpacity
-            className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95"
-            onPress={() => navigation.goBack()}
-          >
-            <LucideIcon name="ArrowLeft" size={18} color="#334155" />
-          </TouchableOpacity>
-          <View className="flex-1">
-            <Text className="text-slate-800 font-extrabold text-lg">
-              {t(subcat?.id || '') || subcat?.name || 'Service'}
-            </Text>
+      <View className="bg-white px-6 py-4 border-b border-slate-100/60 shadow-sm shadow-slate-100/40">
+        <View className="flex-row items-center justify-between">
+          <View className="flex-row items-center flex-1">
+            <TouchableOpacity
+              className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95"
+              onPress={() => navigation.goBack()}
+            >
+              <LucideIcon name="ArrowLeft" size={18} color="#334155" />
+            </TouchableOpacity>
+            <View className="flex-1">
+              <Text className="text-slate-800 font-extrabold text-lg">
+                {t(subcat?.id || '') || subcat?.name || 'Service'}
+              </Text>
+            </View>
           </View>
+
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Cart')}
+            className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95 ml-2"
+          >
+            <LucideIcon name="ShoppingCart" size={18} color="#334155" />
+            {cart.length > 0 && (
+              <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+                <Text className="text-white text-[9px] font-black">{cart.length}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
         </View>
 
-        <TouchableOpacity
-          onPress={() => navigation.navigate('Cart')}
-          className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95 ml-2"
-        >
-          <LucideIcon name="ShoppingCart" size={18} color="#334155" />
-          {cart.length > 0 && (
-            <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
-              <Text className="text-white text-[9px] font-black">{cart.length}</Text>
+        {/* Search Bar — only for the nested sub-services list (e.g. Fan
+            Installation, Switch Board Repair under Electrician), which has
+            no other way to filter a potentially long list of options. */}
+        {!isDelivery && !isHouseWorkersDefault && activeFilter.options.length > 1 && (
+          <View className="pt-3">
+            <View className="bg-white flex-row items-center px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
+              <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
+              <TextInput
+                placeholder="Search sub-services..."
+                placeholderTextColor="#94a3b8"
+                value={subServiceSearch}
+                onChangeText={setSubServiceSearch}
+                className="flex-1 text-slate-800 text-sm font-bold p-0"
+              />
+              {subServiceSearch.length > 0 ? (
+                <TouchableOpacity onPress={() => setSubServiceSearch('')} className="p-1">
+                  <LucideIcon name="X" size={15} color="#94a3b8" />
+                </TouchableOpacity>
+              ) : null}
             </View>
-          )}
-        </TouchableOpacity>
+          </View>
+        )}
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-5">
@@ -1328,6 +1355,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
               <View className="mb-5">
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
                 {[...activeFilter.options]
+                  .filter((opt) => translateFormText(opt).toLowerCase().includes(subServiceSearch.trim().toLowerCase()))
                   .sort((a, b) => {
                     const isAFirst = a.toLowerCase().includes('advisor');
                     const isBFirst = b.toLowerCase().includes('advisor');
@@ -1429,7 +1457,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                         <Image
                           source={metadata.image}
                           style={{ width: 120, height: '100%', minHeight: 130 }}
-                          resizeMode="cover"
+                          contentFit="cover"
                         />
 
                         {/* Right side Details layout with Arrow */}
@@ -1475,11 +1503,11 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                             <View className="flex-row justify-between items-center mt-2 pt-2 border-t border-slate-100/60">
                               <View className="flex-row items-baseline">
                                 <Text className="text-[#083281] font-black text-[17px] leading-5 mr-2">
-                                  ₹{cardCurrentPrice.toFixed(2)}
+                                  ₹{cardCurrentPrice.toFixed(0)}
                                 </Text>
                                 {cardHasDiscount && (
                                   <Text style={{ textDecorationLine: 'line-through' }} className="text-slate-400 text-xs font-bold">
-                                    ₹{cardOriginalPrice.toFixed(2)}
+                                    ₹{cardOriginalPrice.toFixed(0)}
                                   </Text>
                                 )}
                               </View>
@@ -1759,6 +1787,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                       <Image
                         source={typeof item.image === 'string' ? { uri: item.image } : item.image}
                         style={styles.cardImage}
+                        contentFit="cover"
                       />
                       <View className="flex-1 justify-center items-center px-2 py-1 bg-white">
                         <Text className="text-slate-800 font-extrabold text-xs text-center">
@@ -1814,6 +1843,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                       <Image
                         source={typeof getSelectedFanImage() === 'string' ? { uri: getSelectedFanImage() } : getSelectedFanImage()}
                         style={styles.cardImage}
+                        contentFit="cover"
                       />
                       <View className="flex-1 justify-center items-center px-2 py-1 bg-white">
                         <Text className="text-slate-800 font-extrabold text-xs text-center">
@@ -1862,6 +1892,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                       <Image
                         source={typeof getSelectedFanImage() === 'string' ? { uri: getSelectedFanImage() } : getSelectedFanImage()}
                         style={styles.cardImage}
+                        contentFit="cover"
                       />
                       <View className="flex-1 justify-center items-center px-2 py-1 bg-white">
                         <Text className="text-slate-800 font-extrabold text-xs text-center">
@@ -1908,7 +1939,6 @@ const styles = StyleSheet.create({
   cardImage: {
     width: '100%',
     height: 115,
-    resizeMode: 'cover',
   },
 });
 

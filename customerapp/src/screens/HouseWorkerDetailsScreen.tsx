@@ -465,9 +465,9 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
       <View style={styles.bookingFooter} className="border-t border-slate-100 bg-white">
         <View style={styles.footerContent}>
           <View className="flex-row items-baseline">
-            <Text className="text-2xl font-bold text-slate-800">₹{Number(currentPrice || 0).toFixed(2)}</Text>
+            <Text className="text-2xl font-bold text-slate-800">₹{Number(currentPrice || 0).toFixed(0)}</Text>
             {hasDiscount && (
-              <Text className="text-sm font-semibold text-slate-400 line-through ml-2">₹{Number(originalPrice || 0).toFixed(2)}</Text>
+              <Text className="text-sm font-semibold text-slate-400 line-through ml-2">₹{Number(originalPrice || 0).toFixed(0)}</Text>
             )}
           </View>
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, ActivityIndicator, Image, Platform, DeviceEventEmitter } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, ActivityIndicator, Platform, DeviceEventEmitter } from 'react-native';
+import { Image } from 'expo-image';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -488,24 +489,29 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   };
 
   const handleProceedPayment = async () => {
-    setIsPaymentModalOpen(false);
+    if (isProcessingPayment) return;
+    setIsProcessingPayment(true);
     setPaymentMethod(selectedPaymentMethod);
 
     if (selectedPaymentMethod === 'Wallet') {
       const success = deductWalletFunds(finalAmount);
       if (!success) {
+        setIsProcessingPayment(false);
         Alert.alert(
           t('insufficient_funds'),
           t('insufficient_funds_msg')
-            .replace('{balance}', Number(walletBalance || 0).toFixed(2))
-            .replace('{fee}', Number(finalAmount || 0).toFixed(2)),
+            .replace('{balance}', Number(walletBalance || 0).toFixed(0))
+            .replace('{fee}', Number(finalAmount || 0).toFixed(0)),
           [{ text: t('ok') }]
         );
         return;
       }
+      setIsPaymentModalOpen(false);
       await executeFinalBooking('Wallet');
       return;
     }
+
+    setIsPaymentModalOpen(false);
 
     // UPI — the booking is only ever created AFTER Razorpay reports a real
     // success, so cancelling or failing the payment never books anything.
@@ -523,9 +529,11 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     });
     const failSub = DeviceEventEmitter.addListener(`PAYMENT_FAILED_${orderId}`, () => {
       cleanup();
+      setIsProcessingPayment(false);
     });
     const cancelSub = DeviceEventEmitter.addListener(`PAYMENT_CANCELLED_${orderId}`, () => {
       cleanup();
+      setIsProcessingPayment(false);
     });
 
     navigation.navigate('RazorpayCheckout', {
@@ -537,6 +545,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const executeFinalBooking = async (method: 'UPI' | 'Wallet', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }) => {
     const newBooking = buildNewBookingData(method, razorpayProof);
     if (!newBooking) {
+      setIsProcessingPayment(false);
       Alert.alert('Error', 'Could not determine the service for this booking. Please go back and select a service again.');
       return;
     }
@@ -550,6 +559,8 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       }
     } catch (err) {
       Alert.alert('Error', 'Server error creating booking. Please try again.');
+    } finally {
+      setIsProcessingPayment(false);
     }
   };
 
@@ -646,7 +657,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                 <Image 
                   source={typeof serviceImg === 'string' || (serviceImg && serviceImg.uri) ? (typeof serviceImg === 'string' ? { uri: serviceImg } : serviceImg) : serviceImg} 
                   style={{ width: 100, height: '100%', borderTopLeftRadius: 28 }}
-                  resizeMode="cover" 
+                  contentFit="cover" 
                 />
 
                 {/* Service Details Row */}
@@ -887,7 +898,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                 <View style={styles.priceRow}>
                   <Text style={styles.priceLabel}>{t('base_rate') || 'Worker Base Rate'}</Text>
                   <View className="flex-row items-center">
-                    <Text style={styles.priceValue}>₹{Number(effectiveWorkerRate || 0).toFixed(2)}</Text>
+                    <Text style={styles.priceValue}>₹{Number(effectiveWorkerRate || 0).toFixed(0)}</Text>
                   </View>
                 </View>
                 
@@ -908,42 +919,42 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                 {totalDiscount > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={[styles.priceLabel, { color: '#059669' }]}>Discount ({selectedSubcategory?.discountType === 'flat' ? `₹${selectedSubcategory?.discount} OFF` : `${selectedSubcategory?.discount}% OFF`})</Text>
-                    <Text style={[styles.priceValue, { color: '#059669' }]}>- ₹{Number(totalDiscount || 0).toFixed(2)}</Text>
+                    <Text style={[styles.priceValue, { color: '#059669' }]}>- ₹{Number(totalDiscount || 0).toFixed(0)}</Text>
                   </View>
                 )}
                 
                 {(gstAmount + convenienceFeeAmount) > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={styles.priceLabel}>Taxes and Fees</Text>
-                    <Text style={styles.priceValue}>₹{(gstAmount + convenienceFeeAmount).toFixed(2)}</Text>
+                    <Text style={styles.priceValue}>₹{(gstAmount + convenienceFeeAmount).toFixed(0)}</Text>
                   </View>
                 )}
                 
                 {insuranceFeeAmount > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={styles.priceLabel}>Insurance Fee ({insuranceType === 'percent' ? `${insuranceFeeVal}%` : 'Flat'})</Text>
-                    <Text style={styles.priceValue}>₹{insuranceFeeAmount.toFixed(2)}</Text>
+                    <Text style={styles.priceValue}>₹{insuranceFeeAmount.toFixed(0)}</Text>
                   </View>
                 )}
 
                 {priorityFee > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={styles.priceLabel}>{t('Priority Fee') || 'Priority Tip'}</Text>
-                    <Text style={styles.priceValue}>+₹{Number(priorityFee || 0).toFixed(2)}</Text>
+                    <Text style={styles.priceValue}>+₹{Number(priorityFee || 0).toFixed(0)}</Text>
                   </View>
                 )}
 
                 {appliedCoupon && appliedCoupon.discountAmount > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={[styles.priceLabel, { color: '#2CA01C' }]}>Coupon Discount</Text>
-                    <Text style={[styles.priceValue, { color: '#2CA01C' }]}>-₹{appliedCoupon.discountAmount.toFixed(2)}</Text>
+                    <Text style={[styles.priceValue, { color: '#2CA01C' }]}>-₹{appliedCoupon.discountAmount.toFixed(0)}</Text>
                   </View>
                 )}
 
                 {coinsDiscount > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={[styles.priceLabel, { color: '#d97706' }]}>Reward Coins Discount</Text>
-                    <Text style={[styles.priceValue, { color: '#d97706' }]}>-₹{coinsDiscount.toFixed(2)}</Text>
+                    <Text style={[styles.priceValue, { color: '#d97706' }]}>-₹{coinsDiscount.toFixed(0)}</Text>
                   </View>
                 )}
                     
@@ -951,7 +962,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
                 <View style={[styles.priceRow, { marginTop: 4 }]}>
                   <Text style={[styles.priceLabel, { fontWeight: '900', color: '#1e293b' }]}>{t('total') || 'Total Amount'}</Text>
-                  <Text style={[styles.priceValue, { fontWeight: '900', color: '#083281', fontSize: 18 }]}>₹{Number(finalAmount || 0).toFixed(2)}</Text>
+                  <Text style={[styles.priceValue, { fontWeight: '900', color: '#083281', fontSize: 18 }]}>₹{Number(finalAmount || 0).toFixed(0)}</Text>
                 </View>
               </View>
             </View>
@@ -1076,7 +1087,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                     className="mr-2" 
                   />
                   <Text className="text-slate-800 font-extrabold text-sm">
-                    {paymentMethod === 'Wallet' ? `${t('Wallet')} (₹${Number(walletBalance || 0).toFixed(2)})` : t(paymentMethod)}
+                    {paymentMethod === 'Wallet' ? `${t('Wallet')} (₹${Number(walletBalance || 0).toFixed(0)})` : t(paymentMethod)}
                   </Text>
                 </View>
               </View>
@@ -1328,7 +1339,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   </View>
                   <View>
                     <Text className="text-slate-800 font-extrabold text-sm">Wallet Balance</Text>
-                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(2)}</Text>
+                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(0)}</Text>
                   </View>
                 </View>
                 <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'Wallet' ? 'border-[#083281]' : 'border-slate-300'}`}>
@@ -1340,22 +1351,28 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
             {/* Total Pay Info */}
             <View className="flex-row justify-between items-center w-full mb-6 bg-white/50 p-4 rounded-2xl border border-slate-100">
               <Text className="text-slate-500 font-bold text-xs">Total Amount:</Text>
-              <Text className="text-[#083281] font-extrabold text-lg">₹{Number(finalAmount || 0).toFixed(2)}</Text>
+              <Text className="text-[#083281] font-extrabold text-lg">₹{Number(finalAmount || 0).toFixed(0)}</Text>
             </View>
 
             {/* Action Buttons */}
             <View className="w-full gap-3">
               <TouchableOpacity
-                style={{ backgroundColor: '#083281' }}
+                style={{ backgroundColor: '#083281', opacity: isProcessingPayment ? 0.6 : 1 }}
                 className="py-4 rounded-2xl items-center justify-center"
                 onPress={handleProceedPayment}
+                disabled={isProcessingPayment}
               >
-                <Text className="text-white font-extrabold text-sm">{t('proceed_to_pay') || 'Pay & Book'}</Text>
+                {isProcessingPayment ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Text className="text-white font-extrabold text-sm">{t('proceed_to_pay') || 'Pay & Book'}</Text>
+                )}
               </TouchableOpacity>
 
               <TouchableOpacity
                 className="py-4 rounded-2xl items-center justify-center bg-white"
                 onPress={() => setIsPaymentModalOpen(false)}
+                disabled={isProcessingPayment}
               >
                 <Text className="text-slate-500 font-extrabold text-sm">{t('cancel') || 'Cancel'}</Text>
               </TouchableOpacity>

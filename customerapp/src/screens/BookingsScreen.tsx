@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, Image, StyleSheet, Alert, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, Alert, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -85,7 +86,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
   const handleAddTip = async (bookingId: string, amount: number) => {
     try {
       await addBookingTip(bookingId, amount);
-      Alert.alert('Success', `Added ₹${amount.toFixed(2)} tip to the booking!`);
+      Alert.alert('Success', `Added ₹${amount.toFixed(0)} tip to the booking!`);
       setTippingBookingId(null);
       setCustomTip('');
     } catch (err) {
@@ -173,25 +174,25 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
             <div class="details-container" style="margin-top: 20px; margin-bottom: 0px;">
               <div class="detail-row">
                 <span class="detail-label">Service Cost (${booking.chargesType === 'Exclusive' ? 'Base Price' : 'Includes Taxes & Fees'}):</span>
-                <span class="detail-value">₹${Number((booking.chargesType === 'Exclusive' ? (booking.baseAmount || booking.amount) : booking.amount) || 0).toFixed(2)}</span>
+                <span class="detail-value">₹${Number((booking.chargesType === 'Exclusive' ? (booking.baseAmount || booking.amount) : booking.amount) || 0).toFixed(0)}</span>
               </div>
               ${(booking.insuranceFee || 0) > 0 ? `
               <div class="detail-row" style="font-size: 14px; color: #666; border: none; padding: 4px 0;">
                 <span class="detail-label">Insurance Fee:</span>
-                <span class="detail-value">₹${Number(booking.insuranceFee || 0).toFixed(2)}</span>
+                <span class="detail-value">₹${Number(booking.insuranceFee || 0).toFixed(0)}</span>
               </div>
               ` : ''}
               ${((booking.gstAmount || 0) + (booking.convenienceFee || 0)) > 0 ? `
               <div class="detail-row" style="font-size: 14px; color: #666; border: none; padding: 4px 0;">
                 <span class="detail-label">Taxes and Fees:</span>
-                <span class="detail-value">₹${Number((booking.gstAmount || 0) + (booking.convenienceFee || 0)).toFixed(2)}</span>
+                <span class="detail-value">₹${Number((booking.gstAmount || 0) + (booking.convenienceFee || 0)).toFixed(0)}</span>
               </div>
               ` : ''}
             </div>
 
             <div class="total-row">
               <span>Total Amount Paid:</span>
-              <span>₹${Number(booking.amount || 0).toFixed(2)}</span>
+              <span>₹${Number(booking.amount || 0).toFixed(0)}</span>
             </div>
 
             <div class="footer">
@@ -287,7 +288,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
           </Text>
         </View>
         <View className="items-end">
-          <Text className="text-[#083281] font-extrabold text-sm">₹{Number(item.amount || 0).toFixed(2)}</Text>
+          <Text className="text-[#083281] font-extrabold text-sm">₹{Number(item.amount || 0).toFixed(0)}</Text>
           <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{t(item.paymentMethod) || item.paymentMethod}</Text>
         </View>
       </View>
@@ -496,7 +497,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
             </Text>
           </View>
           <View className="items-end">
-            <Text className="text-[#083281] font-extrabold text-sm">₹{Number(item.amount || 0).toFixed(2)}</Text>
+            <Text className="text-[#083281] font-extrabold text-sm">₹{Number(item.amount || 0).toFixed(0)}</Text>
             <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{t(item.paymentMethod) || item.paymentMethod}</Text>
           </View>
         </TouchableOpacity>

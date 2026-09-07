@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Plus, MoreVertical, Edit2, Trash2 } from "lucide-react";
+import { Plus, MoreVertical, Edit2, Trash2, Loader2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 export const Route = createFileRoute("/subscriptions")({
@@ -87,7 +87,7 @@ function Subscriptions() {
               </div>
               <DialogFooter>
                 <Button variant="ghost" onClick={() => setCreateOpen(false)}>Cancel</Button>
-                <Button onClick={() => createMutation.mutate(newPlan)} disabled={!newPlan.name || !newPlan.price}>Create</Button>
+                <Button onClick={() => createMutation.mutate(newPlan)} loading={createMutation.isPending} disabled={!newPlan.name || !newPlan.price}>Create</Button>
               </DialogFooter>
             </DialogContent>
           </Dialog>
@@ -123,12 +123,13 @@ function Subscriptions() {
                     >
                       <Edit2 className="h-3.5 w-3.5" />
                     </button>
-                    <button 
+                    <button
                       onClick={(e) => { e.stopPropagation(); if(confirm("Are you sure you want to delete this plan?")) deleteMutation.mutate(p.id) }}
-                      className="h-6 w-6 rounded hover:bg-destructive/10 inline-flex items-center justify-center text-muted-foreground hover:text-destructive"
+                      disabled={deleteMutation.isPending && deleteMutation.variables === p.id}
+                      className="h-6 w-6 rounded hover:bg-destructive/10 inline-flex items-center justify-center text-muted-foreground hover:text-destructive disabled:opacity-50 disabled:pointer-events-none"
                       title="Delete Plan"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      {deleteMutation.isPending && deleteMutation.variables === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
                     </button>
                   </div>
                 </div>
@@ -164,7 +165,7 @@ function Subscriptions() {
           )}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setEditOpen(false)}>Cancel</Button>
-            <Button onClick={() => updateMutation.mutate({ id: editingPlan.id, data: editingPlan })} disabled={!editingPlan?.name || !editingPlan?.price}>Save Changes</Button>
+            <Button onClick={() => updateMutation.mutate({ id: editingPlan.id, data: editingPlan })} loading={updateMutation.isPending} disabled={!editingPlan?.name || !editingPlan?.price}>Save Changes</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

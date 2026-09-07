@@ -1147,7 +1147,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     if (paymentMethod === 'wallet' && walletBalance < calculatePrice()) {
       Alert.alert(
         'Insufficient Wallet Balance',
-        `Your wallet balance (₹${Number(walletBalance || 0).toFixed(2)}) is less than the booking amount (₹${Number(calculatePrice() || 0).toFixed(2)}). Please add funds or choose another payment method.`
+        `Your wallet balance (₹${Number(walletBalance || 0).toFixed(0)}) is less than the booking amount (₹${Number(calculatePrice() || 0).toFixed(0)}). Please add funds or choose another payment method.`
       );
       return;
     }
@@ -1593,7 +1593,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                           <View className="items-end justify-between self-stretch py-0.5 pl-1 min-w-[65px]">
                             <View className="items-end">
                               <Text className="text-[#2CA01C] font-black text-[17px] leading-5">
-                                ₹{Number(calculatedFare || 0).toFixed(2)}
+                                ₹{Number(calculatedFare || 0).toFixed(0)}
                               </Text>
                               <Text className="text-slate-400 text-[10px] font-bold tracking-wider mt-0.5">
                                 {pickupCoords && dropoffCoords ? `${calculatedDistance} km` : 'Distance Price'}
@@ -2501,7 +2501,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       </View>
 
                       <Text className="text-[#2CA01C] font-bold text-sm">
-                        ₹{(numWorkers * 500).toFixed(2)}
+                        ₹{(numWorkers * 500).toFixed(0)}
                       </Text>
                     </View>
                   </View>
@@ -2523,7 +2523,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 <View className="bg-[#2CA01C] rounded-[24px] p-5 mb-5 shadow-sm shadow-emerald-100 relative overflow-hidden">
                   <Text className="text-emerald-50 text-xs font-bold tracking-wider">TOTAL AMOUNT</Text>
                   <View className="flex-row items-baseline mt-1">
-                    <Text className="text-white font-bold text-3xl">₹{Number(calculatePrice() || 0).toFixed(2)}</Text>
+                    <Text className="text-white font-bold text-3xl">₹{Number(calculatePrice() || 0).toFixed(0)}</Text>
                     <Text className="text-emerald-50 text-s font-semibold ml-2">All Inclusive</Text>
                   </View>
                   <View className="h-[1px] bg-white/30 my-3.5" />
@@ -2594,7 +2594,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         {goodsType === 'Others' ? customMaterialName : goodsType}
                       </Text>
                       <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">
-                        {weight} kg • {packages} {packages === 1 ? 'package' : 'packages'} • Declared Value: ₹{Number(goodsValue || 0).toFixed(2)}
+                        {weight} kg • {packages} {packages === 1 ? 'package' : 'packages'} • Declared Value: ₹{Number(goodsValue || 0).toFixed(0)}
                       </Text>
                     </View>
                   </View>
@@ -2624,7 +2624,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         <View className="flex-1">
                           <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">SHIFTING HELPERS</Text>
                           <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                            {numWorkers} Helpers selected (₹{(numWorkers * 500).toFixed(2)})
+                            {numWorkers} Helpers selected (₹{(numWorkers * 500).toFixed(0)})
                           </Text>
                         </View>
                       </View>
@@ -2733,7 +2733,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 </View>
                 <View className="items-end">
                   <Text className="text-[#2CA01C] font-extrabold text-sm">
-                    ₹{Number(calculatePrice() || 0).toFixed(2)}
+                    ₹{Number(calculatePrice() || 0).toFixed(0)}
                   </Text>
                   <Text className="text-slate-400 text-[8px] font-bold uppercase tracking-wider">Est. Price</Text>
                 </View>

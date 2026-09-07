@@ -34,6 +34,7 @@ import milestonesRoutes from './routes/milestones';
 import payoutRoutes from './routes/payouts';
 import cartRoutes from './routes/cart';
 import translateRoutes from './routes/translate';
+import accountDeletionRoutes from './routes/accountDeletion';
 
 dotenv.config();
 
@@ -100,6 +101,7 @@ app.use('/api/milestones', milestonesRoutes);
 app.use('/api/payouts', payoutRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/translate', translateRoutes);
+app.use('/api/account-deletion', accountDeletionRoutes);
 
 // Image Upload Configuration
 import multer from 'multer';
@@ -398,6 +400,48 @@ setInterval(async () => {
     console.error('Error auto-expiring bookings:', error);
   }
 }, 15 * 1000); // Check every 15s — keeps the gap between the customer's countdown hitting 0:00 and the actual auto-cancel firing small
+
+// Permanently purge accounts whose 30-day soft-delete window has passed —
+// deletes both the live User/Worker row (freeing its email/phone/unique
+// constraints for reuse) and its DeletedAccount archive snapshot. Runs
+// hourly since, unlike the booking timers above, a day-scale window has no
+// need to be checked every few seconds.
+const ACCOUNT_PURGE_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+setInterval(async () => {
+  try {
+    const now = new Date();
+
+    const usersDue = await prisma.user.findMany({
+      where: { isDeleted: true, permanentDeleteAt: { lte: now } },
+      select: { id: true }
+    });
+    for (const u of usersDue) {
+      try {
+        await prisma.deletedAccount.deleteMany({ where: { accountType: 'user', originalAccountId: u.id } });
+        await prisma.user.delete({ where: { id: u.id } });
+        console.log(`Permanently deleted user account ${u.id} (30-day soft-delete window elapsed)`);
+      } catch (err) {
+        console.error(`Failed to permanently delete user ${u.id}:`, err);
+      }
+    }
+
+    const workersDue = await prisma.worker.findMany({
+      where: { isDeleted: true, permanentDeleteAt: { lte: now } },
+      select: { id: true }
+    });
+    for (const w of workersDue) {
+      try {
+        await prisma.deletedAccount.deleteMany({ where: { accountType: 'worker', originalAccountId: w.id } });
+        await prisma.worker.delete({ where: { id: w.id } });
+        console.log(`Permanently deleted worker account ${w.id} (30-day soft-delete window elapsed)`);
+      } catch (err) {
+        console.error(`Failed to permanently delete worker ${w.id}:`, err);
+      }
+    }
+  } catch (error) {
+    console.error('Error running account-purge sweep:', error);
+  }
+}, ACCOUNT_PURGE_INTERVAL_MS);
 
 server.listen(Number(PORT), '0.0.0.0', () => {
   console.log(`Server running on port ${PORT}`);

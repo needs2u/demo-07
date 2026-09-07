@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Dimensions, Image } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Dimensions } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
@@ -69,6 +70,7 @@ export default function N2UProductScreen({ route, navigation }: Props) {
                   key={index}
                   source={{ uri: resolveImageUrl(imgKey) || '' }}
                   style={styles.carouselImage}
+                  contentFit="cover"
                 />
               ))}
             </ScrollView>
@@ -98,7 +100,7 @@ export default function N2UProductScreen({ route, navigation }: Props) {
         <View style={styles.infoSection}>
           <View style={styles.titleRow}>
             <Text style={styles.productName}>{product.name}</Text>
-            <Text style={styles.productPrice}>₹{Number(product.price || 0).toFixed(2)}</Text>
+            <Text style={styles.productPrice}>₹{Number(product.price || 0).toFixed(0)}</Text>
           </View>
           
           {product.estimatedTime && (
@@ -209,7 +211,6 @@ const styles = StyleSheet.create({
   carouselImage: {
     width: width,
     height: '100%',
-    resizeMode: 'cover',
   },
   placeholderImage: {
     width: '100%',

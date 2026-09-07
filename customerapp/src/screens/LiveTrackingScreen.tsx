@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet, Alert, Linking, Modal, FlatList, KeyboardAvoidingView, Platform, TextInput, AppState } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Alert, Linking, Modal, FlatList, KeyboardAvoidingView, Platform, TextInput, AppState } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -637,7 +638,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             {/* Payment Amount & Method */}
             <View className="items-end">
               <Text className="text-emerald-700 font-black text-[18px]">
-                ₹{Number(totalAmount || 0).toFixed(2)}
+                ₹{Number(totalAmount || 0).toFixed(0)}
               </Text>
               <View className="flex-row items-center mt-0.5 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
                 <LucideIcon name="CreditCard" size={9} color="#059669" className="mr-1" />
@@ -695,19 +696,19 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               <View className="space-y-1.5">
                 <View className="flex-row justify-between items-center py-0.5">
                   <Text className="text-slate-600 text-[12px] font-medium">Base Rate</Text>
-                  <Text className="text-slate-800 font-bold text-[12px]">₹{Number(baseAmount || 0).toFixed(2)}</Text>
+                  <Text className="text-slate-800 font-bold text-[12px]">₹{Number(baseAmount || 0).toFixed(0)}</Text>
                 </View>
                 <View className="flex-row justify-between items-center py-0.5">
                   <Text className="text-slate-600 text-[12px] font-medium">Taxes and Fees</Text>
-                  <Text className="text-slate-800 font-bold text-[12px]">₹{Number(((booking as any)?.convenienceFee || 0) + ((booking as any)?.gstAmount || 0)).toFixed(2)}</Text>
+                  <Text className="text-slate-800 font-bold text-[12px]">₹{Number(((booking as any)?.convenienceFee || 0) + ((booking as any)?.gstAmount || 0)).toFixed(0)}</Text>
                 </View>
                 <View className="flex-row justify-between items-center py-0.5">
                   <Text className="text-emerald-600 text-[12px] font-semibold">Discount</Text>
-                  <Text className="text-emerald-600 font-bold text-[12px]">-₹{Number((booking as any)?.discountAmount || 0).toFixed(2)}</Text>
+                  <Text className="text-emerald-600 font-bold text-[12px]">-₹{Number((booking as any)?.discountAmount || 0).toFixed(0)}</Text>
                 </View>
                 <View className="flex-row justify-between items-center pt-2 mt-1.5 border-t border-slate-200/60">
                   <Text className="text-slate-900 font-black text-[13px]">Total Amount</Text>
-                  <Text className="text-emerald-700 font-black text-[14px]">₹{Number(totalAmount || 0).toFixed(2)}</Text>
+                  <Text className="text-emerald-700 font-black text-[14px]">₹{Number(totalAmount || 0).toFixed(0)}</Text>
                 </View>
               </View>
             </View>

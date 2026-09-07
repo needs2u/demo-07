@@ -28,6 +28,7 @@ import {
 import { useWorkerStore } from '../store/workerStore';
 import { useTranslation } from '../constants/translations';
 import { resolveImageUrl } from '../lib/api';
+import { DeleteAccountModal } from '../components/DeleteAccountModal';
 
 const { width } = Dimensions.get('window');
 
@@ -39,6 +40,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
   const { worker, bookings, logout, refreshWorker, preferences } = useWorkerStore();
   const { t, tName } = useTranslation();
   const [activeTab, setActiveTab] = useState<'menu' | 'reviews' | 'performance'>('menu');
+  const [deleteAccountModalVisible, setDeleteAccountModalVisible] = useState(false);
 
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = useCallback(async () => {
@@ -223,8 +225,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
             <Text style={styles.logoutText}>{t('profile_logout')}</Text>
           </TouchableOpacity>
 
+          {/* ── Delete Account ── */}
+          <TouchableOpacity
+            style={styles.deleteAccountBtn}
+            onPress={() => setDeleteAccountModalVisible(true)}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.deleteAccountText}>Delete Account</Text>
+          </TouchableOpacity>
+
         </ScrollView>
       )}
+
+      <DeleteAccountModal
+        visible={deleteAccountModalVisible}
+        onClose={() => setDeleteAccountModalVisible(false)}
+      />
 
       {/* ==========================================
           TAB 2: RATINGS & REVIEWS BREAKDOWN
@@ -693,6 +709,19 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#DC2626',
     letterSpacing: 0.2,
+  },
+
+  // ── Delete Account link ──
+  deleteAccountBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    marginBottom: 20,
+  },
+  deleteAccountText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textMuted,
   },
 
   // ── Ratings Tab ──

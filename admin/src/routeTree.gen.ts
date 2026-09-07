@@ -30,6 +30,7 @@ import { Route as CatalogRouteImport } from './routes/catalog'
 import { Route as BookingsRouteImport } from './routes/bookings'
 import { Route as B2bRouteImport } from './routes/b2b'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
+import { Route as AccountDeletionsRouteImport } from './routes/account-deletions'
 import { Route as IndexRouteImport } from './routes/index'
 
 const WorkersRoute = WorkersRouteImport.update({
@@ -137,6 +138,11 @@ const AnalyticsRoute = AnalyticsRouteImport.update({
   path: '/analytics',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AccountDeletionsRoute = AccountDeletionsRouteImport.update({
+  id: '/account-deletions',
+  path: '/account-deletions',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
@@ -145,6 +151,7 @@ const IndexRoute = IndexRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/account-deletions': typeof AccountDeletionsRoute
   '/analytics': typeof AnalyticsRoute
   '/b2b': typeof B2bRoute
   '/bookings': typeof BookingsRoute
@@ -169,6 +176,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/account-deletions': typeof AccountDeletionsRoute
   '/analytics': typeof AnalyticsRoute
   '/b2b': typeof B2bRoute
   '/bookings': typeof BookingsRoute
@@ -194,6 +202,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/account-deletions': typeof AccountDeletionsRoute
   '/analytics': typeof AnalyticsRoute
   '/b2b': typeof B2bRoute
   '/bookings': typeof BookingsRoute
@@ -220,6 +229,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/account-deletions'
     | '/analytics'
     | '/b2b'
     | '/bookings'
@@ -244,6 +254,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/account-deletions'
     | '/analytics'
     | '/b2b'
     | '/bookings'
@@ -268,6 +279,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/account-deletions'
     | '/analytics'
     | '/b2b'
     | '/bookings'
@@ -293,6 +305,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AccountDeletionsRoute: typeof AccountDeletionsRoute
   AnalyticsRoute: typeof AnalyticsRoute
   B2bRoute: typeof B2bRoute
   BookingsRoute: typeof BookingsRoute
@@ -465,6 +478,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AnalyticsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/account-deletions': {
+      id: '/account-deletions'
+      path: '/account-deletions'
+      fullPath: '/account-deletions'
+      preLoaderRoute: typeof AccountDeletionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/': {
       id: '/'
       path: '/'
@@ -477,6 +497,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AccountDeletionsRoute: AccountDeletionsRoute,
   AnalyticsRoute: AnalyticsRoute,
   B2bRoute: B2bRoute,
   BookingsRoute: BookingsRoute,

@@ -110,7 +110,7 @@ const NEARBY_WORKERS = [
   { id: 'w3', name: 'Amit Kumar', rating: '4.7', exp: '4 years exp', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?q=80&w=150&auto=format&fit=crop', catId: 'skilled-professionals', subcatId: 'plumber' },
 ];
 
-const TOP_CATEGORIES_DATA = [
+export const TOP_CATEGORIES_DATA = [
   {
     id: 'house-workers',
     title: 'House Services',
@@ -314,11 +314,20 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   }, [loadBookings]);
 
   useEffect(() => {
+    // Previously categories/subcategories only ever loaded once, on the
+    // very first mount (see the effect above, whose stable-reference
+    // dependency array meant it never ran again) — since HomeScreen stays
+    // mounted for the whole app session as a tab, any admin-side edit
+    // (price, image, new/removed service) never showed up until the app
+    // was force-closed and reopened. Refresh them on every focus too, same
+    // as bookings already do.
     const unsubscribe = navigation.addListener('focus', () => {
       loadBookings();
+      loadCategories();
+      loadAllSubcategories();
     });
     return unsubscribe;
-  }, [navigation, user, loadBookings]);
+  }, [navigation, user, loadBookings, loadCategories, loadAllSubcategories]);
 
   // A cart/multi-item checkout creates one Booking row per service, all
   // active at once — .find() here used to surface only the first of them,
@@ -974,7 +983,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
                     <View className="flex-row justify-between items-center mt-1">
                       <Text style={{ fontSize: typography.headline }} className="text-slate-900 font-bold">
-                        ₹{Number(item.price || 0).toFixed(2)}
+                        ₹{Number(item.price || 0).toFixed(0)}
                       </Text>
                       <View style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.xs }} className="bg-indigo-50 rounded-full border border-indigo-100/30">
                         <Text style={{ fontSize: typography.caption }} className="text-indigo-600 font-bold uppercase tracking-wider">Book</Text>
@@ -1026,7 +1035,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     </View>
 
                     <View className="flex-row items-center justify-between mt-2.5 pt-2 border-t border-slate-50">
-                      <Text style={{ fontSize: typography.headline }} className="text-[#10B981] font-bold">₹{Number(item.price || 0).toFixed(2)}</Text>
+                      <Text style={{ fontSize: typography.headline }} className="text-[#10B981] font-bold">₹{Number(item.price || 0).toFixed(0)}</Text>
                       <View className="bg-[#10B981] p-2 rounded-lg">
                         <LucideIcon name="ArrowRight" size={layout.iconSize(11)} color="#ffffff" />
                       </View>

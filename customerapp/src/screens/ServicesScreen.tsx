@@ -387,24 +387,21 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       return idxA - idxB;
     });
 
+  // Previously gated behind `.length === 0`, so once loaded these never
+  // refreshed again for the rest of the app session — an admin editing a
+  // price, image, or adding/removing a service never showed up here until
+  // the app was force-closed and reopened. Refetch on every focus instead.
   useEffect(() => {
-    if (categories.length === 0) {
+    const unsubscribe = navigation.addListener('focus', () => {
       loadCategories();
-    }
-    if (subcategories.length === 0) {
       loadAllSubcategories();
-    }
-    if (trendingServices.length === 0) {
       loadTrendingServices();
-    }
-    if (recommendedServices.length === 0) {
       loadRecommendedServices();
-    }
-    if (coupons.length === 0) {
       loadCoupons();
-    }
-    loadBookings();
-  }, []);
+      loadBookings();
+    });
+    return unsubscribe;
+  }, [navigation]);
 
   // Auto-sliding Carousel State
   const scrollRef = useRef<ScrollView>(null);
@@ -581,11 +578,11 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
               </Text>
               <View className="flex-row items-baseline">
                 <Text className="text-primary-600 font-bold leading-5" style={{ fontSize: typography.body + 2 }}>
-                  ₹{cardCurrentPrice.toFixed(2)}
+                  ₹{cardCurrentPrice.toFixed(0)}
                 </Text>
                 {cardHasDiscount && (
                   <Text className="font-medium text-neutral-500 line-through ml-1.5" style={{ fontSize: typography.small + 2 }}>
-                    ₹{cardOriginalPrice.toFixed(2)}
+                    ₹{cardOriginalPrice.toFixed(0)}
                   </Text>
                 )}
               </View>
@@ -1026,7 +1023,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       </View>
 
                       <View className="flex-row items-center justify-between mt-2.5 pt-2 border-t border-slate-50">
-                        <Text className="text-[#10B981] font-bold text-[14px]">₹{Number(item.price || 0).toFixed(2)}</Text>
+                        <Text className="text-[#10B981] font-bold text-[14px]">₹{Number(item.price || 0).toFixed(0)}</Text>
                         <View className="bg-[#10B981] p-2 rounded-lg">
                           <LucideIcon name="ArrowRight" size={11} color="#ffffff" />
                         </View>
@@ -1209,7 +1206,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                         </View>
 
                         <View className="flex-row items-center justify-between mt-2.5 pt-2 border-t border-slate-50">
-                          <Text className="text-[#10B981] font-bold text-[14px]">₹{Number(item.price || 0).toFixed(2)}</Text>
+                          <Text className="text-[#10B981] font-bold text-[14px]">₹{Number(item.price || 0).toFixed(0)}</Text>
                           <View className="bg-[#10B981] p-2 rounded-lg">
                             <LucideIcon name="ArrowRight" size={11} color="#ffffff" />
                           </View>

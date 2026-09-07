@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -202,9 +203,10 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
             onPress={() => handleWorkerPress(item)}
           >
             {item.avatar && item.avatar.startsWith('http') ? (
-              <Image 
-                source={{ uri: item.avatar }} 
-                className="w-16 h-16 rounded-[16px] mr-4 border border-slate-100 bg-slate-100" 
+              <Image
+                source={{ uri: item.avatar }}
+                className="w-16 h-16 rounded-[16px] mr-4 border border-slate-100 bg-slate-100"
+                cachePolicy="memory-disk"
               />
             ) : (
               <View className="w-16 h-16 rounded-[16px] mr-4 bg-primary-50 border border-[#083281]/50 items-center justify-center">
@@ -236,7 +238,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
             <View className="items-end justify-between h-16">
               <View>
                 <Text className="text-[#083281] font-extrabold text-sm text-right">
-                  ₹{Number(item.pricePerDay || 0).toFixed(2)}
+                  ₹{Number(item.pricePerDay || 0).toFixed(0)}
                 </Text>
                 <Text className="text-slate-400 text-xxs font-semibold text-right">
                   / {t('day')}

@@ -21,6 +21,7 @@ import { getServiceIcon } from '../constants/ServiceIcons';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
+import { TOP_CATEGORIES_DATA } from './HomeScreen';
 const SERVICE_IMAGES: Record<string, any> = {
   hourly_bookings: require('../../assets/withnobg/householdhelper.png'),
   bathroom_cleaning: require('../../assets/withnobg/bathcleaning.png'),
@@ -204,15 +205,11 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const [activeFilter, setActiveFilter] = useState('all');
   const filterScrollViewRef = useRef<ScrollView>(null);
 
-  const categoryOrder = [
-    'house-workers',
-    'skilled-professionals',
-    'daily-workers',
-    'apartment-community',
-    'rentals',
-    'delivery-logistics',
-    'b2b'
-  ];
+  // Previously a separate hardcoded copy of the same ids/order as Home's
+  // "Top Services" section (TOP_CATEGORIES_DATA) — kept in sync by hand,
+  // so this page could silently drift out of step with what Home actually
+  // shows whenever that list changed. Derive it directly instead.
+  const categoryOrder = TOP_CATEGORIES_DATA.map((cat) => cat.id);
 
   const sortedCategories = [...categories]
     .filter(cat => categoryOrder.includes(cat.id))
@@ -277,10 +274,17 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     }
   }, [activeFilter, filterOptions]);
 
+  // Previously gated behind `.length === 0`, so once loaded these never
+  // refreshed again — an admin edit (price, image, add/remove a service)
+  // never showed up here until the app was force-closed and reopened.
+  // Refetch on every focus instead.
   useEffect(() => {
-    if (categories.length === 0) loadCategories();
-    if (subcategories.length === 0) loadAllSubcategories();
-  }, []);
+    const unsubscribe = navigation.addListener('focus', () => {
+      loadCategories();
+      loadAllSubcategories();
+    });
+    return unsubscribe;
+  }, [navigation]);
 
   const handleSubcategoryBook = (subcat: Subcategory) => {
     if (subcat.categoryId === 'rentals') {
@@ -398,7 +402,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
       <ScrollView className="flex-1 -mt-4 pt-8" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100 }}>
 
         {sortedCategories.filter(cat => activeFilter === 'all' || cat.id === activeFilter).map((cat) => {
-          const catSubcats = subcategories.filter(s => s.categoryId === cat.id && s.id !== 'roadside-helper');
+          const catSubcats = subcategories.filter(s => s.categoryId === cat.id && s.id !== 'roadside-helper' && s.id !== 'appliance-repair');
           
           if (catSubcats.length === 0) return null;
 

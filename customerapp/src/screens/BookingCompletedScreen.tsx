@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Image, TextInput, ScrollView, StyleSheet, Platform, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, StyleSheet, Platform, Alert, ActivityIndicator } from 'react-native';
+import { Image } from 'expo-image';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
@@ -111,25 +112,25 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
           
           <View className="flex-row justify-between items-center pb-1">
             <Text className="text-slate-400 text-sm font-semibold">{t('amount_paid')}</Text>
-            <Text className="text-slate-800 font-extrabold text-base">₹{Number(booking.amount || 0).toFixed(2)}</Text>
+            <Text className="text-slate-800 font-extrabold text-base">₹{Number(booking.amount || 0).toFixed(0)}</Text>
           </View>
 
           <View className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-1">
             <Text className="text-slate-400 text-xs font-semibold">Service Cost ({booking.chargesType === 'Exclusive' ? 'Base Price' : 'Includes Taxes'})</Text>
-            <Text className="text-slate-500 font-semibold text-xs">₹{Number((booking.chargesType === 'Exclusive' ? (booking.baseAmount || booking.amount) : booking.amount) || 0).toFixed(2)}</Text>
+            <Text className="text-slate-500 font-semibold text-xs">₹{Number((booking.chargesType === 'Exclusive' ? (booking.baseAmount || booking.amount) : booking.amount) || 0).toFixed(0)}</Text>
           </View>
 
           {(booking.insuranceFee || 0) > 0 && (
             <View className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-3">
               <Text className="text-slate-400 text-xs font-semibold">Insurance Fee</Text>
-              <Text className="text-slate-500 font-semibold text-xs">₹{Number(booking.insuranceFee || 0).toFixed(2)}</Text>
+              <Text className="text-slate-500 font-semibold text-xs">₹{Number(booking.insuranceFee || 0).toFixed(0)}</Text>
             </View>
           )}
 
           {((booking.gstAmount || 0) + (booking.convenienceFee || 0)) > 0 ? (
             <View className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-3">
               <Text className="text-slate-400 text-xs font-semibold">Taxes and Fees</Text>
-              <Text className="text-slate-500 font-semibold text-xs">₹{Number((booking.gstAmount || 0) + (booking.convenienceFee || 0)).toFixed(2)}</Text>
+              <Text className="text-slate-500 font-semibold text-xs">₹{Number((booking.gstAmount || 0) + (booking.convenienceFee || 0)).toFixed(0)}</Text>
             </View>
           ) : null}
         </View>

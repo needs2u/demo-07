@@ -42,6 +42,7 @@ export const VehicleScreen: React.FC = () => {
   const [newType, setNewType] = useState('Scooty');
   const [newRegNo, setNewRegNo] = useState('');
   const [newCapacity, setNewCapacity] = useState('Up to 20 kg');
+  const [isAddingVehicle, setIsAddingVehicle] = useState(false);
 
   useEffect(() => {
     if (worker?._id) {
@@ -81,7 +82,8 @@ export const VehicleScreen: React.FC = () => {
       alert("Please enter Registration Number!");
       return;
     }
-    
+
+    setIsAddingVehicle(true);
     try {
       const payload = {
         type: newType,
@@ -105,6 +107,8 @@ export const VehicleScreen: React.FC = () => {
     } catch (err) {
       console.log('Error adding vehicle:', err);
       alert('Failed to register vehicle');
+    } finally {
+      setIsAddingVehicle(false);
     }
   };
 
@@ -241,12 +245,14 @@ export const VehicleScreen: React.FC = () => {
                   title="Cancel"
                   onPress={() => setShowAddModal(false)}
                   variant="outline"
+                  disabled={isAddingVehicle}
                   style={{ flex: 1, marginRight: 8 }}
                 />
                 <Button
                   title="Submit Documents"
                   onPress={handleAddVehicle}
                   variant="primary"
+                  loading={isAddingVehicle}
                   style={{ flex: 1, marginLeft: 8 }}
                 />
               </View>

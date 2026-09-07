@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -68,9 +69,10 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
         {/* Centered Profile Header Card */}
         <View className="items-center mb-6">
           {worker.avatar && worker.avatar.startsWith('http') ? (
-            <Image 
-              source={{ uri: worker.avatar }} 
+            <Image
+              source={{ uri: worker.avatar }}
               className="w-24 h-24 rounded-[32px] border-4 border-slate-50 shadow-md bg-slate-100"
+              cachePolicy="memory-disk"
             />
           ) : (
             <View className="w-24 h-24 rounded-[32px] border-4 border-slate-50 shadow-md bg-primary-50 items-center justify-center">
@@ -152,7 +154,7 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
         <View>
           <Text className="text-slate-400 text-xs font-semibold">{t('pricing')}</Text>
           <View className="flex-row items-baseline mt-0.5">
-            <Text className="text-slate-800 font-extrabold text-2xl">₹{Number(worker.pricePerDay || 0).toFixed(2)}</Text>
+            <Text className="text-slate-800 font-extrabold text-2xl">₹{Number(worker.pricePerDay || 0).toFixed(0)}</Text>
             <Text className="text-slate-400 font-bold text-sm ml-1">/ {t('day')}</Text>
           </View>
         </View>
