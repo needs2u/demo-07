@@ -170,7 +170,7 @@ export default function RentalsChatsScreen({ navigation, route }) {
 
   if (!user) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' }}>
         <Ionicons name="person-outline" size={56} color="#CBD5E1" />
         <Text style={{ color: '#64748B', fontWeight: '600', marginTop: 16, fontSize: 15 }}>{t('rentalschats_login_required')}</Text>
       </SafeAreaView>
@@ -178,7 +178,7 @@ export default function RentalsChatsScreen({ navigation, route }) {
   }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
       {/* Header */}
       <View style={{
         paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14,

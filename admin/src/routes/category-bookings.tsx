@@ -370,9 +370,12 @@ function CategoryBookingsPage() {
                     <p><span className="text-muted-foreground inline-block w-24">Amount:</span> <span className="font-medium">₹{selectedBooking.totalAmount}</span></p>
                     <p><span className="text-muted-foreground inline-block w-24">Date/Time:</span> <span className="font-medium">{selectedBooking.date} at {selectedBooking.time}</span></p>
                     <p><span className="text-muted-foreground inline-block w-24">Address:</span> <span className="font-medium">{typeof selectedBooking.address === 'object' ? `${selectedBooking.address.street || ''}, ${selectedBooking.address.city || ''}` : selectedBooking.address}</span></p>
+                    {selectedBooking.dropAddress && (
+                      <p><span className="text-muted-foreground inline-block w-24">Drop-off:</span> <span className="font-medium">{selectedBooking.dropAddress}</span></p>
+                    )}
                   </div>
                 </div>
-                
+
                 <div className="space-y-4">
                   <h4 className="font-semibold text-sm border-b pb-2">People</h4>
                   <div className="space-y-2 text-sm">

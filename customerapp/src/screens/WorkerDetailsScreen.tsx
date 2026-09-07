@@ -16,7 +16,7 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
 
   if (!worker) {
     return (
-      <SafeAreaView className="flex-1 bg-slate-50 justify-center items-center">
+      <SafeAreaView className="flex-1 bg-white justify-center items-center">
         <Text className="text-slate-500 font-bold">{t('worker_profile_not_found')}</Text>
         <TouchableOpacity 
           className="mt-4 bg-[#083281] px-6 py-3 rounded-2xl shadow-md active:scale-95"

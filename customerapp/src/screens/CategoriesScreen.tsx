@@ -427,25 +427,16 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                       style={{ width: '33.33%' }}
                       onPress={() => handleSubcategoryBook(subcat)}
                     >
-                      <View 
-                        className="mb-2 bg-white items-center justify-start" 
-                        style={{ 
-                          width: 104, 
-                          height: 124,
+                      <View
+                        className="mb-2 bg-white items-center justify-start"
+                        style={{
+                          width: 104,
+                          height: 148,
                           borderRadius: 18,
-                          borderWidth: 1.5,
-                          borderBottomWidth: 5,
-                          borderColor: '#cbd5e1',
-                          borderBottomColor: '#94a3b8',
-                          shadowColor: '#0f172a',
-                          shadowOffset: { width: 0, height: 4 },
-                          shadowOpacity: 0.12,
-                          shadowRadius: 6,
-                          elevation: 5,
-                          overflow: Platform.OS === 'ios' ? 'visible' : 'hidden',
+                          overflow: 'hidden',
                         }}
                       >
-                        <View style={{ width: '100%', height: 86, overflow: 'hidden', padding: 0 }}>
+                        <View style={{ width: '100%', height: 104, overflow: 'hidden', padding: 0 }}>
                           <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%' }} contentFit="cover" />
                         </View>
                         <View className="flex-1 justify-center items-center px-1.5 w-full">

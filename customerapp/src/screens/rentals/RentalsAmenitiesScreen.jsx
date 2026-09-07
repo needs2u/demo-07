@@ -18,14 +18,13 @@ export default function AmenitiesScreen({ navigation, route }) {
 
   // Check if an amenity is available in this property
   const hasAmenity = (name) => {
-    return property.amenities.some(a => a.toLowerCase() === name.toLowerCase());
+    return (property.amenities || []).some(a => a.toLowerCase() === name.toLowerCase());
   };
 
   const handleCall = () => {
     const phone = property.ownerPhone || property.owner?.phone;
-    const name = property.ownerName || property.owner?.name || 'Owner';
     if (phone) {
-      Alert.alert(t('rentalsamenities_call_title'), t('rentalsamenities_call_connecting').replace('{name}', name).replace('{phone}', phone));
+      Linking.openURL(`tel:${phone}`);
     } else {
       Alert.alert(t('rentalsamenities_contact_locked_title'), t('rentalsamenities_contact_locked_body'));
     }

@@ -527,8 +527,8 @@ function Catalog() {
   const activeCategory = categories.find(c => c.id === editingSrv.categoryId);
   const activeCategoryTitle = activeCategory?.title?.toLowerCase() || '';
   const activeCategoryId = activeCategory?.id?.toLowerCase() || '';
-  const isB2BCategory = activeCategoryTitle.includes('b2b');
-  const isRentalsCategory = activeCategoryTitle.includes('rental');
+  const isB2BCategory = activeCategoryTitle.includes('b2b') || activeCategoryId.includes('b2b');
+  const isRentalsCategory = activeCategoryTitle.includes('rental') || activeCategoryId.includes('rental');
   const isDeliveryCategory = activeCategoryTitle.includes('delivery') || activeCategoryId.includes('delivery');
   const isStandardService = !isB2BCategory && !isRentalsCategory && !isDeliveryCategory;
 
@@ -563,8 +563,9 @@ function Catalog() {
           const maxPrice = Math.max(...catServices.map(s => s.price), 0);
           const priceBand = catServices.length > 0 ? `₹${minPrice} - ₹${maxPrice}` : "No services";
           const catTitle = cat.title.toLowerCase();
-          const isB2B = catTitle.includes('b2b');
-          const isRentals = catTitle.includes('rental');
+          const catId = (cat.id || '').toLowerCase();
+          const isB2B = catTitle.includes('b2b') || catId.includes('b2b');
+          const isRentals = catTitle.includes('rental') || catId.includes('rental');
           const isStandard = !isB2B && !isRentals;
 
           return (

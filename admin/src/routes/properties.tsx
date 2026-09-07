@@ -317,7 +317,7 @@ function Properties() {
                 payload.amenities = (payload.amenities as any).split(',').map((a: string) => a.trim()).filter((a: string) => a);
               }
               updateMutation.mutate({ id: editingProperty.id, data: payload });
-            }} disabled={!editingProperty?.title || isUploading}>Save Changes</Button>
+            }} disabled={!editingProperty?.title || !editingProperty?.location || isUploading}>Save Changes</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

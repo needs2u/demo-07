@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, Alert, ActivityIndicator, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import PropertyCarousel from './components/PropertyCarousel';
 import Badge from './components/Badge';
@@ -298,9 +298,8 @@ export default function PropertyDetailScreen({ navigation, route }) {
             <TouchableOpacity
               onPress={() => {
                 const displayPhone = property.ownerPhone || property.owner?.phone;
-                const displayName = property.ownerName || property.owner?.name || t('rentalsdetail_owner_fallback');
                 if (displayPhone) {
-                  Alert.alert(t('rentalsamenities_call_title'), t('rentalsamenities_call_connecting').replace('{name}', displayName).replace('{phone}', displayPhone));
+                  Linking.openURL(`tel:${displayPhone}`);
                 } else {
                   Alert.alert(t('rentalsamenities_contact_locked_title'), t('rentalsamenities_contact_locked_body'));
                 }

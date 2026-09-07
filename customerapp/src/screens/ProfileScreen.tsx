@@ -209,7 +209,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F7F9FC]" edges={['top', 'left', 'right']}>
+    <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
 
       {/* Header */}
@@ -363,7 +363,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
               {/* User Details */}
               <View className="ml-4 flex-1">
                 <Text className="text-white font-extrabold text-lg tracking-tight">
-                  Hi, {user?.name ? user.name.split(' ')[0] : 'Guest'} 👋
+                  {user?.name ? `Hi, ${user.name.split(' ')[0]} 👋` : ''}
                 </Text>
 
                 <Text className="text-emerald-50/80 font-bold text-xs mt-1.5" numberOfLines={1}>{user?.email || 'N/A'}</Text>

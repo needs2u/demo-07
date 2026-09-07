@@ -49,7 +49,7 @@ const generateCalendarGrid = (viewDate) => {
 
 export default function ScheduleVisitScreen({ navigation, route }) {
   const { id } = route.params || {};
-  const { properties, subcategories, bookings, addBooking, walletBalance } = useStore();
+  const { properties, subcategories, bookings, addBooking, walletBalance, user } = useStore();
   const { t } = useTranslation();
 
   // Find property by ID, or fallback to first
@@ -79,8 +79,14 @@ export default function ScheduleVisitScreen({ navigation, route }) {
   });
   const [selectedTimeSlot, setSelectedTimeSlot] = useState(TIME_SLOTS[4]); // Defaults to 11:00 AM
   const [visitors, setVisitors] = useState(1);
-  const [name, setName] = useState('Rahul Sharma');
-  const [mobile, setMobile] = useState('9876543210');
+  // Previously defaulted to a fabricated 'Rahul Sharma' / '9876543210' —
+  // anyone who didn't notice and edit these before confirming submitted a
+  // visit request under a fake name with an unreachable number, leaving the
+  // property owner unable to actually contact the real visitor. Prefill
+  // with the logged-in user's own details instead, same as the "use my
+  // details" pattern elsewhere in Rentals.
+  const [name, setName] = useState(user?.name || '');
+  const [mobile, setMobile] = useState(user?.phone || '');
   
   // Calendar UI states
   const [showCalendar, setShowCalendar] = useState(false);

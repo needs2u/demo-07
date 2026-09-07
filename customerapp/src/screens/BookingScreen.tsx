@@ -362,7 +362,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
   if (!worker && workerId !== 'broadcast') {
     return (
-      <SafeAreaView className="flex-1 bg-slate-50 justify-center items-center">
+      <SafeAreaView className="flex-1 bg-white justify-center items-center">
         <Text className="text-slate-500 font-bold">{t('worker_profile_not_found')}</Text>
       </SafeAreaView>
     );
@@ -554,14 +554,14 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50" edges={['top', 'left', 'right']}>
+    <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
       
       {/* Header */}
       <View className="bg-white px-5 py-4 border-b border-slate-100/80 flex-row items-center justify-between">
         <View className="flex-row items-center flex-1">
           <TouchableOpacity 
-            className="bg-slate-50 p-2.5 rounded-full mr-4 border border-slate-100 active:scale-95"
+            className="bg-white p-2.5 rounded-full mr-4 border border-slate-100 active:scale-95"
             onPress={() => navigation.goBack()}
           >
             <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
@@ -571,7 +571,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
         <TouchableOpacity 
           onPress={() => navigation.navigate('Cart')}
-          className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95 ml-2"
+          className="p-2.5 bg-white border border-slate-100 rounded-full relative active:scale-95 ml-2"
         >
           <LucideIcon name="ShoppingCart" size={18} color="#334155" />
           {cart.length > 0 && (
@@ -641,7 +641,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
             const subService = formRequirements?.subServicePreference;
 
             return (
-              <View className="bg-slate-50/50 flex-row border-b border-slate-100/70 min-h-[96px] overflow-hidden">
+              <View className="bg-white/50 flex-row border-b border-slate-100/70 min-h-[96px] overflow-hidden">
                 {/* Service Image (Direct flex layout touching top, bottom, and left sides) */}
                 <Image 
                   source={typeof serviceImg === 'string' || (serviceImg && serviceImg.uri) ? (typeof serviceImg === 'string' ? { uri: serviceImg } : serviceImg) : serviceImg} 
@@ -724,7 +724,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   <Text className="text-slate-400 text-xxs font-bold  tracking-wider">{t('workers_required') || 'Workers Required'}</Text>
                   <Text className="text-slate-800 text-base font-extrabold mt-1">{formRequirements.numWorkers} {t('workers') || 'Workers'}</Text>
                 </View>
-                <View className="bg-slate-50 p-2.5 rounded-full border border-slate-100">
+                <View className="bg-white p-2.5 rounded-full border border-slate-100">
                   <LucideIcon name="Users" size={18} color="#083281" />
                 </View>
               </View>
@@ -744,7 +744,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                       className={`rounded-2xl items-center justify-center mr-3 border active:scale-95 ${
                         isSelected 
                           ? 'bg-[#083281] border-[#083281] shadow-md shadow-blue-200' 
-                          : 'bg-slate-50 border-slate-100/80'
+                          : 'bg-white border-slate-100/80'
                       }`}
                     >
                       <Text className={`text-[11px] font-bold uppercase ${isSelected ? 'text-blue-200' : 'text-slate-600'}`}>
@@ -1338,7 +1338,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
             </View>
 
             {/* Total Pay Info */}
-            <View className="flex-row justify-between items-center w-full mb-6 bg-slate-50/50 p-4 rounded-2xl border border-slate-100">
+            <View className="flex-row justify-between items-center w-full mb-6 bg-white/50 p-4 rounded-2xl border border-slate-100">
               <Text className="text-slate-500 font-bold text-xs">Total Amount:</Text>
               <Text className="text-[#083281] font-extrabold text-lg">₹{Number(finalAmount || 0).toFixed(2)}</Text>
             </View>
@@ -1354,7 +1354,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
               </TouchableOpacity>
 
               <TouchableOpacity
-                className="py-4 rounded-2xl items-center justify-center bg-slate-50"
+                className="py-4 rounded-2xl items-center justify-center bg-white"
                 onPress={() => setIsPaymentModalOpen(false)}
               >
                 <Text className="text-slate-500 font-extrabold text-sm">{t('cancel') || 'Cancel'}</Text>

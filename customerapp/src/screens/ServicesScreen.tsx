@@ -112,7 +112,7 @@ const BENTO_CONFIG: Record<string, {
   },
   'rentals': {
     image: require('../../assets/n2pics/rent.png'),
-    badge: 'No Broker',
+    badge: 'No Brokerage',
     badgeBg: '#FCE7F3',
     badgeTextColor: '#BE185D',
     description: 'Hostels, PGs, villas, and shared rooms.',
@@ -611,64 +611,66 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     : [];
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F7F9FC]" edges={['top', 'left', 'right']}>
+    <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
 
       {/* HEADER SECTION */}
-      <View className="px-5 py-3 flex-row items-center justify-between bg-white border-b border-slate-100 shadow-sm shadow-slate-100/10">
-        <View className="flex-row items-center">
-          <TouchableOpacity
-            className="bg-slate-50 border border-slate-100 p-2 rounded-full mr-3 active:scale-95"
-            onPress={() => {
-              if (navigation.canGoBack()) {
-                navigation.goBack();
-              } else {
-                navigation.navigate('HomeTab');
-              }
-            }}
-          >
-            <LucideIcon name="ArrowLeft" size={18} color="#1E293B" />
-          </TouchableOpacity>
-          <View>
-            {/* <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Good Morning 👋</Text> */}
-            <Text className="text-slate-800 text-[15px] font-extrabold">Find Premium Services</Text>
+      <View className="px-5 py-3 bg-white border-b border-slate-100 shadow-sm shadow-slate-100/10">
+        <View className="flex-row items-center justify-between">
+          <View className="flex-row items-center">
+            <TouchableOpacity
+              className="bg-slate-50 border border-slate-100 p-2 rounded-full mr-3 active:scale-95"
+              onPress={() => {
+                if (navigation.canGoBack()) {
+                  navigation.goBack();
+                } else {
+                  navigation.navigate('HomeTab');
+                }
+              }}
+            >
+              <LucideIcon name="ArrowLeft" size={18} color="#1E293B" />
+            </TouchableOpacity>
+            <View>
+              {/* <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Good Morning 👋</Text> */}
+              <Text className="text-slate-800 text-[15px] font-bold">Find Premium Services</Text>
+            </View>
           </View>
+
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Cart')}
+            className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95"
+          >
+            <LucideIcon name="ShoppingCart" size={18} color="#1E293B" />
+            {cart.length > 0 && (
+              <View className="absolute -top-1 -right-1 bg-blue-600 w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+                <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
         </View>
 
-        <TouchableOpacity
-          onPress={() => navigation.navigate('Cart')}
-          className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95"
-        >
-          <LucideIcon name="ShoppingCart" size={18} color="#1E293B" />
-          {cart.length > 0 && (
-            <View className="absolute -top-1 -right-1 bg-blue-600 w-5 h-5 rounded-full items-center justify-center border-2 border-white">
-              <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
-            </View>
-          )}
-        </TouchableOpacity>
-      </View>
-
-      {/* FLOATING SEARCH BAR */}
-      <View style={{ alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : '100%', paddingHorizontal: spacing.lg + 10 }} className="pt-3 pb-1.5">
-        <View className="bg-white flex-row items-center px-3.5 py-1.5 rounded-[20px] border border-[#083281]/25 shadow-md shadow-slate-900/8">
-          <LucideIcon name="Search" size={15} color="#94a3b8" className="mr-2" />
-          <TextInput
-            placeholder={placeholders[placeholderIndex]}
-            placeholderTextColor="#94a3b8"
-            className="flex-1 text-slate-800 font-bold text-[11px] p-0 h-7"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-          />
-          {searchQuery.length > 0 ? (
-            <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1">
-              <LucideIcon name="X" size={14} color="#94a3b8" />
+        {/* SEARCH BAR — inside the header, below the title row */}
+        <View style={{ alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : '100%' }} className="pt-3">
+          <View className="bg-white flex-row items-center px-3.5 py-1.5 rounded-[20px] border border-[#083281]/25 shadow-md shadow-slate-900/8">
+            <LucideIcon name="Search" size={15} color="#94a3b8" className="mr-2" />
+            <TextInput
+              placeholder={placeholders[placeholderIndex]}
+              placeholderTextColor="#94a3b8"
+              className="flex-1 text-slate-800 font-bold text-[11px] p-0 h-7"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
+            {searchQuery.length > 0 ? (
+              <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1">
+                <LucideIcon name="X" size={14} color="#94a3b8" />
+              </TouchableOpacity>
+            ) : null}
+            {/* Mic (voice search) button disabled — kept commented, not deleted.
+            <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 active:scale-90">
+                <LucideIcon name="Mic" size={14} color="#10B981" />
             </TouchableOpacity>
-          ) : null}
-          {/* Mic (voice search) button disabled — kept commented, not deleted.
-          <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 active:scale-90">
-              <LucideIcon name="Mic" size={14} color="#10B981" />
-          </TouchableOpacity>
-          */}
+            */}
+          </View>
         </View>
       </View>
       {/*

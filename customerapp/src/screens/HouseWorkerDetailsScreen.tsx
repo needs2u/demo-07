@@ -329,7 +329,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
           <Image
             source={subcatImage}
             style={styles.bannerImage}
-            contentFit="contain"
+            contentFit="cover"
           />
         </View>
 
@@ -523,7 +523,6 @@ const styles = StyleSheet.create({
     height: 290,
     position: 'relative',
     backgroundColor: '#f8fafc',
-    paddingTop: 16,
   },
   bannerImage: {
     width: '100%',

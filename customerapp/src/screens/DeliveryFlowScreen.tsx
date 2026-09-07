@@ -35,7 +35,7 @@ function calculateDistanceKm(
   lat1?: number, lon1?: number,
   lat2?: number, lon2?: number
 ): number {
-  if (!lat1 || !lon1 || !lat2 || !lon2) return 5;
+  if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) return 5;
   const R = 6371; // Earth radius in KM
   const dLat = (lat2 - lat1) * (Math.PI / 180);
   const dLon = (lon2 - lon1) * (Math.PI / 180);
@@ -364,9 +364,12 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       if (geocode.length > 0) {
         const item = geocode[0];
         const formatted = `${item.name || ''} ${item.street || ''}, ${item.city || item.district || ''}, ${item.postalCode || ''}`.trim();
-        setPickupAddress(formatted || storeLocation || 'Madhapur, Hyderabad');
+        // pickupCoords is already the real GPS position regardless of
+        // whether reverse geocoding produced readable text — label it
+        // generically rather than a fabricated, unrelated city name.
+        setPickupAddress(formatted || storeLocation || 'Current Location');
       } else {
-        setPickupAddress(storeLocation || 'Madhapur, Hyderabad');
+        setPickupAddress(storeLocation || 'Current Location');
       }
     } catch (e) {
       console.log('Error getting current location:', e);
@@ -619,6 +622,40 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     return null;
   };
 
+  // A selected suggestion's own `latitude`/`longitude` are only real for
+  // 'saved' and non-Google 'search' results (LocationIQ/OSM already resolve
+  // real coordinates). A Google Places suggestion is given a fixed
+  // placeholder coordinate purely so it has *something* to satisfy the
+  // LocationSuggestion type before selection — using it as a fallback here
+  // previously meant any Place Details failure (bad/missing API key,
+  // network blip, quota) silently placed the pin at that same fixed point
+  // while still showing the correct address text, with no indication
+  // anything went wrong. This resolves the real coordinates properly (via
+  // Place Details, then the device's own geocoder as a second attempt) and
+  // returns null — never the placeholder — if both fail, so the caller can
+  // tell the user to pin the location manually instead of silently booking
+  // the wrong spot.
+  const resolveCoordsForSuggestion = async (
+    item: LocationSuggestion
+  ): Promise<{ latitude: number; longitude: number; formattedAddress?: string } | null> => {
+    if (!item.isGooglePlace) {
+      return { latitude: item.latitude, longitude: item.longitude };
+    }
+    if (item.placeId) {
+      const details = await fetchGooglePlaceDetails(item.placeId);
+      if (details) return details;
+    }
+    try {
+      const geocoded = await Location.geocodeAsync(item.subtitle);
+      if (geocoded && geocoded.length > 0) {
+        return { latitude: geocoded[0].latitude, longitude: geocoded[0].longitude };
+      }
+    } catch (err) {
+      console.log('Device geocoder fallback failed:', err);
+    }
+    return null;
+  };
+
   // Multi-Provider Online Search Helper (Google Places API -> LocationIQ -> OpenStreetMap)
   const fetchOnlineAddressSuggestions = async (text: string): Promise<LocationSuggestion[]> => {
     const googleApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
@@ -799,21 +836,27 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     setDropAddress(item.subtitle);
     setShowDropDropdown(false);
     setDropSuggestions([]);
+    setIsSearchingDrop(true);
+    const resolved = await resolveCoordsForSuggestion(item);
+    setIsSearchingDrop(false);
 
-    if (item.isGooglePlace && item.placeId) {
-      setIsSearchingDrop(true);
-      const details = await fetchGooglePlaceDetails(item.placeId);
-      setIsSearchingDrop(false);
-      if (details) {
-        setDropoffCoords({ latitude: details.latitude, longitude: details.longitude });
-        if (details.formattedAddress) {
-          setDropAddress(details.formattedAddress);
-        }
-        return;
+    if (resolved) {
+      setDropoffCoords({ latitude: resolved.latitude, longitude: resolved.longitude });
+      if (resolved.formattedAddress) {
+        setDropAddress(resolved.formattedAddress);
       }
+    } else {
+      // Never fall back to the suggestion's own coordinates here for a
+      // Google Place — those are a fixed placeholder, not a real position.
+      // Leaving dropoffCoords unset (rather than wrong) means the booking
+      // can't proceed with a silently incorrect location; "Pin on Map" is
+      // the reliable way to set it exactly.
+      setDropoffCoords(null);
+      Alert.alert(
+        'Could not confirm exact location',
+        'We couldn\'t pinpoint this address precisely. Please use "Pin on Map" to set the drop-off location exactly.'
+      );
     }
-
-    setDropoffCoords({ latitude: item.latitude, longitude: item.longitude });
   };
 
   // Handler for Pickup Address TextInput Change
@@ -886,21 +929,22 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     setPickupAddress(item.subtitle);
     setShowPickupDropdown(false);
     setPickupSuggestions([]);
+    setIsSearchingPickup(true);
+    const resolved = await resolveCoordsForSuggestion(item);
+    setIsSearchingPickup(false);
 
-    if (item.isGooglePlace && item.placeId) {
-      setIsSearchingPickup(true);
-      const details = await fetchGooglePlaceDetails(item.placeId);
-      setIsSearchingPickup(false);
-      if (details) {
-        setPickupCoords({ latitude: details.latitude, longitude: details.longitude });
-        if (details.formattedAddress) {
-          setPickupAddress(details.formattedAddress);
-        }
-        return;
+    if (resolved) {
+      setPickupCoords({ latitude: resolved.latitude, longitude: resolved.longitude });
+      if (resolved.formattedAddress) {
+        setPickupAddress(resolved.formattedAddress);
       }
+    } else {
+      setPickupCoords(null);
+      Alert.alert(
+        'Could not confirm exact location',
+        'We couldn\'t pinpoint this address precisely. Please use "Pin on Map" to set the pickup location exactly.'
+      );
     }
-
-    setPickupCoords({ latitude: item.latitude, longitude: item.longitude });
   };
 
   useEffect(() => {
@@ -918,15 +962,12 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       try {
         const results = await fetchOnlineAddressSuggestions(dropAddress);
         if (results.length === 0) return;
-        const top = results[0];
-        if (top.isGooglePlace && top.placeId) {
-          const details = await fetchGooglePlaceDetails(top.placeId);
-          if (details) {
-            setDropoffCoords({ latitude: details.latitude, longitude: details.longitude });
-            return;
-          }
+        const resolved = await resolveCoordsForSuggestion(results[0]);
+        // Leave dropoffCoords unset (not a placeholder) if resolution fails —
+        // "Pin on Map" or picking an actual suggestion remain available.
+        if (resolved) {
+          setDropoffCoords({ latitude: resolved.latitude, longitude: resolved.longitude });
         }
-        setDropoffCoords({ latitude: top.latitude, longitude: top.longitude });
       } catch (err) {
         console.log('Error geocoding typed dropoff address:', err);
       }
@@ -1080,6 +1121,27 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   };
 
   const handleFinalizeBooking = async () => {
+    // Previously fell back to a hardcoded Madhapur, Hyderabad coordinate
+    // when GPS/geocoding never resolved, silently submitting the wrong
+    // pickup location under whatever address text happened to be showing.
+    // Block submission instead — the user needs to actually set a real
+    // pickup point (GPS, search, or Pin on Map) before a booking is created.
+    const resolvedPickupCoords = pickupCoords || userCoordinates;
+    if (!resolvedPickupCoords) {
+      Alert.alert(
+        'Pickup Location Required',
+        'We could not determine your pickup location. Please use "Pin on Map" or search for your pickup address before continuing.'
+      );
+      return;
+    }
+    if (!dropoffCoords) {
+      Alert.alert(
+        'Drop-off Location Required',
+        'Please set an exact drop-off location (search or "Pin on Map") before continuing — it\'s needed for the delivery to reach the right place.'
+      );
+      return;
+    }
+
     // Wallet balance must be checked client-side too: the backend only rejects
     // insufficient balance when paymentMethod is exactly 'Wallet' (see mapping below).
     if (paymentMethod === 'wallet' && walletBalance < calculatePrice()) {
@@ -1142,11 +1204,11 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         insuranceFee: 0,
         chargesType: 'Inclusive',
         priorityFee: 0,
-        lat: pickupCoords?.latitude || userCoordinates?.latitude || 17.4483,
-        lng: pickupCoords?.longitude || userCoordinates?.longitude || 78.3915,
+        lat: resolvedPickupCoords.latitude,
+        lng: resolvedPickupCoords.longitude,
         dropAddress: dropAddress || undefined,
-        dropLat: dropoffCoords?.latitude,
-        dropLng: dropoffCoords?.longitude,
+        dropLat: dropoffCoords.latitude,
+        dropLng: dropoffCoords.longitude,
         paymentMethod: backendPaymentMethod,
       };
 
@@ -1361,7 +1423,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const displayedVehicles = showAllVehicles ? vehiclesWithAdminData : vehiclesWithAdminData.slice(0, 4);
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F7F9FC]">
+    <SafeAreaView className="flex-1 bg-white">
       <StatusBar style="dark" />
 
       {/* Header */}

@@ -237,7 +237,7 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
 
   if (!chatId) {
     return (
-      <SafeAreaView style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F8FAFC' }}>
+      <SafeAreaView style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' }}>
         <Ionicons name="chatbubble-ellipses-outline" size={56} color="#CBD5E1" />
         <Text style={{ color: '#94A3B8', marginTop: 16, fontWeight: '600' }}>{t('rentalschatroom_unavailable')}</Text>
         <TouchableOpacity
@@ -251,7 +251,7 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
   }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
       <StatusBar style="dark" />
 
       {/* Header */}

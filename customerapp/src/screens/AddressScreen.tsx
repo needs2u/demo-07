@@ -46,8 +46,8 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
   const [streetName, setStreetName] = useState('');
   const [locality, setLocality] = useState('');
   const [landmark, setLandmark] = useState('');
-  const [cityName, setCityName] = useState('Hyderabad');
-  const [stateName, setStateName] = useState('Telangana');
+  const [cityName, setCityName] = useState('');
+  const [stateName, setStateName] = useState('');
   const [pinCode, setPinCode] = useState('');
   const [addressType, setAddressType] = useState<'home' | 'work' | 'friend' | 'other'>('home');
   const [customLabel, setCustomLabel] = useState('');
@@ -130,6 +130,8 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
         setMapAddress(formatted);
         setLocality(item.city || item.district || '');
         setPinCode(item.postalCode || '');
+        setCityName(item.city || item.district || cityName);
+        setStateName(item.region || stateName);
       } else {
         setMapAddress(location || 'Current Location');
       }
@@ -203,6 +205,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     const newErrors: Record<string, string> = {};
     if (!flatNo) newErrors.flatNo = 'House / Flat number is required';
     if (!locality) newErrors.locality = 'Locality is required';
+    if (!cityName) newErrors.cityName = 'City is required';
     if (!pinCode) newErrors.pinCode = 'Pincode is required';
 
     if (Object.keys(newErrors).length > 0) {
@@ -210,7 +213,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
       return;
     }
 
-    const fullFormattedLocation = `${locality.split(',')[0].trim()}, Hyderabad`;
+    const fullFormattedLocation = `${locality.split(',')[0].trim()}, ${cityName}`;
     setLocation(fullFormattedLocation);
     setUserCoordinates({ latitude: mapRegion.latitude, longitude: mapRegion.longitude });
 
@@ -222,7 +225,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     const newAddr: ManagedAddressItem = {
       id: editingId || Date.now().toString(),
       title: labelTitle,
-      subtitle: `${flatNo}, ${apartmentName ? apartmentName + ', ' : ''}${locality}, Hyderabad - ${pinCode}`,
+      subtitle: `${flatNo}, ${apartmentName ? apartmentName + ', ' : ''}${locality}, ${cityName} - ${pinCode}`,
       type: addressType as any,
       flatNo,
       apartmentName,
@@ -243,6 +246,8 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     setStreetName('');
     setLocality('');
     setLandmark('');
+    setCityName('');
+    setStateName('');
     setPinCode('');
     setAddressType('home');
     setCustomLabel('');
@@ -251,21 +256,12 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     setCurrentView('overview');
   };
 
-  // Autocomplete suggestions
+  // No autocomplete provider is wired in yet — echo back exactly what the
+  // user typed as the single selectable result, rather than fabricating
+  // fake suburb suggestions.
   const handleSearchTextChange = (text: string) => {
     setSearchQuery(text);
-    if (!text) {
-      setSearchResults([]);
-      return;
-    }
-    const results = [
-      `${text}, Madhapur, Hyderabad`,
-      `${text}, Hitech City, Hyderabad`,
-      `${text}, Kondapur, Hyderabad`,
-      `${text}, Gachibowli, Hyderabad`,
-      `${text}, Jubilee Hills, Hyderabad`,
-    ];
-    setSearchResults(results);
+    setSearchResults(text.trim() ? [text] : []);
   };
 
   const selectSearchResult = (item: string) => {
@@ -281,7 +277,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F7F9FC]" edges={['top', 'left', 'right']}>
+    <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
       
       {/* ------------------- SCREEN 1: DELIVERY ADDRESS OVERVIEW ------------------- */}
@@ -664,7 +660,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                     <LucideIcon name="Building" size={16} color="#94a3b8" />
                   </View>
                   <TextInput
-                    placeholder="e.g. Hyderabad"
+                    placeholder="City"
                     placeholderTextColor="#94a3b8"
                     className="text-slate-800 font-extrabold text-xs p-0 flex-1"
                     value={cityName}
@@ -960,78 +956,21 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
               </View>
             ) : (
               <View>
-                {/* Recent Searches */}
-                <View className="flex-row items-center justify-between mb-3 px-1">
-                  <Text className="text-slate-800 text-[13px] font-extrabold tracking-tight">Recent Searches</Text>
-                  <TouchableOpacity>
-                    <Text className="text-[#2CA01C] text-xs font-bold">Clear All</Text>
-                  </TouchableOpacity>
-                </View>
-                <View className="bg-white rounded-[24px] border border-slate-100 p-2 shadow-sm mb-6">
-                  {['Madhapur, Hyderabad', 'Hitech City, Hyderabad', 'Jubilee Hills, Hyderabad'].map((item, idx) => (
-                    <TouchableOpacity
-                      key={idx}
-                      onPress={() => selectSearchResult(item)}
-                      className={`flex-row items-center p-3.5 ${idx !== 2 ? 'border-b border-slate-50' : ''}`}
-                    >
-                      <LucideIcon name="Clock" size={14} color="#94a3b8" className="mr-3" />
-                      <Text className="text-slate-700 font-extrabold text-xs">{item}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-
-                {/* Popular Locations */}
-                <View className="flex-row items-center justify-between mb-3 px-1">
-                  <Text className="text-slate-800 text-[13px] font-extrabold tracking-tight">Popular Locations</Text>
-                  <TouchableOpacity>
-                    <Text className="text-[#2CA01C] text-xs font-bold">View All</Text>
-                  </TouchableOpacity>
-                </View>
-                <View className="flex-row flex-wrap gap-2.5 mb-6">
-                  {[
-                    { name: 'Madhapur', color: '#2CA01C', bg: '#ECFDF5' },
-                    { name: 'Hitech City', color: '#8B5CF6', bg: '#F5F3FF' },
-                    { name: 'Gachibowli', color: '#F59E0B', bg: '#FFFBEB' }
-                  ].map((area, idx) => (
-                    <TouchableOpacity
-                      key={idx}
-                      onPress={() => selectSearchResult(`${area.name}, Hyderabad`)}
-                      className="bg-white border border-slate-100 px-4 py-2.5 rounded-[16px] shadow-sm flex-row items-center active:scale-95"
-                    >
-                      <View style={{ backgroundColor: area.bg }} className="w-5 h-5 rounded-full items-center justify-center mr-2">
-                        <LucideIcon name="MapPin" size={10} color={area.color} />
-                      </View>
-                      <Text className="text-slate-700 font-extrabold text-xs">{area.name}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-
-                {/* Nearby Places */}
-                <Text className="text-slate-800 text-[13px] font-extrabold tracking-tight mb-3 px-1">Nearby Places</Text>
-                <View className="bg-white rounded-[24px] border border-slate-100 p-2 shadow-sm">
-                  {[
-                    { name: 'Raheja Mindspace', address: 'Madhapur, Hyderabad', distance: '1.1 km' },
-                    { name: 'Inorbit Mall', address: 'Madhapur, Hyderabad', distance: '1.3 km' },
-                    { name: 'Durgam Cheruvu Lake', address: 'Madhapur, Hyderabad', distance: '1.5 km' },
-                  ].map((place, idx) => (
-                    <TouchableOpacity
-                      key={idx}
-                      onPress={() => selectSearchResult(`${place.name}, ${place.address}`)}
-                      className={`flex-row items-center p-3.5 justify-between ${idx !== 2 ? 'border-b border-slate-50' : ''}`}
-                    >
-                      <View className="flex-row items-center flex-1 mr-4">
-                        <View className="bg-[#eaf5e8] p-2 rounded-full mr-3.5">
-                          <LucideIcon name="MapPin" size={13} color="#2CA01C" />
-                        </View>
-                        <View className="flex-1">
-                          <Text className="text-slate-800 font-extrabold text-xs">{place.name}</Text>
-                          <Text className="text-slate-400 font-semibold text-[10px] mt-0.5">{place.address}</Text>
-                        </View>
-                      </View>
-                      <Text className="text-slate-400 font-bold text-xxs">{place.distance}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+                {/* No search text yet and no real places/autocomplete provider
+                    wired in — offer GPS detection instead of fabricated
+                    suggestions. */}
+                <TouchableOpacity
+                  onPress={handleGPSLocate}
+                  className="bg-white rounded-[24px] border border-slate-100 p-4 shadow-sm flex-row items-center active:scale-95"
+                >
+                  <View className="bg-[#eaf5e8] p-2.5 rounded-full mr-3.5">
+                    <LucideIcon name="Navigation" size={16} color="#2CA01C" />
+                  </View>
+                  <View className="flex-1">
+                    <Text className="text-slate-800 font-extrabold text-xs">Use Current Location</Text>
+                    <Text className="text-slate-400 font-semibold text-[10px] mt-0.5">Detect using GPS</Text>
+                  </View>
+                </TouchableOpacity>
               </View>
             )}
           </ScrollView>

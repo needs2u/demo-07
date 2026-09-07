@@ -541,7 +541,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F8FAFC]" edges={['top', 'left', 'right']}>
+    <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
       
       {/* Sticky Header bar */}

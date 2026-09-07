@@ -412,7 +412,12 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
       try {
         const saved = await AsyncStorage.getItem('saved_addresses');
         if (saved && JSON.parse(saved).length > 0) {
-          setAddresses(JSON.parse(saved));
+          const parsedAddresses = JSON.parse(saved);
+          setAddresses(parsedAddresses);
+          const defaultAddr = parsedAddresses.find((a: any) => a.isDefault) || parsedAddresses[0];
+          if (defaultAddr?.subtitle) {
+            setLocation(defaultAddr.subtitle.split(',')[0].trim());
+          }
         } else {
           // Auto-fetch live GPS location on app start
           try {
@@ -731,7 +736,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   };
 
   return (
-    <View className="flex-1 bg-slate-50">
+    <View className="flex-1 bg-white">
       <StatusBar style="dark" translucent backgroundColor="transparent" />
       <View style={{ height: insets.top, backgroundColor: '#BAE6FD' }} />
 
@@ -799,7 +804,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                 letterSpacing: 0.3,
                 lineHeight: 19,
               }}>
-                {getGreeting()},{"\n"}{user?.name || 'Guest'}! 👋
+                {getGreeting()}{user?.name ? `,\n${user.name}` : ''}! 👋
               </Text>
               <Text className="text-gray-600 text-[26px] font-semibold leading-[32px] tracking-[-0.5px]">
                 {/* <Text

@@ -492,7 +492,7 @@ export const useStore = create<AppState>((set, get) => ({
   setTabBarVisible: (isTabBarVisible) => set({ isTabBarVisible }),
 
   // Location initial state
-  location: 'Hyderabad, Telangana',
+  location: 'Select Location',
   userCoordinates: null,
   setLocation: (location) => set({ location }),
   setUserCoordinates: (userCoordinates) => set({ userCoordinates }),

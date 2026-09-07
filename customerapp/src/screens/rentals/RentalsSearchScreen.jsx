@@ -151,10 +151,15 @@ export default function SearchScreen({ navigation, route }) {
     if (!property.verified) return false;
 
     // 1. Search Query
+    // A malformed listing (e.g. one saved via the admin panel, which has no
+    // required-field validation on title/location) previously crashed this
+    // filter — and with it, the entire search screen for every user — the
+    // moment it appeared in the list, since .toLowerCase() on undefined
+    // throws. Default to an empty string instead of assuming these are set.
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
-      const titleMatch = property.title.toLowerCase().includes(q);
-      const locationMatch = property.location.toLowerCase().includes(q);
+      const titleMatch = (property.title || '').toLowerCase().includes(q);
+      const locationMatch = (property.location || '').toLowerCase().includes(q);
       if (!titleMatch && !locationMatch) return false;
     }
 
@@ -165,7 +170,7 @@ export default function SearchScreen({ navigation, route }) {
 
     // 3. Property Type
     if (selectedType) {
-      const propType = property.type.toLowerCase();
+      const propType = (property.type || '').toLowerCase();
       const selType = selectedType.toLowerCase();
       if (!propType.includes(selType) && !selType.includes(propType)) {
         return false;

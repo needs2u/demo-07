@@ -865,6 +865,19 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <Text style={styles.detailAddressText}>{selectedJob.address}</Text>
             </View>
 
+            {/* Delivery/logistics jobs only — pickup and drop-off are
+                different places, so the worker needs the destination shown
+                explicitly, not just the pickup address above. */}
+            {!!selectedJob.rawBooking?.dropAddress && (
+              <>
+                <Text style={[styles.detailSectionLabel, { marginTop: 12 }]}>{t('jobs_dropoff_location_address')}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
+                  <MapPinIcon color={COLORS.danger} size={18} />
+                  <Text style={styles.detailAddressText}>{selectedJob.rawBooking.dropAddress}</Text>
+                </View>
+              </>
+            )}
+
             {/* Service Location Map Preview — real map centered on the
                 customer's actual coordinates, widened to include the
                 worker's last-known position when available. */}
@@ -889,6 +902,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 <Marker coordinate={customerLocation} anchor={{ x: 0.5, y: 1.0 }}>
                   <MapCustomerMarker label={t('jobs_service_location_label')} type="customer" size={20} />
                 </Marker>
+                {selectedJob.rawBooking?.dropLat != null && selectedJob.rawBooking?.dropLng != null && (
+                  <Marker
+                    coordinate={{ latitude: selectedJob.rawBooking.dropLat, longitude: selectedJob.rawBooking.dropLng }}
+                    anchor={{ x: 0.5, y: 1.0 }}
+                  >
+                    <MapCustomerMarker label={t('jobs_dropoff_location_label')} type="customer" size={20} />
+                  </Marker>
+                )}
                 {worker?.lat != null && worker?.lng != null && (
                   <Marker coordinate={{ latitude: worker.lat, longitude: worker.lng }} anchor={{ x: 0.5, y: 1.0 }}>
                     <MapWorkerMarker serviceName={selectedJob.serviceType} categoryName={selectedJob.tag} size={32} />

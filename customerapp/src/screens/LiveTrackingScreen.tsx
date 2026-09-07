@@ -311,7 +311,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
   if (!booking) {
     return (
-      <SafeAreaView className="flex-1 bg-slate-50 justify-center items-center">
+      <SafeAreaView className="flex-1 bg-white justify-center items-center">
         <Text className="text-slate-500 font-bold">{t('booking_details_not_found')}</Text>
       </SafeAreaView>
     );
@@ -674,6 +674,16 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
                   {serviceAddress}
                 </Text>
               </View>
+
+              {/* Drop-off Address — delivery/logistics bookings only */}
+              {!!(booking as any)?.dropAddress && (
+                <View className="flex-row items-center mb-2">
+                  <LucideIcon name="Flag" size={13} color="#DC2626" className="mr-1.5" />
+                  <Text className="text-slate-700 text-[12px] font-semibold flex-1 leading-4" numberOfLines={1}>
+                    {(booking as any).dropAddress}
+                  </Text>
+                </View>
+              )}
 
               {/* Schedule */}
               <View className="flex-row items-center pb-2.5 mb-2.5 border-b border-slate-200/50">

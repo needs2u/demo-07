@@ -92,7 +92,7 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1 }} className="bg-slate-50">
+    <SafeAreaView style={{ flex: 1 }} className="bg-white">
       {/* Header */}
       <View className="bg-white px-5 pt-3 pb-4 border-b border-slate-100 flex-row items-center justify-between">
         <View className="flex-row items-center">

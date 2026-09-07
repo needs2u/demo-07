@@ -22,7 +22,7 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
 
   if (!booking) {
     return (
-      <SafeAreaView className="flex-1 bg-slate-50 justify-center items-center">
+      <SafeAreaView className="flex-1 bg-white justify-center items-center">
         <Text className="text-slate-500 font-bold">{t('booking_details_not_found')}</Text>
       </SafeAreaView>
     );
@@ -53,7 +53,7 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50" edges={['top', 'left', 'right']}>
+    <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
 
       <KeyboardAwareScrollView
@@ -171,7 +171,7 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
               onChangeText={setReviewText}
               multiline
               numberOfLines={3}
-              className="w-full border border-slate-200/80 bg-slate-50/50 rounded-2xl px-4 py-3 text-slate-700 font-medium text-sm text-left leading-5"
+              className="w-full border border-slate-200/80 bg-white/50 rounded-2xl px-4 py-3 text-slate-700 font-medium text-sm text-left leading-5"
               style={{ minHeight: 80 }}
             />
           </View>
@@ -195,7 +195,7 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
         </TouchableOpacity>
 
         <TouchableOpacity
-          className="w-full bg-slate-50 border border-slate-200/80 py-3.5 rounded-2xl items-center active:bg-slate-100 active:scale-[0.98]"
+          className="w-full bg-white border border-slate-200/80 py-3.5 rounded-2xl items-center active:bg-slate-100 active:scale-[0.98]"
           style={isSubmitting ? { opacity: 0.7 } : undefined}
           disabled={isSubmitting}
           onPress={() => handleFinishFlow('Bookings')}

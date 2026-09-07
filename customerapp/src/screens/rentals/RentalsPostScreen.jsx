@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, Alert, ActivityIndicator } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Location from 'expo-location';
 
 import { Ionicons } from '@expo/vector-icons';
 import FilterChip from './components/FilterChip';
@@ -17,7 +19,7 @@ import { useTranslation } from '../../constants/translations';
 const FALLBACK_PROPERTY_TYPES = ['House', 'Apartment', 'PG/Hostel', 'Villa', 'Commercial Space', 'Coworking', 'Warehouse'];
 
 export default function PostPropertyScreen({ navigation }) {
-  const { user, location, addProperty, subcategories } = useStore();
+  const { user, addProperty, subcategories } = useStore();
   const { t } = useTranslation();
   const [isUploading, setIsUploading] = useState(false);
 
@@ -31,7 +33,7 @@ export default function PostPropertyScreen({ navigation }) {
     type: '',
     purpose: 'Rent',
     price: '',
-    address: location || '',
+    address: '',
     bedrooms: '2',
     bathrooms: '1',
     sharing: ['1'],
@@ -46,8 +48,87 @@ export default function PostPropertyScreen({ navigation }) {
   const [useMyDetails, setUseMyDetails] = useState(false);
   const [photos, setPhotos] = useState([]);
   const [selectedAmenities, setSelectedAmenities] = useState([]);
+  const [customAmenities, setCustomAmenities] = useState([]);
+  const [isAddingAmenity, setIsAddingAmenity] = useState(false);
+  const [newAmenityName, setNewAmenityName] = useState('');
+  const [isLocating, setIsLocating] = useState(false);
 
   const updateForm = (key, value) => setForm({ ...form, [key]: value });
+
+  // The store's `location` is just a short display label (e.g. a city name),
+  // not a real address — prefill the address field with the last full
+  // address the user actually selected/detected elsewhere in the app
+  // instead, matching what HomeScreen/AddressScreen already save.
+  useEffect(() => {
+    (async () => {
+      try {
+        const savedFullAddress = await AsyncStorage.getItem('selected_full_address');
+        if (savedFullAddress) {
+          setForm((prev) => (prev.address ? prev : { ...prev, address: savedFullAddress }));
+        }
+      } catch (e) {
+        console.log('Failed to load saved full address:', e);
+      }
+    })();
+  }, []);
+
+  const handleUseCurrentLocation = async () => {
+    try {
+      setIsLocating(true);
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert(t('rentalspost_location_permission_title') || 'Permission Denied', t('rentalspost_location_permission_body') || 'Allow location access to detect your current address.');
+        return;
+      }
+
+      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const geocode = await Location.reverseGeocodeAsync({
+        latitude: loc.coords.latitude,
+        longitude: loc.coords.longitude,
+      });
+
+      if (geocode && geocode.length > 0) {
+        const item = geocode[0];
+        const streetPart = [item.name, item.street, item.subregion || item.district].filter(Boolean).join(', ');
+        const cityPart = [item.city, item.postalCode].filter(Boolean).join(' - ');
+        const fullAddress = [streetPart, cityPart].filter(Boolean).join(', ');
+
+        if (fullAddress.trim().length > 0) {
+          updateForm('address', fullAddress);
+          await AsyncStorage.setItem('selected_full_address', fullAddress);
+        } else {
+          Alert.alert(t('rentalspost_location_failed_title') || 'Location Unavailable', t('rentalspost_location_failed_body') || 'Could not determine your address. Please enter it manually.');
+        }
+      } else {
+        Alert.alert(t('rentalspost_location_failed_title') || 'Location Unavailable', t('rentalspost_location_failed_body') || 'Could not determine your address. Please enter it manually.');
+      }
+    } catch (e) {
+      console.log('GPS locate error:', e);
+      Alert.alert(t('rentalspost_location_failed_title') || 'Location Unavailable', t('rentalspost_location_failed_body') || 'Could not determine your address. Please enter it manually.');
+    } finally {
+      setIsLocating(false);
+    }
+  };
+
+  const handleAddCustomAmenity = () => {
+    const trimmed = newAmenityName.trim();
+    if (!trimmed) {
+      setIsAddingAmenity(false);
+      return;
+    }
+    const alreadyExists = [...displayedAmenities, ...customAmenities].some(
+      (a) => a.name.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (!alreadyExists) {
+      const newAmenity = { id: `custom-${Date.now()}`, name: trimmed };
+      setCustomAmenities((prev) => [...prev, newAmenity]);
+      setSelectedAmenities((prev) => [...prev, trimmed]);
+    } else if (!selectedAmenities.includes(trimmed)) {
+      setSelectedAmenities((prev) => [...prev, trimmed]);
+    }
+    setNewAmenityName('');
+    setIsAddingAmenity(false);
+  };
 
   const toggleUseMyDetails = () => {
     const next = !useMyDetails;
@@ -219,7 +300,10 @@ export default function PostPropertyScreen({ navigation }) {
         area: '',
         seats: '',
       }));
-      setSelectedAmenities([]);
+      // Amenities are now shown for every property type, so switching to a
+      // regular residential type shouldn't wipe out what the user already
+      // picked — only the commercial branch above still needs to filter out
+      // amenities that don't apply to it.
     }
   }, [form.type]);
 
@@ -319,7 +403,24 @@ export default function PostPropertyScreen({ navigation }) {
 
           {/* Address */}
           <View className="mb-5">
-            <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_address_label')}</Text>
+            <View className="flex-row items-center justify-between mb-2">
+              <Text className="text-sm font-bold text-text-primary">{t('rentalspost_address_label')}</Text>
+              <TouchableOpacity
+                onPress={handleUseCurrentLocation}
+                disabled={isLocating}
+                activeOpacity={0.7}
+                className="flex-row items-center bg-primary-light px-3 py-1.5 rounded-full"
+              >
+                {isLocating ? (
+                  <ActivityIndicator size="small" color="#083281" />
+                ) : (
+                  <Ionicons name="navigate" size={13} color="#083281" />
+                )}
+                <Text className="text-primary text-xs font-bold ml-1.5">
+                  {isLocating ? (t('rentalspost_locating') || 'Locating...') : (t('rentalspost_use_current_location') || 'Use Current Location')}
+                </Text>
+              </TouchableOpacity>
+            </View>
             <TextInput
               value={form.address}
               onChangeText={(v) => updateForm('address', v)}
@@ -502,25 +603,58 @@ export default function PostPropertyScreen({ navigation }) {
             </View>
           )}
 
-          {/* Amenities (Visible for PG/Hostel or Office) */}
-          {(isPGHostel || isCommercial) && (
-            <View className="mb-5">
-              <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_amenities_label')}</Text>
-              <View className="flex-row flex-wrap">
-                {displayedAmenities && displayedAmenities.map((amenity) => {
-                  const isSelected = selectedAmenities.includes(amenity.name);
-                  return (
-                    <FilterChip
-                      key={amenity.id}
-                      label={amenity.name}
-                      isActive={isSelected}
-                      onPress={() => toggleAmenity(amenity.name)}
-                    />
-                  );
-                })}
-              </View>
+          {/* Amenities Available */}
+          <View className="mb-5">
+            <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_amenities_label') || 'Amenities Available'}</Text>
+            <View className="flex-row flex-wrap items-center">
+              {[...displayedAmenities, ...customAmenities].map((amenity) => {
+                const isSelected = selectedAmenities.includes(amenity.name);
+                return (
+                  <FilterChip
+                    key={amenity.id}
+                    label={amenity.name}
+                    isActive={isSelected}
+                    onPress={() => toggleAmenity(amenity.name)}
+                  />
+                );
+              })}
+
+              {isAddingAmenity ? (
+                <View className="flex-row items-center bg-white border border-primary/40 rounded-xl mr-2 mb-2 pl-3 pr-1 py-1">
+                  <TextInput
+                    value={newAmenityName}
+                    onChangeText={setNewAmenityName}
+                    placeholder={t('rentalspost_amenity_name_placeholder') || 'Amenity name'}
+                    placeholderTextColor="#9CA3AF"
+                    autoFocus
+                    onSubmitEditing={handleAddCustomAmenity}
+                    returnKeyType="done"
+                    className="text-sm text-text-primary font-semibold min-w-[100px]"
+                  />
+                  <TouchableOpacity
+                    onPress={handleAddCustomAmenity}
+                    className="w-7 h-7 rounded-lg bg-primary items-center justify-center ml-1.5"
+                  >
+                    <Ionicons name="checkmark" size={16} color="#FFFFFF" />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => { setIsAddingAmenity(false); setNewAmenityName(''); }}
+                    className="w-7 h-7 rounded-lg items-center justify-center ml-1"
+                  >
+                    <Ionicons name="close" size={16} color="#9CA3AF" />
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  onPress={() => setIsAddingAmenity(true)}
+                  activeOpacity={0.7}
+                  className="w-10 h-10 rounded-xl bg-primary-light border border-primary/30 items-center justify-center mr-2 mb-2"
+                >
+                  <Ionicons name="add" size={20} color="#083281" />
+                </TouchableOpacity>
+              )}
             </View>
-          )}
+          </View>
 
           {/* Furnishing */}
           {!isPGHostel && (
