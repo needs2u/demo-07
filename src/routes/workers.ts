@@ -289,7 +289,11 @@ router.post('/login', async (req, res): Promise<void> => {
       res.status(404).json({ message: 'Worker not found' });
       return;
     }
-    
+    if (worker.isDeleted) {
+      res.status(403).json({ message: 'This account has been deleted.' });
+      return;
+    }
+
     // Update online status
     await prisma.worker.update({
       where: { id: worker.id },
