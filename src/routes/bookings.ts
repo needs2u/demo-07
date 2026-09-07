@@ -82,7 +82,7 @@ const getAllBookings: RequestHandler = async (req: Request, res: Response): Prom
 
 const createBooking: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, totalAmount, paymentMethod, priorityFee, lat, lng, baseAmount, gstAmount, convenienceFee, insuranceFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
+    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
     
     // Ensure user exists before connecting
     if (!req.user?.id) {
@@ -166,6 +166,54 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         finalGstAmount = isFree ? 0 : (finalBaseAmount * ((subcategory.gstRate || 0) / 100));
         finalConvenienceFee = isFree ? 0 : (finalBaseAmount * ((subcategory.convenienceRate || 0) / 100));
         finalTotalAmount = finalBaseAmount + finalGstAmount + finalConvenienceFee;
+      }
+    }
+
+    // Price floor for Delivery/Logistics bookings — the client computes the
+    // fare from admin-configurable per-km rates plus the trip distance, and
+    // (unlike property visits) that was never checked server-side, so a
+    // tampered request could book any delivery vehicle at an arbitrary
+    // price. Full recomputation isn't possible here because out-of-station
+    // and packers/movers surcharges are legitimate customer-selected extras
+    // with no corresponding field on Booking to verify them against — so
+    // this only rejects a submitted price that's LOWER than the base fare
+    // (base price + distance charge), which is the actual exploit, while
+    // still allowing it to be higher for those extras.
+    if (!propertyId && subcategory) {
+      const DELIVERY_VEHICLE_RATE_KEYS: Record<string, { baseKey: string; perKmKey: string }> = {
+        '2 wheeler': { baseKey: 'DELIVERY_BIKE_BASE_PRICE', perKmKey: 'DELIVERY_BIKE_PER_KM' },
+        '3 wheeler': { baseKey: 'DELIVERY_AUTO_BASE_PRICE', perKmKey: 'DELIVERY_AUTO_PER_KM' },
+        'mini truck': { baseKey: 'DELIVERY_TROLLEY_BASE_PRICE', perKmKey: 'DELIVERY_TROLLEY_PER_KM' },
+        'truck': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
+        '14ft truck (pro)': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
+        '20ft container (max)': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
+      };
+      const rateKeys = DELIVERY_VEHICLE_RATE_KEYS[subcategory.name.trim().toLowerCase()];
+
+      if (rateKeys) {
+        const settingsRows = await prisma.setting.findMany({
+          where: { key: { in: [rateKeys.baseKey, rateKeys.perKmKey, 'DELIVERY_BASE_KM'] } }
+        });
+        const settingsMap: Record<string, string> = {};
+        settingsRows.forEach((s) => { settingsMap[s.key] = s.value; });
+
+        const baseKmAllowance = settingsMap['DELIVERY_BASE_KM'] ? Number(settingsMap['DELIVERY_BASE_KM']) : 2;
+        const basePrice = settingsMap[rateKeys.baseKey] ? Number(settingsMap[rateKeys.baseKey]) : 0;
+        const perKmRate = settingsMap[rateKeys.perKmKey] ? Number(settingsMap[rateKeys.perKmKey]) : 0;
+
+        let distanceKm = 5; // Same default the client falls back to when coords are missing.
+        if (lat && lng && dropLat && dropLng) {
+          distanceKm = Math.max(1, Math.round(getDistanceFromLatLonInKm(lat, lng, dropLat, dropLng) * 10) / 10);
+        }
+
+        const extraKm = Math.max(0, distanceKm - baseKmAllowance);
+        const distanceCharge = Math.round(extraKm * perKmRate);
+        const expectedBaseFare = basePrice + distanceCharge;
+
+        if (finalTotalAmount > 0 && finalTotalAmount < expectedBaseFare - 5) {
+          res.status(400).json({ message: 'The submitted price does not match the expected fare for this trip. Please try booking again.' });
+          return;
+        }
       }
     }
 
@@ -253,6 +301,9 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         subServicePreference,
         lat,
         lng,
+        dropAddress,
+        dropLat,
+        dropLng,
         couponCode,
         discountAmount: discountAmount || 0,
         coinsUsed: coinsUsed || 0,

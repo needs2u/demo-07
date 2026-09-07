@@ -236,6 +236,12 @@ model Booking {
   date           String
   time           String
   address        String
+  // Delivery/logistics bookings only — where the pickup should be dropped
+  // off. Nullable since every other booking type has no destination beyond
+  // `address` (the customer's own location).
+  dropAddress    String?
+  dropLat        Float?
+  dropLng        Float?
   totalAmount    Float
   baseAmount     Float?   @default(0)
   gstAmount      Float?   @default(0)
