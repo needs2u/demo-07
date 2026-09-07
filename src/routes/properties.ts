@@ -53,15 +53,37 @@ const redactOwnerContact = <T extends { ownerId?: string | null; owner?: any; ow
 router.get('/', async (req, res) => {
   try {
     const { includeUnverified, userId } = req.query;
-    let whereClause: any = {};
-    
-    // By default only fetch verified properties, unless includeUnverified is true (e.g. for Admin)
-    if (includeUnverified !== 'true') {
-      whereClause.verified = true;
-    }
+    const requester = getRequester(req);
 
-    if (userId) {
-      whereClause.ownerId = userId as String;
+    // `includeUnverified=true` used to be honored unconditionally for
+    // anyone, on this public (no-auth-required) endpoint — a pending or
+    // rejected listing's full title/price/photos/description was fetchable
+    // by literally anyone who added that query param, not just admins or
+    // the listing's own owner reviewing their pending submission. The
+    // customer app itself always requested it this way (to fold "my own
+    // pending listings" into the same list it browses everyone else's
+    // verified ones from), so every visit to the Rentals tab was quietly
+    // sending every unreviewed listing on the platform to every user's
+    // device, hidden only by a client-side filter that anyone could bypass.
+    //
+    // Now: an admin still sees everything (optionally scoped to one owner
+    // via `userId`, e.g. the moderation queue). An authenticated non-admin
+    // sees every verified property from anyone, PLUS their own regardless
+    // of status — enough for "browse the marketplace" and "see my pending
+    // listings" to share one query, without ever exposing anyone else's
+    // unverified listing. Anyone else (no token, or requesting a different
+    // user's `userId` without being that user) gets verified-only, same as
+    // if the flag was never sent.
+    let whereClause: any = {};
+    const wantsUnverified = includeUnverified === 'true';
+
+    if (wantsUnverified && requester.isAdmin) {
+      if (userId) whereClause.ownerId = userId as string;
+    } else if (wantsUnverified && requester.id && (!userId || userId === requester.id)) {
+      whereClause = { OR: [{ verified: true }, { ownerId: requester.id }] };
+    } else {
+      whereClause.verified = true;
+      if (userId) whereClause.ownerId = userId as string;
     }
 
     const properties = await prisma.property.findMany({
@@ -79,7 +101,6 @@ router.get('/', async (req, res) => {
       orderBy: { createdAt: 'desc' }
     });
 
-    const requester = getRequester(req);
     let paidPropertyIds = new Set<string>();
     if (requester.id && !requester.isAdmin) {
       const paidBookings = await prisma.booking.findMany({
