@@ -80,10 +80,59 @@ const getAllBookings: RequestHandler = async (req: Request, res: Response): Prom
   }
 };
 
+// A rate/amount pair can mean "this many percent of base" or "this many
+// rupees flat" depending on its *Type sibling field (gstType, convenienceType,
+// platformFeeType, insuranceType all follow this same convention) — shared
+// by both the property-visit and regular-booking server-side recalculation
+// below so the two don't drift out of sync with each other.
+const resolveFeeAmount = (rate: number | null | undefined, type: string | null | undefined, base: number): number => {
+  const r = rate || 0;
+  return type === 'flat' ? r : base * (r / 100);
+};
+
+// A sub-service's own pricing fields (set by admin on the specific option,
+// e.g. "Gas Refilling" under "AC & Cooling Services") take priority over its
+// parent Subcategory's wherever admin actually set one — null means
+// "inherit the parent". Mirrors resolveEffectivePricing in the customer
+// app's subServiceCatalog.ts so the two never disagree about which value
+// wins; this is the server-side half of that same fix.
+const resolveEffectivePricing = (subService: any, parent: any): any => {
+  if (!subService) return parent;
+  return {
+    ...parent,
+    price: subService.price ?? parent?.price,
+    discount: subService.discount ?? parent?.discount,
+    discountType: subService.discountType ?? parent?.discountType,
+    gstRate: subService.gstRate ?? parent?.gstRate,
+    gstType: subService.gstType ?? parent?.gstType,
+    convenienceRate: subService.convenienceRate ?? parent?.convenienceRate,
+    convenienceType: subService.convenienceType ?? parent?.convenienceType,
+    insuranceFee: subService.insuranceFee ?? parent?.insuranceFee,
+    insuranceType: subService.insuranceType ?? parent?.insuranceType,
+    platformFee: subService.platformFee ?? parent?.platformFee,
+    platformFeeType: subService.platformFeeType ?? parent?.platformFeeType,
+    chargesType: subService.chargesType ?? parent?.chargesType,
+  };
+};
+
+// Delivery/Logistics vehicle types price from distance + admin-configured
+// per-km Settings rows, not subcategory.price — shared by both the general
+// price-floor check and the delivery-specific one below so a delivery
+// booking is never double-validated against subcategory.price too (which
+// isn't how its fare is actually computed and would produce a bogus floor).
+const DELIVERY_VEHICLE_RATE_KEYS: Record<string, { baseKey: string; perKmKey: string }> = {
+  '2 wheeler': { baseKey: 'DELIVERY_BIKE_BASE_PRICE', perKmKey: 'DELIVERY_BIKE_PER_KM' },
+  '3 wheeler': { baseKey: 'DELIVERY_AUTO_BASE_PRICE', perKmKey: 'DELIVERY_AUTO_PER_KM' },
+  'mini truck': { baseKey: 'DELIVERY_TROLLEY_BASE_PRICE', perKmKey: 'DELIVERY_TROLLEY_PER_KM' },
+  'truck': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
+  '14ft truck (pro)': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
+  '20ft container (max)': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
+};
+
 const createBooking: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
-    
+    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
+
     // Ensure user exists before connecting
     if (!req.user?.id) {
       res.status(401).json({ message: 'Unauthorized' });
@@ -94,6 +143,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     let finalBaseAmount = baseAmount || 0;
     let finalGstAmount = gstAmount || 0;
     let finalConvenienceFee = convenienceFee || 0;
+    let finalPlatformFee = platformFee || 0;
 
     const user = await prisma.user.findUnique({ where: { id: req.user.id } });
     if (!user) {
@@ -161,11 +211,51 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         
         const freeVisitsAllowed = subcategory.freeVisitsPerUser || 0;
         const isFree = pastVisits < freeVisitsAllowed;
-        
+
         finalBaseAmount = isFree ? 0 : (subcategory.price || 0);
-        finalGstAmount = isFree ? 0 : (finalBaseAmount * ((subcategory.gstRate || 0) / 100));
-        finalConvenienceFee = isFree ? 0 : (finalBaseAmount * ((subcategory.convenienceRate || 0) / 100));
-        finalTotalAmount = finalBaseAmount + finalGstAmount + finalConvenienceFee;
+        finalGstAmount = isFree ? 0 : resolveFeeAmount(subcategory.gstRate, subcategory.gstType, finalBaseAmount);
+        finalConvenienceFee = isFree ? 0 : resolveFeeAmount(subcategory.convenienceRate, subcategory.convenienceType, finalBaseAmount);
+        finalPlatformFee = isFree ? 0 : resolveFeeAmount(subcategory.platformFee, subcategory.platformFeeType, finalBaseAmount);
+        finalTotalAmount = finalBaseAmount + finalGstAmount + finalConvenienceFee + finalPlatformFee;
+      }
+    }
+
+    const isDeliveryVehicle = !!(subcategory && DELIVERY_VEHICLE_RATE_KEYS[subcategory.name.trim().toLowerCase()]);
+
+    // subServicePreference is only ever a display name (no real sub-service
+    // id is threaded through the booking flow), so this is a best-effort
+    // case-insensitive match within the subcategory — same convention the
+    // customer app uses to key its own lookup. No match (name doesn't
+    // correspond to a real sub-service, or none was selected) just falls
+    // back to the subcategory's own rates via resolveEffectivePricing.
+    let matchedSubService: any = null;
+    if (subcategory && subServicePreference) {
+      matchedSubService = await prisma.subService.findFirst({
+        where: { subcategoryId: subcategory.id, name: { equals: String(subServicePreference), mode: 'insensitive' } }
+      });
+    }
+    const effectivePricing = resolveEffectivePricing(matchedSubService, subcategory);
+
+    // Secure calculation for regular service bookings (not a property visit,
+    // not delivery — that has its own distance-based floor check below,
+    // since its fare doesn't come from subcategory.price at all).
+    // Previously the server just trusted whatever gstAmount/convenienceFee/
+    // totalAmount the client sent for this, the most common booking type —
+    // a tampered request could under-report fees or the total outright. As
+    // with the delivery check, this only rejects a total LOWER than what
+    // the selected sub-service's (or, absent one, the subcategory's) own
+    // configured price/rates produce, rather than requiring an exact match,
+    // since legitimate extras (priorityFee, quantity) can push it higher.
+    if (!propertyId && !isDeliveryVehicle && effectivePricing && effectivePricing.price != null) {
+      const expectedBase = (effectivePricing.price || 0) * (quantity || 1);
+      const expectedGst = resolveFeeAmount(effectivePricing.gstRate, effectivePricing.gstType, expectedBase);
+      const expectedConvenience = resolveFeeAmount(effectivePricing.convenienceRate, effectivePricing.convenienceType, expectedBase);
+      const expectedPlatformFee = resolveFeeAmount(effectivePricing.platformFee, effectivePricing.platformFeeType, expectedBase);
+      const expectedFloor = expectedBase + expectedGst + expectedConvenience + expectedPlatformFee;
+
+      if (finalTotalAmount > 0 && finalTotalAmount < expectedFloor - 5) {
+        res.status(400).json({ message: 'The submitted price does not match this service\'s configured rate. Please try booking again.' });
+        return;
       }
     }
 
@@ -179,15 +269,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // this only rejects a submitted price that's LOWER than the base fare
     // (base price + distance charge), which is the actual exploit, while
     // still allowing it to be higher for those extras.
-    if (!propertyId && subcategory) {
-      const DELIVERY_VEHICLE_RATE_KEYS: Record<string, { baseKey: string; perKmKey: string }> = {
-        '2 wheeler': { baseKey: 'DELIVERY_BIKE_BASE_PRICE', perKmKey: 'DELIVERY_BIKE_PER_KM' },
-        '3 wheeler': { baseKey: 'DELIVERY_AUTO_BASE_PRICE', perKmKey: 'DELIVERY_AUTO_PER_KM' },
-        'mini truck': { baseKey: 'DELIVERY_TROLLEY_BASE_PRICE', perKmKey: 'DELIVERY_TROLLEY_PER_KM' },
-        'truck': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
-        '14ft truck (pro)': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
-        '20ft container (max)': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
-      };
+    if (!propertyId && isDeliveryVehicle && subcategory) {
       const rateKeys = DELIVERY_VEHICLE_RATE_KEYS[subcategory.name.trim().toLowerCase()];
 
       if (rateKeys) {
@@ -294,6 +376,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         gstAmount: finalGstAmount,
         convenienceFee: finalConvenienceFee,
         insuranceFee: insuranceFee || 0,
+        platformFee: finalPlatformFee,
         chargesType: chargesType || 'Inclusive',
         paymentMethod: paymentMethod || 'UPI',
         priorityFee: priorityFee || 0,
