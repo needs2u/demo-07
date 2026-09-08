@@ -16,12 +16,13 @@ export function PromptDialog({
   fields: Field[];
   submitLabel?: string;
   successMessage?: string;
-  onSubmit?: (values: Record<string, string>) => void;
+  onSubmit?: (values: Record<string, string>) => void | Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     for (const f of fields) {
       if (f.required && !values[f.name]?.trim()) {
@@ -29,10 +30,21 @@ export function PromptDialog({
         return;
       }
     }
-    onSubmit?.(values);
-    toast.success(successMessage ?? `${title} submitted`);
-    setOpen(false);
-    setValues({});
+    setIsSubmitting(true);
+    try {
+      // Awaited so the success toast/close only fires once the real
+      // request finishes — previously this fired instantly regardless of
+      // whether onSubmit's own promise (e.g. a mutateAsync call) had even
+      // resolved, showing "submitted" before the request was sent.
+      await onSubmit?.(values);
+      toast.success(successMessage ?? `${title} submitted`);
+      setOpen(false);
+      setValues({});
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Something went wrong. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -57,8 +69,8 @@ export function PromptDialog({
             </div>
           ))}
           <DialogFooter>
-            <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" size="sm">{submitLabel}</Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)} disabled={isSubmitting}>Cancel</Button>
+            <Button type="submit" size="sm" loading={isSubmitting}>{submitLabel}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -149,7 +149,7 @@ function Roles() {
                 </div>
                 <DialogFooter>
                   <Button variant="ghost" onClick={() => setCreateAdminOpen(false)}>Cancel</Button>
-                  <Button onClick={() => createAdminMutation.mutate(newAdmin)} disabled={!newAdmin.username || !newAdmin.password || !newAdmin.roleId}>Create</Button>
+                  <Button onClick={() => createAdminMutation.mutate(newAdmin)} loading={createAdminMutation.isPending} disabled={!newAdmin.username || !newAdmin.password || !newAdmin.roleId}>Create</Button>
                 </DialogFooter>
               </DialogContent>
             </Dialog>
@@ -174,7 +174,7 @@ function Roles() {
                 </div>
                 <DialogFooter>
                   <Button variant="ghost" onClick={() => setCreateRoleOpen(false)}>Cancel</Button>
-                  <Button onClick={() => createRoleMutation.mutate(newRole)} disabled={!newRole.name}>Create Role</Button>
+                  <Button onClick={() => createRoleMutation.mutate(newRole)} loading={createRoleMutation.isPending} disabled={!newRole.name}>Create Role</Button>
                 </DialogFooter>
               </DialogContent>
             </Dialog>

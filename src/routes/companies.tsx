@@ -11,11 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Plus, Edit2, Trash2 } from "lucide-react";
+import { Plus, Edit2, Trash2, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
 export const Route = createFileRoute("/companies")({
-  head: () => ({ meta: [{ title: "B2B Businesses — needs2u Admin" }, { name: "description", content: "Manage B2B Businesses." }] }),
+  head: () => ({ meta: [{ title: "B2B Businesses ï¿½ needs2u Admin" }, { name: "description", content: "Manage B2B Businesses." }] }),
   component: Companies,
 });
 
@@ -105,12 +105,13 @@ function Companies() {
           >
             <Edit2 className="h-3.5 w-3.5" />
           </button>
-          <button 
+          <button
             onClick={() => { if(confirm("Are you sure you want to delete this business?")) deleteMutation.mutate(row.id) }}
-            className="h-7 w-7 rounded hover:bg-destructive/10 inline-flex items-center justify-center text-muted-foreground hover:text-destructive"
+            disabled={deleteMutation.isPending && deleteMutation.variables === row.id}
+            className="h-7 w-7 rounded hover:bg-destructive/10 inline-flex items-center justify-center text-muted-foreground hover:text-destructive disabled:opacity-50 disabled:pointer-events-none"
             title="Delete"
           >
-            <Trash2 className="h-3.5 w-3.5" />
+            {deleteMutation.isPending && deleteMutation.variables === row.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
           </button>
         </div>
       )
@@ -180,7 +181,7 @@ function Companies() {
               {renderForm(newBusiness, setNewBusiness)}
               <DialogFooter>
                 <Button variant="ghost" onClick={() => setCreateOpen(false)}>Cancel</Button>
-                <Button onClick={() => createMutation.mutate(newBusiness)} disabled={!newBusiness.name || !newBusiness.category}>Create Business</Button>
+                <Button onClick={() => createMutation.mutate(newBusiness)} loading={createMutation.isPending} disabled={!newBusiness.name || !newBusiness.category}>Create Business</Button>
               </DialogFooter>
             </DialogContent>
           </Dialog>
@@ -208,7 +209,7 @@ function Companies() {
           {editingBusiness && renderForm(editingBusiness, setEditingBusiness)}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setEditOpen(false)}>Cancel</Button>
-            <Button onClick={() => updateMutation.mutate({ id: editingBusiness.id, data: editingBusiness })} disabled={!editingBusiness?.name}>Save Changes</Button>
+            <Button onClick={() => updateMutation.mutate({ id: editingBusiness.id, data: editingBusiness })} loading={updateMutation.isPending} disabled={!editingBusiness?.name}>Save Changes</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

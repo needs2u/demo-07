@@ -21,10 +21,20 @@ export const Route = createFileRoute("/properties")({
 });
 
 const DEFAULT_PROPERTY = {
-  title: "", type: "Apartment", location: "", price: 0, area: "", 
-  bedrooms: 1, bathrooms: 1, furnishing: "Unfurnished", 
+  title: "", type: "Apartment", location: "", price: 0, area: "",
+  bedrooms: 1, bathrooms: 1, furnishing: "Unfurnished",
   description: "", amenities: [], verified: true, ownerId: "admin_override" // Using a dummy owner for admin creation
 };
+
+function StatusBadge({ property }: { property: { verified?: boolean, rejected?: boolean } }) {
+  if (property.rejected) {
+    return <Badge variant="destructive">Rejected</Badge>;
+  }
+  if (property.verified) {
+    return <Badge variant="default" className="bg-green-600">Verified</Badge>;
+  }
+  return <Badge variant="secondary" className="bg-yellow-500 text-white">Pending</Badge>;
+}
 
 function Properties() {
   const queryClient = useQueryClient();
@@ -37,20 +47,24 @@ function Properties() {
   const [editingProperty, setEditingProperty] = useState<any>(null);
   const [newProperty, setNewProperty] = useState(DEFAULT_PROPERTY);
   const [isUploading, setIsUploading] = useState(false);
+  const [isEditingInReview, setIsEditingInReview] = useState(false);
 
   const { data: properties = [], isLoading } = useQuery({ 
     queryKey: ["properties"], 
     queryFn: api.getProperties 
   });
 
-  const verifyMutation = useMutation({
-    mutationFn: ({ id, verified }: { id: string, verified: boolean }) => api.verifyProperty(id, verified),
+  const [confirmAction, setConfirmAction] = useState<'verify' | 'unverify' | 'reject'>('verify');
+
+  const statusMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string, data: { verified?: boolean, rejected?: boolean } }) => api.updateProperty(id, data),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["properties"] });
-      toast.success(variables.verified ? "Property verified successfully" : "Property unverified");
+      const label = variables.data.rejected ? "Property rejected" : variables.data.verified ? "Property verified successfully" : "Property unverified";
+      toast.success(label);
       setConfirmOpen(false);
       if (selectedProperty) {
-        setSelectedProperty({ ...selectedProperty, verified: variables.verified });
+        setSelectedProperty({ ...selectedProperty, ...variables.data });
       }
     }
   });
@@ -83,9 +97,15 @@ function Properties() {
     }
   });
 
-  const handleConfirmVerification = () => {
+  const handleConfirmAction = () => {
     if (!selectedProperty) return;
-    verifyMutation.mutate({ id: selectedProperty.id, verified: !selectedProperty.verified });
+    if (confirmAction === 'reject') {
+      statusMutation.mutate({ id: selectedProperty.id, data: { rejected: true } });
+    } else if (confirmAction === 'unverify') {
+      statusMutation.mutate({ id: selectedProperty.id, data: { verified: false } });
+    } else {
+      statusMutation.mutate({ id: selectedProperty.id, data: { verified: true } });
+    }
   };
   
   const openEdit = (prop: any) => {
@@ -110,14 +130,10 @@ function Properties() {
     { key: "location", label: "Location", render: (r) => <div className="max-w-[150px] truncate" title={r.location}>{r.location}</div> },
     { key: "price", label: "Price", render: (r) => <span className="font-semibold">₹{r.price.toLocaleString()}</span> },
     { key: "owner", label: "Owner", render: (r) => r.owner?.name || "Admin/System" },
-    { 
-      key: "verified", 
-      label: "Status", 
-      render: (r) => (
-        <Badge variant={r.verified ? "default" : "secondary"} className={r.verified ? 'bg-green-600' : 'bg-yellow-500 text-white'}>
-          {r.verified ? 'Verified' : 'Pending'}
-        </Badge>
-      ) 
+    {
+      key: "verified",
+      label: "Status",
+      render: (r) => <StatusBadge property={r} />
     },
     { 
       key: "actions", 
@@ -278,7 +294,8 @@ function Properties() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <KpiCard label="Total Properties" value={properties.length.toString()} delta="" trend="up" />
           <KpiCard label="Verified" value={properties.filter((c:any) => c.verified).length.toString()} delta="" trend="up" />
-          <KpiCard label="Pending Verification" value={properties.filter((c:any) => !c.verified).length.toString()} delta="" trend="warn" />
+          <KpiCard label="Pending Review" value={properties.filter((c:any) => !c.verified && !c.rejected).length.toString()} delta="" trend="warn" />
+          <KpiCard label="Rejected" value={properties.filter((c:any) => c.rejected).length.toString()} delta="" trend="down" />
         </div>
         
         {isLoading ? (
@@ -301,13 +318,13 @@ function Properties() {
                 payload.amenities = (payload.amenities as any).split(',').map((a: string) => a.trim()).filter((a: string) => a);
               }
               updateMutation.mutate({ id: editingProperty.id, data: payload });
-            }} disabled={!editingProperty?.title || isUploading}>Save Changes</Button>
+            }} disabled={!editingProperty?.title || !editingProperty?.location || isUploading}>Save Changes</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {/* Property Details & Review Modal */}
-      <Dialog open={!!selectedProperty} onOpenChange={(open) => !open && setSelectedProperty(null)}>
+      <Dialog open={!!selectedProperty} onOpenChange={(open) => { if (!open) { setSelectedProperty(null); setIsEditingInReview(false); } }}>
         <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
           {selectedProperty && (
             <>
@@ -319,12 +336,43 @@ function Properties() {
                       <MapPin className="h-4 w-4" /> {selectedProperty.location}
                     </DialogDescription>
                   </div>
-                  <Badge variant={selectedProperty.verified ? "default" : "secondary"} className={`text-sm px-3 py-1 ${selectedProperty.verified ? 'bg-green-600' : 'bg-yellow-500 text-white'}`}>
-                    {selectedProperty.verified ? 'VERIFIED' : 'PENDING REVIEW'}
-                  </Badge>
+                  <div className="flex items-center gap-3">
+                    <StatusBadge property={selectedProperty} />
+                    {!isEditingInReview && (
+                      <Button variant="outline" size="sm" onClick={() => setIsEditingInReview(true)}>
+                        <Edit2 className="h-3.5 w-3.5 mr-1.5" /> Edit Details
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </DialogHeader>
 
+              {isEditingInReview ? (
+                <>
+                  {renderPropertyForm(selectedProperty, setSelectedProperty)}
+                  <DialogFooter className="border-t pt-4 mt-2">
+                    <Button variant="ghost" onClick={() => setIsEditingInReview(false)} disabled={updateMutation.isPending}>Cancel</Button>
+                    <Button
+                      loading={updateMutation.isPending}
+                      disabled={!selectedProperty.title || !selectedProperty.location || isUploading}
+                      onClick={() => {
+                        const payload = { ...selectedProperty };
+                        if (typeof payload.amenities === 'string') {
+                          payload.amenities = (payload.amenities as any).split(',').map((a: string) => a.trim()).filter((a: string) => a);
+                        }
+                        updateMutation.mutate({ id: selectedProperty.id, data: payload }, {
+                          onSuccess: (updated: any) => {
+                            setSelectedProperty(updated);
+                            setIsEditingInReview(false);
+                          }
+                        });
+                      }}
+                    >
+                      Save Changes
+                    </Button>
+                  </DialogFooter>
+                </>
+              ) : (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 py-4">
                 {/* Left Column: Images */}
                 <div className="lg:col-span-2 space-y-4">
@@ -332,15 +380,15 @@ function Properties() {
                   {selectedProperty.images && selectedProperty.images.length > 0 ? (
                     <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                       {selectedProperty.images.map((img: string, i: number) => (
-                        <button 
-                          key={i} 
+                        <button
+                          key={i}
                           onClick={() => setPreviewImage(resolveImageUrl(img))}
                           className="block relative group overflow-hidden rounded-md border aspect-video cursor-zoom-in focus:outline-none"
                         >
-                          <img 
-                            src={resolveImageUrl(img)} 
-                            alt="Property" 
-                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110" 
+                          <img
+                            src={resolveImageUrl(img)}
+                            alt="Property"
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
                           />
                           <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                             <Expand className="text-white h-6 w-6" />
@@ -446,27 +494,42 @@ function Properties() {
                   </Card>
                 </div>
               </div>
+              )}
 
+              {!isEditingInReview && (
               <DialogFooter className="border-t pt-4 sm:justify-between items-center mt-2">
                 <Button variant="ghost" onClick={() => setSelectedProperty(null)}>Close Details</Button>
-                
-                {!selectedProperty.verified ? (
-                  <Button 
-                    size="lg"
-                    className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold"
-                    onClick={() => setConfirmOpen(true)}
-                  >
-                    <CheckCircle className="mr-2 h-5 w-5" /> Mark as Verified
-                  </Button>
-                ) : (
-                  <Button 
-                    variant="destructive"
-                    onClick={() => setConfirmOpen(true)}
-                  >
-                    <XCircle className="mr-2 h-4 w-4" /> Revoke Verification
-                  </Button>
-                )}
+
+                <div className="flex gap-2">
+                  {selectedProperty.verified ? (
+                    <Button
+                      variant="destructive"
+                      onClick={() => { setConfirmAction('unverify'); setConfirmOpen(true); }}
+                    >
+                      <XCircle className="mr-2 h-4 w-4" /> Revoke Verification
+                    </Button>
+                  ) : (
+                    <>
+                      {!selectedProperty.rejected && (
+                        <Button
+                          variant="destructive"
+                          onClick={() => { setConfirmAction('reject'); setConfirmOpen(true); }}
+                        >
+                          <XCircle className="mr-2 h-4 w-4" /> Reject
+                        </Button>
+                      )}
+                      <Button
+                        size="lg"
+                        className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold"
+                        onClick={() => { setConfirmAction('verify'); setConfirmOpen(true); }}
+                      >
+                        <CheckCircle className="mr-2 h-5 w-5" /> Mark as Verified
+                      </Button>
+                    </>
+                  )}
+                </div>
               </DialogFooter>
+              )}
             </>
           )}
         </DialogContent>
@@ -478,19 +541,21 @@ function Properties() {
           <DialogHeader>
             <DialogTitle>Confirm Action</DialogTitle>
             <DialogDescription>
-              {!selectedProperty?.verified 
-                ? "Are you sure you want to verify this property? Please ensure you have reviewed all images, descriptions, and owner details carefully to prevent spam or fake listings."
-                : "Are you sure you want to revoke verification for this property? It will be hidden from users until re-verified."}
+              {confirmAction === 'reject'
+                ? "Are you sure you want to reject this property? The owner will be notified and the listing will stay hidden from renters."
+                : confirmAction === 'unverify'
+                ? "Are you sure you want to revoke verification for this property? It will be hidden from users until re-verified."
+                : "Are you sure you want to verify this property? Please ensure you have reviewed all images, descriptions, and owner details carefully to prevent spam or fake listings."}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-4">
             <Button variant="outline" onClick={() => setConfirmOpen(false)}>Cancel</Button>
-            <Button 
-              variant={!selectedProperty?.verified ? "default" : "destructive"} 
-              onClick={handleConfirmVerification}
-              disabled={verifyMutation.isPending}
+            <Button
+              variant={confirmAction === 'verify' ? "default" : "destructive"}
+              onClick={handleConfirmAction}
+              disabled={statusMutation.isPending}
             >
-              {verifyMutation.isPending ? "Processing..." : "Yes, Confirm"}
+              {statusMutation.isPending ? "Processing..." : "Yes, Confirm"}
             </Button>
           </DialogFooter>
         </DialogContent>

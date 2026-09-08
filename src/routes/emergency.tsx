@@ -102,7 +102,13 @@ function Emergency() {
                   <td className="px-3 py-2 num text-muted-foreground">{new Date(i.createdAt).toLocaleTimeString()}</td>
                   <td className="px-3 py-2 text-right">
                     {i.status !== 'Resolved' ? (
-                      <button onClick={() => updateIncident.mutate({ id: i.id, status: 'Resolved' })} className="rounded border border-input bg-background px-2 py-0.5 text-[11px] hover:bg-accent">Resolve</button>
+                      <button
+                        onClick={() => updateIncident.mutate({ id: i.id, status: 'Resolved' })}
+                        disabled={updateIncident.isPending && updateIncident.variables?.id === i.id}
+                        className="rounded border border-input bg-background px-2 py-0.5 text-[11px] hover:bg-accent disabled:opacity-50 disabled:pointer-events-none"
+                      >
+                        {updateIncident.isPending && updateIncident.variables?.id === i.id ? "Resolving..." : "Resolve"}
+                      </button>
                     ) : (
                        <span className="text-muted-foreground">Done</span>
                     )}

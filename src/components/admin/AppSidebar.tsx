@@ -3,7 +3,7 @@ import { useAuth } from "@/lib/auth";
 import {
   LayoutDashboard, Users, HardHat, ClipboardList, Radio, Siren,
   CreditCard, Repeat, Building2, LifeBuoy, Bell, Boxes,
-  BarChart3, ShieldCheck, Settings, ChevronDown, Home, Briefcase, Ticket,
+  BarChart3, ShieldCheck, Settings, ChevronDown, Home, Briefcase, Ticket, UserX,
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
@@ -39,6 +39,7 @@ const groups = [
       { title: "Users", url: "/users", icon: Users },
       { title: "Partners", url: "/workers", icon: HardHat },
       { title: "Companies", url: "/companies", icon: Building2 },
+      { title: "Account Deletions", url: "/account-deletions", icon: UserX },
     ],
   },
   {
