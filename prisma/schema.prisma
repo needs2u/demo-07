@@ -445,6 +445,14 @@ model Property {
   // Rejected instead of showing everything not-yet-verified as "Pending".
   rejected    Boolean  @default(false)
   noBrokerage Boolean  @default(false)
+  // Set automatically at creation when the poster's account role is
+  // 'agent' — keeps the listing out of that agent's own "My Properties"
+  // view (they're posting on the platform's behalf, not as a personal
+  // listing) and routes it into its own review section in admin instead
+  // of the regular owner-submitted queue. Chat is also disabled for these
+  // (see PropertyChat routes) since ownerId points at the agent's account,
+  // not a real point of contact for the listing.
+  postedByAgent Boolean @default(false)
   // Contact details shown for this specific listing — lets the poster list
   // on behalf of someone else, or give a dedicated enquiry number, instead
   // of always exposing their own account's name/phone. Falls back to the
