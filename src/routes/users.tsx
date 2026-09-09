@@ -21,6 +21,18 @@ function UsersPage() {
     queryFn: api.getUsers,
   });
 
+  // Only fetched to compute a per-agent listing count below — the
+  // Properties page's "Agent-Posted" KPI is the aggregate total, this is
+  // the breakdown of who's actually posting them.
+  const { data: properties = [] } = useQuery({
+    queryKey: ['properties'],
+    queryFn: api.getProperties,
+  });
+  const agentPropertyCounts = properties.reduce((acc: Record<string, number>, p: any) => {
+    if (p.postedByAgent && p.ownerId) acc[p.ownerId] = (acc[p.ownerId] || 0) + 1;
+    return acc;
+  }, {});
+
   // Only way to actually make 'agent' role assignable anywhere — until
   // this, a user's role could only ever be 'customer' or 'admin', so
   // postedByAgent on properties (see properties.ts) had no real accounts
@@ -49,6 +61,14 @@ function UsersPage() {
         : r.role === 'admin'
           ? <Badge variant="secondary">Admin</Badge>
           : <span className="text-muted-foreground text-xs">Customer</span>
+    },
+    {
+      key: "agentListings",
+      label: "Listings Posted",
+      className: "text-right",
+      render: (r) => r.role === 'agent'
+        ? <span className="font-semibold">{agentPropertyCounts[r._id] || 0}</span>
+        : <span className="text-muted-foreground text-xs">—</span>
     },
     { key: "bookings", label: "Bookings", mono: true, className: "text-right" },
     { key: "wallet", label: "Wallet", mono: true, className: "text-right" },
