@@ -512,35 +512,45 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       try {
         const [ownerForNotify, propertyForNotify] = await Promise.all([
           prisma.user.findUnique({ where: { id: propertyOwnerId }, select: { expoPushToken: true } }),
-          prisma.property.findUnique({ where: { id: propertyId }, select: { title: true } })
+          prisma.property.findUnique({ where: { id: propertyId }, select: { title: true, postedByAgent: true } })
         ]);
-        const propertyTitle = propertyForNotify?.title || 'your property';
 
-        await prisma.notification.create({
-          data: {
-            userId: propertyOwnerId,
-            title: 'New Visit Request',
-            message: `A visit has been requested for "${propertyTitle}" on ${date} at ${time}.`,
-            type: 'booking'
-          }
-        });
+        // propertyOwnerId is the agent's own account for an agent-posted
+        // listing, not a real point of contact for this specific property
+        // (same reasoning as chat being disabled for these) — the agent
+        // isn't meant to be pulled into ongoing tenant activity after
+        // posting, so this notification is skipped entirely rather than
+        // routed to them. The tenant's only path to the real owner stays
+        // the phone number submitted on the listing.
+        if (!propertyForNotify?.postedByAgent) {
+          const propertyTitle = propertyForNotify?.title || 'your property';
 
-        if (ownerForNotify?.expoPushToken) {
-          await fetch('https://exp.host/--/api/v2/push/send', {
-            method: 'POST',
-            headers: {
-              'Accept': 'application/json',
-              'Accept-encoding': 'gzip, deflate',
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify([{
-              to: ownerForNotify.expoPushToken,
-              sound: 'default',
+          await prisma.notification.create({
+            data: {
+              userId: propertyOwnerId,
               title: 'New Visit Request',
-              body: `Someone wants to visit "${propertyTitle}" on ${date} at ${time}.`,
-              data: { bookingId: booking.id, type: 'property_visit_request' },
-            }]),
+              message: `A visit has been requested for "${propertyTitle}" on ${date} at ${time}.`,
+              type: 'booking'
+            }
           });
+
+          if (ownerForNotify?.expoPushToken) {
+            await fetch('https://exp.host/--/api/v2/push/send', {
+              method: 'POST',
+              headers: {
+                'Accept': 'application/json',
+                'Accept-encoding': 'gzip, deflate',
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify([{
+                to: ownerForNotify.expoPushToken,
+                sound: 'default',
+                title: 'New Visit Request',
+                body: `Someone wants to visit "${propertyTitle}" on ${date} at ${time}.`,
+                data: { bookingId: booking.id, type: 'property_visit_request' },
+              }]),
+            });
+          }
         }
       } catch (notifyError) {
         console.error('Error notifying property owner of new visit request:', notifyError);
