@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
@@ -15,6 +15,7 @@ export const Route = createFileRoute("/users")({
 });
 
 function UsersPage() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: users = [], isLoading } = useQuery({
     queryKey: ['users'],
@@ -66,9 +67,22 @@ function UsersPage() {
       key: "agentListings",
       label: "Listings Posted",
       className: "text-right",
-      render: (r) => r.role === 'agent'
-        ? <span className="font-semibold">{agentPropertyCounts[r._id] || 0}</span>
-        : <span className="text-muted-foreground text-xs">—</span>
+      render: (r) => {
+        if (r.role !== 'agent') return <span className="text-muted-foreground text-xs">—</span>;
+        const count = agentPropertyCounts[r._id] || 0;
+        // Only clickable when there's actually something to jump to — an
+        // agent with zero listings has nowhere useful to send you.
+        if (count === 0) return <span className="font-semibold text-muted-foreground">0</span>;
+        return (
+          <button
+            onClick={() => navigate({ to: "/properties", search: { agentId: r._id, agentName: r.name } as any })}
+            className="font-semibold text-primary hover:underline"
+            title={`View ${r.name}'s posted listings on the Properties page`}
+          >
+            {count}
+          </button>
+        );
+      }
     },
     { key: "bookings", label: "Bookings", mono: true, className: "text-right" },
     { key: "wallet", label: "Wallet", mono: true, className: "text-right" },
