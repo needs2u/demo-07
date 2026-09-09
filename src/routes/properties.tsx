@@ -129,7 +129,7 @@ function Properties() {
     { key: "type", label: "Type", render: (r) => <Badge variant="outline">{r.type}</Badge> },
     { key: "location", label: "Location", render: (r) => <div className="max-w-[150px] truncate" title={r.location}>{r.location}</div> },
     { key: "price", label: "Price", render: (r) => <span className="font-semibold">₹{r.price.toLocaleString()}</span> },
-    { key: "owner", label: "Owner", render: (r) => r.owner?.name || "Admin/System" },
+    { key: "owner", label: "Owner", render: (r) => r.ownerName || r.owner?.name || "Admin/System" },
     {
       key: "verified",
       label: "Status",
@@ -478,18 +478,23 @@ function Properties() {
                           <UserIcon className="h-5 w-5" />
                         </div>
                         <div>
-                          <p className="font-medium text-sm">{selectedProperty.owner?.name || "Unknown Owner"}</p>
+                          <p className="font-medium text-sm">{selectedProperty.ownerName || selectedProperty.owner?.name || "Unknown Owner"}</p>
                           <p className="text-xs text-muted-foreground">Owner</p>
                         </div>
                       </div>
                       <div className="pt-2 space-y-2 text-sm">
                         <div className="flex items-center gap-2 text-muted-foreground">
-                          <Phone className="h-4 w-4" /> {selectedProperty.owner?.phone || "N/A"}
+                          <Phone className="h-4 w-4" /> {selectedProperty.ownerPhone || selectedProperty.owner?.phone || "N/A"}
                         </div>
                         <div className="flex items-center gap-2 text-muted-foreground">
                           <Mail className="h-4 w-4" /> {selectedProperty.owner?.email || "N/A"}
                         </div>
                       </div>
+                      {selectedProperty.owner?.name && selectedProperty.ownerName && selectedProperty.owner.name !== selectedProperty.ownerName && (
+                        <p className="text-xs text-muted-foreground pt-1 border-t mt-1">
+                          Listed by account: {selectedProperty.owner.name} ({selectedProperty.owner?.phone || "N/A"})
+                        </p>
+                      )}
                     </CardContent>
                   </Card>
                 </div>
