@@ -1,6 +1,7 @@
 import express, { Request, Response } from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
+import jwt from 'jsonwebtoken';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import prisma from './prismaClient';
@@ -48,6 +49,29 @@ export const io = new Server(server, {
     origin: '*',
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
   }
+});
+
+// Decodes an optional JWT passed at connection time (socket.handshake.auth.token)
+// into socket.data.userId/role — never rejects the connection outright (several
+// existing socket features, e.g. worker location tracking, connect without any
+// token today), but any handler that needs to know who's actually on the other
+// end (send_property_message below) can now check socket.data.userId instead of
+// trusting a client-supplied senderId in the message payload, which let anyone
+// with a raw socket connection impersonate any user in any property chat.
+io.use((socket, next) => {
+  const token = socket.handshake.auth?.token;
+  if (token) {
+    try {
+      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id: string; role: string };
+      socket.data.userId = decoded.id;
+      socket.data.role = decoded.role;
+    } catch {
+      // Invalid/expired token — leave socket.data.userId unset rather than
+      // rejecting the connection, so unauthenticated socket features already
+      // relying on this server keep working.
+    }
+  }
+  next();
 });
 
 io.on('connection', (socket) => {
@@ -309,21 +333,43 @@ io.on('connection', (socket) => {
     console.log(`Socket ${socket.id} joined property chat: property_chat_${chatId}`);
   });
 
-  socket.on('send_property_message', async (data: { chatId: string, text: string, senderId: string }) => {
+  // The app itself sends property chat messages over REST (POST
+  // /chat/property/send, see routes/chat.ts) — that route already derives
+  // senderId from the authenticated token and checks the sender is an
+  // actual chat participant. This socket event used to duplicate that:
+  // the client called both, each independently created its own
+  // PropertyMessage row, so every message sent showed up twice. Left here
+  // (not removed) only because it's a public, reachable socket event
+  // regardless of what this app's own client does — a stray/other client
+  // could still hit it directly — so it's now locked down the same way
+  // the REST route is, using the token-derived socket.data.userId instead
+  // of trusting the client-supplied `senderId` in the payload.
+  socket.on('send_property_message', async (data: { chatId: string, text: string }) => {
     try {
+      const senderId = socket.data.userId;
+      if (!senderId) {
+        socket.emit('property_message_error', { message: 'Authentication required.' });
+        return;
+      }
+      const chat = await prisma.propertyChat.findUnique({ where: { id: data.chatId } });
+      if (!chat || (senderId !== chat.enquirerId && senderId !== chat.ownerId)) {
+        socket.emit('property_message_error', { message: 'You are not part of this chat.' });
+        return;
+      }
+
       const newMessage = await prisma.propertyMessage.create({
         data: {
           text: data.text,
-          senderId: data.senderId,
+          senderId,
           chatId: data.chatId
         }
       });
-      
+
       await prisma.propertyChat.update({
         where: { id: data.chatId },
         data: { updatedAt: new Date() }
       });
-      
+
       io.to(`property_chat_${data.chatId}`).emit('receive_property_message', newMessage);
     } catch (err) {
       console.error('Error saving property message:', err);
