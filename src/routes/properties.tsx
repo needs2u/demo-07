@@ -291,11 +291,12 @@ function Properties() {
       />
       
       <div className="p-6 space-y-5">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <KpiCard label="Total Properties" value={properties.length.toString()} delta="" trend="up" />
           <KpiCard label="Verified" value={properties.filter((c:any) => c.verified).length.toString()} delta="" trend="up" />
           <KpiCard label="Pending Review" value={properties.filter((c:any) => !c.verified && !c.rejected).length.toString()} delta="" trend="warn" />
           <KpiCard label="Rejected" value={properties.filter((c:any) => c.rejected).length.toString()} delta="" trend="down" />
+          <KpiCard label="Agent-Posted" value={properties.filter((c:any) => c.postedByAgent).length.toString()} delta="" trend="up" hint="posted on behalf of an owner" />
         </div>
 
         {isLoading ? (
