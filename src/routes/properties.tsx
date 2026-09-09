@@ -297,11 +297,25 @@ function Properties() {
           <KpiCard label="Pending Review" value={properties.filter((c:any) => !c.verified && !c.rejected).length.toString()} delta="" trend="warn" />
           <KpiCard label="Rejected" value={properties.filter((c:any) => c.rejected).length.toString()} delta="" trend="down" />
         </div>
-        
+
         {isLoading ? (
           <div className="flex justify-center p-12 text-sm text-muted-foreground">Loading properties...</div>
         ) : (
-          <DataTable title="All Properties" columns={cols} rows={properties} />
+          <>
+            <DataTable title="All Properties" columns={cols} rows={properties.filter((p: any) => !p.postedByAgent)} />
+
+            {/* Agent-posted listings — kept in their own section rather than
+                mixed into the regular owner-submitted queue above. These
+                never show up in the posting agent's own "My Properties" in
+                the app (see getMyProperties in useStore.ts), and chat is
+                disabled for them (ownerId is the agent's account, not a
+                real point of contact) — this table is their only home. */}
+            <DataTable
+              title={`Agent-Posted Properties (${properties.filter((p: any) => p.postedByAgent).length})`}
+              columns={cols}
+              rows={properties.filter((p: any) => p.postedByAgent)}
+            />
+          </>
         )}
       </div>
 
