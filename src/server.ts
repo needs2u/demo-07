@@ -452,6 +452,23 @@ setInterval(async () => {
 // constraints for reuse) and its DeletedAccount archive snapshot. Runs
 // hourly since, unlike the booking timers above, a day-scale window has no
 // need to be checked every few seconds.
+//
+// User/Worker have several *required*, non-cascading relations (Booking,
+// Property, PropertyChat, B2BBusiness, Transaction) — Postgres defaults to
+// RESTRICT, so a plain prisma.user.delete()/worker.delete() throws a
+// foreign-key error for almost any account that was ever actually used,
+// and previously that error was just caught-and-logged, silently leaving
+// the account soft-deleted forever instead of ever really purging it.
+//
+// Those particular relations are financial/business records (bookings,
+// live property listings, B2B businesses) or hold their own further
+// dependents — deleting them automatically as a side effect of "purge this
+// account" risks destroying data that needs to survive the account (audit
+// trail) or has its own consequences (yanking a live listing). So instead:
+// purge what's genuinely just personal/operational data alongside the
+// account, but leave accounts that still have any business-critical
+// records deferred (still soft-deleted, not purged) for manual admin
+// review rather than guessing at what's safe to cascade away.
 const ACCOUNT_PURGE_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 setInterval(async () => {
   try {
@@ -463,8 +480,28 @@ setInterval(async () => {
     });
     for (const u of usersDue) {
       try {
-        await prisma.deletedAccount.deleteMany({ where: { accountType: 'user', originalAccountId: u.id } });
-        await prisma.user.delete({ where: { id: u.id } });
+        const [bookingCount, propertyCount, chatCount, businessCount] = await Promise.all([
+          prisma.booking.count({ where: { OR: [{ userId: u.id }, { propertyOwnerId: u.id }] } }),
+          prisma.property.count({ where: { ownerId: u.id } }),
+          prisma.propertyChat.count({ where: { OR: [{ enquirerId: u.id }, { ownerId: u.id }] } }),
+          prisma.b2BBusiness.count({ where: { userId: u.id } }),
+        ]);
+        if (bookingCount || propertyCount || chatCount || businessCount) {
+          console.warn(
+            `Deferring permanent purge of user ${u.id}: still has ${bookingCount} booking(s), ` +
+            `${propertyCount} propert(y/ies), ${chatCount} property chat(s), ${businessCount} B2B business(es) — ` +
+            `needs manual admin review before this can be safely deleted.`
+          );
+          continue;
+        }
+        await prisma.$transaction([
+          prisma.ticket.deleteMany({ where: { userId: u.id } }),
+          prisma.message.deleteMany({ where: { userId: u.id } }),
+          prisma.notification.deleteMany({ where: { userId: u.id } }),
+          prisma.userMilestone.deleteMany({ where: { userId: u.id } }),
+          prisma.deletedAccount.deleteMany({ where: { accountType: 'user', originalAccountId: u.id } }),
+          prisma.user.delete({ where: { id: u.id } }),
+        ]);
         console.log(`Permanently deleted user account ${u.id} (30-day soft-delete window elapsed)`);
       } catch (err) {
         console.error(`Failed to permanently delete user ${u.id}:`, err);
@@ -477,8 +514,27 @@ setInterval(async () => {
     });
     for (const w of workersDue) {
       try {
-        await prisma.deletedAccount.deleteMany({ where: { accountType: 'worker', originalAccountId: w.id } });
-        await prisma.worker.delete({ where: { id: w.id } });
+        const [bookingCount, transactionCount] = await Promise.all([
+          prisma.booking.count({ where: { workerId: w.id } }),
+          prisma.transaction.count({ where: { workerId: w.id } }),
+        ]);
+        if (bookingCount || transactionCount) {
+          console.warn(
+            `Deferring permanent purge of worker ${w.id}: still has ${bookingCount} booking(s), ` +
+            `${transactionCount} transaction(s) — needs manual admin review before this can be safely deleted.`
+          );
+          continue;
+        }
+        await prisma.$transaction([
+          prisma.ticket.deleteMany({ where: { workerId: w.id } }),
+          prisma.message.deleteMany({ where: { workerId: w.id } }),
+          prisma.notification.deleteMany({ where: { workerId: w.id } }),
+          prisma.vehicle.deleteMany({ where: { workerId: w.id } }),
+          prisma.workerKYC.deleteMany({ where: { workerId: w.id } }),
+          prisma.workerBankInfo.deleteMany({ where: { workerId: w.id } }),
+          prisma.deletedAccount.deleteMany({ where: { accountType: 'worker', originalAccountId: w.id } }),
+          prisma.worker.delete({ where: { id: w.id } }),
+        ]);
         console.log(`Permanently deleted worker account ${w.id} (30-day soft-delete window elapsed)`);
       } catch (err) {
         console.error(`Failed to permanently delete worker ${w.id}:`, err);
