@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { Image } from 'expo-image';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../store/useStore';
 import { getPropertyImage } from './utils/imageUtils';
@@ -13,6 +13,7 @@ export default function ApplyInterestScreen({ navigation, route }) {
 
   const { properties, user } = useStore();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const property = properties.find((p) => p.id === id || p._id === id) || properties[0];
 
   const [moveInDate, setMoveInDate] = useState(
@@ -33,6 +34,18 @@ export default function ApplyInterestScreen({ navigation, route }) {
 
     if (!user) {
       Alert.alert(t('rentalsapply_login_required_title'), t('rentalsapply_login_required_body'));
+      return;
+    }
+
+    // Agent-posted listings have no real point of contact — ownerId is
+    // the agent's own account, and chat (which this whole flow submits
+    // into) is disabled server-side for these. RentalsScheduleScreen
+    // already avoids offering this path for them, but reach it directly
+    // and it would otherwise fail with a generic error after the whole
+    // form was filled in.
+    if (property.postedByAgent) {
+      Alert.alert(t('rentalsamenities_unavailable_title'), t('rentalsamenities_unavailable_body'));
+      navigation.goBack();
       return;
     }
 
@@ -115,7 +128,7 @@ export default function ApplyInterestScreen({ navigation, route }) {
               </Text>
             </View>
             <Text className="text-sm font-bold text-primary mt-1.5">
-              ₹{property.price.toLocaleString()}
+              ₹{Number(property.price || 0).toLocaleString()}
               <Text className="text-[10px] font-normal text-text-secondary">{t('rentalsapply_per_month')}</Text>
             </Text>
           </View>
@@ -224,9 +237,9 @@ export default function ApplyInterestScreen({ navigation, route }) {
       </KeyboardAvoidingView>
 
       {/* Submit Button */}
-      <View 
-        style={{ position: 'absolute', bottom: 0, left: 0, right: 0 }}
-        className="bg-white px-5 pt-3 pb-8 border-t border-gray-100"
+      <View
+        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + insets.bottom }}
+        className="bg-white px-5 pt-3 border-t border-gray-100"
       >
         <TouchableOpacity
           onPress={handleSubmitInterest}

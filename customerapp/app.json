@@ -6,11 +6,6 @@
     "orientation": "portrait",
     "icon": "./assets/n2pics/logo-full-color.png",
     "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/n2pics/logo-full-color.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.needs2u.customer",
@@ -29,7 +24,6 @@
         "foregroundImage": "./assets/n2pics/logo-full-color.png",
         "backgroundColor": "#ffffff"
       },
-      "edgeToEdgeEnabled": false,
       "predictiveBackGestureEnabled": false,
       "package": "com.needs2u.customer",
       "config": {
@@ -58,6 +52,14 @@
       "./plugins/withGradleProperties.js",
       "expo-speech-recognition",
       [
+        "expo-splash-screen",
+        {
+          "image": "./assets/n2pics/logo-full-color.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff"
+        }
+      ],
+      [
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "Needs2U needs location access to detect your delivery address and track worker arrival.",
@@ -72,7 +74,10 @@
         }
       ],
       "expo-font",
-      "expo-notifications"
+      "expo-notifications",
+      "expo-image",
+      "expo-sharing",
+      "expo-status-bar"
     ],
     "extra": {
       "eas": {
@@ -82,4 +87,3 @@
     "owner": "lnrss-team"
   }
 }
-

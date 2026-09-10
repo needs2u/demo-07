@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, FlatList, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import SearchBar from './components/SearchBar';
 import FilterChip from './components/FilterChip';
@@ -15,6 +15,7 @@ export default function SearchScreen({ navigation, route }) {
 
   const { subcategories, properties, favoritePropertyIds, toggleFavorite } = useStore();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const dbCategories = subcategories.filter(s => s.categoryId === 'rentals').map(s => s.name);
   const propertyTypes = dbCategories.length > 0 ? [...dbCategories, 'Others'] : filterOptions.propertyTypes;
 
@@ -197,6 +198,13 @@ export default function SearchScreen({ navigation, route }) {
         const propFurn = (property.furnishing || '').toLowerCase();
         const selFurn = selectedFurnishing.toLowerCase();
         if (selFurn === 'furnished') {
+          // Both "unfurnished" and "semi furnished" contain the substring
+          // "furnished" — a plain .includes('furnished') check here
+          // previously matched both of those too whenever the "Furnished"
+          // chip was selected. Excluding them explicitly first fixes it
+          // without breaking the actual stored values ('Furnished',
+          // 'Fully Furnished' should still match).
+          if (propFurn.startsWith('un') || propFurn.includes('semi')) return false;
           if (!propFurn.includes('fully') && !propFurn.includes('furnished')) return false;
         } else if (selFurn === 'semi furnished') {
           if (!propFurn.includes('semi')) return false;
@@ -617,9 +625,9 @@ export default function SearchScreen({ navigation, route }) {
           </KeyboardAvoidingView>
 
           {/* Sticky Bottom Apply Button */}
-          <View 
-            style={{ position: 'absolute', bottom: 0, left: 0, right: 0 }}
-            className="bg-white px-5 pt-3 pb-8 border-t border-gray-100"
+          <View
+            style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + insets.bottom }}
+            className="bg-white px-5 pt-3 border-t border-gray-100"
           >
             <PrimaryButton
               title={t('rentalssearch_apply_filters').replace('{count}', filteredProperties.length)}

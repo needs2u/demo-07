@@ -18,7 +18,7 @@ import {
   DeviceEventEmitter
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../store/useStore';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
@@ -26,6 +26,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
 import { resolveThumbnailUrl } from '../api/client';
+import { useAllSubServiceRows, resolveEffectivePricing, resolveFeeAmount, normalizeSubServiceName } from '../lib/subServiceCatalog';
 
 const COUPON_GRADIENTS = [
   ['#10B981', '#059669'],
@@ -213,6 +214,7 @@ const getOriginalSubcategoryId = (itemId: string, loadedSubcategories: any[]) =>
 
 export const CartScreen: React.FC<any> = ({ navigation }) => {
   const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet } = useResponsive();
+  const insets = useSafeAreaInsets();
   const { 
     cart, 
     removeFromCart, 
@@ -262,6 +264,8 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     }
   }, []);
 
+  const { rows: allSubServiceRows } = useAllSubServiceRows();
+
   const totalItems = cart.reduce((acc, item) => acc + (item.quantity || 1), 0);
   const totalAmount = cart.reduce((acc, item) => {
     const priceNum = item.price || 299;
@@ -279,19 +283,57 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   const allSlotsSelected = selectedCount === totalCount && totalCount > 0;
   const next7Days = getNext7Days();
 
-  // GST Calculation (5%)
-  const gstAmount = Math.round(totalAmount * 0.05);
-  // Platform service fee
-  const platformFee = 49;
-  
+  // HouseWorkerDetailsScreen names a cart item for a specific sub-service
+  // pick as "<subcategory name> - <option>" — recovering the bare option
+  // is what lets a specific sub-service's own GST/convenience/platform fee/
+  // price override (set in admin) actually apply, instead of every item
+  // silently being charged its parent subcategory's rate regardless of
+  // which option was picked.
+  const getItemSubServiceName = (item: any, resolvedSubcat: any): string | null => {
+    if (!resolvedSubcat) return null;
+    const prefix = `${resolvedSubcat.name} - `;
+    return item.name?.startsWith(prefix) ? item.name.slice(prefix.length) : null;
+  };
+
+  // Resolves one cart item's actual base amount and fee amounts from real
+  // admin-configured rates — previously the whole cart used a hardcoded 5%
+  // GST and a flat ₹49 "platform fee" (split arbitrarily across items by
+  // price share) regardless of what any subcategory or sub-service was
+  // actually configured with in admin. This is the per-item source of truth
+  // both the live bill below and the checkout handler's per-booking totals
+  // are built from, so what's shown always matches what's charged.
+  const resolveItemPricing = (item: any) => {
+    const resolvedSubcategoryId = getOriginalSubcategoryId(item.id, subcategories);
+    const resolvedSubcat = subcategories.find((s: any) => (s.id || s._id) === resolvedSubcategoryId);
+    const optionName = getItemSubServiceName(item, resolvedSubcat);
+    const matchedSubService = optionName
+      ? allSubServiceRows.find((r) => r.subcategoryId === resolvedSubcategoryId && normalizeSubServiceName(r.name) === normalizeSubServiceName(optionName))
+      : undefined;
+    const pricing = resolveEffectivePricing(matchedSubService, resolvedSubcat);
+
+    const itemBase = (item.price || 299) * (item.quantity || 1);
+    const gst = resolveFeeAmount(pricing?.gstRate ?? 18, pricing?.gstType ?? 'percent', itemBase);
+    const convenience = resolveFeeAmount(pricing?.convenienceRate ?? 10, pricing?.convenienceType ?? 'percent', itemBase);
+    const platform = resolveFeeAmount(pricing?.platformFee ?? 0, pricing?.platformFeeType ?? 'flat', itemBase);
+    const insurance = resolveFeeAmount(pricing?.insuranceFee ?? 0, pricing?.insuranceType ?? 'flat', itemBase);
+
+    return { resolvedSubcategoryId, resolvedSubcat, optionName, itemBase, gst, convenience, platform, insurance };
+  };
+
+  const itemPricings = cart.map(resolveItemPricing);
+  const gstAmount = Math.round(itemPricings.reduce((sum, p) => sum + p.gst, 0));
+  const convenienceFeeTotal = Math.round(itemPricings.reduce((sum, p) => sum + p.convenience, 0));
+  const platformFee = Math.round(itemPricings.reduce((sum, p) => sum + p.platform, 0));
+  const insuranceFeeTotal = Math.round(itemPricings.reduce((sum, p) => sum + p.insurance, 0));
+
   // Dynamic discount from applied coupon
   const discountAmount = appliedCoupon?.discountAmount || 0;
-  
+
   // Dynamic coins usage
   const maxCoinsToUse = Math.min(rewardCoins || 0, Math.floor(totalAmount * 0.1)); // Example limit: 10% of total
   const coinsUsed = useCoins ? maxCoinsToUse : 0;
-  
-  const grandTotal = Math.max(0, totalAmount + platformFee + gstAmount - discountAmount - coinsUsed);
+
+  const grandTotal = Math.max(0, totalAmount + gstAmount + platformFee + convenienceFeeTotal + insuranceFeeTotal - discountAmount - coinsUsed);
 
   const handleApplyCoupon = async (codeToApply?: string) => {
     const code = codeToApply || couponCode;
@@ -407,25 +449,38 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           .map((item) => (subcatPrefix && item.name?.startsWith(subcatPrefix) ? item.name.slice(subcatPrefix.length) : null))
           .filter((opt): opt is string => !!opt);
 
-        // Each group becomes its own Booking row, so it needs its own share
-        // of the cart-level totals (gst/platform fee/discount/coins are computed
-        // once for the whole cart) — otherwise every booking gets created with
-        // totalAmount/baseAmount left undefined, which the backend defaults to 0,
-        // so the record (and the invoice PDF) shows ₹0 regardless of what was
-        // actually charged, and a Wallet checkout never triggers the real
-        // server-side balance deduction since that's gated on amount > 0.
+        // Each group becomes its own Booking row, so it needs its own GST/
+        // convenience/platform/insurance fee — resolved per item from real
+        // admin-configured rates (subcategory, or its own sub-service
+        // override when the item picked one) rather than the flat 5% GST +
+        // ₹49 "platform fee" split by price-share this used to use
+        // regardless of what any rate was actually configured to. Discount/
+        // coins-used still split by price-share, same as before — those are
+        // cart-wide amounts (a coupon, reward coins) with no per-item rate
+        // of their own to resolve.
         let groupBase = 0;
+        let groupGst = 0;
+        let groupConvenienceFee = 0;
+        let groupPlatformFee = 0;
+        let groupInsuranceFee = 0;
         let groupQuantity = 0;
         for (const item of items) {
-          groupBase += (item.price || 299) * (item.quantity || 1);
+          const p = resolveItemPricing(item);
+          groupBase += p.itemBase;
+          groupGst += p.gst;
+          groupConvenienceFee += p.convenience;
+          groupPlatformFee += p.platform;
+          groupInsuranceFee += p.insurance;
           groupQuantity += item.quantity || 1;
         }
+        groupGst = Math.round(groupGst);
+        groupConvenienceFee = Math.round(groupConvenienceFee);
+        groupPlatformFee = Math.round(groupPlatformFee);
+        groupInsuranceFee = Math.round(groupInsuranceFee);
         const groupShare = totalAmount > 0 ? groupBase / totalAmount : items.length / cart.length;
-        const groupGst = Math.round(groupBase * 0.05);
-        const groupConvenienceFee = Math.round(platformFee * groupShare);
         const groupDiscount = Math.round(discountAmount * groupShare);
         const groupCoinsUsed = Math.round((useCoins ? coinsUsed : 0) * groupShare);
-        const groupTotal = Math.max(0, groupBase + groupGst + groupConvenienceFee - groupDiscount - groupCoinsUsed);
+        const groupTotal = Math.max(0, groupBase + groupGst + groupConvenienceFee + groupPlatformFee + groupInsuranceFee - groupDiscount - groupCoinsUsed);
 
         // All items in the group share one visit, so one slot/address for
         // the whole booking — selected under this same subcategory key in
@@ -448,6 +503,8 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           baseAmount: groupBase,
           gstAmount: groupGst,
           convenienceFee: groupConvenienceFee,
+          platformFee: groupPlatformFee,
+          insuranceFee: groupInsuranceFee,
           priorityFee: 0,
           quantity: groupQuantity,
           couponCode: appliedCoupon?.code,
@@ -604,7 +661,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
       {/* Sticky Bottom Summary Section */}
       {cart.length > 0 && (
-        <View className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100/80 px-6 pt-5 pb-8 shadow-2xl shadow-slate-900/40 z-30">
+        <View className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100/80 px-6 pt-5 shadow-2xl shadow-slate-900/40 z-30" style={{ paddingBottom: 32 + insets.bottom }}>
           <View className="flex-row justify-between items-center mb-4">
             <View>
               <Text className="text-slate-400 font-bold text-[10px] uppercase tracking-wider">Total Items</Text>
@@ -1020,10 +1077,33 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                       <Text className="text-slate-700 font-bold text-xs">₹{Number(totalAmount || 0).toFixed(0)}</Text>
                     </View>
 
-                    <View className="flex-row justify-between items-center mb-2.5">
-                      <Text className="text-slate-500 font-semibold text-xs">Taxes and Fees</Text>
-                      <Text className="text-slate-700 font-bold text-xs">₹{Number((platformFee || 0) + (gstAmount || 0)).toFixed(0)}</Text>
-                    </View>
+                    {gstAmount > 0 && (
+                      <View className="flex-row justify-between items-center mb-2.5">
+                        <Text className="text-slate-500 font-semibold text-xs">GST</Text>
+                        <Text className="text-slate-700 font-bold text-xs">₹{Number(gstAmount || 0).toFixed(0)}</Text>
+                      </View>
+                    )}
+
+                    {platformFee > 0 && (
+                      <View className="flex-row justify-between items-center mb-2.5">
+                        <Text className="text-slate-500 font-semibold text-xs">Platform Fee</Text>
+                        <Text className="text-slate-700 font-bold text-xs">₹{Number(platformFee || 0).toFixed(0)}</Text>
+                      </View>
+                    )}
+
+                    {convenienceFeeTotal > 0 && (
+                      <View className="flex-row justify-between items-center mb-2.5">
+                        <Text className="text-slate-500 font-semibold text-xs">Convenience Fee</Text>
+                        <Text className="text-slate-700 font-bold text-xs">₹{Number(convenienceFeeTotal || 0).toFixed(0)}</Text>
+                      </View>
+                    )}
+
+                    {insuranceFeeTotal > 0 && (
+                      <View className="flex-row justify-between items-center mb-2.5">
+                        <Text className="text-slate-500 font-semibold text-xs">Insurance Fee</Text>
+                        <Text className="text-slate-700 font-bold text-xs">₹{Number(insuranceFeeTotal || 0).toFixed(0)}</Text>
+                      </View>
+                    )}
 
                     {discountAmount > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
@@ -1053,7 +1133,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
             </KeyboardAwareScrollView>
 
             {/* Bottom Sheet Action (Sticky at bottom of Modal) */}
-            <View className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100/80 px-6 pt-4.5 pb-8 shadow-xl">
+            <View className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100/80 px-6 pt-4.5 shadow-xl" style={{ paddingBottom: 32 + insets.bottom }}>
               {bottomSheetStep === 'slots' ? (
                 /* Slots step bottom action button */
                 <TouchableOpacity

@@ -218,6 +218,13 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#4f46e5" />}
       >
 
+        {searchQuery.trim().length > 0 && filteredSubcategories.length === 0 && (
+          <View className="items-center py-16">
+            <LucideIcon name="SearchX" size={36} color="#cbd5e1" />
+            <Text className="text-slate-400 font-bold text-sm mt-3 text-center">No services found for "{searchQuery}"</Text>
+          </View>
+        )}
+
         {/* Subcategory List View */}
         <View style={isTablet ? { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' } : {}} className="mb-6">
           {filteredSubcategories.map((subcat) => {

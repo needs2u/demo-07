@@ -25,19 +25,19 @@ interface Slide {
 const SLIDES_TEMPLATES = [
   {
     id: 1,
-    image: require('../../assets/n2pics/welcome1.png'),
+    image: require('../../assets/1.jpeg'),
     color: '#063970',
     bgClass: 'bg-primary-50',
   },
   {
     id: 2,
-    image: require('../../assets/n2pics/proff.png'),
+    image: require('../../assets/2.jpeg'),
     color: '#2CA01C',
     bgClass: 'bg-[#eaf5e8]',
   },
   {
     id: 3,
-    image: require('../../assets/n2pics/loctracking.png'),
+    image: require('../../assets/2.jpeg'),
     color: '#f59e0b',
     bgClass: 'bg-amber-50',
   },
@@ -112,10 +112,12 @@ export const OnboardingScreen: React.FC<
       {/* Slide Content */}
       <View className="items-center justify-center flex-1 my-6 w-full">
         {/* Main Onboarding Image */}
-        <Image
-          source={currentSlide.image}
-          style={[styles.mainImage, { height: Math.min(380, screenWidth * 0.9) }]}
-        />
+        <View style={[styles.imageFrame, { width: '100%', height: Math.min(320, screenWidth * 0.75) }]}>
+          <Image
+            source={currentSlide.image}
+            style={styles.mainImage}
+          />
+        </View>
 
         {/* Title and Description */}
         <View className="mt-10 px-4">
@@ -168,11 +170,15 @@ export const OnboardingScreen: React.FC<
 };
 
 const styles = StyleSheet.create({
+  imageFrame: {
+    borderRadius: 24,
+    overflow: 'hidden',
+    backgroundColor: '#f8fafc',
+  },
   mainImage: {
-    width: '200%',
-    maxHeight: 380,
-    resizeMode: 'contain',
-    // borderColor:'blue'
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
   },
 
   activeDot: {

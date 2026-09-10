@@ -111,11 +111,12 @@ const pickImageMobile = async (callback: (uri: string) => void) => {
   }
 };
 
-// Mobile Device Camera Capture Helper
+// Mobile Device Camera Capture Helper — front camera + square crop, for the
+// profile/passport photo step specifically.
 const capturePhotoMobile = async (callback: (uri: string) => void) => {
   try {
     const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
-    
+
     if (!permissionResult.granted) {
       alert("Permission to access camera is required to take a selfie!");
       return;
@@ -134,6 +135,36 @@ const capturePhotoMobile = async (callback: (uri: string) => void) => {
   } catch (error) {
     console.log("Error capturing photo:", error);
     alert("Error capturing photo from camera");
+  }
+};
+
+// Rear camera + a document-shaped aspect ratio — for scanning ID/vehicle
+// documents (Aadhaar, PAN, license, RC, vehicle photo), as opposed to the
+// front-camera selfie helper above. The document upload step used to only
+// offer picking an existing gallery photo for these, with no way to
+// actually scan the document live with the camera.
+const captureDocumentPhotoMobile = async (callback: (uri: string) => void) => {
+  try {
+    const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
+
+    if (!permissionResult.granted) {
+      alert("Camera access is required to scan this document.");
+      return;
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      cameraType: ImagePicker.CameraType.back,
+      allowsEditing: true,
+      aspect: [16, 10],
+      quality: 0.8,
+    });
+
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      callback(result.assets[0].uri);
+    }
+  } catch (error) {
+    console.log("Error scanning document:", error);
+    alert("Could not open the camera to scan this document.");
   }
 };
 
@@ -648,7 +679,19 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         { cancelable: true }
       );
     } else {
-      pickImageMobile((uri) => applyUploadedUri(key, uri, 300, 800));
+      // Aadhaar/PAN/license/RC/vehicle photo — a document scan, same
+      // take-photo/choose-from-gallery choice as profilePhoto above, but
+      // with the rear-camera document helper instead of the selfie one.
+      Alert.alert(
+        'Upload Document',
+        'Scan with camera or choose an existing photo',
+        [
+          { text: 'Scan with Camera', onPress: () => captureDocumentPhotoMobile((uri) => applyUploadedUri(key, uri, 300, 800)) },
+          { text: 'Choose from Gallery', onPress: () => pickImageMobile((uri) => applyUploadedUri(key, uri, 300, 800)) },
+          { text: 'Cancel', style: 'cancel' },
+        ],
+        { cancelable: true }
+      );
     }
   };
 

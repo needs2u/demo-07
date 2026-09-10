@@ -21,6 +21,11 @@ export const filterOptions = {
   parkingOptions: ['2 Wheeler', '4 Wheeler'],
   sharingOptions: ['1', '2', '3', '4', '5'],
   bathroomOptions: ['Common', 'Attached'],
-  furnishingOptions: ['Any', 'Furnished', 'Semi Furnished', 'None'],
+  // Must match the strings RentalsSearchScreen.jsx's filter logic actually
+  // recognizes ('furnished'/'semi furnished'/'unfurnished') — 'None' used
+  // to be here instead of 'Unfurnished', so selecting it visually
+  // activated the chip but matched none of the filter branches, silently
+  // filtering nothing.
+  furnishingOptions: ['Any', 'Furnished', 'Semi Furnished', 'Unfurnished'],
   availabilityOptions: ['Immediate', 'Within 7 Days', 'Within 30 Days '],
 };

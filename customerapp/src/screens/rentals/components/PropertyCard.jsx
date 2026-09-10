@@ -63,7 +63,7 @@ export default function PropertyCard({ property, onPress, onFavorite, isFavorite
         <View className="flex-row items-center justify-between mt-3">
           <View>
             <Text className="text-lg font-bold text-primary">
-              ₹{property.price.toLocaleString()}
+              ₹{Number(property.price || 0).toLocaleString()}
               <Text className="text-xs font-normal text-text-secondary">/mo</Text>
             </Text>
           </View>

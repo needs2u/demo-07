@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity, Modal, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, Alert, Linking, FlatList } from 'react-native';
 import { Image } from 'expo-image';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
 import apiClient, { resolveImageUrl } from '../../api/client';
 
 export default function B2BProfileScreen({ route, navigation }: any) {
   const { business } = route.params || {};
+  const insets = useSafeAreaInsets();
   const [showQuote, setShowQuote] = useState(false);
   const [showChat, setShowChat] = useState(false);
 
@@ -109,7 +111,7 @@ export default function B2BProfileScreen({ route, navigation }: any) {
         {/* Banner */}
         <View style={styles.bannerContainer}>
           <Image source={{ uri: b.image }} style={styles.banner} />
-          <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
+          <TouchableOpacity style={[styles.backBtn, { top: 12 + insets.top }]} onPress={() => navigation.goBack()}>
             <LucideIcon name="ArrowLeft" size={24} color="#fff" />
           </TouchableOpacity>
         </View>

@@ -832,7 +832,6 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     'apt-care': 'Babysitter & Elder Care',
     'apt-babysitter': 'Babysitter',
     'apt-adult-care': 'Adult Care',
-    'maid': 'Maid Service',
     'apt-lift': 'Lift Maintenance',
     three_wheeler: '3 Wheeler (Auto)',
   },

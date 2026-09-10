@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, Alert, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, Alert, TextInput, KeyboardAvoidingView, Platform, Linking } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
@@ -502,6 +502,45 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
           </View>
         </TouchableOpacity>
 
+        {/* This property's own details — type/bedrooms/bathrooms/area/
+            furnishing — previously the card only showed title, location,
+            and price, with no way to tell which specific property this
+            visit actually was without tapping through to the detail page. */}
+        {(property.type || property.bedrooms || property.bathrooms || property.area || property.furnishing) && (
+          <View className="flex-row flex-wrap items-center mb-4" style={{ gap: 6 }}>
+            {property.type && (
+              <View className="flex-row items-center bg-slate-50 border border-slate-100 rounded-full px-2.5 py-1">
+                <LucideIcon name="Home" size={11} color="#083281" className="mr-1" />
+                <Text className="text-slate-600 text-[10px] font-bold">{property.type}</Text>
+              </View>
+            )}
+            {!!property.bedrooms && (
+              <View className="flex-row items-center bg-slate-50 border border-slate-100 rounded-full px-2.5 py-1">
+                <LucideIcon name="Bed" size={11} color="#083281" className="mr-1" />
+                <Text className="text-slate-600 text-[10px] font-bold">{property.bedrooms} Bed</Text>
+              </View>
+            )}
+            {!!property.bathrooms && (
+              <View className="flex-row items-center bg-slate-50 border border-slate-100 rounded-full px-2.5 py-1">
+                <LucideIcon name="Bath" size={11} color="#083281" className="mr-1" />
+                <Text className="text-slate-600 text-[10px] font-bold">{property.bathrooms} Bath</Text>
+              </View>
+            )}
+            {property.area && (
+              <View className="flex-row items-center bg-slate-50 border border-slate-100 rounded-full px-2.5 py-1">
+                <LucideIcon name="Maximize" size={11} color="#083281" className="mr-1" />
+                <Text className="text-slate-600 text-[10px] font-bold">{property.area}</Text>
+              </View>
+            )}
+            {property.furnishing && (
+              <View className="flex-row items-center bg-slate-50 border border-slate-100 rounded-full px-2.5 py-1">
+                <LucideIcon name="Sofa" size={11} color="#083281" className="mr-1" />
+                <Text className="text-slate-600 text-[10px] font-bold">{property.furnishing}</Text>
+              </View>
+            )}
+          </View>
+        )}
+
         {/* Date Time info */}
         <View className="bg-slate-50/50 rounded-2xl p-3 border border-slate-200/50 flex-row items-center justify-between mb-4">
           <View className="flex-row items-center flex-1 mr-2">
@@ -549,14 +588,35 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
           >
             <Text className="text-slate-700 font-bold text-xs">View Property</Text>
           </TouchableOpacity>
-          <TouchableOpacity
-            className="bg-[#083281] py-3 rounded-2xl items-center flex-1 shadow-sm active:scale-95"
-            style={styles.actionBtn}
-            disabled={isChatting}
-            onPress={() => handleChatWithOwner(property)}
-          >
-            <Text className="text-white font-extrabold text-xs">{isChatting ? 'Opening…' : 'Chat with Owner'}</Text>
-          </TouchableOpacity>
+          {property.postedByAgent ? (
+            // Agent-posted listings have no real point of contact behind
+            // chat — ownerId is the agent's own account. After payment,
+            // the only way to reach the actual owner is the phone number
+            // the agent submitted when posting (already unredacted here,
+            // since this booking row IS the proof of payment).
+            <TouchableOpacity
+              className="bg-[#083281] py-3 rounded-2xl items-center flex-1 shadow-sm active:scale-95"
+              style={styles.actionBtn}
+              onPress={() => {
+                if (property.ownerPhone) {
+                  Linking.openURL(`tel:${property.ownerPhone}`);
+                } else {
+                  Alert.alert('Unavailable', 'Owner contact number is not available for this listing.');
+                }
+              }}
+            >
+              <Text className="text-white font-extrabold text-xs">Call Owner</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              className="bg-[#083281] py-3 rounded-2xl items-center flex-1 shadow-sm active:scale-95"
+              style={styles.actionBtn}
+              disabled={isChatting}
+              onPress={() => handleChatWithOwner(property)}
+            >
+              <Text className="text-white font-extrabold text-xs">{isChatting ? 'Opening…' : 'Chat with Owner'}</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {item.status === 'Pending' && (

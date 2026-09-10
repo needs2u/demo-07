@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert, KeyboardAvoidingView, Platform, ActivityIndicator, DeviceEventEmitter } from 'react-native';
 import { Image } from 'expo-image';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../store/useStore';
 import { getPropertyImage } from './utils/imageUtils';
 import apiClient from '../../api/client';
 import { useTranslation } from '../../constants/translations';
+import { resolveFeeAmount } from '../../lib/subServiceCatalog';
 
 // 27 slots = 9:00 AM to 10:00 PM in 30-min intervals
 const TIME_SLOTS = Array.from({ length: 27 }, (_, i) => {
@@ -51,6 +52,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
   const { id } = route.params || {};
   const { properties, subcategories, bookings, addBooking, walletBalance, user } = useStore();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
 
   // Find property by ID, or fallback to first
   const property = properties.find((p) => p.id === id) || properties[0];
@@ -67,10 +69,16 @@ export default function ScheduleVisitScreen({ navigation, route }) {
   const freeVisitsAllowed = subcategory.freeVisitsPerUser || 0;
   const isFree = pastVisits < freeVisitsAllowed;
   
+  // Matches exactly how the backend independently recomputes this for
+  // property visits (see the propertyId + subcategoryId branch in
+  // bookings.ts) — that recalculation is authoritative regardless of what's
+  // sent here, so this is purely to make the pre-payment estimate the user
+  // sees match what they'll actually be charged.
   const baseAmount = isFree ? 0 : (subcategory.price || 0);
-  const gstAmount = isFree ? 0 : (baseAmount * ((subcategory.gstRate || 0) / 100));
-  const convenienceFee = isFree ? 0 : (baseAmount * ((subcategory.convenienceRate || 0) / 100));
-  const totalAmount = baseAmount + gstAmount + convenienceFee;
+  const gstAmount = isFree ? 0 : resolveFeeAmount(subcategory.gstRate, subcategory.gstType, baseAmount);
+  const convenienceFee = isFree ? 0 : resolveFeeAmount(subcategory.convenienceRate, subcategory.convenienceType, baseAmount);
+  const platformFee = isFree ? 0 : resolveFeeAmount(subcategory.platformFee, subcategory.platformFeeType, baseAmount);
+  const totalAmount = baseAmount + gstAmount + convenienceFee + platformFee;
 
   const [selectedDate, setSelectedDate] = useState(() => {
     const tomorrow = new Date();
@@ -111,6 +119,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
       baseAmount,
       gstAmount,
       convenienceFee,
+      platformFee,
       totalAmount,
       paymentMethod,
       subServicePreference: `${visitors} visitors - Name: ${name}, Mobile: ${mobile}`,
@@ -154,10 +163,14 @@ export default function ScheduleVisitScreen({ navigation, route }) {
         .replace('{weekday}', weekdayName)
         .replace('{time}', selectedTimeSlot.label) + ownerContactLine,
       [
-        {
+        // Submitting an interest form lands the message in the property's
+        // chat (see RentalsApplyScreen) — not offered for agent-posted
+        // listings, since chat is disabled for those (no real owner
+        // account on the other end to receive it).
+        ...(property.postedByAgent ? [] : [{
           text: t('rentalsschedule_submit_interest_form'),
           onPress: () => navigation.navigate('RentalsApply', { id: property.id }),
-        },
+        }]),
         {
           text: t('rentalsschedule_go_to_bookings'),
           onPress: () => navigation.navigate('Bookings'),
@@ -274,7 +287,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
               </Text>
             </View>
             <Text className="text-sm font-bold text-primary mt-1.5">
-              ₹{property.price.toLocaleString()}
+              ₹{Number(property.price || 0).toLocaleString()}
               <Text className="text-[10px] font-normal text-text-secondary">{t('rentalsapply_per_month')}</Text>
             </Text>
           </View>
@@ -459,10 +472,24 @@ export default function ScheduleVisitScreen({ navigation, route }) {
             <Text className="text-sm text-text-secondary">{t('rentalsschedule_base_price')}</Text>
             <Text className="text-sm font-medium text-text-primary">₹{baseAmount.toFixed(0)}</Text>
           </View>
-          <View className="flex-row justify-between mb-3">
-            <Text className="text-sm text-text-secondary">{t('rentalsschedule_taxes_fees')}</Text>
-            <Text className="text-sm font-medium text-text-primary">₹{(gstAmount + convenienceFee).toFixed(0)}</Text>
-          </View>
+          {gstAmount > 0 && (
+            <View className="flex-row justify-between mb-2">
+              <Text className="text-sm text-text-secondary">GST</Text>
+              <Text className="text-sm font-medium text-text-primary">₹{gstAmount.toFixed(0)}</Text>
+            </View>
+          )}
+          {platformFee > 0 && (
+            <View className="flex-row justify-between mb-2">
+              <Text className="text-sm text-text-secondary">Platform Fee</Text>
+              <Text className="text-sm font-medium text-text-primary">₹{platformFee.toFixed(0)}</Text>
+            </View>
+          )}
+          {convenienceFee > 0 && (
+            <View className="flex-row justify-between mb-3">
+              <Text className="text-sm text-text-secondary">Convenience Fee</Text>
+              <Text className="text-sm font-medium text-text-primary">₹{convenienceFee.toFixed(0)}</Text>
+            </View>
+          )}
           <View className="flex-row justify-between pt-3 border-t border-gray-200">
             <Text className="text-sm font-bold text-text-primary">{t('rentalsschedule_total_amount')}</Text>
             <Text className="text-sm font-bold text-primary">₹{totalAmount.toFixed(0)}</Text>
@@ -527,8 +554,8 @@ export default function ScheduleVisitScreen({ navigation, route }) {
 
       {/* Confirm Button */}
       <View
-        style={{ position: 'absolute', bottom: 0, left: 0, right: 0 }}
-        className="bg-white px-5 pt-3 pb-8 border-t border-gray-100"
+        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + insets.bottom }}
+        className="bg-white px-5 pt-3 border-t border-gray-100"
       >
         <TouchableOpacity
           onPress={handleConfirmVisit}

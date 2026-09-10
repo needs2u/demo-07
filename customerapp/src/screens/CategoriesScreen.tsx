@@ -22,6 +22,7 @@ import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { TOP_CATEGORIES_DATA } from './HomeScreen';
+import { BENTO_CONFIG } from './ServicesScreen';
 const SERVICE_IMAGES: Record<string, any> = {
   hourly_bookings: require('../../assets/withnobg/householdhelper.png'),
   bathroom_cleaning: require('../../assets/withnobg/bathcleaning.png'),
@@ -165,21 +166,20 @@ const getServiceImage = (subcat: Subcategory) => {
 };
 
 const getCategoryImage = (categoryId: string) => {
-  const mapping: Record<string, any> = {
-    'house-workers': require('../../assets/picsn/hou.png'),
-    'skilled-professionals': require('../../assets/picsn/skill.png'),
-    'daily-workers': require('../../assets/n2pics/dailymain.png'),
-    'apartment-community': require('../../assets/picsn/aprt.png'),
-    'rentals': require('../../assets/n2pics/rent.png'),
-    'delivery-logistics': require('../../assets/picsn/del.png'),
-    'b2b': require('../../assets/n2pics/b2b.jpeg'),
-  };
-  return mapping[categoryId];
+  return BENTO_CONFIG[categoryId]?.image;
 };
 
 export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const insets = useSafeAreaInsets();
   const { width: screenWidth, spacing, layout, isTablet } = useResponsive();
+  // Subcategory grid cells are 33.33%-wide columns so they reflow with the
+  // screen, but the card inside each one was a fixed 104x148 — fine on a
+  // phone column (~120-140px) but tiny and sparse inside a tablet's much
+  // wider column. Scaling it up (same aspect ratio) on tablets keeps the
+  // grid looking intentional instead of a phone layout with padding.
+  const catCardWidth = isTablet ? 150 : 104;
+  const catCardImageHeight = catCardWidth;
+  const catCardHeight = Math.round(catCardWidth * (148 / 104));
 
   // ==========================================
   // --- MANUAL COLOR CONFIGURATION ---
@@ -204,6 +204,13 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [activeFilter, setActiveFilter] = useState('all');
   const filterScrollViewRef = useRef<ScrollView>(null);
+  // Which chip is highlighted — normally mirrors activeFilter (set together
+  // whenever a chip is tapped), but while activeFilter is 'all' (every
+  // category section rendered and scrollable together) this instead tracks
+  // whichever section the user has scrolled to, so the chip bar highlights
+  // wherever they actually are on the page.
+  const [visibleFilter, setVisibleFilter] = useState('all');
+  const sectionOffsetsRef = useRef<Record<string, number>>({});
 
   // Previously a separate hardcoded copy of the same ids/order as Home's
   // "Top Services" section (TOP_CATEGORIES_DATA) — kept in sync by hand,
@@ -256,12 +263,22 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     ...sortedCategories.map(c => ({ id: c.id, title: resolveCategoryTitle(c) }))
   ];
 
+  // Chip bar auto-scroll is only animated when triggered by an explicit tap
+  // — a scroll-spy update (see handleCategoriesScroll below) fires on every
+  // scroll frame, and queuing an animated scrollTo on each one made the chip
+  // bar visibly hop through every intermediate chip instead of tracking the
+  // scroll smoothly, especially on a fast fling. This ref lets the same
+  // effect know which kind of update just happened without splitting it in
+  // two and duplicating the offset math.
+  const animateChipScrollRef = useRef(true);
+
   useEffect(() => {
-    if (activeFilter === 'all') {
-      filterScrollViewRef.current?.scrollTo({ x: 0, animated: true });
+    const animated = animateChipScrollRef.current;
+    if (visibleFilter === 'all') {
+      filterScrollViewRef.current?.scrollTo({ x: 0, animated });
       return;
     }
-    const index = filterOptions.findIndex(f => f.id === activeFilter);
+    const index = filterOptions.findIndex(f => f.id === visibleFilter);
     if (index !== -1) {
       let offset = 0;
       for (let i = 0; i < index; i++) {
@@ -270,9 +287,37 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
         const estimatedWidth = 40 + (titleLength * 7.5) + 12;
         offset += estimatedWidth;
       }
-      filterScrollViewRef.current?.scrollTo({ x: Math.max(0, offset - 20), animated: true });
+      filterScrollViewRef.current?.scrollTo({ x: Math.max(0, offset - 20), animated });
     }
-  }, [activeFilter, filterOptions]);
+  }, [visibleFilter, filterOptions]);
+
+  const handleSelectFilter = (id: string) => {
+    animateChipScrollRef.current = true;
+    setActiveFilter(id);
+    setVisibleFilter(id);
+  };
+
+  // Fires as the user scrolls through the stacked "All" view — highlights
+  // whichever category section's header has scrolled up to (or past) the
+  // top, same idea as a scrollspy nav. Only meaningful in 'all' mode since
+  // tapping a specific chip filters the list down to one section anyway.
+  const handleCategoriesScroll = (e: any) => {
+    if (activeFilter !== 'all') return;
+    const scrollY = e.nativeEvent.contentOffset.y;
+    const offsets = sectionOffsetsRef.current;
+    let current = 'all';
+    let bestOffset = -Infinity;
+    for (const cat of sortedCategories) {
+      const offset = offsets[cat.id];
+      if (offset === undefined) continue;
+      if (offset <= scrollY + 60 && offset > bestOffset) {
+        bestOffset = offset;
+        current = cat.id;
+      }
+    }
+    animateChipScrollRef.current = false;
+    setVisibleFilter(prev => (prev === current ? prev : current));
+  };
 
   // Previously gated behind `.length === 0`, so once loaded these never
   // refreshed again — an admin edit (price, image, add/remove a service)
@@ -387,10 +432,10 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
           {filterOptions.map((chip) => (
             <TouchableOpacity
               key={chip.id}
-              onPress={() => setActiveFilter(chip.id)}
-              className={`mr-3 px-5 py-2 rounded-full border ${activeFilter === chip.id ? 'bg-white border-white' : 'bg-transparent border-white/40'}`}
+              onPress={() => handleSelectFilter(chip.id)}
+              className={`mr-3 px-5 py-2 rounded-full border ${visibleFilter === chip.id ? 'bg-white border-white' : 'bg-transparent border-white/40'}`}
             >
-              <Text className="text-[11px] font-bold" style={activeFilter === chip.id ? { color: activeTextColor } : { color: inactiveTextColor }}>
+              <Text className="text-[11px] font-bold" style={visibleFilter === chip.id ? { color: activeTextColor } : { color: inactiveTextColor }}>
                 {chip.title}
               </Text>
             </TouchableOpacity>
@@ -399,15 +444,38 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
       </View>
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <ScrollView className="flex-1 -mt-4 pt-8" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100 }}>
+      <ScrollView
+        className="flex-1 -mt-4 pt-8"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 100 }}
+        onScroll={handleCategoriesScroll}
+        scrollEventThrottle={16}
+      >
+        {searchQuery.trim().length > 0 && !subcategories.some(s =>
+          s.id !== 'roadside-helper' && s.id !== 'appliance-repair' &&
+          resolveSubcatName(s).toLowerCase().includes(searchQuery.trim().toLowerCase())
+        ) && (
+          <View className="items-center py-16 px-6">
+            <LucideIcon name="SearchX" size={36} color="#cbd5e1" />
+            <Text className="text-slate-400 font-bold text-sm mt-3 text-center">No services found for "{searchQuery}"</Text>
+          </View>
+        )}
 
         {sortedCategories.filter(cat => activeFilter === 'all' || cat.id === activeFilter).map((cat) => {
-          const catSubcats = subcategories.filter(s => s.categoryId === cat.id && s.id !== 'roadside-helper' && s.id !== 'appliance-repair');
-          
+          const normalizedQuery = searchQuery.trim().toLowerCase();
+          const catSubcats = subcategories
+            .filter(s => s.categoryId === cat.id && s.id !== 'roadside-helper' && s.id !== 'appliance-repair')
+            .filter(s => !normalizedQuery || resolveSubcatName(s).toLowerCase().includes(normalizedQuery))
+            .sort((a, b) => resolveSubcatName(a).localeCompare(resolveSubcatName(b)));
+
           if (catSubcats.length === 0) return null;
 
           return (
-            <View key={cat.id} className="mb-8">
+            <View
+              key={cat.id}
+              className="mb-8"
+              onLayout={(e) => { sectionOffsetsRef.current[cat.id] = e.nativeEvent.layout.y; }}
+            >
               <View className="flex-row justify-between items-center mb-5 px-5">
                 <Text className="text-slate-900 text-lg font-bold capitalize flex-1 pr-4">
                   {resolveCategoryTitle(cat)}
@@ -434,13 +502,13 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                       <View
                         className="mb-2 bg-white items-center justify-start"
                         style={{
-                          width: 104,
-                          height: 148,
+                          width: catCardWidth,
+                          height: catCardHeight,
                           borderRadius: 18,
                           overflow: 'hidden',
                         }}
                       >
-                        <View style={{ width: '100%', height: 104, overflow: 'hidden', padding: 0 }}>
+                        <View style={{ width: '100%', height: catCardImageHeight, overflow: 'hidden', padding: 0 }}>
                           <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%' }} contentFit="cover" />
                         </View>
                         <View className="flex-1 justify-center items-center px-1.5 w-full">

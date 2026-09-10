@@ -1353,6 +1353,12 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
               </View>
             ) : !isHouseWorkersDefault && (
               <View className="mb-5">
+                {subServiceSearch.trim().length > 0 && !activeFilter.options.some((opt) => translateFormText(opt).toLowerCase().includes(subServiceSearch.trim().toLowerCase())) && (
+                  <View className="items-center py-10">
+                    <LucideIcon name="SearchX" size={32} color="#cbd5e1" />
+                    <Text className="text-slate-400 font-bold text-xs mt-2.5 text-center">No sub-services found for "{subServiceSearch}"</Text>
+                  </View>
+                )}
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
                 {[...activeFilter.options]
                   .filter((opt) => translateFormText(opt).toLowerCase().includes(subServiceSearch.trim().toLowerCase()))
@@ -1386,6 +1392,20 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                       return require('../../assets/n2pics/help.png');
                     };
                     const subcatImage = getSubcatImage();
+
+                    // Same source getSubcatImage() reads, but kept as the raw
+                    // URL string CartScreen's own resolver expects in
+                    // imageKey — the addToCart call below used to omit this
+                    // entirely, so the admin's actual uploaded photo (shown
+                    // correctly right here on this card) silently turned into
+                    // a generic bundled icon once the item reached the cart.
+                    const subcatImageKey = (() => {
+                      const img = subServiceCatalog.imagesByName[opt];
+                      if (typeof img === 'string' && (img.startsWith('http') || img.startsWith('https'))) {
+                        return img;
+                      }
+                      return subcat?.imageKey;
+                    })();
 
                     // Generate custom ID/name for cart tracking
                     const customId = `${subcat?.id || 'service'}-${opt.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
@@ -1430,6 +1450,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                           icon: subcat?.icon || 'Settings',
                           price: subcat?.price || 299,
                           estimatedTime: metadata.duration,
+                          imageKey: subcatImageKey,
                         });
                       }
                     };

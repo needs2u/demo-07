@@ -70,16 +70,23 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
       loadMessages();
     }, 4000);
 
+    // Server only ever emits 'receive_property_message' (see
+    // server.ts/chat.ts) — the other event names below were never actually
+    // sent by anything, dead listeners kept "just in case". The auth token
+    // is passed at connect time so the server can attribute this socket to
+    // a real user (see server.ts's io.use middleware) instead of trusting
+    // whatever senderId a message payload claims.
+    const authHeader = apiClient.defaults.headers.common['Authorization'];
+    const token = typeof authHeader === 'string' ? authHeader.replace(/^Bearer\s+/i, '') : undefined;
     const socket = io(SOCKET_URL, {
       transports: ['polling', 'websocket'],
+      auth: token ? { token } : undefined,
     });
     socketRef.current = socket;
 
     socket.on('connect', () => {
       setIsConnected(true);
       socket.emit('join_property_chat', chatId);
-      socket.emit('join_room', chatId);
-      socket.emit('join', chatId);
     });
 
     socket.on('disconnect', () => setIsConnected(false));
@@ -103,9 +110,6 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
     };
 
     socket.on('receive_property_message', handleIncomingMessage);
-    socket.on('property_message', handleIncomingMessage);
-    socket.on('new_property_message', handleIncomingMessage);
-    socket.on('message', handleIncomingMessage);
 
     return () => {
       clearInterval(interval);
@@ -135,51 +139,30 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
     setMessages((prev) => [...prev, optimistic]);
     scrollToBottom();
 
-    const payload = {
-      chatId,
-      roomId: chatId,
-      senderId: myId,
-      userId: myId,
-      text,
-      message: text,
-      timestamp: nowIso,
-      createdAt: nowIso,
-    };
-
+    // Sent over REST only now — this used to ALSO emit over the socket
+    // (send_property_message), and both paths independently created their
+    // own PropertyMessage row + broadcast, so every message sent showed up
+    // twice (the sender's optimistic bubble reconciled with whichever
+    // broadcast arrived first, and the second — a different message id —
+    // landed as a brand-new duplicate). The socket connection is still
+    // used for *receiving* the other party's messages in real time
+    // (receive_property_message above); sending only ever needs one path,
+    // and REST is the one the backend actually authenticates/validates
+    // chat membership on (see routes/chat.ts).
     try {
-      // 1. Emit to Socket.IO using standard property chat event names
-      if (socketRef.current) {
-        socketRef.current.emit('send_property_message', payload);
-        socketRef.current.emit('property_message', payload);
-        socketRef.current.emit('send_message', payload);
-      }
-
-      // 2. Multi-route HTTP REST fallback (silent background persistence)
-      const postRoutes = [
-        `/chat/property/send`,
-        `/chat/property/messages`,
-        `/chat/property/${chatId}/message`,
-        `/chat/property/${chatId}/messages`,
-      ];
-
-      for (const routePath of postRoutes) {
-        try {
-          const res = await apiClient.post(routePath, payload);
-          if (res.data) {
-            const confirmedMsg = typeof res.data === 'object' ? res.data : null;
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === optimisticId ? { ...(confirmedMsg || m), _optimistic: false } : m
-              )
-            );
-            break;
-          }
-        } catch (_) {
-          // Silent fallback attempt
-        }
-      }
+      const res = await apiClient.post('/chat/property/send', { chatId, text });
+      const confirmedMsg = res.data && typeof res.data === 'object' ? res.data : null;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === optimisticId ? { ...(confirmedMsg || m), _optimistic: false } : m
+        )
+      );
     } catch (err) {
-      console.warn('[Chat] Socket emit error:', err?.message);
+      console.warn('[Chat] Failed to send message:', err?.response?.data || err?.message);
+      // Drop the optimistic bubble rather than leaving a message that
+      // looks sent but never actually reached the other party.
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+      Alert.alert(t('error') || 'Error', err?.response?.data?.message || 'Could not send message. Please try again.');
     } finally {
       setIsSending(false);
     }

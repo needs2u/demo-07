@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { View, Text, ScrollView, FlatList, TouchableOpacity, RefreshControl } from 'react-native';
+import { View, Text, ScrollView, FlatList, TouchableOpacity, RefreshControl, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Header from './components/Header';
@@ -16,6 +16,8 @@ import { useTranslation } from '../../constants/translations';
 export default function HomeScreen({ navigation, route }) {
   const { location, subcategories, properties, loadProperties, loadAllSubcategories, favoritePropertyIds, toggleFavorite } = useStore();
   const { t } = useTranslation();
+  const { width: screenWidth } = useWindowDimensions();
+  const emptyCardWidth = Math.min(335, screenWidth - 40);
   const [refreshing, setRefreshing] = useState(false);
 
   const onRefresh = useCallback(async () => {
@@ -315,7 +317,7 @@ export default function HomeScreen({ navigation, route }) {
               />
             )}
             ListEmptyComponent={
-              <View className="py-10 px-5 items-center justify-center bg-gray-50/50 rounded-2xl border border-dashed border-gray-200" style={{ width: 335, marginHorizontal: 20 }}>
+              <View className="py-10 px-5 items-center justify-center bg-gray-50/50 rounded-2xl border border-dashed border-gray-200" style={{ width: emptyCardWidth, marginHorizontal: 20 }}>
                 <Text className="text-sm font-medium text-text-secondary text-center">
                   {t('rentalshome_no_properties_found').replace('{category}', activeCategoryName || '')}
                 </Text>
@@ -345,7 +347,7 @@ export default function HomeScreen({ navigation, route }) {
               />
             )}
             ListEmptyComponent={
-              <View className="py-10 px-5 items-center justify-center bg-gray-50/50 rounded-2xl border border-dashed border-gray-200" style={{ width: 335, marginHorizontal: 20 }}>
+              <View className="py-10 px-5 items-center justify-center bg-gray-50/50 rounded-2xl border border-dashed border-gray-200" style={{ width: emptyCardWidth, marginHorizontal: 20 }}>
                 <Text className="text-sm font-medium text-text-secondary text-center">
                   {t('rentalshome_no_recommended_found').replace('{category}', activeCategoryName || '')}
                 </Text>

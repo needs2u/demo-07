@@ -12,7 +12,8 @@ import {
   Modal,
   Animated,
   ActivityIndicator,
-  KeyboardAvoidingView
+  KeyboardAvoidingView,
+  Linking
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,6 +26,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
 import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from 'react-native-maps';
 import { loadAddressesFromStorage, saveOrUpdateAddress, AddressItem } from '../utils/addressManager';
+import { resolveFeeAmount } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
@@ -247,12 +249,21 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     const initializePickupLocation = async () => {
       try {
         setIsLocating(true);
-        // 1. Check if location permission is granted & fetch live GPS location
-        const { status } = await Location.requestForegroundPermissionsAsync();
+        // 1. Check if location permission is granted & fetch live GPS
+        // location — checks only, never prompts. This used to call
+        // requestForegroundPermissionsAsync() here, which pops the native
+        // OS permission dialog unprompted on mount, before the user has
+        // done anything. Deny that and the real "Use Current Location"
+        // button below breaks permanently, since the OS won't show its
+        // dialog again — it just returns "denied" immediately from then on.
+        const { status } = await Location.getForegroundPermissionsAsync();
         if (status === 'granted') {
-          const loc = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
-          });
+          // A recent cached fix from the OS returns near-instantly; only
+          // fall back to a brand new GPS fix (can take several seconds)
+          // when there's no cache at all.
+          let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+          if (!loc) loc = await Location.getLastKnownPositionAsync({});
+          if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
           if (isMounted && loc?.coords) {
             const currentCoords = {
               latitude: loc.coords.latitude,
@@ -328,7 +339,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const handleUseCurrentLocation = async () => {
     try {
       setIsLocating(true);
-      let { status } = await Location.requestForegroundPermissionsAsync();
+      let { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
         // Fallback to default saved address
         const saved = await AsyncStorage.getItem('saved_addresses');
@@ -349,6 +360,19 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
           if (userCoordinates) {
             setPickupCoords(userCoordinates);
           }
+        } else if (!canAskAgain) {
+          // Once denied, the OS never shows its permission dialog again —
+          // requesting it just returns "denied" immediately. Send the user
+          // to Settings instead of repeating an error this button could
+          // otherwise never recover from.
+          Alert.alert(
+            'Location Access Needed',
+            'Location access is turned off for this app. Please enable it in your phone\'s Settings to use this feature.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ]
+          );
         } else {
           Alert.alert('Permission Denied', 'Please grant location permission to fetch GPS location.');
         }
@@ -356,7 +380,12 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         return;
       }
 
-      let loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      // A recent cached fix from the OS returns near-instantly; only fall
+      // back to a brand new GPS fix (can take several seconds) when there's
+      // no cache at all.
+      let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+      if (!loc) loc = await Location.getLastKnownPositionAsync({});
+      if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const coords = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
       setPickupCoords(coords);
 
@@ -397,7 +426,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const [dropSuggestions, setDropSuggestions] = useState<LocationSuggestion[]>([]);
   const [isSearchingDrop, setIsSearchingDrop] = useState<boolean>(false);
   const [showDropDropdown, setShowDropDropdown] = useState<boolean>(false);
-  const dropSearchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const dropSearchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Guards against an older in-flight fetch (a debounce timeout already fired
   // before the user kept typing) resolving after a newer one and merging in
   // stale/duplicate results — only the response matching the latest query is applied.
@@ -407,7 +436,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const [pickupSuggestions, setPickupSuggestions] = useState<LocationSuggestion[]>([]);
   const [isSearchingPickup, setIsSearchingPickup] = useState<boolean>(false);
   const [showPickupDropdown, setShowPickupDropdown] = useState<boolean>(false);
-  const pickupSearchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const pickupSearchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestPickupQueryRef = useRef<string>('');
 
   // Interactive Map Pin Picker state
@@ -421,7 +450,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   });
   const [pickerAddressText, setPickerAddressText] = useState<string>('');
   const [isGeocodingPin, setIsGeocodingPin] = useState<boolean>(false);
-  const pinGeocodeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const pinGeocodeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Session Token ref for Google Places billing optimization
   const googleSessionTokenRef = useRef<string>(Math.random().toString(36).substring(2, 15));
@@ -1188,9 +1217,19 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       // else.
       const totalPrice = calculatePrice();
       const gstRate = resolvedVehicleSubcat.gstRate ?? 18;
+      const gstType = resolvedVehicleSubcat.gstType ?? 'percent';
       const convenienceRate = resolvedVehicleSubcat.convenienceRate ?? 10;
-      const gstAmount = Math.round(totalPrice * (gstRate / 100));
-      const convenienceFee = Math.round(totalPrice * (convenienceRate / 100));
+      const convenienceType = resolvedVehicleSubcat.convenienceType ?? 'percent';
+      const platformFeeRate = resolvedVehicleSubcat.platformFee ?? 0;
+      const platformFeeType = resolvedVehicleSubcat.platformFeeType ?? 'flat';
+      // Same "Inclusive" convention as every other category (chargesType
+      // below) — GST/convenience/platform fee are computed as a share of the
+      // quoted total rather than added on top of it, then baseAmount is
+      // whatever's left, so the customer's total never moves when a rate
+      // changes admin-side; only how it's broken down does.
+      const gstAmount = Math.round(resolveFeeAmount(gstRate, gstType, totalPrice));
+      const convenienceFee = Math.round(resolveFeeAmount(convenienceRate, convenienceType, totalPrice));
+      const platformFee = Math.round(resolveFeeAmount(platformFeeRate, platformFeeType, totalPrice));
       const newBooking = {
         subcategoryId: vehicleSubcatId,
         workerId: null, // Let the system assign one or show assignment loader
@@ -1198,9 +1237,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         time: deliveryTimeSlot,
         address: pickupAddress,
         totalAmount: totalPrice,
-        baseAmount: totalPrice - gstAmount - convenienceFee,
+        baseAmount: totalPrice - gstAmount - convenienceFee - platformFee,
         gstAmount,
         convenienceFee,
+        platformFee,
         insuranceFee: 0,
         chargesType: 'Inclusive',
         priorityFee: 0,
@@ -2853,7 +2893,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             </View>
 
             {/* Header Bar Overlay */}
-            <View className="absolute top-4 left-4 right-4 flex-row items-center justify-between z-40">
+            <View style={{ top: 16 + insets.top }} className="absolute left-4 right-4 flex-row items-center justify-between z-40">
               <TouchableOpacity
                 onPress={() => setIsMapPickerOpen(false)}
                 className="w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg border border-slate-200"
@@ -2869,7 +2909,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             </View>
 
             {/* Bottom Address Confirmation Card */}
-            <View className="absolute bottom-6 left-4 right-4 bg-white rounded-[24px] p-5 shadow-2xl border border-slate-100 z-40">
+            <View style={{ bottom: 24 + insets.bottom }} className="absolute left-4 right-4 bg-white rounded-[24px] p-5 shadow-2xl border border-slate-100 z-40">
               <View className="flex-row items-center mb-3.5">
                 <View className={`w-9 h-9 rounded-full items-center justify-center mr-3 ${
                   mapPickerTarget === 'dropoff' ? 'bg-red-50' : 'bg-emerald-50'

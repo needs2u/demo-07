@@ -50,7 +50,7 @@ const getGradientColors = (hex: string): readonly [string, string, string] => {
 };
 
 // Premium Bento Grid configuration for categories using local assets and light gradients
-const BENTO_CONFIG: Record<string, {
+export const BENTO_CONFIG: Record<string, {
   image: any;
   badge: string;
   badgeBg: string;
@@ -680,12 +680,20 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
       <ReanimatedAnimated.ScrollView
-        style={[{ flex: 1 }, animatedFadeStyle]}
+        style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 60 }}
         onScroll={handleScroll}
         scrollEventThrottle={16}
       >
+        {/* The fade-in is on this inner wrapper, not the ScrollView itself —
+            animating a ScrollView's own style directly via Reanimated causes
+            content to intermittently clip/blank out while scrolling on
+            Android's New Architecture (Fabric). handleScroll is a worklet
+            scroll handler from useAnimatedScrollHandler, so this must stay
+            a Reanimated ScrollView (a plain ScrollView's onScroll expects a
+            normal callback, not a worklet handler object). */}
+        <ReanimatedAnimated.View style={animatedFadeStyle}>
         {searchQuery.trim().length > 0 ? (
           /* Search Mode */
           <View style={{ paddingHorizontal: spacing.lg }} className="pt-4">
@@ -854,19 +862,19 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       className="rounded-[32px] overflow-hidden shadow-sm shadow-slate-200/40"
                     >
                       <View style={{ minHeight: isTablet ? 220 : 200 }} className="relative justify-end">
-                        {/* Anchored to the top and slightly taller than the
-                        card so cover-cropping trims the bottom instead of
-                        centering (which was cutting off faces). */}
+                        {/* Was overshooting to height:'135%' anchored at
+                        top to avoid a centered crop cutting off faces, but
+                        that ended up cropping away far too much of the
+                        photo (35% of it, always from the bottom) — visibly
+                        cutting the image instead of just avoiding a face
+                        crop. contentPosition="top" gets the same "bias
+                        toward the top" effect without discarding actual
+                        image content. */}
                         <ExpoImage
                           source={adminImage || bento.image}
-                          style={{
-                            position: 'absolute',
-                            left: 0,
-                            right: 0,
-                            top: 0,
-                            height: '135%',
-                          }}
+                          style={StyleSheet.absoluteFill}
                           contentFit="cover"
+                          contentPosition="top"
                         />
 
                         {/* Rich Dark Overlay Gradient for Text Contrast */}
@@ -1245,6 +1253,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
             </View>
           </View>
         )}
+        </ReanimatedAnimated.View>
       </ReanimatedAnimated.ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

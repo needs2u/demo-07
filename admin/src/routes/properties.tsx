@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useSearch, useNavigate } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
@@ -7,7 +7,7 @@ import { KpiCard } from "@/components/admin/KpiCard";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, resolveImageUrl } from "@/lib/api";
 import { toast } from "sonner";
-import { Eye, CheckCircle, XCircle, MapPin, IndianRupee, User as UserIcon, Phone, Mail, Bed, Bath, Expand, Home, Edit2, Trash2, Plus, Loader2 } from "lucide-react";
+import { Eye, CheckCircle, XCircle, MapPin, IndianRupee, User as UserIcon, Phone, Mail, Bed, Bath, Expand, Home, Edit2, Trash2, Plus, Loader2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +38,13 @@ function StatusBadge({ property }: { property: { verified?: boolean, rejected?: 
 
 function Properties() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  // Loose (untyped) read — this route has no validateSearch, so agentId/
+  // agentName just pass through as plain strings when present. Arriving
+  // here from the Users page's "Listings Posted" count link.
+  const search = useSearch({ strict: false }) as { agentId?: string; agentName?: string };
+  const agentFilterId = search?.agentId;
+  const agentFilterName = search?.agentName;
   const [selectedProperty, setSelectedProperty] = useState<any | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
@@ -129,7 +136,7 @@ function Properties() {
     { key: "type", label: "Type", render: (r) => <Badge variant="outline">{r.type}</Badge> },
     { key: "location", label: "Location", render: (r) => <div className="max-w-[150px] truncate" title={r.location}>{r.location}</div> },
     { key: "price", label: "Price", render: (r) => <span className="font-semibold">₹{r.price.toLocaleString()}</span> },
-    { key: "owner", label: "Owner", render: (r) => r.owner?.name || "Admin/System" },
+    { key: "owner", label: "Owner", render: (r) => r.ownerName || r.owner?.name || "Admin/System" },
     {
       key: "verified",
       label: "Status",
@@ -291,17 +298,53 @@ function Properties() {
       />
       
       <div className="p-6 space-y-5">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <KpiCard label="Total Properties" value={properties.length.toString()} delta="" trend="up" />
           <KpiCard label="Verified" value={properties.filter((c:any) => c.verified).length.toString()} delta="" trend="up" />
           <KpiCard label="Pending Review" value={properties.filter((c:any) => !c.verified && !c.rejected).length.toString()} delta="" trend="warn" />
           <KpiCard label="Rejected" value={properties.filter((c:any) => c.rejected).length.toString()} delta="" trend="down" />
+          <KpiCard label="Agent-Posted" value={properties.filter((c:any) => c.postedByAgent).length.toString()} delta="" trend="up" hint="posted on behalf of an owner" />
         </div>
-        
+
         {isLoading ? (
           <div className="flex justify-center p-12 text-sm text-muted-foreground">Loading properties...</div>
         ) : (
-          <DataTable title="All Properties" columns={cols} rows={properties} />
+          <>
+            {!agentFilterId && (
+              <DataTable title="All Properties" columns={cols} rows={properties.filter((p: any) => !p.postedByAgent)} />
+            )}
+
+            {/* Agent-posted listings — kept in their own section rather than
+                mixed into the regular owner-submitted queue above. These
+                never show up in the posting agent's own "My Properties" in
+                the app (see getMyProperties in useStore.ts), and chat is
+                disabled for them (ownerId is the agent's account, not a
+                real point of contact) — this table is their only home.
+                Arriving here from the Users page's "Listings Posted" count
+                (agentFilterId set) narrows it to just that one agent. */}
+            {agentFilterId && (
+              <div className="flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 px-4 py-2.5 text-sm">
+                <span>
+                  Showing listings posted by <span className="font-semibold">{agentFilterName || "this agent"}</span> only.
+                </span>
+                <button
+                  onClick={() => navigate({ to: "/properties", search: {} as any })}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                >
+                  <X className="h-3.5 w-3.5" /> Clear filter
+                </button>
+              </div>
+            )}
+            <DataTable
+              title={
+                agentFilterId
+                  ? `${agentFilterName || "Agent"}'s Posted Properties (${properties.filter((p: any) => p.postedByAgent && p.ownerId === agentFilterId).length})`
+                  : `Agent-Posted Properties (${properties.filter((p: any) => p.postedByAgent).length})`
+              }
+              columns={cols}
+              rows={properties.filter((p: any) => p.postedByAgent && (!agentFilterId || p.ownerId === agentFilterId))}
+            />
+          </>
         )}
       </div>
 
@@ -478,18 +521,23 @@ function Properties() {
                           <UserIcon className="h-5 w-5" />
                         </div>
                         <div>
-                          <p className="font-medium text-sm">{selectedProperty.owner?.name || "Unknown Owner"}</p>
+                          <p className="font-medium text-sm">{selectedProperty.ownerName || selectedProperty.owner?.name || "Unknown Owner"}</p>
                           <p className="text-xs text-muted-foreground">Owner</p>
                         </div>
                       </div>
                       <div className="pt-2 space-y-2 text-sm">
                         <div className="flex items-center gap-2 text-muted-foreground">
-                          <Phone className="h-4 w-4" /> {selectedProperty.owner?.phone || "N/A"}
+                          <Phone className="h-4 w-4" /> {selectedProperty.ownerPhone || selectedProperty.owner?.phone || "N/A"}
                         </div>
                         <div className="flex items-center gap-2 text-muted-foreground">
                           <Mail className="h-4 w-4" /> {selectedProperty.owner?.email || "N/A"}
                         </div>
                       </div>
+                      {selectedProperty.owner?.name && selectedProperty.ownerName && selectedProperty.owner.name !== selectedProperty.ownerName && (
+                        <p className="text-xs text-muted-foreground pt-1 border-t mt-1">
+                          Listed by account: {selectedProperty.owner.name} ({selectedProperty.owner?.phone || "N/A"})
+                        </p>
+                      )}
                     </CardContent>
                   </Card>
                 </div>

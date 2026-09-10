@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import { LucideIcon } from '../components/LucideIcon';
@@ -12,6 +12,7 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
   const { workerId, formRequirements } = route.params;
   const { selectedWorker, cart } = useStore();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
 
   const worker = selectedWorker;
 
@@ -147,9 +148,9 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
       </ScrollView>
 
       {/* Sticky Bottom Sheet */}
-      <View 
-        className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100 px-6 py-4 flex-row justify-between items-center"
-        style={styles.bottomBar}
+      <View
+        className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100 px-6 pt-4 flex-row justify-between items-center"
+        style={[styles.bottomBar, { paddingBottom: 16 + insets.bottom }]}
       >
         <View>
           <Text className="text-slate-400 text-xs font-semibold">{t('pricing')}</Text>

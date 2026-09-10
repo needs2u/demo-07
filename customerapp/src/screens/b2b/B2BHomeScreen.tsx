@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity, Modal, KeyboardAvoidingView, Platform, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
-import * as ImagePicker from 'expo-image-picker';
+import { pickImages } from '../../lib/imagePicker';
 import * as DocumentPicker from 'expo-document-picker';
 import { colors, globalStyles } from './b2bStyles';
 import { useStore } from '../../store/useStore';
@@ -120,6 +120,17 @@ export default function B2BHomeScreen({ navigation }: any) {
     fetchBusinesses();
   }, []);
 
+  // Previously only fetched once on mount, so admin-side edits (new/renamed
+  // B2B categories, new businesses) never showed up until the app was
+  // force-closed and reopened — same fix already applied to HomeScreen.
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('focus', () => {
+      loadSubcategories('b2b');
+      fetchBusinesses();
+    });
+    return unsubscribe;
+  }, [navigation]);
+
   const b2bSubcategories = subcategories.filter(s => s.categoryId === 'b2b');
   const activeB2bSubcats = b2bSubcategories.length > 0 ? b2bSubcategories : fallbackB2bSubcategories;
 
@@ -153,22 +164,10 @@ export default function B2BHomeScreen({ navigation }: any) {
   const mainCategories = dynamicCategories.slice(0, 12);
   const pillCategories = dynamicCategories.slice(12);
 
-  const pickImages = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      alert('Permission to access the media library is required to pick photos!');
-      return;
-    }
-
-    let result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      quality: 0.8,
-    });
-
-    if (!result.canceled) {
-      const selectedUris = result.assets.map(asset => asset.uri);
-      setImages(prev => [...prev, ...selectedUris]);
+  const handlePickImages = async () => {
+    const uris = await pickImages({ multiple: true, quality: 0.8 });
+    if (uris.length > 0) {
+      setImages(prev => [...prev, ...uris]);
     }
   };
 
@@ -499,7 +498,7 @@ export default function B2BHomeScreen({ navigation }: any) {
                     ))}
                   </ScrollView>
                 )}
-                <TouchableOpacity style={styles.uploadBtn} onPress={pickImages}>
+                <TouchableOpacity style={styles.uploadBtn} onPress={handlePickImages}>
                   <LucideIcon name="Camera" size={32} color={colors.primary} />
                   <Text style={styles.uploadBtnText}>Upload Images</Text>
                 </TouchableOpacity>

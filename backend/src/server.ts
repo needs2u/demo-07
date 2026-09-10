@@ -1,6 +1,7 @@
 import express, { Request, Response } from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
+import jwt from 'jsonwebtoken';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import prisma from './prismaClient';
@@ -48,6 +49,29 @@ export const io = new Server(server, {
     origin: '*',
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
   }
+});
+
+// Decodes an optional JWT passed at connection time (socket.handshake.auth.token)
+// into socket.data.userId/role — never rejects the connection outright (several
+// existing socket features, e.g. worker location tracking, connect without any
+// token today), but any handler that needs to know who's actually on the other
+// end (send_property_message below) can now check socket.data.userId instead of
+// trusting a client-supplied senderId in the message payload, which let anyone
+// with a raw socket connection impersonate any user in any property chat.
+io.use((socket, next) => {
+  const token = socket.handshake.auth?.token;
+  if (token) {
+    try {
+      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id: string; role: string };
+      socket.data.userId = decoded.id;
+      socket.data.role = decoded.role;
+    } catch {
+      // Invalid/expired token — leave socket.data.userId unset rather than
+      // rejecting the connection, so unauthenticated socket features already
+      // relying on this server keep working.
+    }
+  }
+  next();
 });
 
 io.on('connection', (socket) => {
@@ -309,21 +333,43 @@ io.on('connection', (socket) => {
     console.log(`Socket ${socket.id} joined property chat: property_chat_${chatId}`);
   });
 
-  socket.on('send_property_message', async (data: { chatId: string, text: string, senderId: string }) => {
+  // The app itself sends property chat messages over REST (POST
+  // /chat/property/send, see routes/chat.ts) — that route already derives
+  // senderId from the authenticated token and checks the sender is an
+  // actual chat participant. This socket event used to duplicate that:
+  // the client called both, each independently created its own
+  // PropertyMessage row, so every message sent showed up twice. Left here
+  // (not removed) only because it's a public, reachable socket event
+  // regardless of what this app's own client does — a stray/other client
+  // could still hit it directly — so it's now locked down the same way
+  // the REST route is, using the token-derived socket.data.userId instead
+  // of trusting the client-supplied `senderId` in the payload.
+  socket.on('send_property_message', async (data: { chatId: string, text: string }) => {
     try {
+      const senderId = socket.data.userId;
+      if (!senderId) {
+        socket.emit('property_message_error', { message: 'Authentication required.' });
+        return;
+      }
+      const chat = await prisma.propertyChat.findUnique({ where: { id: data.chatId } });
+      if (!chat || (senderId !== chat.enquirerId && senderId !== chat.ownerId)) {
+        socket.emit('property_message_error', { message: 'You are not part of this chat.' });
+        return;
+      }
+
       const newMessage = await prisma.propertyMessage.create({
         data: {
           text: data.text,
-          senderId: data.senderId,
+          senderId,
           chatId: data.chatId
         }
       });
-      
+
       await prisma.propertyChat.update({
         where: { id: data.chatId },
         data: { updatedAt: new Date() }
       });
-      
+
       io.to(`property_chat_${data.chatId}`).emit('receive_property_message', newMessage);
     } catch (err) {
       console.error('Error saving property message:', err);
@@ -406,6 +452,23 @@ setInterval(async () => {
 // constraints for reuse) and its DeletedAccount archive snapshot. Runs
 // hourly since, unlike the booking timers above, a day-scale window has no
 // need to be checked every few seconds.
+//
+// User/Worker have several *required*, non-cascading relations (Booking,
+// Property, PropertyChat, B2BBusiness, Transaction) — Postgres defaults to
+// RESTRICT, so a plain prisma.user.delete()/worker.delete() throws a
+// foreign-key error for almost any account that was ever actually used,
+// and previously that error was just caught-and-logged, silently leaving
+// the account soft-deleted forever instead of ever really purging it.
+//
+// Those particular relations are financial/business records (bookings,
+// live property listings, B2B businesses) or hold their own further
+// dependents — deleting them automatically as a side effect of "purge this
+// account" risks destroying data that needs to survive the account (audit
+// trail) or has its own consequences (yanking a live listing). So instead:
+// purge what's genuinely just personal/operational data alongside the
+// account, but leave accounts that still have any business-critical
+// records deferred (still soft-deleted, not purged) for manual admin
+// review rather than guessing at what's safe to cascade away.
 const ACCOUNT_PURGE_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 setInterval(async () => {
   try {
@@ -417,8 +480,28 @@ setInterval(async () => {
     });
     for (const u of usersDue) {
       try {
-        await prisma.deletedAccount.deleteMany({ where: { accountType: 'user', originalAccountId: u.id } });
-        await prisma.user.delete({ where: { id: u.id } });
+        const [bookingCount, propertyCount, chatCount, businessCount] = await Promise.all([
+          prisma.booking.count({ where: { OR: [{ userId: u.id }, { propertyOwnerId: u.id }] } }),
+          prisma.property.count({ where: { ownerId: u.id } }),
+          prisma.propertyChat.count({ where: { OR: [{ enquirerId: u.id }, { ownerId: u.id }] } }),
+          prisma.b2BBusiness.count({ where: { userId: u.id } }),
+        ]);
+        if (bookingCount || propertyCount || chatCount || businessCount) {
+          console.warn(
+            `Deferring permanent purge of user ${u.id}: still has ${bookingCount} booking(s), ` +
+            `${propertyCount} propert(y/ies), ${chatCount} property chat(s), ${businessCount} B2B business(es) — ` +
+            `needs manual admin review before this can be safely deleted.`
+          );
+          continue;
+        }
+        await prisma.$transaction([
+          prisma.ticket.deleteMany({ where: { userId: u.id } }),
+          prisma.message.deleteMany({ where: { userId: u.id } }),
+          prisma.notification.deleteMany({ where: { userId: u.id } }),
+          prisma.userMilestone.deleteMany({ where: { userId: u.id } }),
+          prisma.deletedAccount.deleteMany({ where: { accountType: 'user', originalAccountId: u.id } }),
+          prisma.user.delete({ where: { id: u.id } }),
+        ]);
         console.log(`Permanently deleted user account ${u.id} (30-day soft-delete window elapsed)`);
       } catch (err) {
         console.error(`Failed to permanently delete user ${u.id}:`, err);
@@ -431,8 +514,27 @@ setInterval(async () => {
     });
     for (const w of workersDue) {
       try {
-        await prisma.deletedAccount.deleteMany({ where: { accountType: 'worker', originalAccountId: w.id } });
-        await prisma.worker.delete({ where: { id: w.id } });
+        const [bookingCount, transactionCount] = await Promise.all([
+          prisma.booking.count({ where: { workerId: w.id } }),
+          prisma.transaction.count({ where: { workerId: w.id } }),
+        ]);
+        if (bookingCount || transactionCount) {
+          console.warn(
+            `Deferring permanent purge of worker ${w.id}: still has ${bookingCount} booking(s), ` +
+            `${transactionCount} transaction(s) — needs manual admin review before this can be safely deleted.`
+          );
+          continue;
+        }
+        await prisma.$transaction([
+          prisma.ticket.deleteMany({ where: { workerId: w.id } }),
+          prisma.message.deleteMany({ where: { workerId: w.id } }),
+          prisma.notification.deleteMany({ where: { workerId: w.id } }),
+          prisma.vehicle.deleteMany({ where: { workerId: w.id } }),
+          prisma.workerKYC.deleteMany({ where: { workerId: w.id } }),
+          prisma.workerBankInfo.deleteMany({ where: { workerId: w.id } }),
+          prisma.deletedAccount.deleteMany({ where: { accountType: 'worker', originalAccountId: w.id } }),
+          prisma.worker.delete({ where: { id: w.id } }),
+        ]);
         console.log(`Permanently deleted worker account ${w.id} (30-day soft-delete window elapsed)`);
       } catch (err) {
         console.error(`Failed to permanently delete worker ${w.id}:`, err);

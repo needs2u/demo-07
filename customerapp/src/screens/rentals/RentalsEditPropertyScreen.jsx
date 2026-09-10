@@ -16,7 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import FilterChip from './components/FilterChip';
 import PrimaryButton from './components/PrimaryButton';
 import { amenitiesList } from './data/mockData';
-import * as ImagePicker from 'expo-image-picker';
+import { pickImages } from '../../lib/imagePicker';
 import apiClient, { uploadImage, resolveImageUrl } from '../../api/client';
 import { useStore } from '../../store/useStore';
 import { useTranslation } from '../../constants/translations';
@@ -89,14 +89,9 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
   };
 
   const pickImage = async () => {
-    let result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      aspect: [4, 3],
-      quality: 0.7,
-    });
-    if (!result.canceled) {
-      setPhotos((prev) => [...prev, result.assets[0].uri]);
+    const uris = await pickImages({ allowsEditing: true, aspect: [4, 3], quality: 0.7 });
+    if (uris.length > 0) {
+      setPhotos((prev) => [...prev, uris[0]]);
     }
   };
 
@@ -143,7 +138,9 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
         title: form.title,
         location: form.address,
         price: parseFloat(form.price) || 0,
-        area: form.area ? `${form.area} sqft` : '1200 sqft',
+        // Leave it unset rather than inventing a fake "1200 sqft" default —
+        // area is optional (nullable) on the Property model.
+        area: form.area ? `${form.area} sqft` : null,
         furnishing: isPGHostel ? 'Furnished' : form.furnishing,
         bedrooms: parseInt(form.bedrooms) || 1,
         bathrooms: parseInt(form.bathrooms) || 1,
@@ -385,20 +382,26 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
                       />
                     ))}
                   </View>
+
+                  {/* Furnishing status is only meaningful (and only shown)
+                      for non-PG/Hostel listings — a PG/Hostel is always
+                      saved as 'Furnished' regardless (see handleUpdate).
+                      This picker used to render unconditionally here, so a
+                      PG/Hostel edit could select Unfurnished/Semi Furnished
+                      and have it silently discarded on save. */}
+                  <Text className="text-xs font-bold text-slate-600 mb-2">{t('rentalsedit_furnishing_status')}</Text>
+                  <View className="flex-row flex-wrap">
+                    {furnishingOptions.map((opt) => (
+                      <FilterChip
+                        key={opt}
+                        label={opt}
+                        isActive={form.furnishing === opt}
+                        onPress={() => updateForm('furnishing', opt)}
+                      />
+                    ))}
+                  </View>
                 </View>
               )}
-
-              <Text className="text-xs font-bold text-slate-600 mb-2">{t('rentalsedit_furnishing_status')}</Text>
-              <View className="flex-row flex-wrap">
-                {furnishingOptions.map((opt) => (
-                  <FilterChip
-                    key={opt}
-                    label={opt}
-                    isActive={form.furnishing === opt}
-                    onPress={() => updateForm('furnishing', opt)}
-                  />
-                ))}
-              </View>
             </View>
           )}
 

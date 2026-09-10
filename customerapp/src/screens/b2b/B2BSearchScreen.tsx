@@ -137,16 +137,18 @@ export default function B2BSearchScreen({ route, navigation }: any) {
           <View style={{ marginRight: 6 }}>
             <LucideIcon name="Search" size={20} color={colors.textMuted} />
           </View>
-          <TextInput 
-            style={styles.searchInput} 
-            placeholder="Search businesses..." 
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search businesses..."
             placeholderTextColor={colors.textMuted}
             value={searchQuery}
             onChangeText={setSearchQuery}
           />
-          <TouchableOpacity>
-            <LucideIcon name="Sliders" size={24} color={colors.primary} />
-          </TouchableOpacity>
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
+              <LucideIcon name="X" size={18} color={colors.textMuted} />
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 

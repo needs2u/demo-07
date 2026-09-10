@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, Platform, StyleSheet, Alert, ActivityIndicator } from 'react-native';
-import { Image } from 'expo-image';
+import React, { useState, useEffect, useRef } from 'react';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, Platform, StyleSheet, Alert, ActivityIndicator, Linking } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -28,6 +27,8 @@ type AddressItem = {
   streetName?: string;
   locality?: string;
   landmark?: string;
+  cityName?: string;
+  stateName?: string;
   pinCode?: string;
 };
 
@@ -35,6 +36,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
   const { location, setLocation, setUserCoordinates, userCoordinates } = useStore();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
 
   // Screen View States: 'overview' | 'form' | 'map' | 'search'
   const [currentView, setCurrentView] = useState<'overview' | 'form' | 'map' | 'search'>('overview');
@@ -58,12 +60,17 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
   // Saved Addresses State
   const [addresses, setAddresses] = useState<AddressItem[]>([]);
 
-  // Map Region State
+  // Map Region State — previously hardcoded to a specific real-world spot
+  // (Inorbit Mall, Madhapur) as the starting point before any real location
+  // was known. If GPS then failed or was slow, that landmark stayed on
+  // screen looking like a real "current location" result. Now starts from
+  // whatever location the rest of the app already knows (if any), or a
+  // wide, zoomed-out, non-specific view of India otherwise.
   const [mapRegion, setMapRegion] = useState({
-    latitude: 17.4400,
-    longitude: 78.3800,
-    latitudeDelta: 0.005,
-    longitudeDelta: 0.005,
+    latitude: userCoordinates?.latitude ?? 22.3511,
+    longitude: userCoordinates?.longitude ?? 78.6677,
+    latitudeDelta: userCoordinates ? 0.005 : 20,
+    longitudeDelta: userCoordinates ? 0.005 : 20,
   });
   const [mapAddress, setMapAddress] = useState(location || '');
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
@@ -71,14 +78,24 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
   // Search autocomplete state
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<string[]>([]);
-  const popularAreas = ['Madhapur', 'Hitech City', 'Gachibowli', 'Kondapur', 'Jubilee Hills', 'Banjara Hills'];
+
+  // Setting `region` on <MapView> programmatically (GPS locate, zoom
+  // buttons, this effect) also fires onRegionChangeComplete once the map's
+  // own animated transition settles, exactly like a real user drag would —
+  // without this guard that meant a redundant reverse-geocode fired right
+  // after every programmatic move, and "Selected Address" visibly flickered
+  // between "Geocoding location..." and the resolved text.
+  const isProgrammaticMoveRef = useRef(false);
 
   useEffect(() => {
     if (userCoordinates) {
+      isProgrammaticMoveRef.current = true;
       setMapRegion(prev => ({
         ...prev,
         latitude: userCoordinates.latitude,
         longitude: userCoordinates.longitude,
+        latitudeDelta: 0.005,
+        longitudeDelta: 0.005,
       }));
     }
   }, [userCoordinates]);
@@ -100,24 +117,78 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     }
   }, [route?.params]);
 
+  // Populates every address field a reverse-geocode result can plausibly
+  // fill in — used by both GPS locate and dragging the pin, so however the
+  // user lands on a location, Confirm Location carries all of it into the
+  // form instead of just the locality.
+  const applyGeocodedAddress = (item: Location.LocationGeocodedAddress) => {
+    const formatted = `${item.name || ''} ${item.street || ''}, ${item.city || item.district || ''}, ${item.postalCode || ''}`.trim();
+    setMapAddress(formatted);
+    setStreetName(item.street || item.name || '');
+    setLocality(item.district || item.subregion || item.city || '');
+    setCityName(item.city || item.subregion || '');
+    setStateName(item.region || '');
+    setPinCode(item.postalCode || '');
+  };
+
   // GPS Locate Action
   const handleGPSLocate = async () => {
     try {
-      let { status } = await Location.requestForegroundPermissionsAsync();
+      let { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permission Denied', 'Allow location permission to access GPS locator.');
+        // Once denied, the OS never shows its permission dialog again —
+        // requesting it just returns "denied" immediately. canAskAgain is
+        // false in exactly that case, so send the user to Settings instead
+        // of repeating an error this button could otherwise never recover
+        // from.
+        if (!canAskAgain) {
+          Alert.alert(
+            'Location Access Needed',
+            'Location access is turned off for this app. Please enable it in your phone\'s Settings to use this feature.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ]
+          );
+        } else {
+          Alert.alert('Permission Denied', 'Allow location permission to access GPS locator.');
+        }
         return;
       }
       setIsReverseGeocoding(true);
       setCurrentView('map');
 
-      let loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      // Same fast-path HomeScreen's location grant already uses: a recent
+      // cached fix from the OS returns near-instantly, so only fall back to
+      // requesting a brand new GPS fix (slower) when no cache exists at
+      // all — previously this always requested a fresh fix, which is why
+      // it felt much slower here than on Home for the same action.
+      let loc: Location.LocationObject | null = null;
+      try {
+        loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+        if (!loc) loc = await Location.getLastKnownPositionAsync({});
+      } catch (cacheErr) {
+        console.warn('Could not read cached position:', cacheErr);
+      }
+      if (!loc) {
+        // getCurrentPositionAsync can hang indefinitely with no location fix
+        // available (location services off, poor signal, some simulators) —
+        // without this, the user was left staring at "Geocoding
+        // location..." forever with no explanation.
+        loc = await Promise.race([
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('GPS location timed out')), 15000)
+          ),
+        ]);
+      }
       const newRegion = {
         latitude: loc.coords.latitude,
         longitude: loc.coords.longitude,
         latitudeDelta: 0.003,
         longitudeDelta: 0.003,
       };
+      isProgrammaticMoveRef.current = true;
       setMapRegion(newRegion);
 
       let geocode = await Location.reverseGeocodeAsync({
@@ -126,19 +197,16 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
       });
 
       if (geocode.length > 0) {
-        const item = geocode[0];
-        const formatted = `${item.name || ''} ${item.street || ''}, ${item.city || item.district || ''}, ${item.postalCode || ''}`.trim();
-        setMapAddress(formatted);
-        setLocality(item.city || item.district || '');
-        setPinCode(item.postalCode || '');
-        setCityName(item.city || item.district || cityName);
-        setStateName(item.region || stateName);
+        applyGeocodedAddress(geocode[0]);
       } else {
         setMapAddress(location || 'Current Location');
       }
     } catch (e) {
       console.log('GPS locator error: ', e);
-      setMapAddress(location || 'Current Location');
+      Alert.alert(
+        'Could not get your location',
+        'We couldn\'t detect your current location. Please check that location services are turned on and try again, or enter your address manually.'
+      );
     } finally {
       setIsReverseGeocoding(false);
     }
@@ -146,6 +214,11 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
 
   // Reverse Geocoding on Map Drag
   const handleRegionChangeComplete = async (newReg: any) => {
+    if (isProgrammaticMoveRef.current) {
+      isProgrammaticMoveRef.current = false;
+      setMapRegion(newReg);
+      return;
+    }
     setIsReverseGeocoding(true);
     setMapRegion(newReg);
     try {
@@ -154,9 +227,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
         longitude: newReg.longitude
       });
       if (geocode.length > 0) {
-        const item = geocode[0];
-        const formatted = `${item.name || ''} ${item.street || ''}, ${item.city || item.district || ''}, ${item.postalCode || ''}`.trim();
-        setMapAddress(formatted);
+        applyGeocodedAddress(geocode[0]);
       } else {
         setMapAddress(location || 'Current Location');
       }
@@ -175,6 +246,8 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     setStreetName(item.streetName || '');
     setLocality(item.locality || '');
     setLandmark(item.landmark || '');
+    setCityName(item.cityName || '');
+    setStateName(item.stateName || '');
     setPinCode(item.pinCode || '');
     setAddressType((item.type as any) || 'home');
     setCustomLabel(item.type === 'other' ? (item.title || '') : '');
@@ -201,6 +274,11 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     );
   };
 
+  const handleSetDefaultAddress = async (id: string) => {
+    const updated = await setDefaultAddressInStorage(id, addresses as any);
+    setAddresses(updated as any);
+  };
+
   // Save Address Details Form
   const handleSaveAddress = async () => {
     const newErrors: Record<string, string> = {};
@@ -208,6 +286,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     if (!locality) newErrors.locality = 'Locality is required';
     if (!cityName) newErrors.cityName = 'City is required';
     if (!pinCode) newErrors.pinCode = 'Pincode is required';
+    else if (!/^\d{6}$/.test(pinCode)) newErrors.pinCode = 'Enter a valid 6-digit pincode';
 
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
@@ -233,6 +312,8 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
       streetName,
       locality,
       landmark,
+      cityName,
+      stateName,
       pinCode,
       lat: mapRegion.latitude,
       lng: mapRegion.longitude
@@ -272,7 +353,14 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
   };
 
   const selectSavedAddress = async (item: AddressItem) => {
-    setLocation(item.subtitle.split(',')[0].trim());
+    // subtitle starts with the house/flat number, not something worth
+    // showing as "your location" in the header — locality (falling back to
+    // the subtitle only if an older saved address predates that field) is
+    // the same short form handleSaveAddress already uses for this.
+    const shortLabel = item.locality
+      ? (item.cityName ? `${item.locality}, ${item.cityName}` : item.locality)
+      : item.subtitle.split(',')[0].trim();
+    setLocation(shortLabel);
     await AsyncStorage.setItem('selected_full_address', item.subtitle);
     navigation.navigate('Main', { screen: 'HomeTab' });
   };
@@ -324,12 +412,11 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
               </TouchableOpacity>
             </LinearGradient>
 
-            {/* Saved Addresses Section */}
+            {/* Saved Addresses Section — every saved address is already
+                listed below, so there's nothing further a "View All" link
+                would show; it used to just bounce back to Home. */}
             <View className="flex-row items-center justify-between mb-3 px-1">
               <Text className="text-slate-800 text-[15px] font-extrabold tracking-tight">Saved Addresses</Text>
-              <TouchableOpacity onPress={() => navigation.navigate('Main', { screen: 'HomeTab' })}>
-                <Text className="text-[#2CA01C] text-xs font-bold">View All</Text>
-              </TouchableOpacity>
             </View>
 
             {addresses.length === 0 ? (
@@ -384,6 +471,14 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                     </View>
 
                     <View className="flex-row items-center gap-1.5">
+                      {!item.isDefault && (
+                        <TouchableOpacity
+                          onPress={(e) => { e.stopPropagation(); handleSetDefaultAddress(item.id); }}
+                          className="p-2 bg-slate-100/80 rounded-xl active:scale-90"
+                        >
+                          <LucideIcon name="Star" size={13} color="#f59e0b" />
+                        </TouchableOpacity>
+                      )}
                       <TouchableOpacity
                         onPress={(e) => { e.stopPropagation(); handleEditAddress(item); }}
                         className="p-2 bg-slate-100/80 rounded-xl active:scale-90"
@@ -425,34 +520,6 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
               ))}
             </View>
 
-            {/* Recent Addresses */}
-            <View className="flex-row items-center justify-between mb-3 px-1">
-              <Text className="text-slate-800 text-[15px] font-extrabold tracking-tight">Recent Addresses</Text>
-              <TouchableOpacity>
-                <Text className="text-[#2CA01C] text-xs font-bold">See All</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View className="mb-4">
-              {addresses.map((item) => (
-                <TouchableOpacity
-                  key={'recent-' + item.id}
-                  onPress={() => selectSavedAddress(item)}
-                  className="bg-white border border-slate-100/50 p-4 rounded-[20px] flex-row items-center justify-between shadow-sm mb-2.5 active:opacity-90"
-                >
-                  <View className="flex-row items-center flex-1 mr-4">
-                    <View className="bg-slate-50 w-9 h-9 rounded-xl items-center justify-center mr-3 border border-slate-100">
-                      <LucideIcon name="Clock" size={14} color="#64748B" />
-                    </View>
-                    <View className="flex-1">
-                      <Text className="text-slate-800 font-extrabold text-xs">{item.title}</Text>
-                      <Text className="text-slate-400 font-semibold text-[10px] mt-0.5" numberOfLines={1}>{item.subtitle}</Text>
-                    </View>
-                  </View>
-                  <LucideIcon name="ChevronRight" size={12} color="#94a3b8" />
-                </TouchableOpacity>
-              ))}
-            </View>
           </ScrollView>
         </View>
       )}
@@ -473,10 +540,12 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
 
           <KeyboardAwareScrollView
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 5, paddingBottom: 40 }}
+            contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 5, paddingBottom: 200 }}
             enableOnAndroid
+            enableAutomaticScroll
             keyboardShouldPersistTaps="handled"
-            extraScrollHeight={20}
+            extraScrollHeight={100}
+            extraHeight={150}
           >
             {/* Header Details Widget Card */}
             <View className="bg-[#eaf5e8]/50 border border-[#2CA01C]/50 rounded-[28px] p-5 mb-5 flex-row items-center justify-between relative overflow-hidden">
@@ -674,9 +743,14 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
               <View style={isTablet ? { width: '48%', marginBottom: spacing.md } : { marginBottom: 8 }} className="flex-row space-x-3">
                 <View className="flex-1 mr-2">
                   <Text className="text-slate-500 font-extrabold text-[11px] uppercase tracking-wider mb-1.5 ml-1">State</Text>
-                  <View className="bg-white border border-slate-200/80 rounded-2xl px-4 py-3.5 shadow-sm flex-row items-center justify-between">
-                    <Text className="text-slate-800 font-extrabold text-xs">{stateName}</Text>
-                    <LucideIcon name="ChevronDown" size={14} color="#64748B" />
+                  <View className="bg-white border border-slate-200/80 rounded-2xl px-4 py-3.5 shadow-sm flex-row items-center">
+                    <TextInput
+                      placeholder="State"
+                      placeholderTextColor="#94a3b8"
+                      className="text-slate-800 font-extrabold text-xs p-0 flex-1"
+                      value={stateName}
+                      onChangeText={setStateName}
+                    />
                   </View>
                 </View>
 
@@ -744,7 +818,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
           />
 
           {/* Top Search bar overlay */}
-          <View className="absolute top-4 left-4 right-4 z-10 space-y-2.5">
+          <View style={{ top: 16 + insets.top }} className="absolute left-4 right-4 z-10 space-y-2.5">
             <View className="flex-row items-center">
               <TouchableOpacity 
                 className="bg-white p-3 rounded-full shadow-md mr-3.5 active:scale-90"
@@ -782,7 +856,9 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
           {/* Branded Center Marker Pin */}
           <View className="absolute top-1/2 left-1/2 -mt-10 -ml-5 z-10 pointer-events-none items-center justify-center">
             <View className="bg-[#2CA01C] px-3 py-1 rounded-full border border-white shadow-sm mb-1">
-              <Text className="text-white font-extrabold text-[8px] uppercase tracking-wider">Madhapur</Text>
+              <Text className="text-white font-extrabold text-[8px] uppercase tracking-wider" numberOfLines={1}>
+                {(mapAddress.split(',')[1]?.trim() || mapAddress.split(',')[0]?.trim() || 'Selected Location')}
+              </Text>
             </View>
             <View className="relative items-center">
               <LucideIcon name="MapPin" size={38} color="#2CA01C" />
@@ -800,14 +876,14 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
             </TouchableOpacity>
 
             <View className="bg-white rounded-full shadow-md border border-slate-50 overflow-hidden">
-              <TouchableOpacity 
-                onPress={() => setMapRegion(prev => ({ ...prev, latitudeDelta: prev.latitudeDelta / 2, longitudeDelta: prev.longitudeDelta / 2 }))}
+              <TouchableOpacity
+                onPress={() => { isProgrammaticMoveRef.current = true; setMapRegion(prev => ({ ...prev, latitudeDelta: prev.latitudeDelta / 2, longitudeDelta: prev.longitudeDelta / 2 })); }}
                 className="p-3.5 items-center justify-center border-b border-slate-100 active:bg-slate-50"
               >
                 <LucideIcon name="Plus" size={16} color="#334155" />
               </TouchableOpacity>
-              <TouchableOpacity 
-                onPress={() => setMapRegion(prev => ({ ...prev, latitudeDelta: prev.latitudeDelta * 2, longitudeDelta: prev.longitudeDelta * 2 }))}
+              <TouchableOpacity
+                onPress={() => { isProgrammaticMoveRef.current = true; setMapRegion(prev => ({ ...prev, latitudeDelta: prev.latitudeDelta * 2, longitudeDelta: prev.longitudeDelta * 2 })); }}
                 className="p-3.5 items-center justify-center active:bg-slate-50"
               >
                 <LucideIcon name="Minus" size={16} color="#334155" />
@@ -816,67 +892,36 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
           </View>
 
           {/* Bottom Floating Drawer Sheet */}
-          <View className="absolute bottom-4 left-4 right-4 bg-white rounded-[28px] p-5 shadow-lg border border-slate-100/50 z-10">
+          <View style={{ bottom: 16 + insets.bottom }} className="absolute left-4 right-4 bg-white rounded-[28px] p-5 shadow-lg border border-slate-100/50 z-10">
             <View className="w-10 h-1 bg-slate-200 rounded-full self-center mb-3" />
             
-            <View className="flex-row items-center justify-between pb-3.5 border-b border-slate-50">
-              <View className="flex-1 pr-3">
-                <Text className="text-slate-400 font-extrabold text-[9px] uppercase tracking-wider">Selected Address</Text>
-                {isReverseGeocoding ? (
-                  <View className="flex-row items-center mt-1">
-                    <ActivityIndicator size="small" color="#2CA01C" className="mr-1.5" />
-                    <Text className="text-slate-400 font-semibold text-[11px]">Geocoding location...</Text>
-                  </View>
-                ) : (
-                  <Text className="text-slate-800 font-extrabold text-xs mt-1" numberOfLines={2}>
-                    {mapAddress}
-                  </Text>
-                )}
-
-                <View className="flex-row items-center mt-2.5">
-                  <View className="bg-[#eaf5e8] px-2.5 py-0.5 rounded-full mr-2 border border-[#2CA01C]/30">
-                    <Text className="text-[#047857] text-[8.5px] font-bold uppercase">In Service Area</Text>
-                  </View>
+            <View className="pb-3.5 border-b border-slate-50">
+              <Text className="text-slate-400 font-extrabold text-[9px] uppercase tracking-wider">Selected Address</Text>
+              {isReverseGeocoding ? (
+                <View className="flex-row items-center mt-1">
+                  <ActivityIndicator size="small" color="#2CA01C" className="mr-1.5" />
+                  <Text className="text-slate-400 font-semibold text-[11px]">Geocoding location...</Text>
                 </View>
-              </View>
-
-              {/* Mock Street Thumbnail */}
-              <Image
-                source={{ uri: 'https://images.unsplash.com/photo-1524813686514-a57563d77d61?q=80&w=100&auto=format&fit=crop' }}
-                className="w-14 h-14 rounded-2xl shadow-inner border border-slate-100"
-                contentFit="cover"
-              />
+              ) : (
+                <Text className="text-slate-800 font-extrabold text-xs mt-1" numberOfLines={2}>
+                  {mapAddress}
+                </Text>
+              )}
             </View>
 
-            <View className="flex-row justify-between items-center py-3.5">
-              <View className="flex-row items-center">
-                <LucideIcon name="MapPin" size={13} color="#2CA01C" className="mr-1.5" />
-                <Text className="text-slate-500 font-bold text-xxs">1.2 km away</Text>
-              </View>
-              <View className="flex-row items-center">
-                <LucideIcon name="Clock" size={13} color="#64748B" className="mr-1.5" />
-                <Text className="text-slate-500 font-bold text-xxs">20 - 25 mins</Text>
-              </View>
-            </View>
-
+            {/* Repositioning the pin already happens live by dragging the
+                map (see onRegionChangeComplete) — a separate "Change Pin"
+                button here used to do the exact same thing as Confirm
+                Location instead of anything distinct, so it's gone. */}
             <View className="flex-row space-x-3 mt-1">
               <TouchableOpacity
-                onPress={() => {
-                  setLocality(mapAddress.split(',')[1]?.trim() || mapAddress.split(',')[0]?.trim() || 'Madhapur');
-                  setCurrentView('form');
-                }}
-                className="border border-slate-200 bg-slate-50/50 rounded-full px-4 py-3 flex-row items-center justify-center mr-2 active:scale-95"
-              >
-                <LucideIcon name="MapPin" size={13} color="#64748B" className="mr-1.5" />
-                <Text className="text-slate-700 font-extrabold text-[11px] uppercase tracking-wide">Change Pin</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() => {
-                  setLocality(mapAddress.split(',')[1]?.trim() || mapAddress.split(',')[0]?.trim() || 'Madhapur');
-                  setCurrentView('form');
-                }}
+                // locality/city/state/pincode are already filled in by
+                // applyGeocodedAddress the moment a location is picked
+                // (GPS or drag) — this just carries them into the form.
+                onPress={() => setCurrentView('form')}
+                disabled={isReverseGeocoding}
                 className="bg-[#2CA01C] flex-1 rounded-full py-3.5 items-center justify-center flex-row shadow-md active:scale-95"
+                style={isReverseGeocoding ? { opacity: 0.6 } : undefined}
               >
                 <Text className="text-white font-bold text-xs uppercase tracking-wider mr-1.5">Confirm Location</Text>
                 <View className="bg-white/20 p-1.5 rounded-full">

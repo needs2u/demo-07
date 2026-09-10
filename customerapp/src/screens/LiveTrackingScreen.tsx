@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Alert, Linking, Modal, FlatList, KeyboardAvoidingView, Platform, TextInput, AppState } from 'react-native';
 import { Image } from 'expo-image';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import { LucideIcon } from '../components/LucideIcon';
@@ -27,6 +27,7 @@ const PENDING_TIMEOUT_SECS = 10 * 60;
 
 export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> = ({ route, navigation }) => {
   const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet } = useResponsive();
+  const insets = useSafeAreaInsets();
   const { bookingId } = route.params;
   const { bookings, updateBookingStatus, userCoordinates, loadBookings, cart } = useStore();
   const { t } = useTranslation();
@@ -99,7 +100,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
   // Polling fallback to ensure status stays up to date
   useEffect(() => {
-    let interval: NodeJS.Timeout;
+    let interval: ReturnType<typeof setInterval>;
     if (liveBookingStatus !== 'Completed' && liveBookingStatus !== 'Cancelled') {
       interval = setInterval(() => {
         if (typeof loadBookings === 'function') {
@@ -147,15 +148,28 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     let locationSubscription: any = null;
     
     const startTracking = async () => {
-      let { status } = await Location.requestForegroundPermissionsAsync();
+      // Checks only, never prompts — this runs automatically as soon as
+      // tracking starts, not from a user tapping anything, so it must not
+      // pop the native OS permission dialog unprompted. Deny that and any
+      // real "enable location" button elsewhere breaks permanently, since
+      // the OS won't show its dialog again — it just returns "denied"
+      // immediately from then on.
+      let { status } = await Location.getForegroundPermissionsAsync();
       if (status !== 'granted') {
         console.warn('Permission to access location was denied');
         return;
       }
 
+      // A recent cached fix from the OS returns near-instantly; only fall
+      // back to a brand new GPS fix (can take several seconds) when there's
+      // no cache at all — this previously tried the slow fresh-fix path
+      // first every time, only falling back to the cache on an outright
+      // error rather than proactively trying it first for speed.
       let loc;
       try {
-        loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+        if (!loc) loc = await Location.getLastKnownPositionAsync({});
+        if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       } catch (e) {
         loc = await Location.getLastKnownPositionAsync({});
       }
@@ -529,14 +543,15 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
       </View>
 
       {/* Bottom Floating Panel with Partner Status & Service / Payment Details */}
-      <View 
-        className="absolute bottom-6 bg-white rounded-[28px] p-5 border border-slate-100 shadow-xl z-10" 
+      <View
+        className="absolute bg-white rounded-[28px] p-5 border border-slate-100 shadow-xl z-10"
         style={[
-          styles.floatingPanel, 
-          { 
-            width: isTablet ? layout.maxContentWidth : screenWidth - 48, 
-            left: isTablet ? '50%' : 24, 
-            marginLeft: isTablet ? -layout.maxContentWidth / 2 : 0 
+          styles.floatingPanel,
+          {
+            width: isTablet ? layout.maxContentWidth : screenWidth - 48,
+            left: isTablet ? '50%' : 24,
+            marginLeft: isTablet ? -layout.maxContentWidth / 2 : 0,
+            bottom: 24 + insets.bottom
           }
         ]}
       >

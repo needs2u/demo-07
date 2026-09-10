@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Alert, ActivityIndicator, Linking, Share } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import PropertyCarousel from './components/PropertyCarousel';
 import Badge from './components/Badge';
@@ -13,6 +14,7 @@ import { useTranslation } from '../../constants/translations';
 export default function PropertyDetailScreen({ navigation, route }) {
   const { properties, user, favoritePropertyIds, toggleFavorite } = useStore();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const { id, property: initialProperty } = route.params || {};
   const [showFullDescription, setShowFullDescription] = useState(false);
   const [startingChat, setStartingChat] = useState(false);
@@ -45,6 +47,15 @@ export default function PropertyDetailScreen({ navigation, route }) {
   const handleStartChat = async () => {
     if (!user) {
       Alert.alert(t('rentalsamenities_login_required_title'), t('rentalsamenities_login_required_body'));
+      return;
+    }
+
+    // Agent-posted listings have no real point of contact — ownerId is the
+    // agent's own account, not someone who should field enquiries about
+    // this specific property. Backend enforces this too (chat.ts), this
+    // just avoids a round-trip for a request that's always rejected.
+    if (property.postedByAgent) {
+      Alert.alert(t('rentalsamenities_unavailable_title'), t('rentalsamenities_unavailable_body'));
       return;
     }
 
@@ -145,7 +156,7 @@ export default function PropertyDetailScreen({ navigation, route }) {
           <PropertyCarousel images={getPropertyImages(property)} />
 
           {/* Back & Favorite Overlay */}
-          <View className="absolute top-12 left-5 right-5 flex-row justify-between">
+          <View style={{ top: 12 + insets.top }} className="absolute left-5 right-5 flex-row justify-between">
             <TouchableOpacity
               onPress={() => navigation.goBack()}
               className="w-10 h-10 rounded-full bg-white/90 items-center justify-center"
@@ -284,9 +295,9 @@ export default function PropertyDetailScreen({ navigation, route }) {
       </ScrollView>
 
       {/* Sticky Bottom Action Bar */}
-      <View 
-        style={{ position: 'absolute', bottom: 0, left: 0, right: 0 }}
-        className="bg-white px-5 pt-3 pb-8 border-t border-gray-100 flex-row gap-3"
+      <View
+        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + insets.bottom }}
+        className="bg-white px-5 pt-3 border-t border-gray-100 flex-row gap-3"
       >
         {isOwner ? (
           <View className="flex-1 flex-row gap-3">
@@ -327,18 +338,20 @@ export default function PropertyDetailScreen({ navigation, route }) {
               <Ionicons name="call" size={20} color="#083281" />
             </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={handleStartChat}
-              disabled={startingChat}
-              className="w-12 h-12 rounded-xl bg-gray-50 items-center justify-center border border-gray-100"
-              style={{ borderRadius: 12 }}
-            >
-              {startingChat ? (
-                <ActivityIndicator size="small" color="#083281" />
-              ) : (
-                <Ionicons name="chatbubble-ellipses" size={20} color="#083281" />
-              )}
-            </TouchableOpacity>
+            {!property.postedByAgent && (
+              <TouchableOpacity
+                onPress={handleStartChat}
+                disabled={startingChat}
+                className="w-12 h-12 rounded-xl bg-gray-50 items-center justify-center border border-gray-100"
+                style={{ borderRadius: 12 }}
+              >
+                {startingChat ? (
+                  <ActivityIndicator size="small" color="#083281" />
+                ) : (
+                  <Ionicons name="chatbubble-ellipses" size={20} color="#083281" />
+                )}
+              </TouchableOpacity>
+            )}
 
             <TouchableOpacity
               onPress={() => navigation.navigate('RentalsSchedule', { id: property.id || property._id })}

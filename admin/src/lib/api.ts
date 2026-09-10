@@ -115,6 +115,7 @@ export const api = {
   
   // Users
   getUsers: () => apiClient.get('/users').then(res => res.data),
+  updateUserRole: (id: string, role: string) => apiClient.patch(`/users/${id}/role`, { role }).then(res => res.data),
   
   // Tickets
   getTickets: () => apiClient.get('/tickets').then(res => res.data),

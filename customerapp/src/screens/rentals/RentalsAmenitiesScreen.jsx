@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Linking, Alert, ActivityIndicator } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { amenitiesList } from './data/mockData';
 import { useStore } from '../../store/useStore';
@@ -11,6 +11,7 @@ export default function AmenitiesScreen({ navigation, route }) {
   const { id } = route.params || {};
   const { properties, user } = useStore();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const [startingChat, setStartingChat] = useState(false);
 
   // Find property by ID, or fallback to first
@@ -36,6 +37,13 @@ export default function AmenitiesScreen({ navigation, route }) {
   const handleChat = async () => {
     if (!user) {
       Alert.alert(t('rentalsamenities_login_required_title'), t('rentalsamenities_login_required_body'));
+      return;
+    }
+
+    // Agent-posted listings have no real point of contact — ownerId is the
+    // agent's own account. Backend enforces this too (chat.ts).
+    if (property.postedByAgent) {
+      Alert.alert(t('rentalsamenities_unavailable_title'), t('rentalsamenities_unavailable_body'));
       return;
     }
     const ownerId = property.ownerId || property.owner?.id || property.owner?._id;
@@ -149,9 +157,9 @@ export default function AmenitiesScreen({ navigation, route }) {
       </ScrollView>
 
       {/* Sticky Bottom Actions */}
-      <View 
-        style={{ position: 'absolute', bottom: 0, left: 0, right: 0 }}
-        className="bg-white px-5 pt-3 pb-8 border-t border-gray-100 flex-row gap-3"
+      <View
+        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + insets.bottom }}
+        className="bg-white px-5 pt-3 border-t border-gray-100 flex-row gap-3"
       >
         <TouchableOpacity
           onPress={handleCall}
@@ -161,18 +169,20 @@ export default function AmenitiesScreen({ navigation, route }) {
           <Ionicons name="call" size={20} color="#083281" />
         </TouchableOpacity>
         
-        <TouchableOpacity
-          onPress={handleChat}
-          disabled={startingChat}
-          className="w-12 h-12 rounded-xl bg-gray-50 items-center justify-center border border-gray-100"
-          style={{ borderRadius: 12 }}
-        >
-          {startingChat ? (
-            <ActivityIndicator size="small" color="#083281" />
-          ) : (
-            <Ionicons name="chatbubble-ellipses" size={20} color="#083281" />
-          )}
-        </TouchableOpacity>
+        {!property.postedByAgent && (
+          <TouchableOpacity
+            onPress={handleChat}
+            disabled={startingChat}
+            className="w-12 h-12 rounded-xl bg-gray-50 items-center justify-center border border-gray-100"
+            style={{ borderRadius: 12 }}
+          >
+            {startingChat ? (
+              <ActivityIndicator size="small" color="#083281" />
+            ) : (
+              <Ionicons name="chatbubble-ellipses" size={20} color="#083281" />
+            )}
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity
           onPress={handleSchedule}

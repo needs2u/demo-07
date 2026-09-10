@@ -59,7 +59,7 @@ export default function PropertyListCard({ property, onPress, onFavorite, isFavo
         </View>
 
         <Text className="text-base font-bold text-primary mt-2">
-          ₹{property.price.toLocaleString()}
+          ₹{Number(property.price || 0).toLocaleString()}
           <Text className="text-xs font-normal text-text-secondary">/month</Text>
         </Text>
 

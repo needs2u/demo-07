@@ -4,9 +4,20 @@ import { NavigationContainer, useNavigationContainerRef } from '@react-navigatio
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { io } from 'socket.io-client';
-import * as Notifications from 'expo-notifications';
+import type * as NotificationsType from 'expo-notifications';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
+import { isRunningInExpoGo } from 'expo';
+
+// expo-notifications must NOT be imported statically: just evaluating the
+// module runs an internal side-effect (DevicePushTokenAutoRegistration.fx)
+// that unconditionally throws on Android inside Expo Go (remote push support
+// was removed from Expo Go in SDK 53). Requiring it lazily, only outside
+// Expo Go, keeps local Expo Go testing working while real builds/dev clients
+// still get full push support.
+const Notifications: typeof NotificationsType | null = isRunningInExpoGo()
+  ? null
+  : (require('expo-notifications') as typeof NotificationsType);
 import { RootStackParamList, MainTabParamList } from './types';
 import { LucideIcon } from '../components/LucideIcon';
 import { useTranslation } from '../constants/translations';
@@ -16,6 +27,7 @@ import { SOCKET_URL } from '../api/client';
 import Reanimated, { useAnimatedStyle, interpolate, withTiming, Easing as ReanimatedEasing } from 'react-native-reanimated';
 import { getTabBarSharedValue } from '../lib/tabBarShared';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 // Import Screens
 import SplashScreen from '../screens/SplashScreen';
@@ -81,7 +93,7 @@ import EditB2BBusinessScreen from '../screens/b2b/EditB2BBusinessScreen';
 import MyB2BQuotesScreen from '../screens/b2b/MyB2BQuotesScreen';
 import { colors as b2bColors } from '../screens/b2b/b2bStyles';
 
-Notifications.setNotificationHandler({
+Notifications?.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
     shouldPlaySound: true,
@@ -92,9 +104,9 @@ Notifications.setNotificationHandler({
 });
 
 async function registerForPushNotificationsAsync(): Promise<string | null> {
-  // In Expo Go, skip remote push token registration — Expo Go's SDK 53+
-  // build doesn't support it and only logs a noisy error.
-  if (Constants.appOwnership === 'expo' || (Constants as any).executionEnvironment === 'storeClient') {
+  // In Expo Go, skip remote push token registration entirely — the module
+  // wasn't even loaded (see the top-of-file require guard).
+  if (!Notifications) {
     return null;
   }
 
@@ -179,7 +191,15 @@ const B2BTabNavigator = () => {
 const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
   const { width: totalWidth, isTablet } = useResponsive();
   const { isTabBarVisible } = useStore();
+  // The bar is manually `position: absolute, bottom: 0` (not inside a
+  // SafeAreaView), so on any device with a gesture nav bar (most modern
+  // Android phones) or the iPhone home indicator, its bottom edge — where
+  // the tab labels sit — was rendering right under/behind that system UI
+  // instead of clear of it. insets.bottom is that reserved system-UI
+  // height (0 on devices with none, e.g. old 3-button Android nav).
+  const insets = useSafeAreaInsets();
   const tabHeight = isTablet ? 96 : (Platform.OS === 'ios' ? 88 : 72);
+  const totalBarHeight = tabHeight + insets.bottom;
   const tabBarSharedValue = getTabBarSharedValue();
 
   const mainTabRoutes = ['HomeTab', 'ServicesTab', 'HelpTab', 'ProfileTab'];
@@ -195,11 +215,11 @@ const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
 
   useEffect(() => {
     if (isMainTabActive) {
-      Animated.spring(translateX, {
+      Animated.timing(translateX, {
         toValue: activeMainTabIndex * tabWidth,
         useNativeDriver: true,
-        tension: 65,
-        friction: 10,
+        duration: 40,
+        easing: Easing.out(Easing.cubic),
       }).start();
     }
   }, [state.index, tabWidth, isMainTabActive, activeMainTabIndex]);
@@ -209,13 +229,13 @@ const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
       duration: isTabBarVisible ? 250 : 235,
       easing: isTabBarVisible ? ReanimatedEasing.inOut(ReanimatedEasing.cubic) : ReanimatedEasing.out(ReanimatedEasing.cubic),
     });
-  }, [isTabBarVisible, tabHeight]);
+  }, [isTabBarVisible, totalBarHeight]);
 
   const animatedStyle = useAnimatedStyle(() => {
     const translateY = interpolate(
       tabBarSharedValue.value,
       [0, 1],
-      [0, tabHeight * 1.2]
+      [0, totalBarHeight * 1.2]
     );
 
     const opacity = interpolate(
@@ -255,15 +275,16 @@ const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
 
   return (
     <Reanimated.View style={[styles.container, {
-      height: tabHeight,
+      height: totalBarHeight,
       paddingTop: isTablet ? 14 : 10,
+      paddingBottom: insets.bottom,
     }, animatedStyle]}>
       {/* Background — same gradient as the Home page hero section */}
       <LinearGradient
         colors={['#BAE6FD', '#E0F2FE', '#FFFFFF']}
         start={{ x: 0, y: 0 }}
         end={{ x: 0, y: 1 }}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
 
       {/* Sliding Glass Capsule Indicator */}
@@ -404,6 +425,7 @@ const MainTabNavigator = () => {
       tabBar={(props) => <CustomTabBar {...props} t={t} />}
       screenOptions={{
         headerShown: false,
+        freezeOnBlur: true,
       }}
     >
       <Tab.Screen
@@ -572,7 +594,8 @@ export const AppNavigator = () => {
 
   useEffect(() => {
     // Route a tapped notification (app backgrounded/closed) to the relevant
-    // booking's live tracking screen.
+    // booking's live tracking screen. No-op in Expo Go — module wasn't loaded.
+    if (!Notifications) return;
     const sub = Notifications.addNotificationResponseReceivedListener(response => {
       const data = response.notification.request.content.data as any;
       if (data?.bookingId) {

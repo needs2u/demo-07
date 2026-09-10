@@ -3,7 +3,7 @@ import { View, Text, ScrollView, TextInput, TouchableOpacity, ActivityIndicator,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { useNavigation } from '@react-navigation/native';
-import * as ImagePicker from 'expo-image-picker';
+import { pickImages } from '../../lib/imagePicker';
 import * as DocumentPicker from 'expo-document-picker';
 import apiClient, { uploadImage } from '../../api/client';
 import { globalStyles, colors } from './b2bStyles';
@@ -70,22 +70,10 @@ export default function EditB2BBusinessScreen({ route }: any) {
     }
   };
 
-  const pickImages = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert('Permission Required', 'Permission to access the media library is required to pick photos!');
-      return;
-    }
-
-    let result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      quality: 0.8,
-    });
-
-    if (!result.canceled) {
-      const selectedUris = result.assets.map(asset => asset.uri);
-      setImages(prev => [...prev, ...selectedUris]);
+  const handlePickImages = async () => {
+    const uris = await pickImages({ multiple: true, quality: 0.8 });
+    if (uris.length > 0) {
+      setImages(prev => [...prev, ...uris]);
     }
   };
 
@@ -283,7 +271,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
                 ))}
               </ScrollView>
             )}
-            <TouchableOpacity style={styles.uploadBtn} onPress={pickImages}>
+            <TouchableOpacity style={styles.uploadBtn} onPress={handlePickImages}>
               <LucideIcon name="Camera" size={24} color={colors.primary} />
               <Text style={styles.uploadBtnText}>Upload Images</Text>
             </TouchableOpacity>

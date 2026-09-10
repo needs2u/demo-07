@@ -19,9 +19,13 @@ export interface Subcategory {
   discountType?: 'percent' | 'flat';
   strikeoutPrice?: number;
   gstRate?: number;
+  gstType?: 'percent' | 'flat';
   convenienceRate?: number;
+  convenienceType?: 'percent' | 'flat';
   insuranceFee?: number;
   insuranceType?: 'percent' | 'flat';
+  platformFee?: number;
+  platformFeeType?: 'percent' | 'flat';
   chargesType?: 'Inclusive' | 'Exclusive';
   estimatedTime?: string;
   quantity?: number;

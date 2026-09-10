@@ -9,7 +9,8 @@ import {
   Platform,
   ActivityIndicator,
   RefreshControl,
-  ToastAndroid
+  ToastAndroid,
+  Alert
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { COLORS } from '../theme/colors';
@@ -296,23 +297,57 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
         input.click();
       }
     } else {
-      try {
-        const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!permissionResult.granted) {
-          alert(t('editprofile_permission_needed'));
-          return;
+      const pickFromGallery = async () => {
+        try {
+          const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+          if (!permissionResult.granted) {
+            alert(t('editprofile_permission_needed'));
+            return;
+          }
+          const result = await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            allowsEditing: true,
+            quality: 0.8,
+          });
+          if (!result.canceled && result.assets && result.assets.length > 0) {
+            setTempAvatar(result.assets[0].uri);
+          }
+        } catch (error) {
+          console.log("Error picking image:", error);
         }
-        const result = await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ['images'],
-          allowsEditing: true,
-          quality: 0.8,
-        });
-        if (!result.canceled && result.assets && result.assets.length > 0) {
-          setTempAvatar(result.assets[0].uri);
+      };
+
+      const captureFromCamera = async () => {
+        try {
+          const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
+          if (!permissionResult.granted) {
+            alert('Camera access is required to take a photo.');
+            return;
+          }
+          const result = await ImagePicker.launchCameraAsync({
+            mediaTypes: ['images'],
+            cameraType: ImagePicker.CameraType.front,
+            allowsEditing: true,
+            quality: 0.8,
+          });
+          if (!result.canceled && result.assets && result.assets.length > 0) {
+            setTempAvatar(result.assets[0].uri);
+          }
+        } catch (error) {
+          console.log("Error capturing photo:", error);
         }
-      } catch (error) {
-        console.log("Error picking image:", error);
-      }
+      };
+
+      Alert.alert(
+        'Upload Photo',
+        'Take a new photo or choose one from your gallery',
+        [
+          { text: 'Take Photo', onPress: captureFromCamera },
+          { text: 'Choose from Gallery', onPress: pickFromGallery },
+          { text: 'Cancel', style: 'cancel' },
+        ],
+        { cancelable: true }
+      );
     }
   };
 

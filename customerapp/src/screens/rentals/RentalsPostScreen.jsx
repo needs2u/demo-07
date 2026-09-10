@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, Alert, ActivityIndicator, Linking } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -9,7 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 import FilterChip from './components/FilterChip';
 import PrimaryButton from './components/PrimaryButton';
 import { amenitiesList } from './data/mockData';
-import * as ImagePicker from 'expo-image-picker';
+import { pickImages } from '../../lib/imagePicker';
 import { uploadImage } from '../../api/client';
 import { useStore } from '../../store/useStore';
 import { useTranslation } from '../../constants/translations';
@@ -75,13 +75,34 @@ export default function PostPropertyScreen({ navigation }) {
   const handleUseCurrentLocation = async () => {
     try {
       setIsLocating(true);
-      const { status } = await Location.requestForegroundPermissionsAsync();
+      const { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert(t('rentalspost_location_permission_title') || 'Permission Denied', t('rentalspost_location_permission_body') || 'Allow location access to detect your current address.');
+        // Once denied, the OS never shows its permission dialog again —
+        // requesting it just returns "denied" immediately. canAskAgain is
+        // false in exactly that case, so send the user to Settings instead
+        // of repeating an error this button could otherwise never recover
+        // from.
+        if (!canAskAgain) {
+          Alert.alert(
+            t('rentalspost_location_permission_title') || 'Location Access Needed',
+            'Location access is turned off for this app. Please enable it in your phone\'s Settings to use this feature.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ]
+          );
+        } else {
+          Alert.alert(t('rentalspost_location_permission_title') || 'Permission Denied', t('rentalspost_location_permission_body') || 'Allow location access to detect your current address.');
+        }
         return;
       }
 
-      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      // A recent cached fix from the OS returns near-instantly; only fall
+      // back to a brand new GPS fix (can take several seconds) when there's
+      // no cache at all.
+      let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+      if (!loc) loc = await Location.getLastKnownPositionAsync({});
+      if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const geocode = await Location.reverseGeocodeAsync({
         latitude: loc.coords.latitude,
         longitude: loc.coords.longitude,
@@ -141,16 +162,9 @@ export default function PostPropertyScreen({ navigation }) {
   };
 
   const pickImage = async () => {
-    // allowsEditing (crop UI) isn't supported alongside multi-select in
-    // expo-image-picker, so it's dropped here in favor of picking several
-    // photos at once.
-    let result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsMultipleSelection: true,
-      quality: 0.7,
-    });
-    if (!result.canceled) {
-      setPhotos((prev) => [...prev, ...result.assets.map((a) => a.uri)]);
+    const uris = await pickImages({ multiple: true, quality: 0.7 });
+    if (uris.length > 0) {
+      setPhotos((prev) => [...prev, ...uris]);
     }
   };
 
@@ -198,7 +212,10 @@ export default function PostPropertyScreen({ navigation }) {
         title: form.title,
         location: form.address,
         price: parseFloat(form.price) || 0,
-        area: form.area ? `${form.area} sqft` : '1200 sqft',
+        // Leave it unset rather than inventing a fake "1200 sqft" default —
+        // area is optional (nullable) on the Property model, no reason to
+        // present fabricated data as if the poster actually entered it.
+        area: form.area ? `${form.area} sqft` : null,
         furnishing: isPGHostel ? 'Furnished' : form.furnishing,
         rating: 5.0,
         bedrooms: parseInt(form.bedrooms) || 1,
@@ -417,7 +434,7 @@ export default function PostPropertyScreen({ navigation }) {
                   <Ionicons name="navigate" size={13} color="#083281" />
                 )}
                 <Text className="text-primary text-xs font-bold ml-1.5">
-                  {isLocating ? (t('rentalspost_locating') || 'Locating...') : (t('rentalspost_use_current_location') || 'Use Current Location')}
+                  {isLocating ? (t('Locating') || 'Locating...') : (t('Current Location') || 'Use Current Location')}
                 </Text>
               </TouchableOpacity>
             </View>

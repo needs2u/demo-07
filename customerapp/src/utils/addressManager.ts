@@ -11,6 +11,8 @@ export interface AddressItem {
   streetName?: string;
   locality?: string;
   landmark?: string;
+  cityName?: string;
+  stateName?: string;
   pinCode?: string;
   lat?: number;
   lng?: number;

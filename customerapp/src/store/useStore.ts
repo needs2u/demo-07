@@ -630,52 +630,6 @@ export const useStore = create<AppState>((set, get) => ({
       const res = await apiClient.get(`/categories/${categoryId}/subcategories`);
       let mapped = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
 
-      const mockPestControlSkilled = {
-        id: 'pest_control_skilled',
-        _id: 'pest_control_skilled',
-        name: 'Pest Control',
-        description: 'Advanced commercial and residential chemical pest treatment.',
-        price: 1499,
-        estimatedTime: '2 - 4 Hours',
-        categoryId: 'skilled-professionals',
-        icon: 'bug',
-        imageKey: 'pest_control_skilled'
-      };
-
-      const mockPestControlDaily = {
-        id: 'pest_control_daily',
-        _id: 'pest_control_daily',
-        name: 'Pest Control',
-        description: 'Professional general pest control and pest spraying helper.',
-        price: 799,
-        estimatedTime: '2 - 3 Hours',
-        categoryId: 'daily-workers',
-        icon: 'bug',
-        imageKey: 'pest_control_daily'
-      };
-
-      const mockLiftMaintenance = {
-        id: 'lift_maintenance',
-        _id: 'lift_maintenance',
-        name: 'Lift Maintenance',
-        description: 'Elevator diagnostics, routine servicing, and safety checks.',
-        price: 2499,
-        estimatedTime: '2 - 4 Hours',
-        categoryId: 'skilled-professionals',
-        icon: 'wrench',
-        imageKey: 'lift_maintenance'
-      };
-
-      if (categoryId === 'skilled-professionals' && !mapped.some((s: any) => s.id === 'pest_control_skilled')) {
-        mapped.push(mockPestControlSkilled);
-      }
-      if (categoryId === 'daily-workers' && !mapped.some((s: any) => s.id === 'pest_control_daily')) {
-        mapped.push(mockPestControlDaily);
-      }
-      if (categoryId === 'skilled-professionals' && !mapped.some((s: any) => s.id === 'lift_maintenance')) {
-        mapped.push(mockLiftMaintenance);
-      }
-
       const processed = processSubcategories(mapped);
 
       set((state) => ({
@@ -696,52 +650,6 @@ export const useStore = create<AppState>((set, get) => ({
     try {
       const res = await apiClient.get(`/categories/subcategories/all`);
       let mapped = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
-
-      const mockPestControlSkilled = {
-        id: 'pest_control_skilled',
-        _id: 'pest_control_skilled',
-        name: 'Pest Control',
-        description: 'Advanced commercial and residential chemical pest treatment.',
-        price: 1499,
-        estimatedTime: '2 - 4 Hours',
-        categoryId: 'skilled-professionals',
-        icon: 'bug',
-        imageKey: 'pest_control_skilled'
-      };
-
-      const mockPestControlDaily = {
-        id: 'pest_control_daily',
-        _id: 'pest_control_daily',
-        name: 'Pest Control',
-        description: 'Professional general pest control and pest spraying helper.',
-        price: 799,
-        estimatedTime: '2 - 3 Hours',
-        categoryId: 'daily-workers',
-        icon: 'bug',
-        imageKey: 'pest_control_daily'
-      };
-
-      const mockLiftMaintenance = {
-        id: 'lift_maintenance',
-        _id: 'lift_maintenance',
-        name: 'Lift Maintenance',
-        description: 'Elevator diagnostics, routine servicing, and safety checks.',
-        price: 2499,
-        estimatedTime: '2 - 4 Hours',
-        categoryId: 'skilled-professionals',
-        icon: 'wrench',
-        imageKey: 'lift_maintenance'
-      };
-
-      if (!mapped.some((s: any) => s.id === 'pest_control_skilled')) {
-        mapped.push(mockPestControlSkilled);
-      }
-      if (!mapped.some((s: any) => s.id === 'pest_control_daily')) {
-        mapped.push(mockPestControlDaily);
-      }
-      if (!mapped.some((s: any) => s.id === 'lift_maintenance')) {
-        mapped.push(mockLiftMaintenance);
-      }
 
       const processed = processSubcategories(mapped);
       set({ subcategories: processed, isLoading: false });
@@ -1105,12 +1013,18 @@ export const useStore = create<AppState>((set, get) => ({
       // logged-out viewer.
       return all.filter((p: any) => p.isLocalOwner);
     }
+    // postedByAgent listings are excluded even though ownerId matches —
+    // an agent posts these on the platform's behalf, not as a personal
+    // listing, so they belong in admin's dedicated agent-listings section
+    // instead of cluttering the agent's own "My Properties".
     return all.filter((p: any) =>
-      p.isLocalOwner ||
-      p.ownerId === user.id ||
-      p.ownerId === user._id ||
-      (user.phone && (p.owner?.phone === user.phone || p.owner?.phoneNumber === user.phone)) ||
-      (user.phoneNumber && (p.owner?.phone === user.phoneNumber || p.owner?.phoneNumber === user.phoneNumber))
+      !p.postedByAgent && (
+        p.isLocalOwner ||
+        p.ownerId === user.id ||
+        p.ownerId === user._id ||
+        (user.phone && (p.owner?.phone === user.phone || p.owner?.phoneNumber === user.phone)) ||
+        (user.phoneNumber && (p.owner?.phone === user.phoneNumber || p.owner?.phoneNumber === user.phoneNumber))
+      )
     );
   },
   loadProperties: async () => {

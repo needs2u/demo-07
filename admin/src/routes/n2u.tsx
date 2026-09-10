@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
+import { Input } from "@/components/ui/input";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, resolveImageUrl } from "@/lib/api";
 import { Plus, Edit, Trash2, FolderOpen, Package, Save, X, Image as ImageIcon } from "lucide-react";
@@ -251,7 +252,7 @@ function N2UPage() {
           <div><label className="text-xs font-semibold">Product Name</label><input value={prodForm.name} onChange={e=>setProdForm({...prodForm, name: e.target.value})} className="w-full mt-1 p-2 border rounded-md text-sm bg-transparent" /></div>
           <div><label className="text-xs font-semibold">Description</label><textarea value={prodForm.description} onChange={e=>setProdForm({...prodForm, description: e.target.value})} className="w-full mt-1 p-2 border rounded-md text-sm bg-transparent h-20 resize-none" /></div>
           <div className="grid grid-cols-2 gap-3">
-            <div><label className="text-xs font-semibold">Price (₹)</label><input type="number" value={prodForm.price} onChange={e=>setProdForm({...prodForm, price: parseFloat(e.target.value) || 0})} className="w-full mt-1 p-2 border rounded-md text-sm bg-transparent" /></div>
+            <div><label className="text-xs font-semibold">Price (₹)</label><Input type="number" value={prodForm.price} onChange={e=>setProdForm({...prodForm, price: parseFloat(e.target.value) || 0})} className="w-full mt-1 p-2 border rounded-md text-sm bg-transparent" /></div>
             <div><label className="text-xs font-semibold">Estimated Time</label><input value={prodForm.estimatedTime} onChange={e=>setProdForm({...prodForm, estimatedTime: e.target.value})} className="w-full mt-1 p-2 border rounded-md text-sm bg-transparent" placeholder="e.g. 1 hr" /></div>
           </div>
           <div><label className="text-xs font-semibold">Icon Name (Lucide)</label><input value={prodForm.icon} onChange={e=>setProdForm({...prodForm, icon: e.target.value})} className="w-full mt-1 p-2 border rounded-md text-sm bg-transparent" /></div>

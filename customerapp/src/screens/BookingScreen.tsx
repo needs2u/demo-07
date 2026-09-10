@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, ActivityIndicator, Platform, DeviceEventEmitter } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, ActivityIndicator, Platform, DeviceEventEmitter, Linking } from 'react-native';
 import { Image } from 'expo-image';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -14,6 +14,7 @@ import * as Location from 'expo-location';
 import { loadAddressesFromStorage, AddressItem } from '../utils/addressManager';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { resolveThumbnailUrl } from '../api/client';
+import { useSubServiceOptions, resolveEffectivePricing, normalizeSubServiceName } from '../lib/subServiceCatalog';
 
 const TIME_SLOTS = [
   '08:00 AM',
@@ -115,8 +116,26 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const { workerId, formRequirements } = params;
   const { user, selectedWorker, addBooking, deductWalletFunds, walletBalance, rewardCoins, location, userCoordinates, setUserCoordinates, selectedSubcategory, cart, coupons, loadCoupons, validateCoupon } = useStore();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
 
   const worker = workerId === 'broadcast' ? null : selectedWorker;
+
+  // Sub-service (e.g. "Gas Refilling" under "AC & Cooling Services") pricing
+  // overrides — a specific sub-service's own GST/convenience/platform
+  // fee/price previously had no effect on what was actually charged; every
+  // booking used the parent subcategory's rate regardless of which option
+  // was picked. subServicePreference is only ever a display name (no real
+  // id is threaded through the selection flow), so the match here is by
+  // name, same as ServiceFormScreen already keys its image lookup by name.
+  const earlySubcategoryId = worker?.subcategories?.[0]?.id || selectedSubcategory?.id;
+  const subServiceOptions = useSubServiceOptions(earlySubcategoryId);
+  const matchedSubServiceRow = formRequirements?.subServicePreference
+    ? subServiceOptions.rowsByName[normalizeSubServiceName(formRequirements.subServicePreference)]
+    : undefined;
+  // Falls back to the raw subcategory untouched whenever no sub-service was
+  // selected, or the selected one left a field blank (inherit parent) —
+  // resolveEffectivePricing handles both the same way.
+  const pricing = resolveEffectivePricing(matchedSubServiceRow, worker?.subcategories?.[0] || selectedSubcategory);
 
   const getNext7Days = () => {
     const days = [];
@@ -226,7 +245,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       const subcategoryId = worker?.subcategories?.[0]?.id || selectedSubcategory?.id;
       
       const workersFactor = formRequirements?.numWorkers || 1;
-      const baseWorkerRate = (worker && worker.pricePerDay) ? worker.pricePerDay : (selectedSubcategory?.price || 500);
+      const baseWorkerRate = (worker && worker.pricePerDay) ? worker.pricePerDay : (pricing?.price || 500);
       const originalBaseAmount = baseWorkerRate * (formRequirements?.durationType === 'months' ? 30 : (formRequirements?.durationType === 'weeks' ? 7 : (formRequirements?.durationValue || 1))) * workersFactor;
       
       const res = await validateCoupon(code, originalBaseAmount, categoryId, subcategoryId);
@@ -289,12 +308,33 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     if (isLocatingAddress) return;
     setIsLocatingAddress(true);
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
+      const { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permission Required', 'Location permission is needed to use your current location.');
+        // Once denied, the OS never shows its permission dialog again —
+        // requesting it just returns "denied" immediately. canAskAgain is
+        // false in exactly that case, so send the user to Settings instead
+        // of repeating an error this button could otherwise never recover
+        // from.
+        if (!canAskAgain) {
+          Alert.alert(
+            'Location Access Needed',
+            'Location access is turned off for this app. Please enable it in your phone\'s Settings to use this feature.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ]
+          );
+        } else {
+          Alert.alert('Permission Required', 'Location permission is needed to use your current location.');
+        }
         return;
       }
-      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      // A recent cached fix from the OS returns near-instantly; only fall
+      // back to a brand new GPS fix (can take several seconds) when there's
+      // no cache at all.
+      let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+      if (!loc) loc = await Location.getLastKnownPositionAsync({});
+      if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       setUserCoordinates({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
       const geocode = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
       if (geocode && geocode.length > 0) {
@@ -340,10 +380,18 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
           }
         }
 
-        // Live GPS Auto-fetch
-        const { status } = await Location.requestForegroundPermissionsAsync();
+        // Live GPS Auto-fetch — only if permission was already granted.
+        // This used to call requestForegroundPermissionsAsync() here, which
+        // pops the native OS permission dialog unprompted on mount, before
+        // the user has done anything. Deny that and the real "Use Current
+        // Location" button breaks permanently, since the OS won't show its
+        // dialog again — it just returns "denied" immediately from then on.
+        // getForegroundPermissionsAsync() only checks status, never prompts.
+        const { status } = await Location.getForegroundPermissionsAsync();
         if (status === 'granted') {
-          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+          if (!loc) loc = await Location.getLastKnownPositionAsync({});
+          if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
           setUserCoordinates({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
           const geocode = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
           if (geocode && geocode.length > 0) {
@@ -372,47 +420,66 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const durationFactor = formRequirements?.durationValue || 1;
   const workersFactor = formRequirements?.numWorkers || 1;
   
-  const baseWorkerRate = (worker && worker.pricePerDay) ? worker.pricePerDay : (selectedSubcategory?.price || 500);
+  // pricing.price/discount reflect the selected sub-service's own override
+  // when it set one, otherwise the parent subcategory's — but only for the
+  // "book any available worker" (broadcast) path. A directly-selected
+  // worker's own pricePerDay still takes priority over both, unchanged from
+  // before.
+  const baseWorkerRate = (worker && worker.pricePerDay) ? worker.pricePerDay : (pricing?.price || 500);
   let discountAmount = 0;
-  if (selectedSubcategory?.discount) {
-    if (selectedSubcategory.discountType === 'flat') {
-      discountAmount = selectedSubcategory.discount;
+  if (pricing?.discount) {
+    if (pricing.discountType === 'flat') {
+      discountAmount = pricing.discount;
     } else {
-      discountAmount = (baseWorkerRate * selectedSubcategory.discount) / 100;
+      discountAmount = (baseWorkerRate * pricing.discount) / 100;
     }
   }
   const effectiveWorkerRate = Math.max(0, baseWorkerRate - discountAmount);
-  
+
   const originalBaseAmount = baseWorkerRate * durationFactor * workersFactor * serviceQuantity;
   const baseAmount = effectiveWorkerRate * durationFactor * workersFactor * serviceQuantity;
   const totalDiscount = discountAmount * durationFactor * workersFactor * serviceQuantity;
-  
+
   const subcategory = worker?.subcategories?.[0] || selectedSubcategory;
-  const isSkilled = subcategory?.categoryId === 'skilled-professionals' || 
-                    (subcategory?.categoryId === 'apartment-community' && 
+  const isSkilled = subcategory?.categoryId === 'skilled-professionals' ||
+                    (subcategory?.categoryId === 'apartment-community' &&
                      ['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcategory.id));
-  const gstRate = subcategory?.gstRate ?? 18;
-  const convenienceRate = subcategory?.convenienceRate ?? 10;
-  const insuranceFeeVal = subcategory?.insuranceFee ?? 0;
-  const insuranceType = subcategory?.insuranceType ?? 'flat';
-  const chargesType = subcategory?.chargesType ?? 'Inclusive';
+
+  const gstRate = pricing?.gstRate ?? 18;
+  const gstType = pricing?.gstType ?? 'percent';
+  const convenienceRate = pricing?.convenienceRate ?? 10;
+  const convenienceType = pricing?.convenienceType ?? 'percent';
+  const insuranceFeeVal = pricing?.insuranceFee ?? 0;
+  const insuranceType = pricing?.insuranceType ?? 'flat';
+  const platformFeeVal = pricing?.platformFee ?? 0;
+  const platformFeeType = pricing?.platformFeeType ?? 'flat';
+  const chargesType = pricing?.chargesType ?? 'Inclusive';
+
+  // rate/amount + type ("percent" of base, or a flat rupee amount) — same
+  // convention and same resolveFeeAmount logic the backend independently
+  // re-validates this against in bookings.ts, so the two never disagree on
+  // what a given rate actually means.
+  const resolveFee = (rate: number, type: string, base: number) => (type === 'flat' ? rate : base * (rate / 100));
 
   let convenienceFeeAmount = 0;
   let gstAmount = 0;
   let insuranceFeeAmount = 0;
+  let platformFeeAmount = 0;
   let finalAmount = 0;
 
   if (chargesType === 'Exclusive') {
-    convenienceFeeAmount = baseAmount * (convenienceRate / 100);
-    insuranceFeeAmount = insuranceType === 'percent' ? baseAmount * (insuranceFeeVal / 100) : insuranceFeeVal;
-    const subtotal = baseAmount + convenienceFeeAmount + insuranceFeeAmount;
-    gstAmount = subtotal * (gstRate / 100);
+    convenienceFeeAmount = resolveFee(convenienceRate, convenienceType, baseAmount);
+    insuranceFeeAmount = resolveFee(insuranceFeeVal, insuranceType, baseAmount);
+    platformFeeAmount = resolveFee(platformFeeVal, platformFeeType, baseAmount);
+    const subtotal = baseAmount + convenienceFeeAmount + insuranceFeeAmount + platformFeeAmount;
+    gstAmount = resolveFee(gstRate, gstType, subtotal);
     finalAmount = subtotal + gstAmount + priorityFee;
   } else {
-    convenienceFeeAmount = baseAmount * (convenienceRate / 100);
-    insuranceFeeAmount = insuranceType === 'percent' ? baseAmount * (insuranceFeeVal / 100) : insuranceFeeVal;
-    gstAmount = baseAmount * (gstRate / 100);
-    finalAmount = baseAmount + convenienceFeeAmount + insuranceFeeAmount + gstAmount + priorityFee;
+    convenienceFeeAmount = resolveFee(convenienceRate, convenienceType, baseAmount);
+    insuranceFeeAmount = resolveFee(insuranceFeeVal, insuranceType, baseAmount);
+    platformFeeAmount = resolveFee(platformFeeVal, platformFeeType, baseAmount);
+    gstAmount = resolveFee(gstRate, gstType, baseAmount);
+    finalAmount = baseAmount + convenienceFeeAmount + insuranceFeeAmount + platformFeeAmount + gstAmount + priorityFee;
   }
 
   const couponDiscountAmount = appliedCoupon?.discountAmount || 0;
@@ -475,6 +542,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       gstAmount: gstAmount,
       convenienceFee: convenienceFeeAmount,
       insuranceFee: insuranceFeeAmount,
+      platformFee: platformFeeAmount,
       chargesType: chargesType,
       priorityFee: priorityFee,
       quantity: serviceQuantity,
@@ -918,18 +986,32 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
                 {totalDiscount > 0 && (
                   <View style={styles.priceRow}>
-                    <Text style={[styles.priceLabel, { color: '#059669' }]}>Discount ({selectedSubcategory?.discountType === 'flat' ? `₹${selectedSubcategory?.discount} OFF` : `${selectedSubcategory?.discount}% OFF`})</Text>
+                    <Text style={[styles.priceLabel, { color: '#059669' }]}>Discount ({pricing?.discountType === 'flat' ? `₹${pricing?.discount} OFF` : `${pricing?.discount}% OFF`})</Text>
                     <Text style={[styles.priceValue, { color: '#059669' }]}>- ₹{Number(totalDiscount || 0).toFixed(0)}</Text>
                   </View>
                 )}
                 
-                {(gstAmount + convenienceFeeAmount) > 0 && (
+                {gstAmount > 0 && (
                   <View style={styles.priceRow}>
-                    <Text style={styles.priceLabel}>Taxes and Fees</Text>
-                    <Text style={styles.priceValue}>₹{(gstAmount + convenienceFeeAmount).toFixed(0)}</Text>
+                    <Text style={styles.priceLabel}>GST ({gstType === 'flat' ? `₹${gstRate} Flat` : `${gstRate}%`})</Text>
+                    <Text style={styles.priceValue}>₹{gstAmount.toFixed(0)}</Text>
                   </View>
                 )}
-                
+
+                {platformFeeAmount > 0 && (
+                  <View style={styles.priceRow}>
+                    <Text style={styles.priceLabel}>Platform Fee ({platformFeeType === 'flat' ? `₹${platformFeeVal} Flat` : `${platformFeeVal}%`})</Text>
+                    <Text style={styles.priceValue}>₹{platformFeeAmount.toFixed(0)}</Text>
+                  </View>
+                )}
+
+                {convenienceFeeAmount > 0 && (
+                  <View style={styles.priceRow}>
+                    <Text style={styles.priceLabel}>Convenience Fee ({convenienceType === 'flat' ? `₹${convenienceRate} Flat` : `${convenienceRate}%`})</Text>
+                    <Text style={styles.priceValue}>₹{convenienceFeeAmount.toFixed(0)}</Text>
+                  </View>
+                )}
+
                 {insuranceFeeAmount > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={styles.priceLabel}>Insurance Fee ({insuranceType === 'percent' ? `${insuranceFeeVal}%` : 'Flat'})</Text>
@@ -1106,9 +1188,9 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       </KeyboardAwareScrollView>
 
       {/* Booking CTA Bottom Sticky */}
-      <View 
-        className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100 px-6 py-4"
-        style={styles.bottomBar}
+      <View
+        className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100 px-6 pt-4"
+        style={[styles.bottomBar, { paddingBottom: 16 + insets.bottom }]}
       >
         <TouchableOpacity 
           className="bg-[#083281] py-4 rounded-2xl items-center shadow-md shadow-indigo-100 active:bg-[#062a5c] active:scale-[0.98]"

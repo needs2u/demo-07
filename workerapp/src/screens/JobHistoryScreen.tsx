@@ -50,12 +50,14 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
     try {
       const gstRate = job.subcategory?.gstRate ?? 18;
       const convenienceRate = job.subcategory?.convenienceRate ?? 10;
+      const platformFeeRate = job.subcategory?.platformFee ?? 0;
       const total = job.totalAmount;
       const gstAmount = job.gstAmount !== undefined ? job.gstAmount.toFixed(2) : (total * (gstRate / 100)).toFixed(2);
       const convenienceAmount = job.convenienceFee !== undefined ? job.convenienceFee.toFixed(2) : (total * (convenienceRate / 100)).toFixed(2);
       const insuranceAmount = job.insuranceFee !== undefined ? job.insuranceFee.toFixed(2) : "0.00";
-      const totalDeductions = (Number(gstAmount) + Number(convenienceAmount) + Number(insuranceAmount)).toFixed(2);
-      const finalPayout = (total - Number(gstAmount) - Number(convenienceAmount) - Number(insuranceAmount)).toFixed(2);
+      const platformFeeAmount = job.platformFee !== undefined ? job.platformFee.toFixed(2) : (total * (platformFeeRate / 100)).toFixed(2);
+      const totalDeductions = (Number(gstAmount) + Number(convenienceAmount) + Number(insuranceAmount) + Number(platformFeeAmount)).toFixed(2);
+      const finalPayout = (total - Number(gstAmount) - Number(convenienceAmount) - Number(insuranceAmount) - Number(platformFeeAmount)).toFixed(2);
       
       const hasTracking = job.workerStartLat && job.lat;
       const mapUrl = hasTracking 
@@ -110,13 +112,23 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
 
               <h3 style="margin-top: 25px;">Earnings Breakdown</h3>
               <div class="row">
-                <span>Amount Collected from Customer</span>
+                <span>Base Rate (Amount Collected from Customer)</span>
                 <span>₹${Number(total || 0).toFixed(2)}</span>
               </div>
               <div class="row deduction">
-                <span>Taxes and Fees (${gstRate}% + ${convenienceRate}%)</span>
-                <span>- ₹${(Number(gstAmount) + Number(convenienceAmount)).toFixed(2)}</span>
+                <span>GST (${gstRate}%)</span>
+                <span>- ₹${gstAmount}</span>
               </div>
+              <div class="row deduction">
+                <span>Convenience Fee (${convenienceRate}%)</span>
+                <span>- ₹${convenienceAmount}</span>
+              </div>
+              ${Number(platformFeeAmount) > 0 ? `
+              <div class="row deduction">
+                <span>Platform Fee</span>
+                <span>- ₹${platformFeeAmount}</span>
+              </div>
+              ` : ''}
               ${Number(insuranceAmount) > 0 ? `
               <div class="row deduction">
                 <span>Insurance Fee Deduction</span>

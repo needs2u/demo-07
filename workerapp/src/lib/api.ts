@@ -252,12 +252,14 @@ export const getNetWorkerPayout = (b: any): number => {
 
   const gstRate = toFiniteNumber(b.subcategory?.gstRate !== undefined ? b.subcategory.gstRate : b.gstRate, 0);
   const convenienceRate = toFiniteNumber(b.subcategory?.convenienceRate !== undefined ? b.subcategory.convenienceRate : b.convenienceRate, 0);
+  const platformFeeRate = toFiniteNumber(b.subcategory?.platformFee !== undefined ? b.subcategory.platformFee : b.platformFee, 0);
 
   const gst = toFiniteNumber(b.gstAmount !== undefined ? b.gstAmount : gross * (gstRate / 100), 0);
   const conv = toFiniteNumber(b.convenienceFee !== undefined ? b.convenienceFee : gross * (convenienceRate / 100), 0);
   const ins = toFiniteNumber(b.insuranceFee, 0);
+  const platform = toFiniteNumber(b.platformFee !== undefined ? b.platformFee : gross * (platformFeeRate / 100), 0);
 
-  const net = gross - gst - conv - ins;
+  const net = gross - gst - conv - ins - platform;
   const safeNet = Number.isFinite(net) ? net : gross;
   return Math.max(0, Number(safeNet.toFixed(2)));
 };
