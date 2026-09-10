@@ -16,6 +16,16 @@ const requestUserDeletion: RequestHandler = async (req: AuthRequest, res: Respon
       res.status(401).json({ message: 'Unauthorized' });
       return;
     }
+    // A 30-day-valid JWT outlives the account it was issued for once that
+    // account is soft-deleted (nothing revokes the token itself) — without
+    // this, a device that never reopened the app since deletion (so never
+    // hit the isDeleted check on /auth/me) could still file a redundant
+    // request against an account that's already gone.
+    const account = await prisma.user.findUnique({ where: { id: req.user.id }, select: { isDeleted: true } });
+    if (!account || account.isDeleted) {
+      res.status(403).json({ message: 'This account has been deleted.' });
+      return;
+    }
     const existing = await prisma.accountDeletionRequest.findFirst({
       where: { accountType: 'user', accountId: req.user.id, status: 'Pending' }
     });
@@ -49,6 +59,10 @@ const requestWorkerDeletion: RequestHandler = async (req, res): Promise<void> =>
     const worker = await prisma.worker.findUnique({ where: { id: workerId } });
     if (!worker) {
       res.status(404).json({ message: 'Worker not found' });
+      return;
+    }
+    if (worker.isDeleted) {
+      res.status(403).json({ message: 'This account has been deleted.' });
       return;
     }
     const existing = await prisma.accountDeletionRequest.findFirst({

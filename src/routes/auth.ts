@@ -8,6 +8,21 @@ import { sendTwilioOTP, verifyTwilioOTP } from '../lib/twilioVerify';
 
 const router = express.Router();
 
+// Login was only blocked once an admin actually approved a deletion
+// request (isDeleted=true) — a user who'd merely filed a request (still
+// Pending, no admin action yet) could keep logging in completely normally
+// for as long as it sat in the queue, with no indication anything was
+// different. Blocking as soon as the request is filed, with the same
+// message used for the fully-approved case, is clearer for the user than
+// letting them log back in only to be locked out later without warning.
+const isBlockedByDeletion = async (userId: string): Promise<boolean> => {
+  const pending = await prisma.accountDeletionRequest.findFirst({
+    where: { accountType: 'user', accountId: userId, status: 'Pending' },
+    select: { id: true }
+  });
+  return !!pending;
+};
+
 const register: RequestHandler = async (req, res): Promise<void> => {
   try {
     const { name, email, password, phone, role } = req.body;
@@ -78,7 +93,7 @@ const login: RequestHandler = async (req, res): Promise<void> => {
       res.status(400).json({ message: 'Invalid credentials' });
       return;
     }
-    if (user.isDeleted) {
+    if (user.isDeleted || await isBlockedByDeletion(user.id)) {
       res.status(403).json({ message: 'This account has been deleted.' });
       return;
     }
@@ -119,7 +134,7 @@ const getMe = async (req: AuthRequest, res: Response): Promise<void> => {
     // account is soft-deleted mid-session — checkAuth() calls this on every
     // app start, so this is the point that actually revokes access rather
     // than waiting for the token to expire naturally.
-    if (user.isDeleted) {
+    if (user.isDeleted || await isBlockedByDeletion(user.id)) {
       res.status(403).json({ message: 'This account has been deleted.' });
       return;
     }
@@ -181,7 +196,7 @@ const verifyOtpHandler: RequestHandler = async (req, res): Promise<void> => {
       });
     }
 
-    if (user?.isDeleted) {
+    if (user && (user.isDeleted || await isBlockedByDeletion(user.id))) {
       res.status(403).json({ message: 'This account has been deleted.' });
       return;
     }

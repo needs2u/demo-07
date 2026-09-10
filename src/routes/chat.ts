@@ -163,9 +163,17 @@ const startPropertyChat: RequestHandler = async (req: AuthRequest, res: Response
       return;
     }
 
-    const property = await prisma.property.findUnique({ where: { id: propertyId }, select: { ownerId: true } });
+    const property = await prisma.property.findUnique({ where: { id: propertyId }, select: { ownerId: true, postedByAgent: true } });
     if (!property) {
       res.status(404).json({ message: 'Property not found' });
+      return;
+    }
+
+    // Agent-posted listings have no real point of contact on the other
+    // end — ownerId is the agent's own account, not someone who should be
+    // fielding customer enquiries about this specific property.
+    if (property.postedByAgent) {
+      res.status(403).json({ message: 'Chat is not available for this listing.' });
       return;
     }
 

@@ -106,9 +106,16 @@ model Subcategory {
   // display when set and greater than the real price.
   strikeoutPrice Float?
   gstRate       Float?   @default(18)
+  gstType       String?  @default("percent") // percent or flat — mirrors insuranceType below
   convenienceRate Float? @default(10)
+  convenienceType String? @default("percent") // percent or flat
   insuranceFee  Float?   @default(0)
   insuranceType String?  @default("flat") // percent or flat
+  // Customer-facing "Platform Fee" line item, separate from the unused
+  // platformCommission field below (which nothing in the app reads —
+  // kept as-is, not repurposed, since it isn't what this drives).
+  platformFee     Float?  @default(0)
+  platformFeeType String? @default("flat") // percent or flat
   chargesType   String?  @default("Inclusive") // Inclusive or Exclusive
   platformCommission Float? @default(18)
   freeVisitsPerUser  Int?   @default(0)
@@ -146,9 +153,13 @@ model SubService {
   discountType  String?  // percent or flat
   strikeoutPrice Float?  // see Subcategory.strikeoutPrice — same inherit-if-null behavior
   gstRate       Float?
+  gstType       String?  // percent or flat
   convenienceRate Float?
+  convenienceType String? // percent or flat
   insuranceFee  Float?
   insuranceType String?  // percent or flat
+  platformFee     Float?  // see Subcategory.platformFee — same inherit-if-null behavior
+  platformFeeType String? // percent or flat
   chargesType   String?  // Inclusive or Exclusive
   estimatedTime String?
   serviceCode   String?  @unique
@@ -260,6 +271,7 @@ model Booking {
   gstAmount      Float?   @default(0)
   convenienceFee Float?   @default(0)
   insuranceFee   Float?   @default(0)
+  platformFee    Float?   @default(0)
   chargesType    String?  @default("Inclusive")
   paymentMethod  String   @default("UPI")
   // paymentMethod records intent at booking time (chosen before an online
@@ -433,6 +445,14 @@ model Property {
   // Rejected instead of showing everything not-yet-verified as "Pending".
   rejected    Boolean  @default(false)
   noBrokerage Boolean  @default(false)
+  // Set automatically at creation when the poster's account role is
+  // 'agent' — keeps the listing out of that agent's own "My Properties"
+  // view (they're posting on the platform's behalf, not as a personal
+  // listing) and routes it into its own review section in admin instead
+  // of the regular owner-submitted queue. Chat is also disabled for these
+  // (see PropertyChat routes) since ownerId points at the agent's account,
+  // not a real point of contact for the listing.
+  postedByAgent Boolean @default(false)
   // Contact details shown for this specific listing — lets the poster list
   // on behalf of someone else, or give a dedicated enquiry number, instead
   // of always exposing their own account's name/phone. Falls back to the

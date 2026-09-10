@@ -177,10 +177,25 @@ router.get('/:id', async (req, res) => {
 // something admin just authored themselves.
 const createProperty: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const isAdmin = req.user?.role === 'admin';
+    // role in req.user comes from the JWT, which is minted at login and
+    // can live for 30 days — if admin promotes an already-logged-in user
+    // to 'agent' (or changes any role), their current session's token
+    // still carries the old value until they log out and back in. A
+    // fresh DB read here means a promotion takes effect on the very next
+    // listing they post, not on their next login.
+    const currentUser = await prisma.user.findUnique({
+      where: { id: req.user!.id },
+      select: { role: true }
+    });
+    const isAdmin = currentUser?.role === 'admin';
+    // Derived from the poster's own (freshly-read) role, never from the
+    // client — same reasoning as ownerId below. `...req.body` is spread
+    // first so a client-sent `postedByAgent` is always overwritten by the
+    // real value.
+    const isAgent = currentUser?.role === 'agent';
     const propertyData = isAdmin
-      ? { ...req.body, ownerId: req.user!.id }
-      : { ...req.body, ownerId: req.user!.id, verified: false, rejected: false };
+      ? { ...req.body, ownerId: req.user!.id, postedByAgent: isAgent }
+      : { ...req.body, ownerId: req.user!.id, verified: false, rejected: false, postedByAgent: isAgent };
     const property = await prisma.property.create({
       data: propertyData
     });
@@ -228,10 +243,13 @@ const updateProperty: RequestHandler = async (req: AuthRequest, res: Response): 
       return;
     }
 
-    // Remove relational and read-only fields before updating
+    // Remove relational and read-only fields before updating — postedByAgent
+    // is set once at creation from the poster's role and never editable
+    // afterward, same as ownerId.
     delete updateData.owner;
     delete updateData.id;
     delete updateData.ownerId;
+    delete updateData.postedByAgent;
     delete updateData.createdAt;
     delete updateData.updatedAt;
 

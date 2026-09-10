@@ -293,6 +293,17 @@ router.post('/login', async (req, res): Promise<void> => {
       res.status(403).json({ message: 'This account has been deleted.' });
       return;
     }
+    // A filed-but-not-yet-approved deletion request shouldn't let the
+    // worker keep logging in normally in the meantime (same gap the
+    // customer login had — see auth.ts's isBlockedByDeletion).
+    const pendingDeletion = await prisma.accountDeletionRequest.findFirst({
+      where: { accountType: 'worker', accountId: worker.id, status: 'Pending' },
+      select: { id: true }
+    });
+    if (pendingDeletion) {
+      res.status(403).json({ message: 'This account has been deleted.' });
+      return;
+    }
 
     // Update online status
     await prisma.worker.update({
