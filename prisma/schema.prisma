@@ -233,10 +233,12 @@ model Vehicle {
   plate           String
   capacity        String?
   rcImage         String?       @default("")
+  rcBackImage     String?       @default("")
   vehicleImage    String?       @default("")
   rcStatus        String   @default("Pending") // Pending, Verified, Rejected
   insuranceStatus String   @default("Pending") // Pending, Active, Expired
   status          String   @default("Pending") // Pending, Approved, Rejected
+  rejectionReason String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 }
@@ -354,23 +356,30 @@ model WorkerKYC {
   aadhaarImage   String?
   aadhaarBackImage String?       @default("")
   panImage       String?
+  panBackImage   String?       @default("")
   drivingLicense String?       @default("")
+  drivingLicenseBackImage String? @default("")
   status         String   @default("Pending") // Pending, Verified, Rejected
+  // Was only ever emailed to the worker, never actually saved — no way to
+  // see it again in-app after the email arrived (or if it never did).
+  rejectionReason String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 }
 
 model WorkerBankInfo {
-  id             String   @id @default(uuid())
-  workerId       String   @unique
-  worker         Worker   @relation(fields: [workerId], references: [id])
-  bankName       String?
-  accountNumber  String?
-  ifscCode       String?
-  upiId          String?
-  status         String   @default("Pending") // Pending, Verified, Rejected
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                String   @id @default(uuid())
+  workerId          String   @unique
+  worker            Worker   @relation(fields: [workerId], references: [id])
+  accountHolderName String?
+  bankName          String?
+  accountNumber     String?
+  ifscCode          String?
+  upiId             String?
+  status            String   @default("Pending") // Pending, Verified, Rejected
+  rejectionReason   String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 }
 
 model OtpRequest {

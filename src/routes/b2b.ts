@@ -14,9 +14,10 @@ router.get('/dashboard-stats', authenticateToken as RequestHandler, async (req: 
       return;
     }
 
-    const businesses = await (prisma as any).b2BBusiness.findMany({
-      where: { userId }
-    });
+    const [businesses, user] = await Promise.all([
+      (prisma as any).b2BBusiness.findMany({ where: { userId } }),
+      prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
+    ]);
 
     const businessIds = businesses.map((b: any) => b.id);
     
@@ -51,7 +52,10 @@ router.get('/dashboard-stats', authenticateToken as RequestHandler, async (req: 
     res.json({
       totalViews,
       newLeads,
-      ownerName: businesses[0]?.name || 'Owner',
+      // Was `businesses[0]?.name` — the BUSINESS's name, not the logged-in
+      // user's own name, so this dashboard's subtitle was mislabeling a
+      // business as the owner.
+      ownerName: user?.name || 'Owner',
       recentLeads: formattedLeads
     });
   } catch (error) {
@@ -139,7 +143,11 @@ router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, r
 
     const newBusiness = await (prisma as any).b2BBusiness.create({
       data: {
-        userId: req.user?.id,
+        // Admins creating a business on someone else's behalf (or with no
+        // specific owner) must not have it silently attributed to their own
+        // admin account — only attach the creator's own id for a regular
+        // user's own "list my business" flow.
+        userId: req.user?.role === 'admin' ? (req.body.userId || null) : req.user?.id,
         name,
         category,
         location,
@@ -148,10 +156,13 @@ router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, r
         description,
         images: images || [],
         brochure,
-        rating: rating !== undefined ? rating : (4.5 + Math.random() * 0.5), 
+        rating: rating !== undefined ? rating : (4.5 + Math.random() * 0.5),
         reviews: reviews !== undefined ? reviews : (Math.floor(Math.random() * 200) + 1),
         isSponsored: isSponsored !== undefined ? isSponsored : false,
-        isVerified: false // default false until admin approves
+        // Regular users' own listings still default unverified until admin
+        // approves; admin's own "New Business" form can submit isVerified
+        // directly instead of always being silently forced to false.
+        isVerified: isVerified !== undefined ? isVerified : false
       }
     });
 
@@ -178,10 +189,20 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
       return;
     }
 
-    const updateData = { ...req.body };
-    if (updateData.verified !== undefined) {
-      updateData.isVerified = updateData.verified;
-      delete updateData.verified;
+    // Whitelisted, not a raw spread of req.body — an admin edit form
+    // round-tripping the full row (id, userId, createdAt, views, ...) back
+    // to this route previously had no guard against those protected fields
+    // getting overwritten by whatever the request body happened to contain.
+    const editableFields = [
+      'name', 'category', 'location', 'email', 'phone', 'description',
+      'images', 'brochure', 'rating', 'reviews', 'isSponsored', 'isVerified',
+    ];
+    const updateData: any = {};
+    for (const field of editableFields) {
+      if (req.body[field] !== undefined) updateData[field] = req.body[field];
+    }
+    if (req.body.verified !== undefined) {
+      updateData.isVerified = req.body.verified;
     }
 
     const business = await (prisma as any).b2BBusiness.update({
@@ -192,13 +213,19 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
     if (existing && !existing.isVerified && updateData.isVerified === true) {
       let ownerEmail = existing.email;
       let ownerName = existing.name || 'Business Owner';
-      
-      const user = await prisma.user.findUnique({ where: { id: existing.userId } });
+
+      // userId is optional on this model (admin-created businesses can be
+      // unowned) — findUnique({ where: { id: null } }) throws, which was
+      // taking down this whole route (and masking the update that had
+      // already succeeded) whenever an unowned business got verified.
+      const user = existing.userId
+        ? await prisma.user.findUnique({ where: { id: existing.userId } })
+        : null;
       if (user && user.email) {
         ownerEmail = ownerEmail || user.email;
         ownerName = user.name || ownerName;
       }
-      
+
       if (ownerEmail) {
         await sendB2BVerificationEmail(ownerEmail, ownerName, business.name);
       }
@@ -208,6 +235,35 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
   } catch (error) {
     console.error('Error updating B2B business:', error);
     res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+// POST to record a profile view — nothing previously incremented `views`
+// anywhere, so the dashboard's "Profile Views" stat (which sums this field)
+// was always 0. Called by the customer app when a business profile is
+// opened. Doesn't count the owner viewing their own listing.
+router.post('/:id/view', authenticateToken as RequestHandler, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const existing = await (prisma as any).b2BBusiness.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ message: 'Business not found' });
+      return;
+    }
+
+    if (existing.userId && existing.userId === req.user?.id) {
+      res.json({ views: existing.views });
+      return;
+    }
+
+    const updated = await (prisma as any).b2BBusiness.update({
+      where: { id },
+      data: { views: { increment: 1 } }
+    });
+    res.json({ views: updated.views });
+  } catch (error: any) {
+    console.error('Error recording B2B view:', error);
+    res.status(500).json({ message: 'Error recording view', error: error.message });
   }
 });
 
