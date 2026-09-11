@@ -7,7 +7,7 @@ import { KpiCard } from "@/components/admin/KpiCard";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, resolveImageUrl } from "@/lib/api";
 import { toast } from "sonner";
-import { Eye, CheckCircle, XCircle, MapPin, Mail, Expand, Briefcase, Edit2, Trash2, Plus, Star, Loader2 } from "lucide-react";
+import { Eye, CheckCircle, XCircle, MapPin, Mail, Phone, Expand, Briefcase, Edit2, Trash2, Plus, Star, Loader2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/b2b")({
 });
 
 const DEFAULT_BUSINESS = {
-  name: "", category: "", location: "", email: "", 
+  name: "", category: "", location: "", email: "", phone: "",
   description: "", images: [], brochure: null, isVerified: true,
   rating: 5, reviews: 0, isSponsored: false
 };
@@ -109,17 +109,26 @@ function B2BBusinesses() {
     { key: "category", label: "Category", render: (r) => <Badge variant="outline">{r.category}</Badge> },
     { key: "location", label: "Location", render: (r) => <div className="max-w-[150px] truncate" title={r.location}>{r.location}</div> },
     { key: "email", label: "Email", render: (r) => <div className="max-w-[150px] truncate text-muted-foreground">{r.email}</div> },
-    { 
-      key: "isVerified", 
-      label: "Status", 
+    {
+      key: "isVerified",
+      label: "Status",
       render: (r) => (
         <Badge variant={r.isVerified ? "default" : "secondary"} className={r.isVerified ? 'bg-green-600' : 'bg-yellow-500 text-white'}>
           {r.isVerified ? 'Verified' : 'Pending'}
         </Badge>
-      ) 
+      )
     },
-    { 
-      key: "actions", 
+    {
+      key: "isSponsored",
+      label: "Sponsored",
+      render: (r) => (
+        <Badge variant={r.isSponsored ? "default" : "outline"} className={r.isSponsored ? 'bg-amber-500' : ''}>
+          {r.isSponsored ? 'Sponsored' : 'Standard'}
+        </Badge>
+      )
+    },
+    {
+      key: "actions",
       label: "Actions", 
       className: "w-[120px]",
       render: (row: any) => (
@@ -156,8 +165,16 @@ function B2BBusinesses() {
         <div className="space-y-1.5 col-span-2"><Label>Business Name</Label><Input value={state.name} onChange={e => setState({...state, name: e.target.value})} placeholder="e.g. Acme Corp" /></div>
         <div className="space-y-1.5"><Label>Category</Label><Input value={state.category} onChange={e => setState({...state, category: e.target.value})} placeholder="e.g. Pharmaceuticals" /></div>
         <div className="space-y-1.5"><Label>Location</Label><Input value={state.location} onChange={e => setState({...state, location: e.target.value})} placeholder="City, State" /></div>
-        <div className="space-y-1.5 col-span-2"><Label>Email</Label><Input type="email" value={state.email} onChange={e => setState({...state, email: e.target.value})} placeholder="contact@company.com" /></div>
-        
+        <div className="space-y-1.5"><Label>Email</Label><Input type="email" value={state.email} onChange={e => setState({...state, email: e.target.value})} placeholder="contact@company.com" /></div>
+        <div className="space-y-1.5"><Label>Phone</Label><Input value={state.phone || ''} onChange={e => setState({...state, phone: e.target.value})} placeholder="+91 9876543210" /></div>
+        <div className="space-y-1.5">
+          <Label>Sponsored</Label>
+          <select className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm" value={state.isSponsored ? "true" : "false"} onChange={e => setState({...state, isSponsored: e.target.value === "true"})}>
+            <option value="false">Standard</option>
+            <option value="true">Sponsored</option>
+          </select>
+        </div>
+
         <div className="space-y-1.5 col-span-2">
           <Label>Description</Label>
           <textarea 
@@ -279,6 +296,7 @@ function B2BBusinesses() {
           <KpiCard label="Total Businesses" value={businesses.length.toString()} delta="" trend="up" />
           <KpiCard label="Verified" value={businesses.filter((c:any) => c.isVerified).length.toString()} delta="" trend="up" />
           <KpiCard label="Pending Verification" value={businesses.filter((c:any) => !c.isVerified).length.toString()} delta="" trend="warn" />
+          <KpiCard label="Sponsored" value={businesses.filter((c:any) => c.isSponsored).length.toString()} delta="" trend="up" />
         </div>
         
         {isLoading ? (
@@ -368,6 +386,12 @@ function B2BBusinesses() {
                           <Mail className="h-4 w-4 text-muted-foreground" />
                           <span>{selectedBusiness.email}</span>
                         </div>
+                        {selectedBusiness.phone && (
+                          <div className="flex items-center gap-3 text-sm">
+                            <Phone className="h-4 w-4 text-muted-foreground" />
+                            <span>{selectedBusiness.phone}</span>
+                          </div>
+                        )}
                         <div className="flex items-center gap-3 text-sm">
                           <Star className="h-4 w-4 text-yellow-500" />
                           <span>{selectedBusiness.rating?.toFixed(1) || "5.0"} ({selectedBusiness.reviews || 0} reviews)</span>
