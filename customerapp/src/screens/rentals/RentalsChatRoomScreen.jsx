@@ -16,11 +16,12 @@ import { StatusBar } from 'expo-status-bar';
 import { io } from 'socket.io-client';
 import apiClient, { SOCKET_URL } from '../../api/client';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../constants/translations';
 
 export default function RentalsChatRoomScreen({ navigation, route }) {
   const { chatId, property, otherUser } = route.params || {};
-  const { user } = useStore();
+  const { user } = useStore(useShallow((state) => ({ user: state.user })));
   const { t } = useTranslation();
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');

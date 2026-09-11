@@ -6,6 +6,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
@@ -114,7 +115,24 @@ const buildFullAddressFromGeocode = (item: Location.LocationGeocodedAddress): st
 export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route, navigation }) => {
   const params = (route.params || {}) as any;
   const { workerId, formRequirements } = params;
-  const { user, selectedWorker, addBooking, deductWalletFunds, walletBalance, rewardCoins, location, userCoordinates, setUserCoordinates, selectedSubcategory, cart, coupons, loadCoupons, validateCoupon } = useStore();
+  const { user, selectedWorker, addBooking, deductWalletFunds, walletBalance, rewardCoins, location, userCoordinates, setUserCoordinates, selectedSubcategory, cart, coupons, loadCoupons, validateCoupon } = useStore(
+    useShallow((state) => ({
+      user: state.user,
+      selectedWorker: state.selectedWorker,
+      addBooking: state.addBooking,
+      deductWalletFunds: state.deductWalletFunds,
+      walletBalance: state.walletBalance,
+      rewardCoins: state.rewardCoins,
+      location: state.location,
+      userCoordinates: state.userCoordinates,
+      setUserCoordinates: state.setUserCoordinates,
+      selectedSubcategory: state.selectedSubcategory,
+      cart: state.cart,
+      coupons: state.coupons,
+      loadCoupons: state.loadCoupons,
+      validateCoupon: state.validateCoupon,
+    }))
+  );
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
 

@@ -4,6 +4,7 @@ import { Audio } from 'expo-av';
 import { COLORS } from '../theme/colors';
 import { MapPinIcon, CalendarIcon, WalletIcon, ZapIcon, CompassIcon } from './CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 
 const { width, height } = Dimensions.get('window');
@@ -31,7 +32,12 @@ const calculateDistanceKm = (lat1: number, lon1: number, lat2: number, lon2: num
 export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onAccept, onDecline }) => {
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const sound = useRef<Audio.Sound | null>(null);
-  const { preferences, worker } = useWorkerStore();
+  const { preferences, worker } = useWorkerStore(
+    useShallow((state) => ({
+      preferences: state.preferences,
+      worker: state.worker,
+    }))
+  );
   const { t } = useTranslation();
 
   const customerLat = jobData?.lat ?? jobData?.rawBooking?.lat;

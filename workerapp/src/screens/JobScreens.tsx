@@ -50,6 +50,7 @@ import {
 } from '../components/CustomIcons';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { useWorkerStore, Booking } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { updateBookingStatus, acceptJob, cancelJob, uploadImage, resolveImageUrl, getNetWorkerPayout, toFiniteNumber } from '../lib/api';
 import SupportTicketModal from '../components/SupportTicketModal';
@@ -197,7 +198,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [cancelJobModalVisible, setCancelJobModalVisible] = useState(false);
   const [isCancellingJob, setIsCancellingJob] = useState(false);
 
-  const { worker, bookings, setBookings, refreshWorker } = useWorkerStore();
+  const { worker, bookings, setBookings, refreshWorker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      bookings: state.bookings,
+      setBookings: state.setBookings,
+      refreshWorker: state.refreshWorker,
+    }))
+  );
   const { t, tName } = useTranslation();
 
   // A worker can only back out before actually starting the job (OTP-verified

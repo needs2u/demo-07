@@ -19,6 +19,7 @@ import { amenitiesList } from './data/mockData';
 import { pickImages } from '../../lib/imagePicker';
 import apiClient, { uploadImage, resolveImageUrl } from '../../api/client';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../constants/translations';
 
 // Used only if the admin-managed rentals subcategories haven't loaded yet —
@@ -27,7 +28,14 @@ const FALLBACK_PROPERTY_TYPES = ['House', 'Apartment', 'PG/Hostel', 'Villa', 'Co
 
 export default function RentalsEditPropertyScreen({ navigation, route }) {
   const { property: initialProperty, id } = route.params || {};
-  const { properties, updateProperty, user, subcategories } = useStore();
+  const { properties, updateProperty, user, subcategories } = useStore(
+    useShallow((state) => ({
+      properties: state.properties,
+      updateProperty: state.updateProperty,
+      user: state.user,
+      subcategories: state.subcategories
+    }))
+  );
   const { t } = useTranslation();
 
   const property =

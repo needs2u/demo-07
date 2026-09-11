@@ -10,6 +10,7 @@ import {
   ChevronRightIcon,
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { getNetWorkerPayout } from '../lib/api';
 import { Job } from './JobScreens';
@@ -44,7 +45,11 @@ interface ActiveJobsScreenProps {
 // state. Tapping a card here hands the full booking back to the caller
 // (App.tsx), which sets it as the active job and opens the Jobs tab.
 export const ActiveJobsScreen: React.FC<ActiveJobsScreenProps> = ({ onBack, onSelectJob }) => {
-  const { bookings } = useWorkerStore();
+  const { bookings } = useWorkerStore(
+    useShallow((state) => ({
+      bookings: state.bookings,
+    }))
+  );
   const { tName } = useTranslation();
 
   const activeBookings = bookings.filter((b) => ACTIVE_STATUSES.includes(b.status));

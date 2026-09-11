@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
@@ -925,7 +926,16 @@ const FORM_TRANSLATIONS: Record<string, Record<string, string>> = {
 export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = ({ route, navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
   const { subcategoryId } = route.params;
-  const { subcategories, cart, addToCart, removeFromCart, updateCartQuantity, setSelectedSubcategory } = useStore();
+  const { subcategories, cart, addToCart, removeFromCart, updateCartQuantity, setSelectedSubcategory } = useStore(
+    useShallow((state) => ({
+      subcategories: state.subcategories,
+      cart: state.cart,
+      addToCart: state.addToCart,
+      removeFromCart: state.removeFromCart,
+      updateCartQuantity: state.updateCartQuantity,
+      setSelectedSubcategory: state.setSelectedSubcategory,
+    }))
+  );
   const { t, language } = useTranslation();
 
   const translateFormText = (text: string): string => {

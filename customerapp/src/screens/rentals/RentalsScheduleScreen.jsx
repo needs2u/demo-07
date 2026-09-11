@@ -5,6 +5,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getPropertyImage } from './utils/imageUtils';
 import apiClient from '../../api/client';
 import { useTranslation } from '../../constants/translations';
@@ -50,7 +51,16 @@ const generateCalendarGrid = (viewDate) => {
 
 export default function ScheduleVisitScreen({ navigation, route }) {
   const { id } = route.params || {};
-  const { properties, subcategories, bookings, addBooking, walletBalance, user } = useStore();
+  const { properties, subcategories, bookings, addBooking, walletBalance, user } = useStore(
+    useShallow((state) => ({
+      properties: state.properties,
+      subcategories: state.subcategories,
+      bookings: state.bookings,
+      addBooking: state.addBooking,
+      walletBalance: state.walletBalance,
+      user: state.user
+    }))
+  );
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
 

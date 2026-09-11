@@ -2,14 +2,7 @@
 import 'react-native-gesture-handler';
 import React from 'react';
 import * as ReactNative from 'react-native';
-import { enableFreeze } from 'react-native-screens';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-
-// Lets off-screen bottom-tab screens pause their effects/timers/animations
-// while not focused (paired with `freezeOnBlur` on the Tab.Navigator) —
-// without this, every mounted-but-hidden tab keeps doing work in the
-// background, which is what made switching tabs feel sluggish.
-enableFreeze(true);
 import { useFonts, Montserrat_400Regular, Montserrat_500Medium, Montserrat_600SemiBold, Montserrat_700Bold, Montserrat_800ExtraBold } from '@expo-google-fonts/montserrat';
 import AppNavigator from './src/navigation/AppNavigator';
 import AnimatedAppSplash from './src/components/AnimatedAppSplash';
@@ -74,7 +67,19 @@ export default function App() {
   }
 
   if (!fontsLoaded) {
-    return null;
+    // Was `return null` — a genuinely blank frame for however long font
+    // registration takes, on every full reload (not just first install).
+    // Same logo/background AnimatedAppSplash shows next, so there's no
+    // visible flash/mismatch once fonts finish and that takes over.
+    return (
+      <ReactNative.View style={styles.preFontSplash}>
+        <ReactNative.Image
+          source={require('./assets/n2pics/logo-full-color.png')}
+          style={styles.preFontLogo}
+          resizeMode="contain"
+        />
+      </ReactNative.View>
+    );
   }
 
   return (
@@ -85,3 +90,16 @@ export default function App() {
     </SafeAreaProvider>
   );
 }
+
+const styles = ReactNative.StyleSheet.create({
+  preFontSplash: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  preFontLogo: {
+    width: 200,
+    height: 200,
+  },
+});

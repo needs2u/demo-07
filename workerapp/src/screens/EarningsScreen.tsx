@@ -16,6 +16,7 @@ import { COLORS } from '../theme/colors';
 import { Card, Button, Badge } from '../components/UI';
 import { ShieldIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { getWorkerEarnings, getWorkerBankInfo, getNetWorkerPayout, requestWorkerWithdrawal } from '../lib/api';
 
@@ -26,7 +27,13 @@ interface EarningsScreenProps {
 }
 
 export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) => {
-  const { worker, bookings, refreshWorker } = useWorkerStore();
+  const { worker, bookings, refreshWorker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      bookings: state.bookings,
+      refreshWorker: state.refreshWorker,
+    }))
+  );
   const { t } = useTranslation();
 
   const completedBookings = bookings.filter(b => b.status === 'Completed');

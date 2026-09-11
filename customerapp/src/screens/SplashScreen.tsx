@@ -5,12 +5,23 @@ import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { TRANSLATIONS } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
 
 export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
-  const { language, setLanguage, isLanguageSelected, setIsLanguageSelected, checkAuth, isAuthenticated, isAuthLoading } = useStore();
+  const { language, setLanguage, isLanguageSelected, setIsLanguageSelected, checkAuth, isAuthenticated, isAuthLoading } = useStore(
+    useShallow((state) => ({
+      language: state.language,
+      setLanguage: state.setLanguage,
+      isLanguageSelected: state.isLanguageSelected,
+      setIsLanguageSelected: state.setIsLanguageSelected,
+      checkAuth: state.checkAuth,
+      isAuthenticated: state.isAuthenticated,
+      isAuthLoading: state.isAuthLoading,
+    }))
+  );
   const [modalVisible, setModalVisible] = React.useState(false);
 
   React.useEffect(() => {

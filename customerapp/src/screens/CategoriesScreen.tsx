@@ -12,6 +12,7 @@ import {
 import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
@@ -197,7 +198,16 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     setSelectedSubcategory,
     loadCategories,
     loadAllSubcategories,
-  } = useStore();
+  } = useStore(
+    useShallow((state) => ({
+      categories: state.categories,
+      subcategories: state.subcategories,
+      setSelectedCategory: state.setSelectedCategory,
+      setSelectedSubcategory: state.setSelectedSubcategory,
+      loadCategories: state.loadCategories,
+      loadAllSubcategories: state.loadAllSubcategories,
+    }))
+  );
 
   const { t, language } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');

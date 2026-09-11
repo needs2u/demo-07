@@ -4,6 +4,7 @@ import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
 import B2BBusinessCard from '../../components/b2b/B2BBusinessCard';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 
 const fallbackB2bSubcategories = [
   { id: 'b2b-pharmaceuticals', name: 'Pharmaceuticals', icon: 'flask-outline' },
@@ -32,17 +33,28 @@ import { useFocusEffect } from '@react-navigation/native';
 import React, { useState, useEffect, useCallback } from 'react';
 
 export default function B2BSearchScreen({ route, navigation }: any) {
-  const { subcategories, loadSubcategories } = useStore();
+  const { subcategories, loadSubcategories } = useStore(
+    useShallow((state) => ({
+      subcategories: state.subcategories,
+      loadSubcategories: state.loadSubcategories,
+    }))
+  );
   const [businesses, setBusinesses] = useState<any[]>([]);
+  const [loadError, setLoadError] = useState(false);
 
   const fetchBusinesses = async () => {
     try {
       const res = await apiClient.get('/b2b');
       if (res.data && Array.isArray(res.data)) {
         setBusinesses(res.data);
+        setLoadError(false);
       }
     } catch (error) {
       console.warn('Failed to fetch businesses from API:', error);
+      // Was silently swallowed — a failed load rendered identically to a
+      // genuine "0 results found", with no way to tell the two apart or
+      // retry.
+      setLoadError(true);
     }
   };
 
@@ -180,6 +192,18 @@ export default function B2BSearchScreen({ route, navigation }: any) {
                 onPress={() => navigation.navigate('B2BProfile', { id: business.id, business })}
               />
             ))
+          ) : loadError ? (
+            <View style={styles.emptyState}>
+              <LucideIcon name="AlertTriangle" size={60} color={colors.danger} />
+              <Text style={styles.emptyTitle}>Couldn't load businesses</Text>
+              <Text style={styles.emptyText}>Check your connection and try again.</Text>
+              <TouchableOpacity
+                style={[globalStyles.btnOutline, { marginTop: 20 }]}
+                onPress={fetchBusinesses}
+              >
+                <Text style={globalStyles.btnOutlineText}>Retry</Text>
+              </TouchableOpacity>
+            </View>
           ) : (
             <View style={styles.emptyState}>
               <LucideIcon name="Briefcase" size={60} color={colors.textMuted} />

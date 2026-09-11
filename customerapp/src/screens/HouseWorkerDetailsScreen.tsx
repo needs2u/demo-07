@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
@@ -23,7 +24,14 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   // below is what actually lets the customer choose one.
   const [selectedOption, setSelectedOption] = useState<string | undefined>(preselectedOption);
   const [subServiceSearch, setSubServiceSearch] = useState('');
-  const { subcategories, setSelectedSubcategory, cart, addToCart } = useStore();
+  const { subcategories, setSelectedSubcategory, cart, addToCart } = useStore(
+    useShallow((state) => ({
+      subcategories: state.subcategories,
+      setSelectedSubcategory: state.setSelectedSubcategory,
+      cart: state.cart,
+      addToCart: state.addToCart,
+    }))
+  );
   const { t } = useTranslation();
   const { spacing } = useResponsive();
   const insets = useSafeAreaInsets();

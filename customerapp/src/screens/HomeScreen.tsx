@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MainTabScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
@@ -14,7 +15,7 @@ import apiClient, { resolveImageUrl, resolveThumbnailUrl } from '../api/client';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import * as Location from 'expo-location';
 import { useResponsive } from '../lib/useResponsive';
-import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
+import { useBottomTabBarClearance } from '../lib/tabBarShared';
 import ReanimatedAnimated from 'react-native-reanimated';
 import { getServiceIcon } from '../constants/ServiceIcons';
 import { BENTO_CONFIG } from './ServicesScreen';
@@ -99,7 +100,7 @@ const PHOTO_HERO_SLIDES = [
     subtitleColor: '#166534',
     image: require('../../assets/home.png'),
     catId: 'house-workers',
-    placeholder: 'Search maid, deep cleaning, babysitter...',
+    placeholder: 'Search maid, cleaning...',
   },
   {
     id: 'workers',
@@ -109,7 +110,7 @@ const PHOTO_HERO_SLIDES = [
     subtitleColor: '#475569',
     image: require('../../assets/workers.png'),
     catId: 'daily-workers',
-    placeholder: 'Search loaders, moving help, site labor...',
+    placeholder: 'Search loaders, movers...',
   },
   {
     id: 'skilled',
@@ -119,7 +120,7 @@ const PHOTO_HERO_SLIDES = [
     subtitleColor: '#7C3AED',
     image: require('../../assets/skilled.png'),
     catId: 'skilled-professionals',
-    placeholder: 'Search electrician, plumber, AC repair...',
+    placeholder: 'Search plumber, electrician...',
   },
   {
     id: 'rentals',
@@ -129,7 +130,7 @@ const PHOTO_HERO_SLIDES = [
     subtitleColor: '#C2410C',
     image: require('../../assets/rentals.png'),
     catId: 'rentals',
-    placeholder: 'Search 2BHK flats, houses, PG hostels...',
+    placeholder: 'Search flats, PG hostels...',
   },
   {
     id: 'delivery',
@@ -140,7 +141,7 @@ const PHOTO_HERO_SLIDES = [
     subtitleColor: '#B45309',
     image: require('../../assets/delivery.png'),
     catId: 'delivery-logistics',
-    placeholder: 'Search mini-truck, parcel delivery, packers...',
+    placeholder: 'Search parcel delivery...',
   },
   {
     id: 'b2b',
@@ -150,7 +151,7 @@ const PHOTO_HERO_SLIDES = [
     subtitleColor: '#2563EB',
     image: require('../../assets/b2b.png'),
     catId: 'b2b',
-    placeholder: 'Search suppliers, manufacturers, bulk orders...',
+    placeholder: 'Search B2B suppliers...',
   },
 ];
 
@@ -250,45 +251,53 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     trendingServices,
     loadTrendingServices,
     recommendedServices,
-    loadRecommendedServices
-  } = useStore();
+    loadRecommendedServices,
+  } = useStore(
+    useShallow((state) => ({
+      location: state.location,
+      categories: state.categories,
+      subcategories: state.subcategories,
+      setSelectedCategory: state.setSelectedCategory,
+      setSelectedSubcategory: state.setSelectedSubcategory,
+      searchQuery: state.searchQuery,
+      setSearchQuery: state.setSearchQuery,
+      setLocation: state.setLocation,
+      setUserCoordinates: state.setUserCoordinates,
+      language: state.language,
+      setLanguage: state.setLanguage,
+      loadCategories: state.loadCategories,
+      loadAllSubcategories: state.loadAllSubcategories,
+      user: state.user,
+      bookings: state.bookings,
+      loadBookings: state.loadBookings,
+      cart: state.cart,
+      addToCart: state.addToCart,
+      trendingServices: state.trendingServices,
+      loadTrendingServices: state.loadTrendingServices,
+      recommendedServices: state.recommendedServices,
+      loadRecommendedServices: state.loadRecommendedServices,
+    }))
+  );
 
   const insets = useSafeAreaInsets();
   const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet, isLargeTablet } = useResponsive();
-  const handleScroll = useTabBarScrollHandler();
+  // Was a flat 110 — the floating pill tab bar's actual footprint from the
+  // screen's bottom edge (its own lift-up offset + height + safe-area
+  // inset) changed several times since that number was picked, so content
+  // was ending up hidden underneath it. This always matches the bar's
+  // current real geometry instead of a guessed constant.
+  const bottomTabBarClearance = useBottomTabBarClearance();
   const [searchBarY, setSearchBarY] = useState(200);
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
-  const getGreeting = () => {
-    const hr = new Date().getHours();
-    if (hr < 12) return 'Good Morning';
-    if (hr < 17) return 'Good Afternoon';
-    return 'Good Evening';
-  };
+  const heroSlides = PHOTO_HERO_SLIDES;
 
-  // The original static greeting + "Find the right help, right away!"
-  // header is now the first slide of the hero, in the same title/subtitle
-  // template as the category slides — needs `user` so it's built here
-  // rather than as a module-level constant.
-  const heroSlides = useMemo(() => [
-    {
-      id: 'greeting',
-      title: 'Find the right\nhelp, right away!',
-      subtitle: `${getGreeting()}${user?.name ? `, ${user.name}` : ''}! 👋`,
-      titleColor: '#334155',
-      subtitleColor: '#64748b',
-      image: require('../../assets/n2pics/help.png'),
-      imageFit: 'contain' as const,
-      // help.png is a small icon-style illustration, not a full-bleed
-      // photo like the other slides — needs its own backdrop color since
-      // it won't fill the card on its own.
-      backgroundColor: '#EFF6FF',
-      placeholder: 'Search services...',
-    },
-    ...PHOTO_HERO_SLIDES,
-  ], [user?.name]);
-
-  const [activeHeroPlaceholder, setActiveHeroPlaceholder] = useState(heroSlides[0].placeholder);
+  // Search bar placeholder follows the active hero slide — imperative via
+  // setNativeProps (searchInputRef below), not React state: this fires
+  // every few seconds while the hero auto-advances, and making it state
+  // here re-rendered the entire (very large) HomeScreen just to update one
+  // string.
+  const searchInputRef = useRef<TextInput>(null);
 
   useEffect(() => {
     loadCategories();
@@ -298,15 +307,24 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     loadRecommendedServices();
   }, [loadBookings]);
 
+  // Previously categories/subcategories only ever loaded once, on the very
+  // first mount (see the effect above, whose stable-reference dependency
+  // array meant it never ran again) — since HomeScreen stays mounted for
+  // the whole app session as a tab, any admin-side edit (price, image,
+  // new/removed service) never showed up until the app was force-closed
+  // and reopened. Refresh them on every focus too, same as bookings
+  // already do — but with a cooldown, same reasoning as ServicesScreen's
+  // identical guard: refiring 5 loads on every single tab switch queued up
+  // redundant network calls that competed with the JS thread processing
+  // the next tap, which read as unresponsive buttons when hopping between
+  // tabs quickly.
+  const lastHomeFetchRef = useRef(0);
+  const HOME_REFETCH_COOLDOWN_MS = 30000;
   useEffect(() => {
-    // Previously categories/subcategories only ever loaded once, on the
-    // very first mount (see the effect above, whose stable-reference
-    // dependency array meant it never ran again) — since HomeScreen stays
-    // mounted for the whole app session as a tab, any admin-side edit
-    // (price, image, new/removed service) never showed up until the app
-    // was force-closed and reopened. Refresh them on every focus too, same
-    // as bookings already do.
     const unsubscribe = navigation.addListener('focus', () => {
+      const now = Date.now();
+      if (now - lastHomeFetchRef.current < HOME_REFETCH_COOLDOWN_MS) return;
+      lastHomeFetchRef.current = now;
       loadBookings();
       loadCategories();
       loadAllSubcategories();
@@ -813,11 +831,9 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
       <ReanimatedAnimated.ScrollView
         showsVerticalScrollIndicator={false}
         className="flex-1"
-        contentContainerStyle={{ paddingBottom: 110 }}
+        contentContainerStyle={{ paddingBottom: bottomTabBarClearance }}
         refreshControl={searchQuery.trim().length > 0 && filteredItems.length > 0 ? undefined : <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#5B5CEB" />}
         keyboardShouldPersistTaps="handled"
-        onScroll={handleScroll}
-        scrollEventThrottle={16}
         scrollEnabled={searchQuery.trim().length === 0 || filteredItems.length === 0}
       >
         {/* Top Header Background with LinearGradient */}
@@ -827,28 +843,30 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
           end={{ x: 0, y: 1 }}
           style={{ paddingHorizontal: 20, paddingBottom: 6 }}
         >
-          {/* Main Hero — full-bleed branded photo per slide, now the actual
+          {/* Main Hero — full-bleed branded photo per slide, the actual
               background for the location/cart row too (passed in as
-              headerContent) as well as the title/subtitle beneath it, not
-              just the title/subtitle on their own. Negative margin cancels
-              the parent LinearGradient's paddingHorizontal so the hero
-              truly bleeds to the screen edges, instead of being inset like
-              the rest of the page content. */}
+              headerContent) as well as the title/subtitle beneath it.
+              Negative margin cancels the parent LinearGradient's
+              paddingHorizontal so the hero truly bleeds to the screen
+              edges, instead of being inset like the rest of the page
+              content. */}
           <View style={{ marginHorizontal: -20 }}>
             <HomeHeroSlider
               slides={heroSlides}
               onSlidePress={handleTopCategoryPress}
-              onActiveSlideChange={(slide) => setActiveHeroPlaceholder(slide.placeholder || 'Search services...')}
+              onActiveSlideChange={(slide) => {
+                searchInputRef.current?.setNativeProps({ placeholder: slide.placeholder || 'Search services...' });
+              }}
               intervalMs={4000}
               topInset={insets.top}
-              headerContent={
+              headerContent={() => (
                 <View className="flex-row justify-between items-center">
                   <TouchableOpacity
                     onPress={() => setAddressModalVisible(true)}
                     className="flex-row items-start active:opacity-75 max-w-[80%]"
                   >
                     <View className="mt-0.5">
-                      <LucideIcon name="MapPin" size={18} color="#2563EB" />
+                      <LucideIcon name="MapPin" size={18} color="#1D4ED8" />
                     </View>
                     <View className="ml-1.5 flex-col flex-1">
                       <View className="flex-row items-center">
@@ -865,9 +883,9 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
                   <TouchableOpacity
                     onPress={() => navigation.navigate('Cart')}
-                    className="p-2 relative active:scale-95"
+                    className="relative active:scale-95 bg-white rounded-full w-10 h-10 items-center justify-center"
                   >
-                    <LucideIcon name="ShoppingCart" size={20} color="#0F172A" />
+                    <LucideIcon name="ShoppingCart" size={20} color="#1D4ED8" />
                     {cart.length > 0 && (
                       <View className="absolute -top-0.5 -right-0.5 bg-blue-600 w-5 h-5 rounded-full items-center justify-center border-2 border-white">
                         <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
@@ -875,7 +893,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     )}
                   </TouchableOpacity>
                 </View>
-              }
+              )}
             />
           </View>
 
@@ -893,9 +911,11 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
             <View className="bg-white flex-row items-center px-5 py-3.5 rounded-[28px] border border-slate-100 shadow-lg shadow-slate-900/12">
               <LucideIcon name="Search" size={18} color="#475569" className="mr-3" />
               <TextInput
-                placeholder={activeHeroPlaceholder}
+                ref={searchInputRef}
+                placeholder={heroSlides[0].placeholder}
                 placeholderTextColor="#64748b"
                 className="flex-1 text-slate-800 font-bold text-sm p-0"
+                numberOfLines={1}
                 value={searchQuery}
                 onChangeText={setSearchQuery}
               />
@@ -970,11 +990,6 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                 const adminImage = typeof liveCategory?.image === 'string' && liveCategory.image.startsWith('http')
                   ? { uri: resolveThumbnailUrl(liveCategory.image, 200, 200) }
                   : null;
-                // categories starts empty and loads async — until it's
-                // populated we can't yet tell whether a category has an
-                // admin image, so render a neutral placeholder instead of
-                // briefly flashing the bundled fallback photo first.
-                const categoriesReady = categories.length > 0;
                 return (
                 <TouchableOpacity
                   key={cat.id}
@@ -990,15 +1005,12 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                       height: 108,
                     }}
                   >
-                    {categoriesReady ? (
-                      <Image
-                        source={adminImage || BENTO_CONFIG[cat.id]?.image || cat.image}
-                        style={{ width: 76, height: 76 }}
-                        contentFit="cover"
-                      />
-                    ) : (
-                      <View style={{ width: 76, height: 76, backgroundColor: '#F1F5F9' }} />
-                    )}
+                    <Image
+                      source={adminImage || BENTO_CONFIG[cat.id]?.image || cat.image}
+                      style={{ width: 76, height: 76 }}
+                      contentFit="cover"
+                      transition={200}
+                    />
                     <Text style={{ fontSize: 10, height: 30 }} className="text-slate-900 font-extrabold text-center leading-3 mt-1 px-1" numberOfLines={2}>
                       {language === 'en' ? cat.title : (t[cat.id] || cat.title)}
                     </Text>

@@ -7,6 +7,8 @@ import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import apiClient from '../api/client';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
+import { useBottomTabBarClearance } from '../lib/tabBarShared';
 
 interface FAQ {
   id: number;
@@ -24,8 +26,14 @@ const FAQS: FAQ[] = [
 export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation }) => {
   const [expandedFaq, setExpandedFaq] = useState<number | null>(null);
   const { t } = useTranslation();
-  const { user } = useStore();
-  
+  const { user } = useStore(
+    useShallow((state) => ({ user: state.user }))
+  );
+  // Was `pb-12` (48px) on the ScrollView's own style, which insets the
+  // viewport but doesn't add real scrollable distance the way
+  // contentContainerStyle does — content still ended up under the bar.
+  const bottomTabBarClearance = useBottomTabBarClearance();
+
   // Ticket Form States
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
@@ -118,9 +126,10 @@ export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation
         <Text className="text-slate-800 font-extrabold text-lg">{t('help_support')}</Text>
       </View>
 
-      <ScrollView 
-        showsVerticalScrollIndicator={false} 
-        className="flex-1 px-5 pt-4 pb-12"
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        className="flex-1 px-5 pt-4"
+        contentContainerStyle={{ paddingBottom: bottomTabBarClearance }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#063970" />}
       >
         {/* Support CTA Cards */}

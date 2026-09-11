@@ -77,8 +77,14 @@ export default function MyB2BQuotesScreen() {
                 <Text style={globalStyles.heading2}>{item.customer?.name}</Text>
                 <Text style={globalStyles.textMuted}>For: {item.business?.name}</Text>
               </View>
-              <View style={{ backgroundColor: '#FFF5F5', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}>
-                <Text style={{ color: '#E53E3E', fontSize: 12, fontWeight: 'bold' }}>{item.status}</Text>
+              <View style={{
+                backgroundColor: item.status === 'Pending' ? '#FFF5F5' : '#F0FDF4',
+                paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12,
+              }}>
+                <Text style={{
+                  color: item.status === 'Pending' ? '#E53E3E' : '#16A34A',
+                  fontSize: 12, fontWeight: 'bold',
+                }}>{item.status}</Text>
               </View>
             </View>
             

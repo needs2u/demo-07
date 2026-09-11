@@ -8,6 +8,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import apiClient, { uploadImage } from '../../api/client';
 import { globalStyles, colors } from './b2bStyles';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 
 const fallbackB2bSubcategories = [
   { id: 'b2b-pharmaceuticals', name: 'Pharmaceuticals', icon: 'flask-outline' },
@@ -33,7 +34,9 @@ const fallbackB2bSubcategories = [
 export default function EditB2BBusinessScreen({ route }: any) {
   const { business } = route.params;
   const navigation = useNavigation<any>();
-  const { subcategories } = useStore();
+  const { subcategories } = useStore(
+    useShallow((state) => ({ subcategories: state.subcategories }))
+  );
   
   const b2bSubcategories = subcategories.filter(s => s.categoryId === 'b2b');
   const activeB2bSubcats = b2bSubcategories.length > 0 ? b2bSubcategories : fallbackB2bSubcategories;

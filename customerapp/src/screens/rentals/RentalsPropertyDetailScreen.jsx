@@ -7,12 +7,20 @@ import Badge from './components/Badge';
 import AmenityItem from './components/AmenityItem';
 import { amenitiesList } from './data/mockData';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../../api/client';
 import { getPropertyImages } from './utils/imageUtils';
 import { useTranslation } from '../../constants/translations';
 
 export default function PropertyDetailScreen({ navigation, route }) {
-  const { properties, user, favoritePropertyIds, toggleFavorite } = useStore();
+  const { properties, user, favoritePropertyIds, toggleFavorite } = useStore(
+    useShallow((state) => ({
+      properties: state.properties,
+      user: state.user,
+      favoritePropertyIds: state.favoritePropertyIds,
+      toggleFavorite: state.toggleFavorite,
+    }))
+  );
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { id, property: initialProperty } = route.params || {};

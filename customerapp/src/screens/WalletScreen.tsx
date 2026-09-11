@@ -4,12 +4,21 @@ import { KeyboardAwareFlatList } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 
 export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigation }) => {
-  const { walletBalance, transactions, addWalletFunds, fetchTransactions, cart } = useStore();
+  const { walletBalance, transactions, addWalletFunds, fetchTransactions, cart } = useStore(
+    useShallow((state) => ({
+      walletBalance: state.walletBalance,
+      transactions: state.transactions,
+      addWalletFunds: state.addWalletFunds,
+      fetchTransactions: state.fetchTransactions,
+      cart: state.cart,
+    }))
+  );
   const [rechargeAmount, setRechargeAmount] = useState('');
   const { t } = useTranslation();
 

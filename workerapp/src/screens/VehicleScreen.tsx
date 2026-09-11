@@ -6,15 +6,28 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
+  Image,
   Dimensions,
   RefreshControl,
   KeyboardAvoidingView,
-  Platform
+  Platform,
+  Alert
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge, Input } from '../components/UI';
+import { UploadCloudIcon, TruckIcon, PackageIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
-import { getWorkerVehicles, addWorkerVehicle } from '../lib/api';
+import { useShallow } from 'zustand/react/shallow';
+import { getWorkerVehicles, addWorkerVehicle, uploadImage, resolveImageUrl } from '../lib/api';
+
+type VehicleDocType = 'rc' | 'rcBack' | 'vehiclePhoto';
+
+const VEHICLE_DOC_LABELS: Record<VehicleDocType, string> = {
+  rc: 'RC Front',
+  rcBack: 'RC Back',
+  vehiclePhoto: 'Vehicle Photo',
+};
 
 interface Vehicle {
   id: string;
@@ -25,14 +38,17 @@ interface Vehicle {
   capacity?: string;
   rcStatus?: string;
   insuranceStatus?: string;
+  rejectionReason?: string;
 }
-
-import { TruckIcon, PackageIcon } from '../components/CustomIcons';
 
 const { width } = Dimensions.get('window');
 
 export const VehicleScreen: React.FC = () => {
-  const { worker } = useWorkerStore();
+  const { worker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+    }))
+  );
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -43,6 +59,96 @@ export const VehicleScreen: React.FC = () => {
   const [newRegNo, setNewRegNo] = useState('');
   const [newCapacity, setNewCapacity] = useState('Up to 20 kg');
   const [isAddingVehicle, setIsAddingVehicle] = useState(false);
+  // "Submit Documents" implied documents were being captured here, but this
+  // form never actually had any image-upload UI — RC/vehicle photos could
+  // only ever be attached during onboarding, never for a vehicle added later.
+  const [rcImage, setRcImage] = useState<string | null>(null);
+  const [rcBackImage, setRcBackImage] = useState<string | null>(null);
+  const [vehiclePhoto, setVehiclePhoto] = useState<string | null>(null);
+
+  const setDocImage = (type: VehicleDocType, uri: string) => {
+    if (type === 'rc') setRcImage(uri);
+    else if (type === 'rcBack') setRcBackImage(uri);
+    else setVehiclePhoto(uri);
+  };
+
+  const captureDocumentPhoto = async (type: VehicleDocType) => {
+    try {
+      const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permissionResult.granted) {
+        alert('Camera access is required to scan this document.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        cameraType: ImagePicker.CameraType.back,
+        allowsEditing: true,
+        aspect: [16, 10],
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setDocImage(type, result.assets[0].uri);
+      }
+    } catch (error) {
+      console.log('Error scanning document:', error);
+      alert('Could not open the camera to scan this document.');
+    }
+  };
+
+  const pickDocFromGallery = async (type: VehicleDocType) => {
+    try {
+      const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permissionResult.granted) {
+        alert('Permission to access media library is required to upload images!');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setDocImage(type, result.assets[0].uri);
+      }
+    } catch (error) {
+      console.log('Error picking image:', error);
+      alert('Could not open the photo library.');
+    }
+  };
+
+  const handlePickDoc = (type: VehicleDocType) => {
+    if (Platform.OS === 'web') {
+      if (typeof document !== 'undefined') {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.onchange = (e: any) => {
+          const file = e.target.files?.[0];
+          if (file) {
+            const reader = new FileReader();
+            reader.onload = async (event) => {
+              if (event.target?.result) {
+                setDocImage(type, event.target.result as string);
+              }
+            };
+            reader.readAsDataURL(file);
+          }
+        };
+        input.click();
+      }
+      return;
+    }
+
+    Alert.alert(
+      `${VEHICLE_DOC_LABELS[type]}`,
+      'Scan with camera or choose an existing photo',
+      [
+        { text: 'Scan with Camera', onPress: () => captureDocumentPhoto(type) },
+        { text: 'Choose from Gallery', onPress: () => pickDocFromGallery(type) },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+      { cancelable: true }
+    );
+  };
 
   useEffect(() => {
     if (worker?._id) {
@@ -82,18 +188,30 @@ export const VehicleScreen: React.FC = () => {
       alert("Please enter Registration Number!");
       return;
     }
+    if (!rcImage || !rcBackImage || !vehiclePhoto) {
+      alert("Please upload both sides of the RC and a photo of the vehicle.");
+      return;
+    }
 
     setIsAddingVehicle(true);
     try {
+      const isLocalUri = (uri: string) => uri.startsWith('file://') || uri.startsWith('data:image');
+      const uploadedRc = isLocalUri(rcImage) ? await uploadImage(rcImage) : rcImage;
+      const uploadedRcBack = isLocalUri(rcBackImage) ? await uploadImage(rcBackImage) : rcBackImage;
+      const uploadedVehiclePhoto = isLocalUri(vehiclePhoto) ? await uploadImage(vehiclePhoto) : vehiclePhoto;
+
       const payload = {
         type: newType,
         model: newType === 'Tata Ace (Open)' ? 'Tata Ace' : newType === 'Pickup Truck (Open)' ? 'Mahindra Bolero' : 'Honda Activa 6G',
         plate: newRegNo.trim().toUpperCase(),
-        capacity: newCapacity
+        capacity: newCapacity,
+        rcImage: uploadedRc,
+        rcBackImage: uploadedRcBack,
+        vehicleImage: uploadedVehiclePhoto || ''
       };
-      
+
       const newV = await addWorkerVehicle(worker._id, payload);
-      
+
       // Update local list
       const updatedV: Vehicle = {
         ...newV,
@@ -103,6 +221,9 @@ export const VehicleScreen: React.FC = () => {
       setSelectedVehicle(updatedV);
       setShowAddModal(false);
       setNewRegNo('');
+      setRcImage(null);
+      setRcBackImage(null);
+      setVehiclePhoto(null);
       alert('Vehicle registered successfully!');
     } catch (err) {
       console.log('Error adding vehicle:', err);
@@ -112,10 +233,31 @@ export const VehicleScreen: React.FC = () => {
     }
   };
 
+  const renderVehicleDocBox = (type: VehicleDocType, image: string | null) => (
+    <TouchableOpacity style={styles.docUploadBox} onPress={() => handlePickDoc(type)}>
+      {image ? (
+        <View style={{ width: '100%' }}>
+          <Image
+            source={{ uri: image.startsWith('file://') || image.startsWith('data:image') ? image : resolveImageUrl(image) }}
+            style={{ width: '100%', height: 120, borderRadius: 8, resizeMode: 'contain' }}
+          />
+          <View style={styles.docReplaceBadge}>
+            <Text style={styles.docReplaceBadgeText}>Tap to Replace</Text>
+          </View>
+        </View>
+      ) : (
+        <>
+          <UploadCloudIcon color={COLORS.primary} size={24} />
+          <Text style={styles.docUploadText}>Tap to upload {VEHICLE_DOC_LABELS[type]}</Text>
+        </>
+      )}
+    </TouchableOpacity>
+  );
+
   return (
     <View style={styles.container}>
-      <ScrollView 
-        style={styles.scroll} 
+      <ScrollView
+        style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
@@ -123,6 +265,12 @@ export const VehicleScreen: React.FC = () => {
       >
         
         {/* Active Selected Vehicle Card */}
+        {selectedVehicle && selectedVehicle.status === 'Rejected' && selectedVehicle.rejectionReason && (
+          <View style={styles.rejectionBanner}>
+            <Text style={styles.rejectionBannerTitle}>Rejection reason</Text>
+            <Text style={styles.rejectionBannerText}>{selectedVehicle.rejectionReason}</Text>
+          </View>
+        )}
         {selectedVehicle && (
           <Card style={styles.activeVehicleCard}>
             <View style={styles.activeHeader}>
@@ -240,10 +388,22 @@ export const VehicleScreen: React.FC = () => {
                 onChangeText={setNewRegNo}
               />
 
-              <View style={styles.modalActions}>
+              <Text style={[styles.modalFieldLabel, { marginTop: 4 }]}>RC Front</Text>
+              {renderVehicleDocBox('rc', rcImage)}
+              <Text style={[styles.modalFieldLabel, { marginTop: 14 }]}>RC Back</Text>
+              {renderVehicleDocBox('rcBack', rcBackImage)}
+              <Text style={[styles.modalFieldLabel, { marginTop: 14 }]}>Vehicle Photo</Text>
+              {renderVehicleDocBox('vehiclePhoto', vehiclePhoto)}
+
+              <View style={[styles.modalActions, { marginTop: 16 }]}>
                 <Button
                   title="Cancel"
-                  onPress={() => setShowAddModal(false)}
+                  onPress={() => {
+                    setShowAddModal(false);
+                    setRcImage(null);
+                    setRcBackImage(null);
+                    setVehiclePhoto(null);
+                  }}
                   variant="outline"
                   disabled={isAddingVehicle}
                   style={{ flex: 1, marginRight: 8 }}
@@ -278,6 +438,26 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   
+  rejectionBanner: {
+    backgroundColor: '#FEF2F2',
+    padding: 12,
+    borderRadius: 10,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  rejectionBannerTitle: {
+    color: '#991B1B',
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  rejectionBannerText: {
+    color: '#991B1B',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
   // Active Selected vehicle
   activeVehicleCard: {
     padding: 16,
@@ -507,5 +687,36 @@ const styles = StyleSheet.create({
   modalActions: {
     flexDirection: 'row',
     marginTop: 16,
+  },
+  docUploadBox: {
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderStyle: 'dashed',
+    borderRadius: 12,
+    padding: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FAFAFA',
+    marginTop: 6,
+  },
+  docUploadText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
+    marginTop: 6,
+  },
+  docReplaceBadge: {
+    position: 'absolute',
+    bottom: 6,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 16,
+  },
+  docReplaceBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
   },
 });

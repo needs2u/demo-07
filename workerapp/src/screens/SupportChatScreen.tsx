@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { io, Socket } from 'socket.io-client';
 import { api as apiClient, SOCKET_URL } from '../lib/api';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { COLORS } from '../theme/colors';
 
 type Props = {
@@ -21,7 +22,11 @@ type Message = {
 };
 
 export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
-  const { worker } = useWorkerStore();
+  const { worker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+    }))
+  );
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(true);

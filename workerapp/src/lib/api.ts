@@ -62,6 +62,25 @@ export const api = axios.create({
   timeout: 10000, // 10 second timeout to prevent endless hanging
 });
 
+// Worker auth token — kept as plain module state (not imported from
+// workerStore.ts) to avoid a circular import, since workerStore.ts already
+// imports from this file. workerStore.ts calls setAuthToken() whenever the
+// token changes (login/register/verify-otp/logout) and once on rehydration
+// from persisted storage at app start, so every request this module makes
+// picks it up automatically.
+let authToken: string | null = null;
+export const setAuthToken = (token: string | null) => {
+  authToken = token;
+};
+
+api.interceptors.request.use((config) => {
+  if (authToken) {
+    config.headers = config.headers || {};
+    (config.headers as any).Authorization = `Bearer ${authToken}`;
+  }
+  return config;
+});
+
 export const sendOtp = async (phone: string) => {
   const response = await api.post('/api/workers/send-otp', { phone });
   return response.data;
@@ -266,11 +285,15 @@ export const getNetWorkerPayout = (b: any): number => {
 
 // Profile Update API
 export const updateWorkerProfile = async (workerId: string, profileData: any) => {
+  // Plain fetch(), not the `api` axios instance — its Authorization
+  // interceptor doesn't apply here, so this needs its own header now that
+  // PUT /api/workers/:id requires auth.
   const res = await fetch(`${API_URL}/api/workers/${workerId}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
     },
     body: JSON.stringify(profileData)
   });

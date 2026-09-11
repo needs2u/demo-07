@@ -26,6 +26,7 @@ import {
   CameraIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { resolveImageUrl } from '../lib/api';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
@@ -37,7 +38,15 @@ interface ProfileScreenProps {
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) => {
-  const { worker, bookings, logout, refreshWorker, preferences } = useWorkerStore();
+  const { worker, bookings, logout, refreshWorker, preferences } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      bookings: state.bookings,
+      logout: state.logout,
+      refreshWorker: state.refreshWorker,
+      preferences: state.preferences,
+    }))
+  );
   const { t, tName } = useTranslation();
   const [activeTab, setActiveTab] = useState<'menu' | 'reviews' | 'performance'>('menu');
   const [deleteAccountModalVisible, setDeleteAccountModalVisible] = useState(false);
@@ -147,19 +156,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
               <View style={styles.cameraBadge}>
                 <CameraIcon color="#fff" size={11} />
               </View>
-              {/* Verified tick */}
-              <View style={styles.verifiedTick}>
-                <CheckIcon color="#fff" size={11} />
-              </View>
+              {/* Verified tick — was shown unconditionally regardless of
+                  actual KYC status, so an unverified worker still saw
+                  themselves marked as verified. */}
+              {worker?.isVerified && (
+                <View style={styles.verifiedTick}>
+                  <CheckIcon color="#fff" size={11} />
+                </View>
+              )}
             </TouchableOpacity>
 
             {/* Name + tag + phone */}
             <View style={styles.profileInfoBox}>
               <Text style={styles.profileName}>{worker?.name || t('profile_worker_name_fallback')}</Text>
-              <View style={styles.verifiedBadgeRow}>
-                <View style={styles.verifiedDot} />
-                <Text style={styles.profileTag}>{t('profile_verified_tag')}</Text>
-              </View>
+              {worker?.isVerified && (
+                <View style={styles.verifiedBadgeRow}>
+                  <View style={styles.verifiedDot} />
+                  <Text style={styles.profileTag}>{t('profile_verified_tag')}</Text>
+                </View>
+              )}
               <Text style={styles.profileMeta}>{worker?.phone || t('profile_phone_fallback')}</Text>
               {worker?.address ? (
                 <View style={styles.addressRow}>

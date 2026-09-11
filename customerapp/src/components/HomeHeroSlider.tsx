@@ -29,8 +29,15 @@ interface HomeHeroSliderProps {
   // Rendered on top of the sliding photo, above the title/subtitle — the
   // location/cart row now lives here instead of on its own separate solid
   // background above the hero, so the photo is the backdrop for that row
-  // too, not just the title/subtitle beneath it.
-  headerContent?: React.ReactNode;
+  // too, not just the title/subtitle beneath it. A render-prop (given the
+  // active slide) rather than a pre-rendered node — HomeHeroSlider already
+  // tracks the active slide in its own local state, so this lets a caller
+  // that needs per-slide data (e.g. the active slide's theme colors) read
+  // it straight from here instead of having to mirror the active slide in
+  // its OWN state just to pass it down, which would force that caller's
+  // entire (often much larger) component to re-render on every slide
+  // change instead of just this card.
+  headerContent?: (slide: HomeHeroSlide) => React.ReactNode;
   // Safe-area top inset (notch/status bar height) — when this hero is the
   // very first thing on screen (no separate status-bar-colored spacer
   // above it), the card grows by this amount and the header/content shift
@@ -77,7 +84,7 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
       <TouchableOpacity
         activeOpacity={0.92}
         onPress={() => slide.catId && onSlidePress?.(slide.catId)}
-        style={[styles.card, { height: 300 + topInset, backgroundColor: slide.backgroundColor }]}
+        style={[styles.card, { height: 270 + topInset, backgroundColor: slide.backgroundColor }]}
       >
         {/* No padding at this level — the image is the only thing in this
             layer, so it's guaranteed genuinely edge-to-edge across the
@@ -103,9 +110,9 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
           />
         )}
 
-        {headerContent ? <View style={[styles.header, { paddingTop: 14 + topInset }]}>{headerContent}</View> : null}
+        {headerContent ? <View style={[styles.header, { paddingTop: 14 + topInset }]}>{headerContent(slide)}</View> : null}
 
-        <View style={[styles.content, { top: 100 + topInset }]}>
+        <View style={[styles.content, { top: (headerContent ? 84 : 24) + topInset }]}>
           <Text style={[styles.title, { color: slide.titleColor }]}>
             {slide.title}
           </Text>

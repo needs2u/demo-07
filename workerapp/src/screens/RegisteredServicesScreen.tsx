@@ -6,6 +6,7 @@ import { Card, Button } from '../components/UI';
 import { ChevronLeftIcon, WrenchIcon, SearchIcon, MicIcon, XCircleIcon, ZapIcon, SnowflakeIcon, HammerIcon, BrushIcon, UserIcon, CheckIcon } from '../components/CustomIcons';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getCategories, getSubcategories, updateWorkerProfile } from '../lib/api';
 import { useTranslation } from '../constants/translations';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
@@ -70,7 +71,12 @@ interface RegisteredServicesScreenProps {
 }
 
 export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> = ({ onBack }) => {
-  const { worker, refreshWorker } = useWorkerStore();
+  const { worker, refreshWorker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      refreshWorker: state.refreshWorker,
+    }))
+  );
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);

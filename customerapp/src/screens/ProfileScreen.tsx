@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MainTabScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
@@ -12,10 +13,31 @@ import apiClient from '../api/client';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
+import { useBottomTabBarClearance } from '../lib/tabBarShared';
 
 export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navigation }) => {
-  const { walletBalance, rewardCoins, location, logout, user, checkAuth, bookings, loadBookings, updateUser, setLanguage, cart, pushNotifications, setPushNotifications } = useStore();
+  const { walletBalance, rewardCoins, location, logout, user, checkAuth, bookings, loadBookings, updateUser, setLanguage, cart, pushNotifications, setPushNotifications } = useStore(
+    useShallow((state) => ({
+      walletBalance: state.walletBalance,
+      rewardCoins: state.rewardCoins,
+      location: state.location,
+      logout: state.logout,
+      user: state.user,
+      checkAuth: state.checkAuth,
+      bookings: state.bookings,
+      loadBookings: state.loadBookings,
+      updateUser: state.updateUser,
+      setLanguage: state.setLanguage,
+      cart: state.cart,
+      pushNotifications: state.pushNotifications,
+      setPushNotifications: state.setPushNotifications,
+    }))
+  );
   const { t, language } = useTranslation();
+  // Was a flat 110 — didn't account for the floating pill tab bar's actual
+  // footprint (its lift-up offset + height + safe-area inset), so content
+  // ended up hidden under it.
+  const bottomTabBarClearance = useBottomTabBarClearance();
 
   // App preference states
   const [refreshing, setRefreshing] = useState(false);
@@ -237,7 +259,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
       <ReanimatedAnimated.ScrollView
         showsVerticalScrollIndicator={false}
         className="flex-1 px-5 pt-2"
-        contentContainerStyle={{ paddingBottom: 110 }}
+        contentContainerStyle={{ paddingBottom: bottomTabBarClearance }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#2CA01C" />}
         onScroll={handleScroll}
         scrollEventThrottle={16}
@@ -380,15 +402,15 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
           {/* Glassmorphism Balance Chips */}
           <View className="flex-row justify-between items-center mt-5 pt-4 border-t border-white/10 w-full">
             <View className="bg-white/15 border border-white/20 rounded-2xl p-2.5 items-center flex-1 mr-2.5">
-              <Text className="text-[#2CA01C] font-extrabold text-[9px] uppercase tracking-wider">Wallet</Text>
+              <Text className="text-[#ffffff] font-bold text-[9px] uppercase tracking-wider">Wallet</Text>
               <Text className="text-white font-bold text-sm mt-0.5">₹{Number(walletBalance || 0).toFixed(0)}</Text>
             </View>
             <View className="bg-white/15 border border-white/20 rounded-2xl p-2.5 items-center flex-1 mr-2.5">
-              <Text className="text-[#2CA01C] font-extrabold text-[9px] uppercase tracking-wider">Rewards</Text>
+              <Text className="text-[#ffffff] font-bold text-[9px] uppercase tracking-wider">Rewards</Text>
               <Text className="text-white font-bold text-sm mt-0.5">{rewardCoins} pts</Text>
             </View>
             <View className="bg-white/15 border border-white/20 rounded-2xl p-2.5 items-center flex-1">
-              <Text className="text-[#2CA01C] font-extrabold text-[9px] uppercase tracking-wider">Tier</Text>
+              <Text className="text-[#ffffff] font-bold text-[9px] uppercase tracking-wider">Tier</Text>
               <Text className="text-white font-bold text-[12px] mt-0.5">Gold Member</Text>
             </View>
           </View>

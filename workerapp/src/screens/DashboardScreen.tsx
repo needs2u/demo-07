@@ -37,6 +37,7 @@ import {
   WrenchIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { updateWorkerAvailability, resolveImageUrl, getNetWorkerPayout } from '../lib/api';
 import * as Location from 'expo-location';
@@ -52,7 +53,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onNavigateTo
 }) => {
   const insets = useSafeAreaInsets();
-  const { worker, isOnline, setOnlineStatus, bookings, refreshWorker } = useWorkerStore();
+  const { worker, isOnline, setOnlineStatus, bookings, refreshWorker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      isOnline: state.isOnline,
+      setOnlineStatus: state.setOnlineStatus,
+      bookings: state.bookings,
+      refreshWorker: state.refreshWorker,
+    }))
+  );
   const { t, tName } = useTranslation();
 
   useEffect(() => {

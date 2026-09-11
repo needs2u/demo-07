@@ -1,5 +1,5 @@
-import React, { useRef, useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Animated, Platform, Easing } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -23,10 +23,10 @@ import { LucideIcon } from '../components/LucideIcon';
 import { useTranslation } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { SOCKET_URL } from '../api/client';
-import Reanimated, { useAnimatedStyle, interpolate, withTiming, Easing as ReanimatedEasing } from 'react-native-reanimated';
-import { getTabBarSharedValue } from '../lib/tabBarShared';
-import { LinearGradient } from 'expo-linear-gradient';
+import Reanimated, { useAnimatedStyle, useSharedValue, interpolate, withTiming, Easing as ReanimatedEasing } from 'react-native-reanimated';
+import { getTabBarSharedValue, TAB_BAR_HEIGHT, TAB_BAR_BOTTOM_OFFSET } from '../lib/tabBarShared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 // Import Screens
@@ -83,7 +83,6 @@ import RentalsMyPropertiesScreen from '../screens/rentals/RentalsMyPropertiesScr
 import RentalsEditPropertyScreen from '../screens/rentals/RentalsEditPropertyScreen';
 
 // Import B2B Screens
-import { Ionicons } from '@expo/vector-icons';
 import B2BHomeScreen from '../screens/b2b/B2BHomeScreen';
 import B2BSearchScreen from '../screens/b2b/B2BSearchScreen';
 import B2BDashboardScreen from '../screens/b2b/B2BDashboardScreen';
@@ -91,7 +90,6 @@ import B2BProfileScreen from '../screens/b2b/B2BProfileScreen';
 import MyB2BBusinessesScreen from '../screens/b2b/MyB2BBusinessesScreen';
 import EditB2BBusinessScreen from '../screens/b2b/EditB2BBusinessScreen';
 import MyB2BQuotesScreen from '../screens/b2b/MyB2BQuotesScreen';
-import { colors as b2bColors } from '../screens/b2b/b2bStyles';
 
 Notifications?.setNotificationHandler({
   handleNotification: async () => ({
@@ -150,47 +148,15 @@ async function registerForPushNotificationsAsync(): Promise<string | null> {
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
-const B2BTab = createBottomTabNavigator();
-
-// B2B Nested Tab Navigator
-const B2BTabNavigator = () => {
-  return (
-    <B2BTab.Navigator
-      screenOptions={({ route }) => ({
-        headerShown: false,
-        tabBarIcon: ({ focused, color, size }) => {
-          let iconName: any;
-          if (route.name === 'B2BHome') {
-            iconName = focused ? 'home' : 'home-outline';
-          } else if (route.name === 'B2BSearch') {
-            iconName = focused ? 'search' : 'search-outline';
-          } else if (route.name === 'B2BDashboard') {
-            iconName = focused ? 'briefcase' : 'briefcase-outline';
-          }
-          return <Ionicons name={iconName} size={size} color={color} />;
-        },
-        tabBarActiveTintColor: b2bColors.primary,
-        tabBarInactiveTintColor: b2bColors.textMuted,
-        tabBarStyle: {
-          backgroundColor: b2bColors.surface,
-          borderTopColor: b2bColors.border,
-          height: 60,
-          paddingBottom: 10,
-          paddingTop: 10,
-        }
-      })}
-    >
-      <B2BTab.Screen name="B2BHome" component={B2BHomeScreen} options={{ tabBarLabel: 'Home' }} />
-      <B2BTab.Screen name="B2BSearch" component={B2BSearchScreen} options={{ tabBarLabel: 'Search' }} />
-      <B2BTab.Screen name="B2BDashboard" component={B2BDashboardScreen} options={{ tabBarLabel: 'Dashboard' }} />
-    </B2BTab.Navigator>
-  );
-};
 
 // Liquid Glass Custom Tab Bar Component
 const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
   const { width: totalWidth, isTablet } = useResponsive();
-  const { isTabBarVisible } = useStore();
+  const { isTabBarVisible } = useStore(
+    useShallow((state) => ({
+      isTabBarVisible: state.isTabBarVisible,
+    }))
+  );
   // The bar is manually `position: absolute, bottom: 0` (not inside a
   // SafeAreaView), so on any device with a gesture nav bar (most modern
   // Android phones) or the iPhone home indicator, its bottom edge — where
@@ -198,31 +164,91 @@ const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
   // instead of clear of it. insets.bottom is that reserved system-UI
   // height (0 on devices with none, e.g. old 3-button Android nav).
   const insets = useSafeAreaInsets();
-  const tabHeight = isTablet ? 96 : (Platform.OS === 'ios' ? 88 : 72);
+  // Shared with useBottomTabBarClearance() (tabBarShared.ts) — screens
+  // computing their own scroll-content bottom padding read the same
+  // constants from there instead of guessing, so they can't drift apart.
+  const tabHeight = TAB_BAR_HEIGHT;
   const totalBarHeight = tabHeight + insets.bottom;
   const tabBarSharedValue = getTabBarSharedValue();
 
+  // Fixed theme, same on every screen — was previously swapped per active
+  // hero slide on Home; now permanently pinned to the "Grow your business"
+  // (B2B) slide's own colors everywhere instead.
+  const containerBg = '#DBEAFE';
+  const activeTabColor = '#1D4ED8';
+  const inactiveTabColor = '#64748B';
+
+  // Pill bar needs side margins for its rounded ends to actually be
+  // visible (an edge-to-edge bar can't show rounded left/right ends).
+  const sideInset = isTablet ? 24 : 16;
+  const barWidth = totalWidth - sideInset * 2;
+
   const mainTabRoutes = ['HomeTab', 'ServicesTab', 'HelpTab', 'ProfileTab'];
-  const tabWidth = totalWidth / mainTabRoutes.length;
-  
+  const tabWidth = barWidth / mainTabRoutes.length;
+
   // Find which main tab is active or fallback
   const activeRouteName = state.routes[state.index].name;
   const activeMainTabIndex = mainTabRoutes.indexOf(activeRouteName);
   const isMainTabActive = activeMainTabIndex !== -1;
-  
-  // Animated translation of active indicator bubble
-  const translateX = useRef(new Animated.Value(0)).current;
+
+  const getIconNameForRoute = (routeName: string) => {
+    if (routeName === 'HomeTab') return 'Home';
+    if (routeName === 'N2UTab') return 'Package';
+    if (routeName === 'HelpTab') return 'MessageSquare';
+    if (routeName === 'ServicesTab') return 'Grid';
+    if (routeName === 'ProfileTab') return 'User';
+    return 'HelpCircle';
+  };
+
+  // Floating active button — notchX tracks the left edge of the active
+  // tab's slot, driving the button's horizontal position.
+  const notchX = useSharedValue(isMainTabActive ? activeMainTabIndex * tabWidth : 0);
+  // notchX only tracks position while a *main* tab is active — the effect
+  // below skips hidden tabs (Rentals/B2B, which have no button) entirely,
+  // so notchX is left pointing at wherever it was last visible. Without
+  // this ref, landing on a main tab straight from a hidden one animates
+  // the button in FROM that stale spot (e.g. Home, if that was the last
+  // main tab visited) instead of appearing already in the right place.
+  const wasMainTabActiveRef = useRef(isMainTabActive);
+  // tabWidth depends on `totalWidth` from useResponsive(), which isn't
+  // guaranteed to be settled on the very first render (before layout
+  // completes) — the shared value above can initialize with a wrong
+  // tabWidth. Tracking the last width used here lets the effect tell
+  // "the screen just got measured/resized" apart from "the user switched
+  // tabs" — the former snaps instantly, the latter still animates. Without
+  // this, a layout correction taking the animate path would visibly slide
+  // the button from a wrong position to the right one right after launch,
+  // which reads exactly like "the button is in the wrong tab's spot".
+  const lastTabWidthRef = useRef(tabWidth);
 
   useEffect(() => {
     if (isMainTabActive) {
-      Animated.timing(translateX, {
-        toValue: activeMainTabIndex * tabWidth,
-        useNativeDriver: true,
-        duration: 40,
-        easing: Easing.out(Easing.cubic),
-      }).start();
+      const target = activeMainTabIndex * tabWidth;
+      const widthJustSettled = lastTabWidthRef.current !== tabWidth;
+      if (wasMainTabActiveRef.current && !widthJustSettled) {
+        // Main tab to main tab, same measured width — animate, as before.
+        notchX.value = withTiming(target, {
+          duration: 180,
+          easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+        });
+      } else {
+        // Becoming visible again after a hidden tab, OR the bar's width
+        // just changed (initial layout, rotation, split-screen resize) —
+        // snap straight to the correct spot instead of animating from a
+        // position computed off a now-stale width.
+        notchX.value = target;
+      }
     }
+    wasMainTabActiveRef.current = isMainTabActive;
+    lastTabWidthRef.current = tabWidth;
   }, [state.index, tabWidth, isMainTabActive, activeMainTabIndex]);
+
+  const circleSize = 58;
+  const fabTopOffset = 38;
+
+  const animatedCircleStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: notchX.value + tabWidth / 2 - circleSize / 2 }],
+  }));
 
   useEffect(() => {
     tabBarSharedValue.value = withTiming(isTabBarVisible ? 0 : 1, {
@@ -275,145 +301,163 @@ const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
 
   return (
     <Reanimated.View style={[styles.container, {
+      left: sideInset,
+      right: sideInset,
+      bottom: TAB_BAR_BOTTOM_OFFSET,
       height: totalBarHeight,
-      paddingTop: isTablet ? 14 : 10,
-      paddingBottom: insets.bottom,
+      overflow: 'visible',
+      zIndex: 100,
     }, animatedStyle]}>
-      {/* Background — same gradient as the Home page hero section */}
-      <LinearGradient
-        colors={['#BAE6FD', '#E0F2FE', '#FFFFFF']}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 0, y: 1 }}
-        style={StyleSheet.absoluteFill}
-      />
-
-      {/* Sliding Glass Capsule Indicator */}
-      <Animated.View
+      {/* Bar background — a true pill (all 4 corners rounded to half the
+          bar's own height), floating above the safe-area strip (bottom:
+          insets.bottom, not 0) so the rounded bottom edge is actually
+          visible against the screen instead of being flush with it. */}
+      <View
         style={[
-          styles.slidingPill,
+          styles.barBackground,
           {
-            width: tabWidth - (isTablet ? 24 : 16),
-            height: isTablet ? 60 : 52,
-            borderRadius: isTablet ? 30 : 26,
-            top: isTablet ? 14 : 10,
-            transform: [{ translateX: Animated.add(translateX, isTablet ? 12 : 8) }],
-            opacity: isMainTabActive ? 1 : 0,
+            bottom: insets.bottom,
+            height: tabHeight,
+            borderRadius: tabHeight / 2,
+            backgroundColor: containerBg,
           },
         ]}
       />
 
-      {state.routes.map((route: any, index: number) => {
-        const isMainTab = mainTabRoutes.includes(route.name);
-        if (!isMainTab) return null;
+      {/* Floating active button — flat fill (existing activeTabColor), no
+          border, no shadow, centered on the bar's own top edge. */}
+      <Reanimated.View
+        pointerEvents="none"
+        style={[
+          styles.floatingButton,
+          {
+            width: circleSize,
+            height: circleSize,
+            borderRadius: circleSize / 2,
+            top: -fabTopOffset,
+            backgroundColor: activeTabColor,
+            opacity: isMainTabActive ? 1 : 0,
+            zIndex: 3,
+          },
+          animatedCircleStyle,
+        ]}
+      >
+        {isMainTabActive && (
+          <LucideIcon name={getIconNameForRoute(activeRouteName)} size={isTablet ? 28 : 24} color="#FFFFFF" />
+        )}
+      </Reanimated.View>
 
-        const { options } = descriptors[route.key];
-        const label =
-          options.tabBarLabel !== undefined
-            ? options.tabBarLabel
-            : options.title !== undefined
-            ? options.title
-            : route.name;
+      <View style={{ flexDirection: 'row', paddingTop: isTablet ? 14 : 10, paddingBottom: insets.bottom, flex: 1, zIndex: 2 }}>
+        {state.routes.map((route: any, index: number) => {
+          const isMainTab = mainTabRoutes.includes(route.name);
+          if (!isMainTab) return null;
 
-        const isFocused = state.index === index;
+          const { options } = descriptors[route.key];
+          const label =
+            options.tabBarLabel !== undefined
+              ? options.tabBarLabel
+              : options.title !== undefined
+              ? options.title
+              : route.name;
 
-        const onPress = () => {
-          const event = navigation.emit({
-            type: 'tabPress',
-            target: route.key,
-            canPreventDefault: true,
-          });
+          const isFocused = state.index === index;
 
-          if (!isFocused && !event.defaultPrevented) {
-            navigation.navigate({ name: route.name, merge: true });
-          }
-        };
+          const onPress = () => {
+            const event = navigation.emit({
+              type: 'tabPress',
+              target: route.key,
+              canPreventDefault: true,
+            });
 
-        const onLongPress = () => {
-          navigation.emit({
-            type: 'tabLongPress',
-            target: route.key,
-          });
-        };
+            if (!isFocused && !event.defaultPrevented) {
+              navigation.navigate({ name: route.name, merge: true });
+            }
+          };
 
-        let iconName = 'HelpCircle';
-        if (route.name === 'HomeTab') iconName = 'Home';
-        else if (route.name === 'N2UTab') iconName = 'Package';
-        else if (route.name === 'HelpTab') iconName = 'MessageSquare';
-        else if (route.name === 'ServicesTab') iconName = 'Grid';
-        else if (route.name === 'ProfileTab') iconName = 'User';
+          const onLongPress = () => {
+            navigation.emit({
+              type: 'tabLongPress',
+              target: route.key,
+            });
+          };
 
-        return (
-          <TouchableOpacity
-            key={route.key}
-            accessibilityRole="button"
-            accessibilityState={isFocused ? { selected: true } : {}}
-            accessibilityLabel={options.tabBarAccessibilityLabel}
-            testID={options.tabBarTestID}
-            onPress={onPress}
-            onLongPress={onLongPress}
-            style={[styles.tabButton, { height: isTablet ? 60 : 52, paddingBottom: isTablet ? 0 : 3 }]}
-            activeOpacity={0.7}
-          >
-            <View style={{ alignItems: 'center', justifyContent: 'center' }}>
-              <LucideIcon
-                name={iconName}
-                size={isTablet ? 24 : (isFocused ? 20 : 18)}
-                color={isFocused ? '#45bc7fff' : '#94a3b8'}
-              />
-              <Text
-                style={{
-                  color: isFocused ? '#45bc7fff' : '#94a3b8',
-                  fontSize: isTablet ? 11 : 9,
-                  fontWeight: '900',
-                  textTransform: 'uppercase',
-                  letterSpacing: 0.5,
-                  marginTop: isTablet ? 4 : 2,
-                }}
-              >
-                {label}
-              </Text>
-            </View>
-          </TouchableOpacity>
-        );
-      })}
+          const iconName = getIconNameForRoute(route.name);
+
+          return (
+            <TouchableOpacity
+              key={route.key}
+              accessibilityRole="button"
+              accessibilityState={isFocused ? { selected: true } : {}}
+              accessibilityLabel={options.tabBarAccessibilityLabel}
+              testID={options.tabBarTestID}
+              onPress={onPress}
+              onLongPress={onLongPress}
+              style={[styles.tabButton, { height: isTablet ? 60 : 52, paddingBottom: isTablet ? 0 : 3 }]}
+              activeOpacity={0.75}
+            >
+              <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+                {/* Active tab's icon is shown in the floating circle above
+                    instead — flat inactive tabs keep their own icon,
+                    exactly as before (same glyph, same size, same color). */}
+                {!isFocused && (
+                  <LucideIcon
+                    name={iconName}
+                    size={isTablet ? 24 : 18}
+                    color={inactiveTabColor}
+                  />
+                )}
+                {/* Label always renders, active or not — the active tab's
+                    own slot sits directly under the floating button, so
+                    its label naturally appears right below it without
+                    needing a separate floating element. Active label gets
+                    extra top margin — the icon disappears for that tab, so
+                    it needs to sit further down to clear the button. */}
+                <Text
+                  style={{
+                    color: isFocused ? activeTabColor : inactiveTabColor,
+                    fontSize: isTablet ? 11 : 9,
+                    fontWeight: '900',
+                    textTransform: 'uppercase',
+                    letterSpacing: 0.5,
+                    marginTop: isFocused ? (isTablet ? 23 : 20) : (isTablet ? 17 : 14),
+                  }}
+                >
+                  {label}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
     </Reanimated.View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
-    flexDirection: 'row',
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: 'transparent', // Actual background comes from the LinearGradient rendered inside
-    borderTopWidth: 1.5,
-    borderTopColor: 'transparent', // High-fidelity top border light reflection
-    alignItems: 'flex-start',
-    // Neumorphic shadow casting upwards
-    shadowColor: '#A3B1C6',
-    shadowOffset: { width: 0, height: -5 },
-    shadowOpacity: 0.45,
-    shadowRadius: 8,
-    elevation: 8,
+    backgroundColor: 'transparent',
   },
   tabButton: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  slidingPill: {
+  barBackground: {
     position: 'absolute',
-    backgroundColor: '#FFFFFF', // Matches the white end of the container's gradient
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF', // White highlight on top/left of the pill
-    // Neumorphic dark shadow for extruded bubble effect
-    shadowColor: '#0a0a0aff',
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 0.6,
-    shadowRadius: 5,
-    elevation: 4,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  // Floating active button — flat fill, deliberately no border/shadow.
+  floatingButton: {
+    position: 'absolute',
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
 
@@ -425,7 +469,6 @@ const MainTabNavigator = () => {
       tabBar={(props) => <CustomTabBar {...props} t={t} />}
       screenOptions={{
         headerShown: false,
-        freezeOnBlur: true,
       }}
     >
       <Tab.Screen
@@ -574,7 +617,13 @@ const overlayStyles = StyleSheet.create({
 // Root Stack Navigator Setup
 export const AppNavigator = () => {
   const navigationRef = useNavigationContainerRef<RootStackParamList>();
-  const { user, pushNotifications, updateUserPushToken } = useStore();
+  const { user, pushNotifications, updateUserPushToken } = useStore(
+    useShallow((state) => ({
+      user: state.user,
+      pushNotifications: state.pushNotifications,
+      updateUserPushToken: state.updateUserPushToken
+    }))
+  );
 
   useEffect(() => {
     // Setup push notifications if logged in and the user hasn't opted out

@@ -13,12 +13,22 @@ import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useFocusEffect } from '@react-navigation/native';
 import { getPropertyImage } from './utils/imageUtils';
 import { useTranslation } from '../../constants/translations';
 
 export default function RentalsMyPropertiesScreen({ navigation }) {
-  const { user, properties, loadProperties, updateProperty, deleteProperty, getMyProperties } = useStore();
+  const { user, properties, loadProperties, updateProperty, deleteProperty, getMyProperties } = useStore(
+    useShallow((state) => ({
+      user: state.user,
+      properties: state.properties,
+      loadProperties: state.loadProperties,
+      updateProperty: state.updateProperty,
+      deleteProperty: state.deleteProperty,
+      getMyProperties: state.getMyProperties,
+    }))
+  );
   const { t } = useTranslation();
   const [refreshing, setRefreshing] = useState(false);
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'AVAILABLE' | 'RENTED'

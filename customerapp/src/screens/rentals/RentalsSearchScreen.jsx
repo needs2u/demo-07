@@ -8,12 +8,20 @@ import PropertyListCard from './components/PropertyListCard';
 import PrimaryButton from './components/PrimaryButton';
 import { filterOptions, amenitiesList } from './data/mockData';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../constants/translations';
 
 export default function SearchScreen({ navigation, route }) {
   const { openFilters } = route.params || {};
 
-  const { subcategories, properties, favoritePropertyIds, toggleFavorite } = useStore();
+  const { subcategories, properties, favoritePropertyIds, toggleFavorite } = useStore(
+    useShallow((state) => ({
+      subcategories: state.subcategories,
+      properties: state.properties,
+      favoritePropertyIds: state.favoritePropertyIds,
+      toggleFavorite: state.toggleFavorite,
+    }))
+  );
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const dbCategories = subcategories.filter(s => s.categoryId === 'rentals').map(s => s.name);

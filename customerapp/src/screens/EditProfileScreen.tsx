@@ -5,11 +5,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { TRANSLATIONS } from '../constants/translations';
 import { StatusBar } from 'expo-status-bar';
 
 export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = ({ navigation }) => {
-  const { user, updateUser, language } = useStore();
+  const { user, updateUser, language } = useStore(
+    useShallow((state) => ({
+      user: state.user,
+      updateUser: state.updateUser,
+      language: state.language,
+    }))
+  );
   const t = TRANSLATIONS[language] || TRANSLATIONS.en;
 
   const [name, setName] = useState(user?.name || '');

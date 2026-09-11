@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { Card, Badge, Button, Input } from '../components/UI';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { api, getWorkerNotifications, createWorkerTicket, getWorkerTickets } from '../lib/api';
 import { Linking, FlatList, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
@@ -28,7 +29,11 @@ interface UtilityScreensProps {
 }
 
 export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) => {
-  const { worker } = useWorkerStore();
+  const { worker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+    }))
+  );
   // Notifications State
   const [notifications, setNotifications] = useState<any[]>([]);
 

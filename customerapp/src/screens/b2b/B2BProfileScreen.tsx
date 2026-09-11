@@ -7,21 +7,10 @@ import { colors, globalStyles } from './b2bStyles';
 import apiClient, { resolveImageUrl } from '../../api/client';
 
 export default function B2BProfileScreen({ route, navigation }: any) {
-  const { business } = route.params || {};
+  const { business: b } = route.params || {};
   const insets = useSafeAreaInsets();
   const [showQuote, setShowQuote] = useState(false);
   const [showChat, setShowChat] = useState(false);
-
-  // Fallback if accessed without params
-  const b = business || {
-    name: 'Apex Manufacturing',
-    category: 'Industrial Manufacturing',
-    rating: 4.8,
-    reviews: 124,
-    location: 'Mumbai, MH',
-    image: 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?auto=format&fit=crop&q=80&w=1200',
-    isVerified: true
-  };
 
   const [quoteMessage, setQuoteMessage] = useState('');
   const [loadingQuote, setLoadingQuote] = useState(false);
@@ -32,10 +21,32 @@ export default function B2BProfileScreen({ route, navigation }: any) {
   const [loadingChat, setLoadingChat] = useState(false);
 
   useEffect(() => {
-    if (showChat && b.id) {
+    if (showChat && b?.id) {
       fetchChatMessages();
     }
   }, [showChat]);
+
+  // Records a profile view server-side (drives the owner's "Profile Views"
+  // dashboard stat, which was previously always 0 — nothing anywhere ever
+  // incremented it). Fire-and-forget: a failure here shouldn't block or
+  // otherwise affect viewing the profile itself.
+  useEffect(() => {
+    if (b?.id) {
+      apiClient.post(`/b2b/${b.id}/view`).catch(() => {});
+    }
+  }, [b?.id]);
+
+  if (!b) {
+    return (
+      <View style={[globalStyles.container, { alignItems: 'center', justifyContent: 'center', padding: 24 }]}>
+        <LucideIcon name="AlertCircle" size={40} color={colors.textMuted} />
+        <Text style={[globalStyles.heading2, { marginTop: 12, textAlign: 'center' }]}>Business not found</Text>
+        <TouchableOpacity style={[globalStyles.btnPrimary, { marginTop: 20, paddingHorizontal: 24 }]} onPress={() => navigation.goBack()}>
+          <Text style={globalStyles.btnPrimaryText}>Go Back</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   const fetchChatMessages = async () => {
     try {

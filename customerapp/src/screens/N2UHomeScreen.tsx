@@ -6,12 +6,15 @@ import { LucideIcon } from '../components/LucideIcon';
 import { getServiceIcon } from '../constants/ServiceIcons';
 import { MainTabScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../api/client';
 
 const { width } = Dimensions.get('window');
 
 export default function N2UHomeScreen({ navigation }: MainTabScreenProps<'N2UTab'>) {
-  const { cart } = useStore();
+  const { cart } = useStore(
+    useShallow((state) => ({ cart: state.cart }))
+  );
   const [activeTab, setActiveTab] = useState('all');
   const [b2bCategories, setB2bCategories] = useState<any[]>([]);
   const [loadingCats, setLoadingCats] = useState(true);

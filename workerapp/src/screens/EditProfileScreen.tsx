@@ -28,6 +28,7 @@ import {
   MapPinIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { updateWorkerProfile, uploadImage, getCategories, getSubcategories, resolveImageUrl } from '../lib/api';
 import { useTranslation } from '../constants/translations';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
@@ -89,7 +90,13 @@ interface EditProfileScreenProps {
 }
 
 export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) => {
-  const { worker, setWorker, refreshWorker } = useWorkerStore();
+  const { worker, setWorker, refreshWorker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      setWorker: state.setWorker,
+      refreshWorker: state.refreshWorker,
+    }))
+  );
   const { t } = useTranslation();
 
   // States for basic info
@@ -99,6 +106,12 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [tempAvatar, setTempAvatar] = useState<string | null>(null);
+  // Onboarding collects these but, until now, nothing after onboarding let a
+  // worker view or correct a mistyped DOB/gender/language/preferred area.
+  const [dob, setDob] = useState('');
+  const [gender, setGender] = useState('');
+  const [languages, setLanguages] = useState<string[]>([]);
+  const [prefArea, setPrefArea] = useState('');
 
   // States for experience & bio
   const [experienceYears, setExperienceYears] = useState('');
@@ -264,7 +277,11 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
       setPhone(worker.phone || '');
       setAddress(worker.address || '');
       setTempAvatar(worker.avatar || null);
-      
+      setDob(worker.dob || '');
+      setGender(worker.gender || '');
+      setLanguages(Array.isArray(worker.languages) ? worker.languages : []);
+      setPrefArea(worker.prefArea || '');
+
       setExperienceYears(worker.experienceYears !== undefined ? String(worker.experienceYears) : '3');
       setAbout(worker.about || 'Professional worker.');
       setSkillsText(worker.skills ? worker.skills.join(', ') : '');
@@ -383,7 +400,11 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
         subcategories: mapUiIdsToDatabaseIds(selectedSubIds),
         experienceYears: parseInt(experienceYears) || 3,
         about: about.trim(),
-        skills: skillsArray
+        skills: skillsArray,
+        dob: dob.trim(),
+        gender,
+        languages,
+        prefArea: prefArea.trim()
       });
 
       // Maintain internal ID mapping for Zustand state updates
@@ -420,6 +441,14 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
       case 'hammer': return <HammerIcon color={color} size={20} />;
       case 'brush': case 'sparkles': return <BrushIcon color={color} size={20} />;
       default: return <UserIcon color={color} size={20} />;
+    }
+  };
+
+  const toggleLanguage = (lang: string) => {
+    if (languages.includes(lang)) {
+      setLanguages(languages.filter(l => l !== lang));
+    } else {
+      setLanguages([...languages, lang]);
     }
   };
 
@@ -496,6 +525,46 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
             onChangeText={setAddress}
             multiline
             numberOfLines={2}
+          />
+          <Input
+            label="Date of Birth"
+            placeholder="DD/MM/YYYY"
+            value={dob}
+            onChangeText={setDob}
+          />
+          <Text style={styles.fieldLabel}>Gender</Text>
+          <View style={styles.genderRow}>
+            {['Male', 'Female'].map(g => (
+              <TouchableOpacity
+                key={g}
+                style={[styles.genderBtn, gender === g ? styles.genderBtnActive : null]}
+                onPress={() => setGender(g)}
+              >
+                <Text style={[styles.genderBtnText, gender === g ? styles.genderBtnTextActive : null]}>{g}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <Text style={[styles.fieldLabel, { marginTop: 14 }]}>Languages Known</Text>
+          <View style={styles.languageRow}>
+            {['Bengali', 'English', 'Hindi', 'Kannada', 'Malayalam', 'Marathi', 'Tamil', 'Telugu'].map(lang => {
+              const isSelected = languages.includes(lang);
+              return (
+                <TouchableOpacity
+                  key={lang}
+                  style={[styles.langPill, isSelected ? styles.langPillActive : null]}
+                  onPress={() => toggleLanguage(lang)}
+                >
+                  <Text style={[styles.langPillText, isSelected ? styles.langPillTextActive : null]}>{lang}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <Input
+            label="Preferred Work Location Area"
+            placeholder="e.g. Sector 4, Whitefield"
+            value={prefArea}
+            onChangeText={setPrefArea}
+            wrapperStyle={{ marginTop: 14 }}
           />
         </Card>
 
@@ -821,6 +890,65 @@ const styles = StyleSheet.create({
   },
   tabButtonTextActive: {
     color: '#FFFFFF',
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    marginBottom: 6,
+  },
+  genderRow: {
+    flexDirection: 'row',
+  },
+  genderBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    marginRight: 8,
+    backgroundColor: '#FAFAFA',
+  },
+  genderBtnActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primaryLight,
+  },
+  genderBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  genderBtnTextActive: {
+    color: COLORS.primaryDark,
+    fontWeight: '700',
+  },
+  languageRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  langPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#FAFAFA',
+    marginRight: 6,
+    marginBottom: 6,
+  },
+  langPillActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primaryLight,
+  },
+  langPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  langPillTextActive: {
+    color: COLORS.primaryDark,
+    fontWeight: '700',
   },
 });
 

@@ -99,9 +99,9 @@ export const api = {
 
   // Workers
   getWorkers: () => apiClient.get('/workers').then(res => res.data),
-  updateWorkerKycStatus: (id: string, status: string) => apiClient.patch(`/workers/${id}/kyc/status`, { status }).then(res => res.data),
-  updateWorkerBankStatus: (id: string, status: string) => apiClient.patch(`/workers/${id}/bank/status`, { status }).then(res => res.data),
-  updateWorkerVehicleStatus: (workerId: string, vehicleId: string, status: string) => apiClient.patch(`/workers/${workerId}/vehicles/${vehicleId}/status`, { status }).then(res => res.data),
+  updateWorkerKycStatus: (id: string, status: string, reason?: string) => apiClient.patch(`/workers/${id}/kyc/status`, { status, reason }).then(res => res.data),
+  updateWorkerBankStatus: (id: string, status: string, reason?: string) => apiClient.patch(`/workers/${id}/bank/status`, { status, reason }).then(res => res.data),
+  updateWorkerVehicleStatus: (workerId: string, vehicleId: string, status: string, reason?: string) => apiClient.patch(`/workers/${workerId}/vehicles/${vehicleId}/status`, { status, reason }).then(res => res.data),
   
   // Bookings
   getBookings: () => apiClient.get('/bookings/all').then(res => res.data),

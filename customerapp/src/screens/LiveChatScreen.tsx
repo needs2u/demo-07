@@ -7,6 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 import { io, Socket } from 'socket.io-client';
 import apiClient, { SOCKET_URL } from '../api/client';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 
 type Message = {
   id: string;
@@ -17,7 +18,9 @@ type Message = {
 };
 
 export const LiveChatScreen: React.FC<RootStackScreenProps<'LiveChat'>> = ({ navigation }) => {
-  const { user } = useStore();
+  const { user } = useStore(
+    useShallow((state) => ({ user: state.user }))
+  );
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(true);

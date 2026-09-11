@@ -71,8 +71,14 @@ function WorkersPage() {
   );
 
   const handleVehicleStatus = (id: string, vehicleId: string, status: string) => {
+    let reason: string | undefined;
+    if (status === 'Rejected') {
+      const entered = window.prompt('Reason for rejecting vehicle documents (shown to the worker):');
+      if (entered === null) return; // cancelled
+      reason = entered.trim() || undefined;
+    }
     toast.promise(
-      api.updateWorkerVehicleStatus(id, vehicleId, status).then(() => {
+      api.updateWorkerVehicleStatus(id, vehicleId, status, reason).then(() => {
         queryClient.invalidateQueries({ queryKey: ['workers'] });
       }),
       {
@@ -84,8 +90,17 @@ function WorkersPage() {
   };
 
   const handleKycStatus = (id: string, status: string) => {
+    // The backend emails this reason to the worker on rejection (see
+    // workers.ts's /kyc/status route) — nothing here ever collected one,
+    // so that part of the rejection email was always empty.
+    let reason: string | undefined;
+    if (status === 'Rejected') {
+      const entered = window.prompt('Reason for rejecting KYC (shown to the worker):');
+      if (entered === null) return; // cancelled
+      reason = entered.trim() || undefined;
+    }
     toast.promise(
-      api.updateWorkerKycStatus(id, status).then(() => {
+      api.updateWorkerKycStatus(id, status, reason).then(() => {
         queryClient.invalidateQueries({ queryKey: ['workers'] });
       }),
       {
@@ -97,8 +112,14 @@ function WorkersPage() {
   };
 
   const handleBankStatus = (id: string, status: string) => {
+    let reason: string | undefined;
+    if (status === 'Rejected') {
+      const entered = window.prompt('Reason for rejecting bank details (shown to the worker):');
+      if (entered === null) return; // cancelled
+      reason = entered.trim() || undefined;
+    }
     toast.promise(
-      api.updateWorkerBankStatus(id, status).then(() => {
+      api.updateWorkerBankStatus(id, status, reason).then(() => {
         queryClient.invalidateQueries({ queryKey: ['workers'] });
       }),
       {
@@ -236,17 +257,33 @@ function WorkersPage() {
                         )}
                         {selectedWorker.kyc.panImage && (
                           <div className="flex flex-col items-center p-1 border rounded bg-white">
-                            <span className="text-[10px] text-slate-400 font-medium mb-1">PAN Card</span>
+                            <span className="text-[10px] text-slate-400 font-medium mb-1">PAN Front</span>
                             <a href={resolveImageUrl(selectedWorker.kyc.panImage)} target="_blank" rel="noopener noreferrer">
-                              <ImageWithFallback src={resolveImageUrl(selectedWorker.kyc.panImage)} alt="PAN" className="w-20 h-20 object-cover rounded border hover:opacity-85" />
+                              <ImageWithFallback src={resolveImageUrl(selectedWorker.kyc.panImage)} alt="PAN Front" className="w-20 h-20 object-cover rounded border hover:opacity-85" />
+                            </a>
+                          </div>
+                        )}
+                        {selectedWorker.kyc.panBackImage && (
+                          <div className="flex flex-col items-center p-1 border rounded bg-white">
+                            <span className="text-[10px] text-slate-400 font-medium mb-1">PAN Back</span>
+                            <a href={resolveImageUrl(selectedWorker.kyc.panBackImage)} target="_blank" rel="noopener noreferrer">
+                              <ImageWithFallback src={resolveImageUrl(selectedWorker.kyc.panBackImage)} alt="PAN Back" className="w-20 h-20 object-cover rounded border hover:opacity-85" />
                             </a>
                           </div>
                         )}
                         {selectedWorker.kyc.drivingLicense && (
                           <div className="flex flex-col items-center p-1 border rounded bg-white">
-                            <span className="text-[10px] text-slate-400 font-medium mb-1">Driving License</span>
+                            <span className="text-[10px] text-slate-400 font-medium mb-1">License Front</span>
                             <a href={resolveImageUrl(selectedWorker.kyc.drivingLicense)} target="_blank" rel="noopener noreferrer">
-                              <ImageWithFallback src={resolveImageUrl(selectedWorker.kyc.drivingLicense)} alt="License" className="w-20 h-20 object-cover rounded border hover:opacity-85" />
+                              <ImageWithFallback src={resolveImageUrl(selectedWorker.kyc.drivingLicense)} alt="License Front" className="w-20 h-20 object-cover rounded border hover:opacity-85" />
+                            </a>
+                          </div>
+                        )}
+                        {selectedWorker.kyc.drivingLicenseBackImage && (
+                          <div className="flex flex-col items-center p-1 border rounded bg-white">
+                            <span className="text-[10px] text-slate-400 font-medium mb-1">License Back</span>
+                            <a href={resolveImageUrl(selectedWorker.kyc.drivingLicenseBackImage)} target="_blank" rel="noopener noreferrer">
+                              <ImageWithFallback src={resolveImageUrl(selectedWorker.kyc.drivingLicenseBackImage)} alt="License Back" className="w-20 h-20 object-cover rounded border hover:opacity-85" />
                             </a>
                           </div>
                         )}
@@ -273,6 +310,7 @@ function WorkersPage() {
                   {selectedWorker.bankInfo ? (
                     <div>
                       <div className="grid grid-cols-2 gap-3 text-xs text-slate-600">
+                        <div><span className="font-medium text-slate-900">Account Holder Name:</span> {selectedWorker.bankInfo.accountHolderName || 'N/A'}</div>
                         <div><span className="font-medium text-slate-900">Bank Name:</span> {selectedWorker.bankInfo.bankName || 'N/A'}</div>
                         <div><span className="font-medium text-slate-900">Account Number:</span> {selectedWorker.bankInfo.accountNumber || 'N/A'}</div>
                         <div><span className="font-medium text-slate-900">IFSC Code:</span> {selectedWorker.bankInfo.ifscCode || 'N/A'}</div>
@@ -310,9 +348,17 @@ function WorkersPage() {
                       <div className="flex flex-wrap gap-3">
                         {selectedWorker.vehicles[0].rcImage && (
                           <div className="flex flex-col items-center p-1 border rounded bg-white">
-                            <span className="text-[10px] text-slate-400 font-medium mb-1">Registration Certificate (RC)</span>
+                            <span className="text-[10px] text-slate-400 font-medium mb-1">RC Front</span>
                             <a href={resolveImageUrl(selectedWorker.vehicles[0].rcImage)} target="_blank" rel="noopener noreferrer">
-                              <ImageWithFallback src={resolveImageUrl(selectedWorker.vehicles[0].rcImage)} alt="RC" className="w-20 h-20 object-cover rounded border hover:opacity-85" />
+                              <ImageWithFallback src={resolveImageUrl(selectedWorker.vehicles[0].rcImage)} alt="RC Front" className="w-20 h-20 object-cover rounded border hover:opacity-85" />
+                            </a>
+                          </div>
+                        )}
+                        {selectedWorker.vehicles[0].rcBackImage && (
+                          <div className="flex flex-col items-center p-1 border rounded bg-white">
+                            <span className="text-[10px] text-slate-400 font-medium mb-1">RC Back</span>
+                            <a href={resolveImageUrl(selectedWorker.vehicles[0].rcBackImage)} target="_blank" rel="noopener noreferrer">
+                              <ImageWithFallback src={resolveImageUrl(selectedWorker.vehicles[0].rcBackImage)} alt="RC Back" className="w-20 h-20 object-cover rounded border hover:opacity-85" />
                             </a>
                           </div>
                         )}
@@ -421,19 +467,43 @@ function WorkersPage() {
                               </a>
                             </div>
                           )}
+                          {w.kyc.panBackImage && (
+                            <div className="flex flex-col items-center p-1 border rounded bg-slate-50">
+                              <span className="text-[10px] text-slate-400 font-medium">PAN Back</span>
+                              <a href={resolveImageUrl(w.kyc.panBackImage)} target="_blank" rel="noopener noreferrer">
+                                <ImageWithFallback src={resolveImageUrl(w.kyc.panBackImage)} alt="PAN Back" className="w-12 h-12 object-cover rounded border hover:opacity-85" />
+                              </a>
+                            </div>
+                          )}
                           {w.kyc.drivingLicense && (
                             <div className="flex flex-col items-center p-1 border rounded bg-slate-50">
-                              <span className="text-[10px] text-slate-400 font-medium">License</span>
+                              <span className="text-[10px] text-slate-400 font-medium">License Front</span>
                               <a href={resolveImageUrl(w.kyc.drivingLicense)} target="_blank" rel="noopener noreferrer">
-                                <ImageWithFallback src={resolveImageUrl(w.kyc.drivingLicense)} alt="Driving License" className="w-12 h-12 object-cover rounded border hover:opacity-85" />
+                                <ImageWithFallback src={resolveImageUrl(w.kyc.drivingLicense)} alt="Driving License Front" className="w-12 h-12 object-cover rounded border hover:opacity-85" />
+                              </a>
+                            </div>
+                          )}
+                          {w.kyc.drivingLicenseBackImage && (
+                            <div className="flex flex-col items-center p-1 border rounded bg-slate-50">
+                              <span className="text-[10px] text-slate-400 font-medium">License Back</span>
+                              <a href={resolveImageUrl(w.kyc.drivingLicenseBackImage)} target="_blank" rel="noopener noreferrer">
+                                <ImageWithFallback src={resolveImageUrl(w.kyc.drivingLicenseBackImage)} alt="Driving License Back" className="w-12 h-12 object-cover rounded border hover:opacity-85" />
                               </a>
                             </div>
                           )}
                           {w.vehicles?.[0]?.rcImage && (
                             <div className="flex flex-col items-center p-1 border rounded bg-slate-50">
-                              <span className="text-[10px] text-slate-400 font-medium">Vehicle RC</span>
+                              <span className="text-[10px] text-slate-400 font-medium">RC Front</span>
                               <a href={resolveImageUrl(w.vehicles[0].rcImage)} target="_blank" rel="noopener noreferrer">
-                                <ImageWithFallback src={resolveImageUrl(w.vehicles[0].rcImage)} alt="RC" className="w-12 h-12 object-cover rounded border hover:opacity-85" />
+                                <ImageWithFallback src={resolveImageUrl(w.vehicles[0].rcImage)} alt="RC Front" className="w-12 h-12 object-cover rounded border hover:opacity-85" />
+                              </a>
+                            </div>
+                          )}
+                          {w.vehicles?.[0]?.rcBackImage && (
+                            <div className="flex flex-col items-center p-1 border rounded bg-slate-50">
+                              <span className="text-[10px] text-slate-400 font-medium">RC Back</span>
+                              <a href={resolveImageUrl(w.vehicles[0].rcBackImage)} target="_blank" rel="noopener noreferrer">
+                                <ImageWithFallback src={resolveImageUrl(w.vehicles[0].rcBackImage)} alt="RC Back" className="w-12 h-12 object-cover rounded border hover:opacity-85" />
                               </a>
                             </div>
                           )}
@@ -461,6 +531,7 @@ function WorkersPage() {
                         <StatusBadge value="Pending" />
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-sm text-slate-600 mb-3">
+                        <div><span className="font-medium">Holder Name:</span> {w.bankInfo.accountHolderName || 'Not provided'}</div>
                         <div><span className="font-medium">Bank:</span> {w.bankInfo.bankName || 'Not provided'}</div>
                         <div><span className="font-medium">Acc:</span> {w.bankInfo.accountNumber || 'Not provided'}</div>
                         <div><span className="font-medium">IFSC:</span> {w.bankInfo.ifscCode || 'Not provided'}</div>
@@ -487,15 +558,23 @@ function WorkersPage() {
                       </div>
 
                       {/* Vehicle Image Previews */}
-                      {(w.vehicles[0].rcImage || w.vehicles[0].vehicleImage) && (
+                      {(w.vehicles[0].rcImage || w.vehicles[0].rcBackImage || w.vehicles[0].vehicleImage) && (
                         <div className="mb-4">
                           <h6 className="font-semibold text-xs text-slate-500 mb-1.5">Vehicle Images (Click to View):</h6>
                           <div className="flex flex-wrap gap-2">
                             {w.vehicles[0].rcImage && (
                               <div className="flex flex-col items-center p-1 border rounded bg-slate-50">
-                                <span className="text-[10px] text-slate-400 font-medium">RC Image</span>
+                                <span className="text-[10px] text-slate-400 font-medium">RC Front</span>
                                 <a href={resolveImageUrl(w.vehicles[0].rcImage)} target="_blank" rel="noopener noreferrer">
-                                  <ImageWithFallback src={resolveImageUrl(w.vehicles[0].rcImage)} alt="RC" className="w-12 h-12 object-cover rounded border hover:opacity-85" />
+                                  <ImageWithFallback src={resolveImageUrl(w.vehicles[0].rcImage)} alt="RC Front" className="w-12 h-12 object-cover rounded border hover:opacity-85" />
+                                </a>
+                              </div>
+                            )}
+                            {w.vehicles[0].rcBackImage && (
+                              <div className="flex flex-col items-center p-1 border rounded bg-slate-50">
+                                <span className="text-[10px] text-slate-400 font-medium">RC Back</span>
+                                <a href={resolveImageUrl(w.vehicles[0].rcBackImage)} target="_blank" rel="noopener noreferrer">
+                                  <ImageWithFallback src={resolveImageUrl(w.vehicles[0].rcBackImage)} alt="RC Back" className="w-12 h-12 object-cover rounded border hover:opacity-85" />
                                 </a>
                               </div>
                             )}
@@ -543,7 +622,7 @@ function WorkersPage() {
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <KpiCard label="Total" value={workers.length.toString()} delta="" trend="up" />
-          <KpiCard label="Online Now" value={workers.filter((w: any) => w.isOnline).length.toString()} delta="" trend="up" />
+          <KpiCard label="Online Now" value={workers.filter((w: any) => w.onlineStatus).length.toString()} delta="" trend="up" />
           <KpiCard label="Pending Verifications" value={pendingWorkers.length.toString()} delta="" trend={pendingWorkers.length > 0 ? "down" : "up"} />
           <KpiCard label="Avg Rating" value={workers.length > 0 ? (workers.reduce((acc: number, w: any) => acc + (w.rating || 0), 0) / workers.filter((w: any) => w.rating > 0).length || 0).toFixed(1) : "0.0"} delta="" trend="up" />
         </div>

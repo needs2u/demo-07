@@ -7,6 +7,7 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../lib/useResponsive';
 import apiClient from '../api/client';
 
@@ -22,7 +23,9 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
   const [confirmation, setConfirmation] = useState<any>(null);
 
   const { t } = useTranslation();
-  const { login } = useStore();
+  const { login } = useStore(
+    useShallow((state) => ({ login: state.login }))
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(false);
 

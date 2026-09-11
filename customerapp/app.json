@@ -21,7 +21,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/n2pics/logo-full-color.png",
+        "foregroundImage": "./assets/n2pics/icon-android-adaptive.png",
         "backgroundColor": "#ffffff"
       },
       "predictiveBackGestureEnabled": false,

@@ -1,12 +1,49 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import prisma from '../prismaClient';
 import { sendTwilioOTP, verifyTwilioOTP } from '../lib/twilioVerify';
 import { sendInvoiceToCustomer, sendEarningStatementToWorker } from '../utils/emailService';
 import { sendKycEmail } from '../utils/email';
 import { sanitizeWorker, sanitizeBookingWorker } from '../utils/sanitizeWorker';
+import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
 
 const router = express.Router();
+
+const signWorkerToken = (workerId: string) =>
+  jwt.sign({ id: workerId, role: 'worker' }, process.env.JWT_SECRET || 'fallback_secret', { expiresIn: '30d' });
+
+// A worker acting on their own resource, or an admin acting on anyone's —
+// every route below that reads/writes a specific worker's data (KYC, bank
+// info, bookings, availability, vehicles, profile) previously had no auth
+// at all: any caller who knew or guessed a worker's id could read or
+// overwrite it.
+//
+// This composes authenticateToken + the ownership check into a *single*
+// middleware function rather than passing two separate ones to each
+// router.get/post/etc call. Passing multiple separately-typed middleware
+// functions in one route's handler array made Express's overload
+// resolution fall back to its least-specific overload for the whole
+// chain, which widened every `req.params.id` in the actual route handler
+// from `string` to `string | string[]` and cascaded into several Prisma
+// calls losing their `include`-based relation typing — a pure
+// type-checking artifact (routes worked fine at runtime either way), but
+// wrapping it as one `RequestHandler` avoids it entirely, matching the
+// single-middleware shape already used cleanly elsewhere (e.g. b2b.ts).
+function requireSelfOrAdmin(req: Request, res: Response, next: () => void) {
+  authenticateToken(req, res, () => {
+    const authedReq = req as AuthRequest;
+    if (authedReq.user?.role === 'admin' || authedReq.user?.id === req.params.id) {
+      next();
+      return;
+    }
+    res.status(403).json({ message: 'Forbidden: not your account.' });
+  });
+}
+
+function requireAdminAuth(req: Request, res: Response, next: () => void) {
+  authenticateToken(req, res, () => requireAdmin(req as AuthRequest, res, next));
+}
 
 const getWorkers: RequestHandler = async (req, res): Promise<void> => {
   try {
@@ -34,7 +71,10 @@ const getWorkers: RequestHandler = async (req, res): Promise<void> => {
     res.json(workers.map(w => ({
       ...sanitizeWorker(w),
       _id: w.id,
-      kycStatus: w.isVerified ? 'Verified' : 'Pending'
+      // Was `w.isVerified ? 'Verified' : 'Pending'` — collapsed an actual
+      // Rejected KYC into "Pending" here, inconsistent with `kyc.status`
+      // in the same payload.
+      kycStatus: w.kyc?.status || 'Pending'
     })));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
@@ -45,13 +85,13 @@ const getWorkerById: RequestHandler = async (req, res): Promise<void> => {
   try {
     const worker = await prisma.worker.findUnique({
       where: { id: req.params.id as string },
-      include: { subcategories: true }
+      include: { subcategories: true, vehicles: true, kyc: true, bankInfo: true }
     });
     if (!worker) {
       res.status(404).json({ message: 'Worker not found' });
       return;
     }
-    
+
     // Dynamically calculate actual completed jobs count
     const completedCount = await prisma.booking.count({
       where: { workerId: worker.id, status: 'Completed' }
@@ -108,9 +148,53 @@ const updateWorkerProfile: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
+// GET / and GET /:id stay public — the customer app browses workers
+// (HomeScreen, worker listings) without a worker-specific token.
 router.get('/', getWorkers);
+
+// Pre-registration duplicate check — the app has always called this
+// (workerapp/src/lib/api.ts's checkWorkerExists), but the route never
+// existed on this backend, so every call 404'd silently. Registered
+// before the `/:id` route below — Express matches in registration order,
+// so `/:id` would otherwise swallow `/check-exists` as if "check-exists"
+// were an id.
+router.get('/check-exists', async (req, res): Promise<void> => {
+  try {
+    const { email, phone } = req.query;
+
+    let phoneExists = false;
+    if (typeof phone === 'string' && phone) {
+      const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+      const existingByPhone = await prisma.worker.findFirst({
+        where: {
+          OR: [
+            { phone: `+91${cleanPhone}` },
+            { phone: cleanPhone },
+            { phone: { endsWith: cleanPhone } }
+          ]
+        },
+        select: { id: true }
+      });
+      phoneExists = !!existingByPhone;
+    }
+
+    let emailExists = false;
+    if (typeof email === 'string' && email) {
+      const existingByEmail = await prisma.worker.findFirst({
+        where: { email },
+        select: { id: true }
+      });
+      emailExists = !!existingByEmail;
+    }
+
+    res.json({ emailExists, phoneExists });
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
 router.get('/:id', getWorkerById);
-router.put('/:id', updateWorkerProfile);
+router.put('/:id', requireSelfOrAdmin, updateWorkerProfile);
 
 
 
@@ -187,6 +271,7 @@ router.post('/verify-otp', async (req, res): Promise<void> => {
         success: true,
         exists: true,
         message: 'OTP verified. Worker logged in.',
+        token: signWorkerToken(worker.id),
         worker: { ...sanitizeWorker(worker), _id: worker.id, onlineStatus: true, isAvailable: true }
       });
     } else {
@@ -246,7 +331,7 @@ router.post('/register', async (req, res): Promise<void> => {
         isAvailable: true
       }
     });
-    res.json({ ...sanitizeWorker(worker), _id: worker.id });
+    res.json({ ...sanitizeWorker(worker), _id: worker.id, token: signWorkerToken(worker.id) });
   } catch (error) {
     console.error('Error registering worker:', error);
     res.status(500).json({ message: 'Server error' });
@@ -316,17 +401,17 @@ router.post('/login', async (req, res): Promise<void> => {
       where: { workerId: worker.id, status: 'Completed' }
     });
 
-    res.json({ ...sanitizeWorker(worker), _id: worker.id, completedJobs: completedCount, onlineStatus: true, isAvailable: true });
+    res.json({ ...sanitizeWorker(worker), _id: worker.id, completedJobs: completedCount, onlineStatus: true, isAvailable: true, token: signWorkerToken(worker.id) });
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
 });
 
 // Get assigned bookings
-router.get('/:id/bookings', async (req, res): Promise<void> => {
+router.get('/:id/bookings', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const bookings = await prisma.booking.findMany({
-      where: { workerId: req.params.id },
+      where: { workerId: (req.params.id as string) },
       include: { user: true, subcategory: true },
       orderBy: { createdAt: 'desc' }
     });
@@ -337,17 +422,17 @@ router.get('/:id/bookings', async (req, res): Promise<void> => {
 });
 
 // Update booking status
-router.patch('/:id/bookings/:bookingId/status', async (req, res): Promise<void> => {
+router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { status, otp, startedAt, beforeImage, afterImage, customerRating, cancelReason } = req.body;
 
-    const bookingRecord = await prisma.booking.findUnique({ where: { id: req.params.bookingId } });
+    const bookingRecord = await prisma.booking.findUnique({ where: { id: (req.params.bookingId as string) } });
     if (!bookingRecord) {
       res.status(404).json({ message: 'Booking not found' });
       return;
     }
 
-    if (bookingRecord.workerId !== req.params.id) {
+    if (bookingRecord.workerId !== (req.params.id as string)) {
       res.status(403).json({ message: 'You are not assigned to this booking.' });
       return;
     }
@@ -375,7 +460,7 @@ router.patch('/:id/bookings/:bookingId/status', async (req, res): Promise<void> 
     }
 
     const booking = await prisma.booking.update({
-      where: { id: req.params.bookingId },
+      where: { id: (req.params.bookingId as string) },
       data: {
         status,
         ...(startedAt && { startedAt }),
@@ -452,11 +537,11 @@ router.patch('/:id/bookings/:bookingId/status', async (req, res): Promise<void> 
 });
 
 // Update availability and location
-router.patch('/:id/availability', async (req, res): Promise<void> => {
+router.patch('/:id/availability', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { isAvailable, onlineStatus, lat, lng } = req.body;
     const worker = await prisma.worker.update({
-      where: { id: req.params.id },
+      where: { id: (req.params.id as string) },
       data: {
         ...(isAvailable !== undefined && { isAvailable }),
         ...(onlineStatus !== undefined && { onlineStatus }),
@@ -471,10 +556,10 @@ router.patch('/:id/availability', async (req, res): Promise<void> => {
 });
 
 // Vehicles
-router.get('/:id/vehicles', async (req, res): Promise<void> => {
+router.get('/:id/vehicles', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const vehicles = await prisma.vehicle.findMany({
-      where: { workerId: req.params.id }
+      where: { workerId: (req.params.id as string) }
     });
     res.json(vehicles);
   } catch (error) {
@@ -482,13 +567,13 @@ router.get('/:id/vehicles', async (req, res): Promise<void> => {
   }
 });
 
-router.post('/:id/vehicles', async (req, res): Promise<void> => {
+router.post('/:id/vehicles', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { type, model, plate, capacity, rcImage, vehicleImage } = req.body;
-    
+    const { type, model, plate, capacity, rcImage, rcBackImage, vehicleImage } = req.body;
+
     // Check if worker already has a vehicle
     const existingVehicle = await prisma.vehicle.findFirst({
-      where: { workerId: req.params.id }
+      where: { workerId: (req.params.id as string) }
     });
 
     let vehicle;
@@ -501,6 +586,7 @@ router.post('/:id/vehicles', async (req, res): Promise<void> => {
           plate,
           capacity,
           rcImage,
+          rcBackImage,
           vehicleImage,
           status: 'Pending'
         }
@@ -508,12 +594,13 @@ router.post('/:id/vehicles', async (req, res): Promise<void> => {
     } else {
       vehicle = await prisma.vehicle.create({
         data: {
-          workerId: req.params.id,
+          workerId: (req.params.id as string),
           type,
           model,
           plate,
           capacity,
           rcImage,
+          rcBackImage,
           vehicleImage,
           rcStatus: 'Pending',
           insuranceStatus: 'Pending',
@@ -528,17 +615,18 @@ router.post('/:id/vehicles', async (req, res): Promise<void> => {
 });
 
 // Update Vehicle Status (Admin)
-router.patch('/:id/vehicles/:vehicleId/status', async (req, res): Promise<void> => {
+router.patch('/:id/vehicles/:vehicleId/status', requireAdminAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { status } = req.body;
-    const { vehicleId } = req.params;
+    const { status, reason } = req.body;
+    const vehicleId = req.params.vehicleId as string;
 
     const vehicle = await prisma.vehicle.update({
       where: { id: vehicleId },
-      data: { 
+      data: {
         status,
         rcStatus: status === 'Approved' ? 'Verified' : 'Rejected',
-        insuranceStatus: status === 'Approved' ? 'Active' : 'Expired'
+        insuranceStatus: status === 'Approved' ? 'Active' : 'Expired',
+        rejectionReason: status === 'Rejected' ? (reason || null) : null
       }
     });
 
@@ -549,10 +637,10 @@ router.patch('/:id/vehicles/:vehicleId/status', async (req, res): Promise<void> 
 });
 
 // Earnings / Wallet
-router.get('/:id/earnings', async (req, res): Promise<void> => {
+router.get('/:id/earnings', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const worker = await prisma.worker.findUnique({
-      where: { id: req.params.id },
+      where: { id: (req.params.id as string) },
       select: { walletBalance: true, completedJobs: true, transactions: { orderBy: { createdAt: 'desc' } } }
     });
     res.json(worker);
@@ -562,10 +650,10 @@ router.get('/:id/earnings', async (req, res): Promise<void> => {
 });
 
 // Available Jobs
-router.get('/:id/jobs/available', async (req, res): Promise<void> => {
+router.get('/:id/jobs/available', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const worker = await prisma.worker.findUnique({
-      where: { id: req.params.id },
+      where: { id: (req.params.id as string) },
       include: { subcategories: true }
     });
     
@@ -583,7 +671,7 @@ router.get('/:id/jobs/available', async (req, res): Promise<void> => {
       propertyId: null,
       OR: [
         { workerId: null },
-        { workerId: req.params.id }
+        { workerId: (req.params.id as string) }
       ]
     };
     
@@ -604,20 +692,14 @@ router.get('/:id/jobs/available', async (req, res): Promise<void> => {
 });
 
 // Accept Job
-router.post('/:id/jobs/:bookingId/accept', async (req, res): Promise<void> => {
+router.post('/:id/jobs/:bookingId/accept', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { bookingId, id: workerId } = req.params;
-    const fs = require('fs');
-    const logMsg = `[Accept Job] Params received - WorkerID: ${workerId} | BookingID: ${bookingId} | Time: ${new Date().toISOString()}\n`;
-    fs.appendFileSync('accept_logs.txt', logMsg);
-    
+    const bookingId = req.params.bookingId as string;
+    const workerId = req.params.id as string;
+
     const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
-    const lookupMsg = `[Accept Job] Booking lookup result: ${JSON.stringify(booking)}\n`;
-    fs.appendFileSync('accept_logs.txt', lookupMsg);
 
     if (!booking || booking.status !== 'Pending') {
-      const rejectMsg = `[Accept Job] Rejection reason: Booking not found or status is not Pending. Booking: ${JSON.stringify(booking)}\n`;
-      fs.appendFileSync('accept_logs.txt', rejectMsg);
       res.status(400).json({ message: 'Booking not available' });
       return;
     }
@@ -722,11 +804,11 @@ router.post('/:id/jobs/:bookingId/accept', async (req, res): Promise<void> => {
 });
 
 // Update Push Token
-router.post('/:id/push-token', async (req, res): Promise<void> => {
+router.post('/:id/push-token', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { token } = req.body;
     await prisma.worker.update({
-      where: { id: req.params.id },
+      where: { id: (req.params.id as string) },
       data: { expoPushToken: token }
     });
     res.json({ success: true });
@@ -736,10 +818,10 @@ router.post('/:id/push-token', async (req, res): Promise<void> => {
 });
 
 // KYC Info
-router.get('/:id/kyc', async (req, res): Promise<void> => {
+router.get('/:id/kyc', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const kyc = await prisma.workerKYC.findUnique({
-      where: { workerId: req.params.id }
+      where: { workerId: (req.params.id as string) }
     });
     res.json(kyc || {});
   } catch (error) {
@@ -747,28 +829,46 @@ router.get('/:id/kyc', async (req, res): Promise<void> => {
   }
 });
 
-router.post('/:id/kyc', async (req, res): Promise<void> => {
+router.post('/:id/kyc', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { aadhaarNumber, panNumber, aadhaarImage, aadhaarBackImage, panImage, drivingLicense } = req.body;
+    const { aadhaarNumber, panNumber, aadhaarImage, aadhaarBackImage, panImage, panBackImage, drivingLicense, drivingLicenseBackImage } = req.body;
+
+    // Only validate when a real value is actually being submitted (the
+    // KYC edit screen sends both numbers; nothing should send a fake
+    // placeholder like "PENDING" here any more — see the onboarding
+    // submit handler, which used to hardcode exactly that).
+    if (aadhaarNumber !== undefined && aadhaarNumber !== '' && !/^\d{12}$/.test(String(aadhaarNumber))) {
+      res.status(400).json({ message: 'Aadhaar number must be exactly 12 digits' });
+      return;
+    }
+    if (panNumber !== undefined && panNumber !== '' && !/^[A-Z]{5}\d{4}[A-Z]$/.test(String(panNumber).toUpperCase())) {
+      res.status(400).json({ message: 'PAN number must be a valid 10-character PAN (e.g. ABCDE1234F)' });
+      return;
+    }
+
     const kyc = await prisma.workerKYC.upsert({
-      where: { workerId: req.params.id },
-      update: { 
-        aadhaarNumber, 
-        panNumber, 
-        aadhaarImage, 
-        aadhaarBackImage, 
-        panImage, 
-        drivingLicense, 
-        status: 'Pending' 
-      },
-      create: {
-        workerId: req.params.id,
+      where: { workerId: (req.params.id as string) },
+      update: {
         aadhaarNumber,
         panNumber,
         aadhaarImage,
         aadhaarBackImage,
         panImage,
+        panBackImage,
         drivingLicense,
+        drivingLicenseBackImage,
+        status: 'Pending'
+      },
+      create: {
+        workerId: (req.params.id as string),
+        aadhaarNumber,
+        panNumber,
+        aadhaarImage,
+        aadhaarBackImage,
+        panImage,
+        panBackImage,
+        drivingLicense,
+        drivingLicenseBackImage,
         status: 'Pending'
       }
     });
@@ -779,10 +879,10 @@ router.post('/:id/kyc', async (req, res): Promise<void> => {
 });
 
 // Bank Info
-router.get('/:id/bank', async (req, res): Promise<void> => {
+router.get('/:id/bank', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const bank = await prisma.workerBankInfo.findUnique({
-      where: { workerId: req.params.id }
+      where: { workerId: (req.params.id as string) }
     });
     res.json(bank || {});
   } catch (error) {
@@ -790,14 +890,24 @@ router.get('/:id/bank', async (req, res): Promise<void> => {
   }
 });
 
-router.post('/:id/bank', async (req, res): Promise<void> => {
+router.post('/:id/bank', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { bankName, accountNumber, ifscCode, upiId } = req.body;
+    // accountHolderName was collected by onboarding and required there,
+    // but had nowhere to go — no column existed for it — so it was
+    // silently discarded before ever reaching here.
+    const { accountHolderName, bankName, accountNumber, ifscCode, upiId } = req.body;
+
+    if (ifscCode !== undefined && ifscCode !== '' && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(String(ifscCode).toUpperCase())) {
+      res.status(400).json({ message: 'IFSC code must be a valid 11-character code (e.g. HDFC0001234)' });
+      return;
+    }
+
     const bank = await prisma.workerBankInfo.upsert({
-      where: { workerId: req.params.id },
-      update: { bankName, accountNumber, ifscCode, upiId, status: 'Pending' },
+      where: { workerId: (req.params.id as string) },
+      update: { accountHolderName, bankName, accountNumber, ifscCode, upiId, status: 'Pending' },
       create: {
-        workerId: req.params.id,
+        workerId: (req.params.id as string),
+        accountHolderName,
         bankName,
         accountNumber,
         ifscCode,
@@ -812,14 +922,17 @@ router.post('/:id/bank', async (req, res): Promise<void> => {
 });
 
 // Update KYC Status (Admin)
-router.patch('/:id/kyc/status', async (req, res): Promise<void> => {
+router.patch('/:id/kyc/status', requireAdminAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { status, reason } = req.body;
-    const workerId = req.params.id;
+    const workerId = (req.params.id as string);
 
     const kyc = await prisma.workerKYC.update({
       where: { workerId },
-      data: { status }
+      // Was only ever emailed, never persisted — cleared on approval so a
+      // stale reason from a previous rejection doesn't linger after the
+      // worker fixes and resubmits.
+      data: { status, rejectionReason: status === 'Rejected' ? (reason || null) : null }
     });
 
     if (status === 'Verified') {
@@ -857,12 +970,19 @@ router.patch('/:id/kyc/status', async (req, res): Promise<void> => {
 });
 
 // Update Bank Status (Admin)
-router.patch('/:id/bank/status', async (req, res): Promise<void> => {
+router.patch('/:id/bank/status', requireAdminAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { status } = req.body;
+    const { status, reason } = req.body;
     const bank = await prisma.workerBankInfo.update({
-      where: { workerId: req.params.id },
-      data: { status }
+      where: { workerId: (req.params.id as string) },
+      data: {
+        status,
+        // Only meaningful on rejection — clear it on approval so a stale
+        // reason from a previous rejection doesn't linger after the
+        // worker fixes and resubmits. Nothing here previously accepted a
+        // reason at all, unlike the equivalent KYC route.
+        rejectionReason: status === 'Rejected' ? (reason || null) : null,
+      }
     });
     res.json(bank);
   } catch (error) {

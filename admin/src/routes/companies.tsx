@@ -19,10 +19,15 @@ export const Route = createFileRoute("/companies")({
   component: Companies,
 });
 
-const DEFAULT_BUSINESS = { 
-  name: "", category: "Pharmaceuticals", location: "", email: "", description: "", 
-  rating: 4.5, reviews: 0, isSponsored: false, isVerified: false 
+const DEFAULT_BUSINESS = {
+  name: "", category: "Pharmaceuticals", location: "", email: "", phone: "", description: "",
+  rating: 4.5, reviews: 0, isSponsored: false, isVerified: false
 };
+
+const PRESET_CATEGORIES = [
+  "Pharmaceuticals", "Electronics", "Textiles", "Agriculture", "Machinery",
+  "Furniture", "Healthcare", "Logistics & Freight",
+];
 
 function Companies() {
   const queryClient = useQueryClient();
@@ -118,25 +123,43 @@ function Companies() {
     }
   ];
 
-  const renderForm = (state: any, setState: any) => (
+  const renderForm = (state: any, setState: any) => {
+    const isPresetCategory = PRESET_CATEGORIES.includes(state.category);
+    return (
     <div className="grid gap-3 py-2 max-h-[60vh] overflow-y-auto px-2">
       <div className="space-y-1.5"><Label>Business Name</Label><Input value={state.name} onChange={e => setState({...state, name: e.target.value})} placeholder="e.g. Acme Corp" /></div>
       <div className="space-y-1.5"><Label>Category</Label>
-        <select className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm" value={state.category} onChange={e => setState({...state, category: e.target.value})}>
-          <option>Pharmaceuticals</option>
-          <option>Electronics</option>
-          <option>Textiles</option>
-          <option>Agriculture</option>
-          <option>Machinery</option>
-          <option>Furniture</option>
-          <option>Healthcare</option>
-          <option>Logistics & Freight</option>
-          <option>Other</option>
+        <select
+          className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+          value={isPresetCategory ? state.category : "Other"}
+          onChange={e => {
+            // Picking "Other" previously saved the literal string "Other"
+            // as the category (no free-text fallback, unlike the customer
+            // app's identical dropdown) — clearing it here instead reveals
+            // the text input below for the real value.
+            if (e.target.value === "Other") {
+              setState({ ...state, category: isPresetCategory ? "" : state.category });
+            } else {
+              setState({ ...state, category: e.target.value });
+            }
+          }}
+        >
+          {PRESET_CATEGORIES.map(c => <option key={c}>{c}</option>)}
+          <option value="Other">Other</option>
         </select>
+        {!isPresetCategory && (
+          <Input
+            className="mt-2"
+            value={state.category}
+            onChange={e => setState({ ...state, category: e.target.value })}
+            placeholder="Enter custom category"
+          />
+        )}
       </div>
       <div className="space-y-1.5"><Label>Location</Label><Input value={state.location} onChange={e => setState({...state, location: e.target.value})} placeholder="e.g. Mumbai, India" /></div>
       <div className="space-y-1.5"><Label>Email</Label><Input type="email" value={state.email} onChange={e => setState({...state, email: e.target.value})} placeholder="e.g. info@acme.com" /></div>
-      
+      <div className="space-y-1.5"><Label>Phone</Label><Input value={state.phone || ''} onChange={e => setState({...state, phone: e.target.value})} placeholder="e.g. +91 9876543210" /></div>
+
       <div className="space-y-1.5">
         <Label>Description</Label>
         <textarea 
@@ -164,7 +187,8 @@ function Companies() {
         </div>
       </div>
     </div>
-  );
+    );
+  };
 
   return (
     <AdminShell>

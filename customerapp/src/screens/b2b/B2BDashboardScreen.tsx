@@ -6,12 +6,18 @@ import { colors, globalStyles } from './b2bStyles';
 import apiClient from '../../api/client';
 
 export default function B2BDashboardScreen({ navigation }: any) {
-  const [stats, setStats] = useState({ totalViews: 0, newLeads: 0, ownerName: 'Loading...' });
+  const [stats, setStats] = useState({ totalViews: 0, newLeads: 0, ownerName: 'Loading...', recentLeads: [] as any[] });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetchStats();
-  }, []);
+    // Every other B2B screen (My Businesses, My Quotes) already refetches
+    // on focus — this one only fetched once on mount, so Profile Views/New
+    // Leads went stale after visiting those screens (e.g. replying to a
+    // quote) and coming back here.
+    const unsubscribe = navigation.addListener('focus', fetchStats);
+    return unsubscribe;
+  }, [navigation]);
 
   const fetchStats = async () => {
     try {
@@ -95,6 +101,33 @@ export default function B2BDashboardScreen({ navigation }: any) {
             <LucideIcon name="ChevronRight" size={20} color={colors.textLight} />
           </TouchableOpacity>
         </View>
+
+        {/* Was fetched by dashboard-stats and discarded — never rendered
+            anywhere on this screen. */}
+        {stats.recentLeads.length > 0 && (
+          <View style={styles.section}>
+            <Text style={[globalStyles.heading2, { marginBottom: 20 }]}>Recent Leads</Text>
+            {stats.recentLeads.map((lead: any) => (
+              <TouchableOpacity
+                key={lead.id}
+                style={styles.manageCard}
+                onPress={() => navigation.navigate('MyB2BQuotes')}
+              >
+                <View style={[styles.iconWrapper, { backgroundColor: 'rgba(16, 185, 129, 0.1)' }]}>
+                  <LucideIcon name="User" size={24} color={colors.success} />
+                </View>
+                <View style={{ flex: 1, marginLeft: 15 }}>
+                  <Text style={styles.manageTitle}>{lead.name}</Text>
+                  <Text style={styles.manageDesc} numberOfLines={1}>{lead.req}</Text>
+                  <Text style={[styles.manageDesc, { marginTop: 2, color: colors.textLight }]}>
+                    {lead.businessName} · {lead.date}
+                  </Text>
+                </View>
+                <Text style={styles.trendText}>{lead.status}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

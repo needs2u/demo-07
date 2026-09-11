@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import MapViewDirections from 'react-native-maps-directions';
@@ -29,7 +30,15 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet } = useResponsive();
   const insets = useSafeAreaInsets();
   const { bookingId } = route.params;
-  const { bookings, updateBookingStatus, userCoordinates, loadBookings, cart } = useStore();
+  const { bookings, updateBookingStatus, userCoordinates, loadBookings, cart } = useStore(
+    useShallow((state) => ({
+      bookings: state.bookings,
+      updateBookingStatus: state.updateBookingStatus,
+      userCoordinates: state.userCoordinates,
+      loadBookings: state.loadBookings,
+      cart: state.cart
+    }))
+  );
   const { t } = useTranslation();
   
   const mapRef = useRef<MapView>(null);

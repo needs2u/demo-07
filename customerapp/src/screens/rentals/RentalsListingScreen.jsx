@@ -4,10 +4,17 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import PropertyListCard from './components/PropertyListCard';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../constants/translations';
 
 export default function ListingScreen({ navigation, route }) {
-  const { properties, favoritePropertyIds, toggleFavorite } = useStore();
+  const { properties, favoritePropertyIds, toggleFavorite } = useStore(
+    useShallow((state) => ({
+      properties: state.properties,
+      favoritePropertyIds: state.favoritePropertyIds,
+      toggleFavorite: state.toggleFavorite,
+    }))
+  );
   const { t } = useTranslation();
   const [sortBy, setSortBy] = useState('newest');
 

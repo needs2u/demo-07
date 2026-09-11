@@ -4,6 +4,7 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
@@ -34,7 +35,14 @@ type AddressItem = {
 
 export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navigation, route }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
-  const { location, setLocation, setUserCoordinates, userCoordinates } = useStore();
+  const { location, setLocation, setUserCoordinates, userCoordinates } = useStore(
+    useShallow((state) => ({
+      location: state.location,
+      setLocation: state.setLocation,
+      setUserCoordinates: state.setUserCoordinates,
+      userCoordinates: state.userCoordinates,
+    }))
+  );
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
 

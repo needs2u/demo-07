@@ -286,7 +286,7 @@ interface OTPScreenProps {
   mobile: string;
   confirmation: any;
   isSimulation: boolean;
-  onVerifySuccess: (result: { exists: boolean; worker?: any; idToken?: string }) => void;
+  onVerifySuccess: (result: { exists: boolean; worker?: any; idToken?: string; token?: string }) => void;
   onBack: () => void;
 }
 
@@ -328,7 +328,7 @@ export const OTPScreen: React.FC<OTPScreenProps> = ({
       const response = await verifyOtp(mobile, fullOtp);
       setLoading(false);
       if (response.success) {
-        onVerifySuccess({ exists: response.exists, worker: response.worker });
+        onVerifySuccess({ exists: response.exists, worker: response.worker, token: response.token });
       } else {
         Alert.alert('Invalid OTP', response.message || 'The OTP you entered is incorrect. Please try again.');
       }

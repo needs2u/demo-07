@@ -4,13 +4,23 @@ import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 
 export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({ route, navigation }) => {
   const { subcategoryId, formRequirements } = route.params;
-  const { subcategories, setSelectedWorker, setSelectedSubcategory, loadWorkers, isLoading, cart } = useStore();
+  const { subcategories, setSelectedWorker, setSelectedSubcategory, loadWorkers, isLoading, cart } = useStore(
+    useShallow((state) => ({
+      subcategories: state.subcategories,
+      setSelectedWorker: state.setSelectedWorker,
+      setSelectedSubcategory: state.setSelectedSubcategory,
+      loadWorkers: state.loadWorkers,
+      isLoading: state.isLoading,
+      cart: state.cart,
+    }))
+  );
   const { t } = useTranslation();
 
   const currentSubcat = subcategories.find((s) => s.id === subcategoryId);

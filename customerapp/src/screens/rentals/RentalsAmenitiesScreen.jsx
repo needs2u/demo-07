@@ -4,12 +4,15 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons';
 import { amenitiesList } from './data/mockData';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../../api/client';
 import { useTranslation } from '../../constants/translations';
 
 export default function AmenitiesScreen({ navigation, route }) {
   const { id } = route.params || {};
-  const { properties, user } = useStore();
+  const { properties, user } = useStore(
+    useShallow((state) => ({ properties: state.properties, user: state.user }))
+  );
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const [startingChat, setStartingChat] = useState(false);

@@ -12,11 +12,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import apiClient from '../../api/client';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getPropertyImage } from './utils/imageUtils';
 import { useTranslation } from '../../constants/translations';
 
 export default function RentalsChatsScreen({ navigation, route }) {
-  const { user, properties, bookings, loadBookings } = useStore();
+  const { user, properties, bookings, loadBookings } = useStore(
+    useShallow((state) => ({
+      user: state.user,
+      properties: state.properties,
+      bookings: state.bookings,
+      loadBookings: state.loadBookings,
+    }))
+  );
   const { t } = useTranslation();
   const propertyId = route?.params?.propertyId;
   const [chats, setChats] = useState([]);

@@ -19,6 +19,7 @@ import { COLORS } from './src/theme/colors';
 import { loginWorker, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs } from './src/lib/api';
 import { socket } from './src/lib/socket';
 import { useWorkerStore } from './src/store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from './src/constants/translations';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
@@ -180,7 +181,17 @@ export default function App() {
   const [isSimulationMode, setIsSimulationMode] = useState(false);
   const [firebaseIdToken, setFirebaseIdToken] = useState('');
   
-  const { setWorker, isOnline, setOnlineStatus: setIsOnline, worker, refreshWorker, preferences } = useWorkerStore();
+  const { setWorker, setToken, isOnline, setOnlineStatus: setIsOnline, worker, refreshWorker, preferences } = useWorkerStore(
+    useShallow((state) => ({
+      setWorker: state.setWorker,
+      setToken: state.setToken,
+      isOnline: state.isOnline,
+      setOnlineStatus: state.setOnlineStatus,
+      worker: state.worker,
+      refreshWorker: state.refreshWorker,
+      preferences: state.preferences,
+    }))
+  );
   const { t, tName } = useTranslation();
 
   const [fontsLoaded] = useFonts({
@@ -646,6 +657,10 @@ export default function App() {
               navigateTo('OTP');
             }} 
             onDirectLoginSuccess={(worker) => {
+              // loginWorker()'s response is the worker's own fields with
+              // `token` merged in at the top level (not nested) — see
+              // backend/src/routes/workers.ts's /login route.
+              setToken(worker?.token || null);
               setWorker(worker);
               navigateTo('Dashboard');
             }}
@@ -665,6 +680,7 @@ export default function App() {
             isSimulation={isSimulationMode}
             onVerifySuccess={(result) => {
               if (result.exists) {
+                setToken(result.token || null);
                 setWorker(result.worker);
                 navigateTo('Dashboard');
               } else {
@@ -694,8 +710,11 @@ export default function App() {
                 let aadhaarUrl = '';
                 let aadhaarBackUrl = '';
                 let panUrl = '';
+                let panBackUrl = '';
                 let drivingLicenseUrl = '';
+                let drivingLicenseBackUrl = '';
                 let rcImageUrl = '';
+                let rcBackImageUrl = '';
                 let vehicleImageUrl = '';
 
                 try {
@@ -738,6 +757,16 @@ export default function App() {
                 }
 
                 try {
+                  const localPanBack = data?.docs?.panCardBack?.uri;
+                  if (localPanBack) {
+                    const uploaded = await uploadImage(localPanBack);
+                    if (uploaded) panBackUrl = uploaded;
+                  }
+                } catch (err) {
+                  console.log("PAN Back upload failed:", err);
+                }
+
+                try {
                   const localLicense = data?.docs?.drivingLicense?.uri;
                   if (localLicense) {
                     const uploaded = await uploadImage(localLicense);
@@ -748,6 +777,16 @@ export default function App() {
                 }
 
                 try {
+                  const localLicenseBack = data?.docs?.drivingLicenseBack?.uri;
+                  if (localLicenseBack) {
+                    const uploaded = await uploadImage(localLicenseBack);
+                    if (uploaded) drivingLicenseBackUrl = uploaded;
+                  }
+                } catch (err) {
+                  console.log("Driving License Back upload failed:", err);
+                }
+
+                try {
                   const localRc = data?.docs?.vehicleRc?.uri;
                   if (localRc) {
                     const uploaded = await uploadImage(localRc);
@@ -755,6 +794,16 @@ export default function App() {
                   }
                 } catch (err) {
                   console.log("Vehicle RC upload failed:", err);
+                }
+
+                try {
+                  const localRcBack = data?.docs?.vehicleRcBack?.uri;
+                  if (localRcBack) {
+                    const uploaded = await uploadImage(localRcBack);
+                    if (uploaded) rcBackImageUrl = uploaded;
+                  }
+                } catch (err) {
+                  console.log("Vehicle RC Back upload failed:", err);
                 }
 
                 try {
@@ -775,6 +824,11 @@ export default function App() {
                   idToken: firebaseIdToken
                 });
 
+                // Every call below (profile/KYC/bank/vehicle updates) now
+                // requires auth — set the token immediately so they don't
+                // 401 before onboarding even finishes.
+                setToken(workerData.token || null);
+
                 const workerId = workerData.id || workerData._id;
 
                 // 3. Map subcategories to DB IDs dynamically
@@ -791,12 +845,26 @@ export default function App() {
                 }
 
                 if (subcategories.length === 0) {
+                  // Only '1'-'5' (WORKER_CATEGORIES, the static fallback
+                  // OnboardingScreen itself falls back to if the category
+                  // API is down from the very start) were recognized here
+                  // — but the far more common case is that categories
+                  // loaded fine (real ids like 'house-workers',
+                  // 'skilled-professionals', ...) and only this specific
+                  // getSubcategories() call above failed, in which case
+                  // none of those real ids matched anything and a worker
+                  // who picked real categories ended up registered with
+                  // zero subcategories. Both sets of keys are handled now.
                   const catIdToSubcatDbId: Record<string, string> = {
                     '1': 'plumber',
                     '2': 'electrician',
                     '3': 'ac-cooling',
                     '4': 'carpenter',
-                    '5': 'hourly-bookings'
+                    '5': 'hourly-bookings',
+                    'house-workers': 'maid',
+                    'skilled-professionals': 'pest_control_skilled',
+                    'daily-workers': 'pest_control_daily',
+                    'apartment-community': 'apt-babysitter',
                   };
                   subcategories = (data?.selectedCatIds || []).map((id: string) => catIdToSubcatDbId[id]).filter(Boolean);
                 }
@@ -855,14 +923,21 @@ export default function App() {
                 }
 
                 // 5. Update KYC
+                // Onboarding only collects document *images*, never the
+                // actual Aadhaar/PAN numbers — this used to send the
+                // literal string "PENDING" as if it were the real number,
+                // which then got saved and later shown back to the worker
+                // as if it were their actual saved ID. Omit the fields
+                // entirely instead; the KYC edit screen collects the real
+                // numbers later.
                 try {
                   await updateWorkerKyc(workerId, {
-                    aadhaarNumber: 'PENDING',
-                    panNumber: 'PENDING',
                     aadhaarImage: aadhaarUrl,
                     aadhaarBackImage: aadhaarBackUrl,
                     panImage: panUrl,
-                    drivingLicense: drivingLicenseUrl
+                    panBackImage: panBackUrl,
+                    drivingLicense: drivingLicenseUrl,
+                    drivingLicenseBackImage: drivingLicenseBackUrl
                   });
                 } catch (err) {
                   console.log('KYC update failed:', err);
@@ -873,6 +948,10 @@ export default function App() {
                 if (data?.bankInfo) {
                   try {
                     await updateWorkerBankInfo(workerId, {
+                      // accHolder was collected and required in Step 4 but
+                      // never actually forwarded here — silently dropped
+                      // before ever reaching the backend.
+                      accountHolderName: data.bankInfo.accHolder || '',
                       bankName: data.bankInfo.bankName || '',
                       accountNumber: data.bankInfo.accNumber || '',
                       ifscCode: data.bankInfo.ifsc || '',
@@ -885,14 +964,23 @@ export default function App() {
                 }
 
                 // 7. Update Vehicle Info
+                // Was hardcoded to 'Motorcycle' / 'Honda Activa 6G' / 'Up to
+                // 20 kg' for every delivery worker regardless of what they
+                // actually drive, since onboarding never collected a real
+                // type — it now does (OnboardingScreen's vehicleType).
+                // Same model/capacity mapping VehicleScreen.tsx uses.
                 if (data?.vehicleNumber) {
+                  const vType = data?.vehicleType || 'Motorcycle';
+                  const vModel = vType === 'Tata Ace (Open)' ? 'Tata Ace' : vType === 'Pickup Truck (Open)' ? 'Mahindra Bolero' : 'Honda Activa 6G';
+                  const vCapacity = vType.includes('Ace') ? 'Up to 850 kg' : vType.includes('Pickup') ? 'Up to 1.5 Tons' : 'Up to 20 kg';
                   try {
                     await addWorkerVehicle(workerId, {
-                      type: 'Motorcycle',
-                      model: 'Honda Activa 6G',
+                      type: vType,
+                      model: vModel,
                       plate: data.vehicleNumber.trim().toUpperCase(),
-                      capacity: 'Up to 20 kg',
+                      capacity: vCapacity,
                       rcImage: rcImageUrl,
+                      rcBackImage: rcBackImageUrl,
                       vehicleImage: vehicleImageUrl
                     });
                   } catch (err) {
@@ -907,6 +995,7 @@ export default function App() {
                   ...finalWorker,
                   _id: finalWorker.id || finalWorker._id
                 };
+                setToken(finalWorker.token || null);
                 setWorker(completeWorker);
 
                 if (submissionWarnings.length > 0) {

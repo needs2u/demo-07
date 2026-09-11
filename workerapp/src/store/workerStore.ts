@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getWorkerProfile, getWorkerBookings, getAvailableJobs, api } from '../lib/api';
+import { getWorkerProfile, getWorkerBookings, getAvailableJobs, api, setAuthToken } from '../lib/api';
 
 // preferences.language stores the full English language name (see
 // SettingsScreen.tsx) — the backend's shared /api/translate endpoint (also
@@ -34,6 +34,10 @@ export interface Worker {
   qrCode?: string;
   lat?: number;
   lng?: number;
+  dob?: string;
+  gender?: string;
+  languages?: string[];
+  prefArea?: string;
 }
 
 export interface Booking {
@@ -71,6 +75,10 @@ export interface Booking {
 
 interface WorkerState {
   worker: Worker | null;
+  // Every worker route except registration/login/OTP now requires this —
+  // previously there was no auth at all, so nothing needed a token.
+  // Persisted alongside `worker` so a relaunch doesn't need a fresh login.
+  token: string | null;
   isOnline: boolean;
   bookings: Booking[];
   isLoading: boolean;
@@ -82,6 +90,7 @@ interface WorkerState {
     language: string;
   };
   setWorker: (worker: Worker | null) => void;
+  setToken: (token: string | null) => void;
   setOnlineStatus: (status: boolean) => void;
   setBookings: (bookings: Booking[]) => void;
   setLoading: (loading: boolean) => void;
@@ -99,6 +108,7 @@ export const useWorkerStore = create<WorkerState>()(
   persist(
     (set, get) => ({
       worker: null,
+      token: null,
       isOnline: false,
       bookings: [],
       isLoading: false,
@@ -110,6 +120,10 @@ export const useWorkerStore = create<WorkerState>()(
         language: 'English',
       },
       setWorker: (worker) => set({ worker, isOnline: worker?.isAvailable || false }),
+      setToken: (token) => {
+        setAuthToken(token);
+        set({ token });
+      },
       setOnlineStatus: (status) => set({ isOnline: status }),
       setBookings: (bookings) => set({ bookings }),
       setLoading: (loading) => set({ isLoading: loading }),
@@ -151,7 +165,10 @@ export const useWorkerStore = create<WorkerState>()(
           }
         }
       },
-      logout: () => set({ worker: null, isOnline: false, bookings: [] }),
+      logout: () => {
+        setAuthToken(null);
+        set({ worker: null, token: null, isOnline: false, bookings: [] });
+      },
 
       dynamicTranslations: {},
       translateTexts: async (texts) => {
@@ -212,6 +229,14 @@ export const useWorkerStore = create<WorkerState>()(
           ...persisted,
           preferences: { ...currentState.preferences, ...(persisted.preferences || {}) },
         };
+      },
+      // api.ts's Authorization interceptor reads from its own module-level
+      // variable (not this store, to avoid a circular import), which only
+      // this store's actions keep in sync — so on a fresh app launch,
+      // before any action runs, it would otherwise stay null even though a
+      // token was already persisted from a previous session.
+      onRehydrateStorage: () => (state) => {
+        setAuthToken(state?.token || null);
       },
     }
   )

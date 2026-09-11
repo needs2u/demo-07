@@ -12,6 +12,7 @@ import { amenitiesList } from './data/mockData';
 import { pickImages } from '../../lib/imagePicker';
 import { uploadImage } from '../../api/client';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../constants/translations';
 
 // Used only if the admin-managed rentals subcategories haven't loaded yet —
@@ -19,7 +20,13 @@ import { useTranslation } from '../../constants/translations';
 const FALLBACK_PROPERTY_TYPES = ['House', 'Apartment', 'PG/Hostel', 'Villa', 'Commercial Space', 'Coworking', 'Warehouse'];
 
 export default function PostPropertyScreen({ navigation }) {
-  const { user, addProperty, subcategories } = useStore();
+  const { user, addProperty, subcategories } = useStore(
+    useShallow((state) => ({
+      user: state.user,
+      addProperty: state.addProperty,
+      subcategories: state.subcategories
+    }))
+  );
   const { t } = useTranslation();
   const [isUploading, setIsUploading] = useState(false);
 

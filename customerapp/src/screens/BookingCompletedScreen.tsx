@@ -5,13 +5,19 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 
 export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompleted'>> = ({ route, navigation }) => {
   const { bookingId } = route.params;
-  const { bookings, completeBooking } = useStore();
+  const { bookings, completeBooking } = useStore(
+    useShallow((state) => ({
+      bookings: state.bookings,
+      completeBooking: state.completeBooking,
+    }))
+  );
   const { t } = useTranslation();
 
   const booking = bookings.find((b) => b.id === bookingId);

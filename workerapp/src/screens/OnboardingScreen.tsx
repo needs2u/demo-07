@@ -428,6 +428,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   const [languages, setLanguages] = useState<string[]>([]);
   const [prefArea, setPrefArea] = useState('');
   const [vehicleNumber, setVehicleNumber] = useState('');
+  // Previously not collected at all — onboarding's submit handler in
+  // App.tsx hardcoded every delivery worker's vehicle as "Motorcycle" /
+  // "Honda Activa 6G" / "Up to 20 kg" regardless of what they actually
+  // drive. Same 4 options + capacity mapping VehicleScreen.tsx already
+  // uses post-onboarding, so a delivery worker's real vehicle is
+  // registered from day one instead of a placeholder.
+  const [vehicleType, setVehicleType] = useState('Motorcycle');
   const [langDropdownOpen, setLangDropdownOpen] = useState(false);
 
   // Step 3: Address
@@ -450,9 +457,12 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     aadhaarFront: { uploaded: false, progress: 0 },
     aadhaarBack: { uploaded: false, progress: 0 },
     panCard: { uploaded: false, progress: 0 },
+    panCardBack: { uploaded: false, progress: 0 },
     profilePhoto: { uploaded: false, progress: 0 },
     drivingLicense: { uploaded: false, progress: 0 },
+    drivingLicenseBack: { uploaded: false, progress: 0 },
     vehicleRc: { uploaded: false, progress: 0 },
+    vehicleRcBack: { uploaded: false, progress: 0 },
     vehiclePhoto: { uploaded: false, progress: 0 }
   });
 
@@ -477,10 +487,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     { label: 'Aadhaar Card Front', key: 'aadhaarFront' },
     { label: 'Aadhaar Card Back', key: 'aadhaarBack' },
     { label: 'PAN Card Front', key: 'panCard' },
+    { label: 'PAN Card Back', key: 'panCardBack' },
     { label: 'Passport Profile Photo', key: 'profilePhoto' },
     ...(isDeliverySelected ? [
-      { label: 'Driving License', key: 'drivingLicense' as const },
-      { label: 'Vehicle RC (Registration)', key: 'vehicleRc' as const },
+      { label: 'Driving License Front', key: 'drivingLicense' as const },
+      { label: 'Driving License Back', key: 'drivingLicenseBack' as const },
+      { label: 'Vehicle RC Front (Registration)', key: 'vehicleRc' as const },
+      { label: 'Vehicle RC Back (Registration)', key: 'vehicleRcBack' as const },
       { label: 'Vehicle Photo', key: 'vehiclePhoto' as const }
     ] : [])
   ];
@@ -523,6 +536,22 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         alert('Please fill in all required fields.');
         return;
       }
+      // The photo circle is labelled "required" but nothing here ever
+      // enforced it — a worker could skip it entirely and only get caught
+      // later by Step 5's blanket documentFields check, well after they'd
+      // already filled in everything else on this step.
+      if (!profilePic) {
+        alert('Please upload your profile photo to continue.');
+        return;
+      }
+      // isAgeEligible/dobAge were already computed and shown ("You are not
+      // eligible for work") but never actually blocked continuing — an
+      // underage applicant could freely proceed and submit the full
+      // application anyway.
+      if (!isAgeEligible) {
+        alert('You must be at least 18 years old to register as a partner.');
+        return;
+      }
       setIsCheckingStep1(true);
       try {
         const { emailExists, phoneExists } = await checkWorkerExists(email.trim(), phoneNumber.trim());
@@ -563,10 +592,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         alert('Please enter your preferred work location area.');
         return;
       }
-      if (isDeliverySelected && !vehicleNumber.trim()) {
-        alert('Please enter your vehicle registration number.');
-        return;
-      }
     }
     if (currentStep === 3) {
       if (!address.trim() || !city.trim() || !state.trim() || !pincode.trim()) {
@@ -589,6 +614,10 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         alert('Please enter your vehicle registration number.');
         return;
       }
+      if (isDeliverySelected && !vehicleType) {
+        alert('Please select your vehicle type.');
+        return;
+      }
     }
     if (currentStep === 6) {
       if (!selfieCaptured) {
@@ -596,40 +625,19 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         return;
       }
     }
-    if (currentStep < 8) {
-      if (currentStep === 7) {
-        Alert.alert(
-          "Application Submitted",
-          "After verification, you will receive an email about the verification result."
-        );
-      }
-      setCurrentStep(currentStep + 1);
-    } else {
-      onComplete({
-        fullName,
-        email,
-        dob,
-        gender,
-        profilePic,
-        selectedCatIds,
-        selectedSubs,
-        experience,
-        languages,
-        prefArea,
-        vehicleNumber,
-        address,
-        city,
-        state,
-        pincode,
-        bankInfo: {
-          accHolder,
-          bankName,
-          accNumber,
-          ifsc
-        },
-        docs
-      });
+    // The button that calls this handler is unmounted once currentStep
+    // reaches 8 (see the `{currentStep < 8 && (...)}` guard around it
+    // further down) — this function can never actually run with
+    // currentStep >= 8, so there used to be an unreachable `else` branch
+    // here that duplicated (and had drifted from) the real completion
+    // trigger, the dedicated submit button on the step-8 Success screen.
+    if (currentStep === 7) {
+      Alert.alert(
+        "Application Submitted",
+        "After verification, you will receive an email about the verification result."
+      );
     }
+    setCurrentStep(currentStep + 1);
   };
 
   const handlePrevStep = () => {
@@ -1118,16 +1126,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 </TouchableOpacity>
               </View>
 
-              {isDeliverySelected && (
-                <Input
-                  label="Vehicle Registration Number"
-                  required
-                  placeholder="e.g. KA-03-HA-1234"
-                  value={vehicleNumber}
-                  onChangeText={(text) => setVehicleNumber(text.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-                  autoCapitalize="characters"
-                />
-              )}
             </Card>
           </View>
         )}
@@ -1210,6 +1208,22 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
             <Text style={styles.stepTitle}>Upload Documents</Text>
             <Text style={styles.stepDesc}>Please upload clear photos of official documents. Payouts require successful verification.</Text>
             <Card style={styles.formCard}>
+              {isDeliverySelected && (
+                <>
+                  <Text style={[styles.dropdownLabel, { marginBottom: 8 }]}>Vehicle Type<Text style={styles.requiredAsterisk}> *</Text></Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 16 }}>
+                    {['Motorcycle', 'Scooty', 'Tata Ace (Open)', 'Pickup Truck (Open)'].map((type) => (
+                      <TouchableOpacity
+                        key={type}
+                        style={[styles.vehicleTypePill, vehicleType === type ? styles.vehicleTypePillActive : null]}
+                        onPress={() => setVehicleType(type)}
+                      >
+                        <Text style={[styles.vehicleTypePillText, vehicleType === type ? styles.vehicleTypePillTextActive : null]}>{type}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </>
+              )}
               {isDeliverySelected && (
                 <Input
                   label="Vehicle Registration Number"
@@ -1364,9 +1378,27 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
               </View>
               <View style={styles.summaryBody}>
                 <Text style={styles.summaryText}>Name: <Text style={styles.summaryVal}>{fullName}</Text></Text>
+                <Text style={styles.summaryText}>Phone: <Text style={styles.summaryVal}>{phoneNumber}</Text></Text>
                 <Text style={styles.summaryText}>Gender: <Text style={styles.summaryVal}>{gender}</Text></Text>
                 <Text style={styles.summaryText}>Date of Birth: <Text style={styles.summaryVal}>{dob}</Text></Text>
                 <Text style={styles.summaryText}>Email: <Text style={styles.summaryVal}>{email}</Text></Text>
+              </View>
+            </Card>
+
+            {/* Address Card */}
+            <Card style={styles.summaryCard}>
+              <View style={styles.summaryHeader}>
+                <Text style={styles.summaryTitle}>Address</Text>
+                <TouchableOpacity onPress={() => setCurrentStep(3)}>
+                  <Text style={styles.editBtn}>Edit</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.summaryBody}>
+                <Text style={styles.summaryText}>
+                  <Text style={styles.summaryVal}>
+                    {[address, city, state, pincode].filter(Boolean).join(', ') || 'Not Entered'}
+                  </Text>
+                </Text>
               </View>
             </Card>
 
@@ -1533,6 +1565,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 languages,
                 prefArea,
                 vehicleNumber,
+                vehicleType,
                 address,
                 city,
                 state,
@@ -1694,6 +1727,29 @@ const styles = StyleSheet.create({
   },
   requiredAsterisk: {
     color: COLORS.danger,
+    fontWeight: '700',
+  },
+  vehicleTypePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: COLORS.background,
+    marginRight: 6,
+    marginBottom: 6,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  vehicleTypePillActive: {
+    backgroundColor: COLORS.primaryLight,
+    borderColor: COLORS.primary,
+  },
+  vehicleTypePillText: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+  vehicleTypePillTextActive: {
+    color: COLORS.primaryDark,
     fontWeight: '700',
   },
   eligibilityText: {

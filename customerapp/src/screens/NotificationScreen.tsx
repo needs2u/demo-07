@@ -5,10 +5,13 @@ import { StatusBar } from 'expo-status-bar';
 import { LucideIcon } from '../components/LucideIcon';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../api/client';
 
 export const NotificationScreen: React.FC<RootStackScreenProps<'Notifications'>> = ({ navigation }) => {
-  const { user } = useStore();
+  const { user } = useStore(
+    useShallow((state) => ({ user: state.user }))
+  );
   const [notifications, setNotifications] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 

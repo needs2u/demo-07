@@ -8,13 +8,24 @@ import PromoBanner from './components/PromoBanner';
 import CategoryCard from './components/CategoryCard';
 import PropertyCard from './components/PropertyCard';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { resolveImageUrl } from '../../api/client';
 
 import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from '../../constants/translations';
 
 export default function HomeScreen({ navigation, route }) {
-  const { location, subcategories, properties, loadProperties, loadAllSubcategories, favoritePropertyIds, toggleFavorite } = useStore();
+  const { location, subcategories, properties, loadProperties, loadAllSubcategories, favoritePropertyIds, toggleFavorite } = useStore(
+    useShallow((state) => ({
+      location: state.location,
+      subcategories: state.subcategories,
+      properties: state.properties,
+      loadProperties: state.loadProperties,
+      loadAllSubcategories: state.loadAllSubcategories,
+      favoritePropertyIds: state.favoritePropertyIds,
+      toggleFavorite: state.toggleFavorite,
+    }))
+  );
   const { t } = useTranslation();
   const { width: screenWidth } = useWindowDimensions();
   const emptyCardWidth = Math.min(335, screenWidth - 40);

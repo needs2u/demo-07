@@ -22,6 +22,7 @@ import {
   StarIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { getNetWorkerPayout } from '../lib/api';
 
@@ -32,7 +33,11 @@ interface JobHistoryScreenProps {
 }
 
 export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo }) => {
-  const { bookings } = useWorkerStore();
+  const { bookings } = useWorkerStore(
+    useShallow((state) => ({
+      bookings: state.bookings,
+    }))
+  );
   const { tName } = useTranslation();
   const [activeTab, setActiveTab] = useState<'completed' | 'cancelled'>('completed');
 

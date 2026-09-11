@@ -5,6 +5,7 @@ import { COLORS } from '../theme/colors';
 import { Card, Button } from '../components/UI';
 import { ChevronLeftIcon, SettingsIcon, GlobeIcon, BellIcon, LockIcon, ShieldIcon, AlertTriangleIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 
 interface SettingsScreenProps {
@@ -13,7 +14,14 @@ interface SettingsScreenProps {
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNavigateTo }) => {
-  const { logout, refreshWorker, preferences, setPreferences } = useWorkerStore();
+  const { logout, refreshWorker, preferences, setPreferences } = useWorkerStore(
+    useShallow((state) => ({
+      logout: state.logout,
+      refreshWorker: state.refreshWorker,
+      preferences: state.preferences,
+      setPreferences: state.setPreferences,
+    }))
+  );
   const { t } = useTranslation();
 
   const [refreshing, setRefreshing] = useState(false);

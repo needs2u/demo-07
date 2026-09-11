@@ -21,6 +21,7 @@ import { StatusBar } from 'expo-status-bar';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
@@ -170,7 +171,17 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const { cart, user, location: storeLocation, userCoordinates, addBooking, walletBalance, subcategories } = useStore();
+  const { cart, user, location: storeLocation, userCoordinates, addBooking, walletBalance, subcategories } = useStore(
+    useShallow((state) => ({
+      cart: state.cart,
+      user: state.user,
+      location: state.location,
+      userCoordinates: state.userCoordinates,
+      addBooking: state.addBooking,
+      walletBalance: state.walletBalance,
+      subcategories: state.subcategories
+    }))
+  );
 
   // 6 Steps: 1. Vehicle, 2. Address, 3. Date & Time, 4. Details, 5. Review, 6. Payment
   const [step, setStep] = useState<number>(1);

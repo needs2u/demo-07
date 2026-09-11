@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
@@ -16,7 +17,14 @@ import apiClient from '../api/client';
 import { getPropertyImage } from './rentals/utils/imageUtils';
 
 export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ navigation }) => {
-  const { bookings, loadBookings, cancelBooking, addBookingTip } = useStore();
+  const { bookings, loadBookings, cancelBooking, addBookingTip } = useStore(
+    useShallow((state) => ({
+      bookings: state.bookings,
+      loadBookings: state.loadBookings,
+      cancelBooking: state.cancelBooking,
+      addBookingTip: state.addBookingTip,
+    }))
+  );
   const [activeTab, setActiveTab] = useState<'all' | 'ongoing' | 'completed'>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [tippingBookingId, setTippingBookingId] = useState<string | null>(null);

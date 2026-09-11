@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { COLORS } from '../theme/colors';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { api } from '../lib/api';
 
 interface DeleteAccountModalProps {
@@ -37,7 +38,11 @@ export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({
   visible,
   onClose,
 }) => {
-  const { worker } = useWorkerStore();
+  const { worker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+    }))
+  );
   const [selectedReason, setSelectedReason] = useState<string>('');
   const [otherReasonText, setOtherReasonText] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);

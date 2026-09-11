@@ -20,6 +20,7 @@ import {
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -215,13 +216,13 @@ const getOriginalSubcategoryId = (itemId: string, loadedSubcategories: any[]) =>
 export const CartScreen: React.FC<any> = ({ navigation }) => {
   const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet } = useResponsive();
   const insets = useSafeAreaInsets();
-  const { 
-    cart, 
-    removeFromCart, 
-    updateCartQuantity, 
-    categories, 
+  const {
+    cart,
+    removeFromCart,
+    updateCartQuantity,
+    categories,
     subcategories,
-    setSelectedCategory, 
+    setSelectedCategory,
     setSelectedSubcategory,
     addBooking,
     clearCart,
@@ -234,7 +235,28 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     deductWalletFunds,
     coupons,
     loadCoupons
-  } = useStore();
+  } = useStore(
+    useShallow((state) => ({
+      cart: state.cart,
+      removeFromCart: state.removeFromCart,
+      updateCartQuantity: state.updateCartQuantity,
+      categories: state.categories,
+      subcategories: state.subcategories,
+      setSelectedCategory: state.setSelectedCategory,
+      setSelectedSubcategory: state.setSelectedSubcategory,
+      addBooking: state.addBooking,
+      clearCart: state.clearCart,
+      location: state.location,
+      userCoordinates: state.userCoordinates,
+      rewardCoins: state.rewardCoins,
+      validateCoupon: state.validateCoupon,
+      user: state.user,
+      walletBalance: state.walletBalance,
+      deductWalletFunds: state.deductWalletFunds,
+      coupons: state.coupons,
+      loadCoupons: state.loadCoupons,
+    }))
+  );
 
   const [isBottomSheetOpen, setIsBottomSheetOpen] = useState(false);
   const [bottomSheetStep, setBottomSheetStep] = useState<'slots' | 'bill'>('slots');

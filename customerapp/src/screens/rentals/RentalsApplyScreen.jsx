@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getPropertyImage } from './utils/imageUtils';
 import apiClient from '../../api/client';
 import { useTranslation } from '../../constants/translations';
@@ -11,7 +12,9 @@ import { useTranslation } from '../../constants/translations';
 export default function ApplyInterestScreen({ navigation, route }) {
   const { id } = route.params || {};
 
-  const { properties, user } = useStore();
+  const { properties, user } = useStore(
+    useShallow((state) => ({ properties: state.properties, user: state.user }))
+  );
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const property = properties.find((p) => p.id === id || p._id === id) || properties[0];

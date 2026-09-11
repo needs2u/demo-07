@@ -4,13 +4,19 @@ import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 
 export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>> = ({ route, navigation }) => {
   const { workerId, formRequirements } = route.params;
-  const { selectedWorker, cart } = useStore();
+  const { selectedWorker, cart } = useStore(
+    useShallow((state) => ({
+      selectedWorker: state.selectedWorker,
+      cart: state.cart,
+    }))
+  );
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
 

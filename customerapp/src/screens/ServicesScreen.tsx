@@ -17,8 +17,9 @@ import {
 import { Image as ExpoImage } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
-import ReanimatedAnimated, { useSharedValue, useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import ReanimatedAnimated from 'react-native-reanimated';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
@@ -26,6 +27,7 @@ import { Subcategory } from '../types';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
+import { useBottomTabBarClearance } from '../lib/tabBarShared';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { resolveThumbnailUrl } from '../api/client';
 
@@ -201,7 +203,7 @@ const HERO_BANNERS: Array<{
       title: 'Plumbing & Electrical Repairs',
       subtitle: 'Fast troubleshooting within 45 mins.',
       badge: 'Emergency',
-      image: require('../../assets/n2pics/electrian.png'),
+      image: require('../../assets/n2pics/plumber.png'),
       color: '#1d4ed8', // Royal Blue
     }
   ];
@@ -311,6 +313,9 @@ const ScaleButton: React.FC<{
 
 export const ServicesScreen: React.FC<any> = ({ navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  // Was a flat 60 — too little clearance for the floating pill tab bar's
+  // actual footprint, so the last bit of content ended up hidden under it.
+  const bottomTabBarClearance = useBottomTabBarClearance();
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
   // Rotating placeholders for search bar
@@ -347,23 +352,30 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     loadCoupons,
     bookings,
     loadBookings
-  } = useStore();
+  } = useStore(
+    useShallow((state) => ({
+      categories: state.categories,
+      subcategories: state.subcategories,
+      setSelectedCategory: state.setSelectedCategory,
+      setSelectedSubcategory: state.setSelectedSubcategory,
+      trendingServices: state.trendingServices,
+      loadTrendingServices: state.loadTrendingServices,
+      recommendedServices: state.recommendedServices,
+      loadRecommendedServices: state.loadRecommendedServices,
+      loadCategories: state.loadCategories,
+      loadAllSubcategories: state.loadAllSubcategories,
+      cart: state.cart,
+      addToCart: state.addToCart,
+      coupons: state.coupons,
+      loadCoupons: state.loadCoupons,
+      bookings: state.bookings,
+      loadBookings: state.loadBookings
+    }))
+  );
 
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
   const handleScroll = useTabBarScrollHandler();
-
-  // Fade-in animation on mount using Reanimated
-  const fadeAnim = useSharedValue(0);
-  useEffect(() => {
-    fadeAnim.value = withTiming(1, { duration: 500 });
-  }, []);
-
-  const animatedFadeStyle = useAnimatedStyle(() => {
-    return {
-      opacity: fadeAnim.value,
-    };
-  });
 
   // Sorted Categories according to original order
   const categoryOrder = [
@@ -390,9 +402,21 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
   // Previously gated behind `.length === 0`, so once loaded these never
   // refreshed again for the rest of the app session — an admin editing a
   // price, image, or adding/removing a service never showed up here until
-  // the app was force-closed and reopened. Refetch on every focus instead.
+  // the app was force-closed and reopened. Refetch on every focus instead —
+  // but not literally EVERY focus: refiring all 6 loads on every single tab
+  // switch meant rapidly hopping between tabs queued up a pile of redundant
+  // network calls competing for the JS thread right as the user was trying
+  // to tap something else, which felt like unresponsive buttons. A short
+  // cooldown keeps the "admin edits show up without restarting the app"
+  // behavior while skipping the refetch if this screen was already focused
+  // moments ago.
+  const lastServicesFetchRef = useRef(0);
+  const SERVICES_REFETCH_COOLDOWN_MS = 30000;
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', () => {
+      const now = Date.now();
+      if (now - lastServicesFetchRef.current < SERVICES_REFETCH_COOLDOWN_MS) return;
+      lastServicesFetchRef.current = now;
       loadCategories();
       loadAllSubcategories();
       loadTrendingServices();
@@ -682,18 +706,21 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       <ReanimatedAnimated.ScrollView
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 60 }}
+        contentContainerStyle={{ paddingBottom: bottomTabBarClearance }}
         onScroll={handleScroll}
         scrollEventThrottle={16}
       >
-        {/* The fade-in is on this inner wrapper, not the ScrollView itself —
-            animating a ScrollView's own style directly via Reanimated causes
-            content to intermittently clip/blank out while scrolling on
-            Android's New Architecture (Fabric). handleScroll is a worklet
-            scroll handler from useAnimatedScrollHandler, so this must stay
-            a Reanimated ScrollView (a plain ScrollView's onScroll expects a
-            normal callback, not a worklet handler object). */}
-        <ReanimatedAnimated.View style={animatedFadeStyle}>
+        {/* handleScroll is a worklet scroll handler from
+            useAnimatedScrollHandler, so the ScrollView above must stay a
+            Reanimated ScrollView (a plain ScrollView's onScroll expects a
+            normal callback, not a worklet handler object) — but this inner
+            wrapper no longer needs to be animated itself; it used to carry
+            a fade-in-on-mount effect, which was a repeat source of blank/
+            stuck-invisible content (Reanimated's native runtime isn't
+            always ready by the time a screen mounts on a cold app start,
+            silently no-op'ing the animation and leaving opacity at 0
+            forever) for a purely cosmetic effect not worth the breakage. */}
+        <View>
         {searchQuery.trim().length > 0 ? (
           /* Search Mode */
           <View style={{ paddingHorizontal: spacing.lg }} className="pt-4">
@@ -750,19 +777,16 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                     className="rounded-[32px] overflow-hidden shadow-sm shadow-slate-200/40"
                   >
                     <View className="flex-1 relative justify-end" style={{ height: 200 }}>
-                      {/* Background Image — anchored to the top and slightly
-                      taller than the card so cover-cropping trims the bottom
-                      instead of centering (which was cutting off faces). */}
+                      {/* Was overshooting to height:'135%' anchored at top
+                      (same bug fixed on the Top Services cards below) —
+                      cropped away 35% of every photo instead of just
+                      biasing the crop toward the top. contentPosition
+                      does that without discarding real image content. */}
                       <ExpoImage
                         source={banner.image}
-                        style={{
-                          position: 'absolute',
-                          left: 0,
-                          right: 0,
-                          top: 0,
-                          height: '135%',
-                        }}
+                        style={StyleSheet.absoluteFill}
                         contentFit="cover"
+                        contentPosition="top"
                       />
 
                       {/* Gradient Overlay */}
@@ -1253,7 +1277,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
             </View>
           </View>
         )}
-        </ReanimatedAnimated.View>
+        </View>
       </ReanimatedAnimated.ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

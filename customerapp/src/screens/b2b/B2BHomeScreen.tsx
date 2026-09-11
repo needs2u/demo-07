@@ -6,6 +6,7 @@ import { pickImages } from '../../lib/imagePicker';
 import * as DocumentPicker from 'expo-document-picker';
 import { colors, globalStyles } from './b2bStyles';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import apiClient, { uploadImage } from '../../api/client';
 import { ActivityIndicator } from 'react-native';
 
@@ -85,17 +86,23 @@ const B2B_IMAGES: Record<string, any> = {
 };
 
 export default function B2BHomeScreen({ navigation }: any) {
-  const { subcategories, loadSubcategories, location } = useStore();
+  const { subcategories, loadSubcategories, location } = useStore(
+    useShallow((state) => ({
+      subcategories: state.subcategories,
+      loadSubcategories: state.loadSubcategories,
+      location: state.location,
+    }))
+  );
   const [showAddBusiness, setShowAddBusiness] = useState(false);
   const [images, setImages] = useState<string[]>([]);
   const [brochure, setBrochure] = useState<string | null>(null);
   const [brochureName, setBrochureName] = useState<string>('');
   const [isUploading, setIsUploading] = useState(false);
   const [businesses, setBusinesses] = useState<any[]>([]);
+  const [loadError, setLoadError] = useState(false);
 
   // Text inputs states
   const [bizName, setBizName] = useState('');
-  const [bizCategory, setBizCategory] = useState('');
   const [selectedDropdownCategory, setSelectedDropdownCategory] = useState('');
   const [customCategoryText, setCustomCategoryText] = useState('');
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
@@ -109,9 +116,13 @@ export default function B2BHomeScreen({ navigation }: any) {
       const res = await apiClient.get('/b2b');
       if (res.data && Array.isArray(res.data)) {
         setBusinesses(res.data);
+        setLoadError(false);
       }
     } catch (error) {
       console.warn('Failed to fetch businesses on B2B home:', error);
+      // Was silently swallowed — a failed load looked identical to "no
+      // businesses posted yet", with no indication anything went wrong.
+      setLoadError(true);
     }
   };
 
@@ -198,7 +209,6 @@ export default function B2BHomeScreen({ navigation }: any) {
     setBrochure(null);
     setBrochureName('');
     setBizName('');
-    setBizCategory('');
     setSelectedDropdownCategory('');
     setCustomCategoryText('');
     setShowCategoryDropdown(false);
@@ -287,6 +297,13 @@ export default function B2BHomeScreen({ navigation }: any) {
             */}
           </View>
         </View>
+
+        {loadError && (
+          <TouchableOpacity style={styles.errorBanner} onPress={fetchBusinesses}>
+            <LucideIcon name="AlertTriangle" size={18} color={colors.danger} />
+            <Text style={styles.errorBannerText}>Couldn't load businesses. Tap to retry.</Text>
+          </TouchableOpacity>
+        )}
 
         {/* Prominent "Add Business" Banner */}
         <View style={styles.bannerContainer}>
@@ -604,6 +621,24 @@ const styles = StyleSheet.create({
   bannerContainer: {
     paddingHorizontal: 20,
     paddingVertical: 10,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 20,
+    marginBottom: 10,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  errorBannerText: {
+    color: colors.danger,
+    fontSize: 13,
+    fontWeight: '600',
+    flex: 1,
   },
   addBusinessBanner: {
     backgroundColor: colors.primary,

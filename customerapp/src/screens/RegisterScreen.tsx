@@ -7,6 +7,7 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../lib/useResponsive';
 import apiClient from '../api/client';
 
@@ -29,7 +30,9 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
   const [otpUserExists, setOtpUserExists] = useState(false);
   
   const { t } = useTranslation();
-  const { register } = useStore();
+  const { register } = useStore(
+    useShallow((state) => ({ register: state.register }))
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(false);
 

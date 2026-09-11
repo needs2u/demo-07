@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { Subcategory } from '../types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { SERVICE_IMAGES } from '../constants/mockData';
@@ -67,7 +68,20 @@ const getIconColorSettings = (subcatId: string) => {
 
 export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = ({ route, navigation }) => {
   const { categoryId } = route.params;
-  const { categories, subcategories, setSelectedCategory, setSelectedSubcategory, loadAllSubcategories, loadSubcategories, cart, addToCart, removeFromCart, updateCartQuantity } = useStore();
+  const { categories, subcategories, setSelectedCategory, setSelectedSubcategory, loadAllSubcategories, loadSubcategories, cart, addToCart, removeFromCart, updateCartQuantity } = useStore(
+    useShallow((state) => ({
+      categories: state.categories,
+      subcategories: state.subcategories,
+      setSelectedCategory: state.setSelectedCategory,
+      setSelectedSubcategory: state.setSelectedSubcategory,
+      loadAllSubcategories: state.loadAllSubcategories,
+      loadSubcategories: state.loadSubcategories,
+      cart: state.cart,
+      addToCart: state.addToCart,
+      removeFromCart: state.removeFromCart,
+      updateCartQuantity: state.updateCartQuantity,
+    }))
+  );
   const { t } = useTranslation();
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
   const [refreshing, setRefreshing] = useState(false);

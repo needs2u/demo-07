@@ -16,6 +16,7 @@ import {
   WalletIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getWorkerBankInfo, updateWorkerBankInfo } from '../lib/api';
 
 interface BankInfoScreenProps {
@@ -23,12 +24,24 @@ interface BankInfoScreenProps {
 }
 
 export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
-  const { worker, refreshWorker } = useWorkerStore();
+  const { worker, refreshWorker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      refreshWorker: state.refreshWorker,
+    }))
+  );
+  // Was missing entirely on this screen too — same gap as onboarding's
+  // submit handler (now fixed), just here it means a worker EDITING their
+  // bank details later had no way to set/see this field either.
+  const [accountHolderName, setAccountHolderName] = useState('');
   const [bankName, setBankName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [ifscCode, setIfscCode] = useState('');
   const [upiId, setUpiId] = useState('');
   const [status, setStatus] = useState('Pending');
+  // Backend now stores why a rejection happened — nothing here showed it,
+  // so a rejected worker had no idea what to fix.
+  const [rejectionReason, setRejectionReason] = useState('');
   
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -39,11 +52,13 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
       getWorkerBankInfo(worker._id)
         .then(data => {
           if (data) {
+            setAccountHolderName(data.accountHolderName || '');
             setBankName(data.bankName || '');
             setAccountNumber(data.accountNumber || '');
             setIfscCode(data.ifscCode || '');
             setUpiId(data.upiId || '');
             setStatus(data.status || 'Pending');
+            setRejectionReason(data.rejectionReason || '');
             // If no bank name is saved yet, open directly in edit mode
             if (!data.bankName) {
               setIsEditing(true);
@@ -63,11 +78,13 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
       try {
         const data = await getWorkerBankInfo(worker._id);
         if (data) {
+          setAccountHolderName(data.accountHolderName || '');
           setBankName(data.bankName || '');
           setAccountNumber(data.accountNumber || '');
           setIfscCode(data.ifscCode || '');
           setUpiId(data.upiId || '');
           setStatus(data.status || 'Pending');
+          setRejectionReason(data.rejectionReason || '');
         }
       } catch (err) {
         console.log('Error refreshing Bank Info:', err);
@@ -78,13 +95,13 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
 
   const handleSave = async () => {
     if (!worker?._id) return;
-    if (!bankName.trim() || !accountNumber.trim() || !ifscCode.trim()) {
-      alert('Please fill in your Bank Name, Account Number, and IFSC Code.');
+    if (!accountHolderName.trim() || !bankName.trim() || !accountNumber.trim() || !ifscCode.trim()) {
+      alert('Please fill in Account Holder Name, Bank Name, Account Number, and IFSC Code.');
       return;
     }
     setLoading(true);
     try {
-      await updateWorkerBankInfo(worker._id, { bankName, accountNumber, ifscCode, upiId });
+      await updateWorkerBankInfo(worker._id, { accountHolderName, bankName, accountNumber, ifscCode, upiId });
       setStatus('Pending'); // Switch to pending validation after an update
       await refreshWorker();
       setIsEditing(false);
@@ -174,9 +191,23 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
               </View>
             )}
 
+            {status === 'Rejected' && rejectionReason ? (
+              <View style={{ backgroundColor: '#FEF2F2', padding: 12, borderRadius: 10, marginBottom: 12, borderWidth: 1, borderColor: '#FECACA' }}>
+                <Text style={{ color: '#991B1B', fontSize: 12, fontWeight: '700', marginBottom: 2 }}>Rejection reason</Text>
+                <Text style={{ color: '#991B1B', fontSize: 12, fontWeight: '600' }}>{rejectionReason}</Text>
+              </View>
+            ) : null}
+
             <Card style={styles.formCard}>
-              <Input 
-                label="Bank Name" 
+              <Input
+                label="Account Holder Name"
+                placeholder="As per bank records"
+                value={accountHolderName}
+                onChangeText={setAccountHolderName}
+                editable={isEditable}
+              />
+              <Input
+                label="Bank Name"
                 placeholder="e.g. State Bank of India" 
                 value={bankName} 
                 onChangeText={setBankName} 
