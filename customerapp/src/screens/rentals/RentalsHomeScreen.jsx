@@ -13,8 +13,14 @@ import { resolveImageUrl } from '../../api/client';
 
 import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from '../../constants/translations';
+import { useBottomTabBarClearance } from '../../lib/tabBarShared';
 
 export default function HomeScreen({ navigation, route }) {
+  // This screen is a Tab.Screen, so the redesigned flush bottom bar sits
+  // over its content — had a hardcoded paddingBottom: 100, which under-
+  // clears on devices with a larger gesture-area inset and silently drifts
+  // out of sync if the bar's own geometry ever changes again.
+  const tabBarClearance = useBottomTabBarClearance();
   const { location, subcategories, properties, loadProperties, loadAllSubcategories, favoritePropertyIds, toggleFavorite } = useStore(
     useShallow((state) => ({
       location: state.location,
@@ -203,7 +209,7 @@ export default function HomeScreen({ navigation, route }) {
       <ScrollView
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={{ paddingBottom: tabBarClearance }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

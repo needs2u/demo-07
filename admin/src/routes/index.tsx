@@ -172,7 +172,7 @@ function Dashboard() {
                 </BarChart>
               </ResponsiveContainer>
             </div>
-            <div className="grid grid-cols-6 gap-px border-t border-border bg-border">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-px border-t border-border bg-border">
               {cityStats.map((c: any) => (
                 <div key={c.name} className="bg-card p-2 text-center">
                   <div className="text-[10px] uppercase tracking-wider text-muted-foreground truncate">{c.name}</div>

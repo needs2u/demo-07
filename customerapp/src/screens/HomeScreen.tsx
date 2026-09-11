@@ -21,7 +21,7 @@ import { getServiceIcon } from '../constants/ServiceIcons';
 import { BENTO_CONFIG } from './ServicesScreen';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { HomeHeroSlider } from '../components/HomeHeroSlider';
-import { saveOrUpdateAddress, deduplicateAddresses } from '../utils/addressManager';
+import { saveOrUpdateAddress, deduplicateAddresses, formatGeocodedAddress } from '../utils/addressManager';
 import { useAllSubServiceRows } from '../lib/subServiceCatalog';
 
 // Utility to fix localhost image URLs for physical devices
@@ -280,7 +280,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   );
 
   const insets = useSafeAreaInsets();
-  const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet, isLargeTablet } = useResponsive();
+  const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet, isLargeTablet, gridColumns } = useResponsive();
   // Was a flat 110 — the floating pill tab bar's actual footprint from the
   // screen's bottom edge (its own lift-up offset + height + safe-area
   // inset) changed several times since that number was picked, so content
@@ -447,9 +447,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
         if (!geocode || geocode.length === 0) return false;
 
         const item = geocode[0];
-        const streetPart = [item.name, item.street, item.subregion || item.district].filter(Boolean).join(', ');
-        const cityPart = [item.city, item.postalCode].filter(Boolean).join(' - ');
-        const fullAddr = [streetPart, cityPart].filter(Boolean).join(', ');
+        const fullAddr = formatGeocodedAddress(item);
         if (!fullAddr || fullAddr.trim().length === 0) return false;
 
         setLocation(fullAddr);
@@ -681,7 +679,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
       }
 
       const currentCity = geocode[0]?.city || geocode[0]?.district || geocode[0]?.region || 'Bangalore';
-      const fullAddress = geocode[0] ? `${geocode[0]?.street || ''} ${geocode[0]?.name || ''}, ${currentCity}, ${geocode[0]?.postalCode || ''}`.trim() : currentCity;
+      const fullAddress = geocode[0] ? formatGeocodedAddress(geocode[0]) : currentCity;
 
       const gpsAddress = {
         id: 'gps-' + Date.now().toString(),
@@ -870,11 +868,11 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     </View>
                     <View className="ml-1.5 flex-col flex-1">
                       <View className="flex-row items-center">
-                        <Text className="text-slate-950 font-extrabold text-sm mr-1" numberOfLines={1}>{location}</Text>
+                        <Text className="text-slate-950 font-bold text-sm mr-1" numberOfLines={1}>{location}</Text>
                         <LucideIcon name="ChevronDown" size={14} color="#0F172A" />
                       </View>
                       {selectedFullAddress ? (
-                        <Text className="text-slate-500 font-semibold text-[10px] mt-0.5" numberOfLines={1}>
+                        <Text className="text-slate-500 font-semibold text-[10px] mt-0.5" numberOfLines={2}>
                           {selectedFullAddress}
                         </Text>
                       ) : null}
@@ -990,24 +988,35 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                 const adminImage = typeof liveCategory?.image === 'string' && liveCategory.image.startsWith('http')
                   ? { uri: resolveThumbnailUrl(liveCategory.image, 200, 200) }
                   : null;
+                // Was a fixed 3-per-row grid with a fixed 76x108 tile — no
+                // tablet handling at all, unlike every other section on
+                // this screen. 3 columns is the intended minimum even on
+                // the smallest phones (that's why it was hardcoded to 3
+                // originally) — gridColumns just adds more on larger
+                // tablets instead of ever dropping below 3, and the tile
+                // fills its cell instead of staying pinned small.
+                const topCatColumns = Math.max(3, gridColumns);
+                const topCatCellWidth = Math.floor(screenWidth / topCatColumns) - 24;
+                const topCatImageHeight = topCatCellWidth;
+                const topCatTileHeight = Math.round(topCatCellWidth * (108 / 76));
                 return (
                 <TouchableOpacity
                   key={cat.id}
                   activeOpacity={1}
                   className="active:scale-[0.98] items-center justify-start p-1 mb-6"
-                  style={{ width: '33.33%' }}
+                  style={{ width: `${100 / topCatColumns}%` }}
                   onPress={() => handleTopCategoryPress(cat.id)}
                 >
                   <View
                     className="items-center bg-white rounded-2xl overflow-hidden"
                     style={{
-                      width: 76,
-                      height: 108,
+                      width: topCatCellWidth,
+                      height: topCatTileHeight,
                     }}
                   >
                     <Image
                       source={adminImage || BENTO_CONFIG[cat.id]?.image || cat.image}
-                      style={{ width: 76, height: 76 }}
+                      style={{ width: topCatCellWidth, height: topCatImageHeight }}
                       contentFit="cover"
                       transition={200}
                     />
@@ -1398,7 +1407,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                         </View>
                         <View className="flex-1">
                           <Text className="text-slate-800 text-sm font-extrabold">{item.title}</Text>
-                          <Text className="text-slate-400 text-xxs font-bold mt-1" numberOfLines={1}>
+                          <Text className="text-slate-400 text-xxs font-bold mt-1">
                             {item.subtitle}
                           </Text>
                         </View>

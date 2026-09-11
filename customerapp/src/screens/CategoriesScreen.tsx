@@ -172,13 +172,16 @@ const getCategoryImage = (categoryId: string) => {
 
 export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const insets = useSafeAreaInsets();
-  const { width: screenWidth, spacing, layout, isTablet } = useResponsive();
-  // Subcategory grid cells are 33.33%-wide columns so they reflow with the
-  // screen, but the card inside each one was a fixed 104x148 — fine on a
-  // phone column (~120-140px) but tiny and sparse inside a tablet's much
-  // wider column. Scaling it up (same aspect ratio) on tablets keeps the
-  // grid looking intentional instead of a phone layout with padding.
-  const catCardWidth = isTablet ? 150 : 104;
+  const { width: screenWidth, spacing, layout, isTablet, gridColumns } = useResponsive();
+  // Grid cells were a fixed 3-per-row (33.33%) no matter the screen size,
+  // with a fixed-size card centered inside — on a tablet that meant the
+  // same 3 columns just got huge empty gutters around an unchanged-size
+  // card instead of actually using the extra width. gridColumns scales
+  // with device class (2/3/4), and the card itself now fills its cell
+  // (same aspect ratio) instead of staying pinned at a fixed pixel size.
+  const catGridColumns = gridColumns;
+  const catCellWidthPercent = 100 / catGridColumns;
+  const catCardWidth = Math.floor(screenWidth / catGridColumns) - 24;
   const catCardImageHeight = catCardWidth;
   const catCardHeight = Math.round(catCardWidth * (148 / 104));
 
@@ -506,7 +509,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                       key={subcat.id}
                       activeOpacity={0.7}
                       className="items-center justify-start p-0 mb-6"
-                      style={{ width: '33.33%' }}
+                      style={{ width: `${catCellWidthPercent}%` }}
                       onPress={() => handleSubcategoryBook(subcat)}
                     >
                       <View

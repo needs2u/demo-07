@@ -12,10 +12,11 @@ import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
-import { loadAddressesFromStorage, AddressItem } from '../utils/addressManager';
+import { loadAddressesFromStorage, AddressItem, formatGeocodedAddress } from '../utils/addressManager';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { resolveThumbnailUrl } from '../api/client';
 import { useSubServiceOptions, resolveEffectivePricing, normalizeSubServiceName } from '../lib/subServiceCatalog';
+import useResponsive from '../lib/useResponsive';
 
 const TIME_SLOTS = [
   '08:00 AM',
@@ -82,37 +83,18 @@ const isTimeInPast = (slotStr: string) => {
   return false;
 };
 
-// Expo's reverseGeocodeAsync has no single "formatted address" field (see
-// expo-location's LocationGeocodedAddress type) — building one from only
-// name/street/subregion/city/postalCode (as this used to) drops
-// streetNumber, region, and country, so the result reads more like an
-// area/city/pincode summary than a real, complete address. This uses every
-// field the API actually returns, in address order, de-duplicating any
-// part that repeats (e.g. `name` often just repeats `street`).
-const buildFullAddressFromGeocode = (item: Location.LocationGeocodedAddress): string => {
-  const streetLine = [item.streetNumber, item.street].filter(Boolean).join(' ');
-  const parts = [
-    streetLine,
-    item.name,
-    item.district,
-    item.subregion,
-    item.city,
-    item.region,
-    item.postalCode,
-    item.country,
-  ].filter((p): p is string => !!p && p.trim().length > 0);
-
-  const seen = new Set<string>();
-  const uniqueParts = parts.filter((p) => {
-    if (seen.has(p)) return false;
-    seen.add(p);
-    return true;
-  });
-
-  return uniqueParts.join(', ');
-};
+// Was local to this screen; promoted to utils/addressManager.ts as
+// formatGeocodedAddress so every screen that reverse-geocodes GPS
+// coordinates (Home, Address, DeliveryFlow, RentalsPost) builds the same
+// genuinely complete address instead of each having its own, different,
+// incomplete version.
+const buildFullAddressFromGeocode = formatGeocodedAddress;
 
 export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route, navigation }) => {
+  // Had zero tablet handling — every row/card stretched full-bleed edge to
+  // edge on a tablet with fixed-size thumbnails, leaving awkward empty
+  // space. Cap and center the main content column on tablets instead.
+  const { isTablet, layout } = useResponsive();
   const params = (route.params || {}) as any;
   const { workerId, formRequirements } = params;
   const { user, selectedWorker, addBooking, deductWalletFunds, walletBalance, rewardCoins, location, userCoordinates, setUserCoordinates, selectedSubcategory, cart, coupons, loadCoupons, validateCoupon } = useStore(
@@ -655,9 +637,9 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="bg-white px-5 py-4 border-b border-slate-100/80 flex-row items-center justify-between">
+      <View className="bg-white px-5 py-4 border-b border-slate-100/80 flex-row items-center justify-between" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <View className="flex-row items-center flex-1">
-          <TouchableOpacity 
+          <TouchableOpacity
             className="bg-white p-2.5 rounded-full mr-4 border border-slate-100 active:scale-95"
             onPress={() => navigation.goBack()}
           >
@@ -666,7 +648,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
           <Text className="text-slate-800 font-extrabold text-lg">{t('booking_details') === 'booking_details' ? 'Booking Details' : t('booking_details')}</Text>
         </View>
 
-        <TouchableOpacity 
+        <TouchableOpacity
           onPress={() => navigation.navigate('Cart')}
           className="p-2.5 bg-white border border-slate-100 rounded-full relative active:scale-95 ml-2"
         >
@@ -682,6 +664,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       <KeyboardAwareScrollView
         showsVerticalScrollIndicator={false}
         className="flex-1 px-5 pt-4 pb-28"
+        style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
         enableOnAndroid
         keyboardShouldPersistTaps="handled"
         extraScrollHeight={20}
@@ -818,8 +801,8 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
             {formRequirements?.numWorkers !== undefined && (
               <View className="border-t border-slate-100 pt-4 flex-row items-center justify-between">
                 <View className="flex-1">
-                  <Text className="text-slate-400 text-xxs font-bold  tracking-wider">{t('workers_required') || 'Workers Required'}</Text>
-                  <Text className="text-slate-800 text-base font-extrabold mt-1">{formRequirements.numWorkers} {t('workers') || 'Workers'}</Text>
+                  <Text className="text-slate-400 text-xxs font-bold  tracking-wider">{t('workers_required') || 'Helpers Required'}</Text>
+                  <Text className="text-slate-800 text-base font-extrabold mt-1">{formRequirements.numWorkers} {t('workers') || 'Helpers'}</Text>
                 </View>
                 <View className="bg-white p-2.5 rounded-full border border-slate-100">
                   <LucideIcon name="Users" size={18} color="#083281" />
@@ -982,7 +965,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
               
               <View style={styles.priceBreakdownCard}>
                 <View style={styles.priceRow}>
-                  <Text style={styles.priceLabel}>{t('base_rate') || 'Worker Base Rate'}</Text>
+                  <Text style={styles.priceLabel}>{t('base_rate') || 'Helper Base Rate'}</Text>
                   <View className="flex-row items-center">
                     <Text style={styles.priceValue}>₹{Number(effectiveWorkerRate || 0).toFixed(0)}</Text>
                   </View>
@@ -1363,7 +1346,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                     </View>
                     <View className="flex-1 pr-2">
                       <Text className="text-slate-800 font-bold text-sm">{addr.title}</Text>
-                      <Text className="text-slate-500 text-xs mt-0.5" numberOfLines={1}>{addr.subtitle}</Text>
+                      <Text className="text-slate-500 text-xs mt-0.5">{addr.subtitle}</Text>
                     </View>
                   </TouchableOpacity>
                 ))

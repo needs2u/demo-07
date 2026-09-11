@@ -8,8 +8,10 @@ import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
+import { useResponsive } from '../lib/useResponsive';
 
 export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigation }) => {
+  const { isTablet, layout } = useResponsive();
   const { walletBalance, transactions, addWalletFunds, fetchTransactions, cart } = useStore(
     useShallow((state) => ({
       walletBalance: state.walletBalance,
@@ -80,6 +82,7 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
         data={transactions}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
+        style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
         refreshing={refreshing}
         enableOnAndroid
         keyboardShouldPersistTaps="handled"

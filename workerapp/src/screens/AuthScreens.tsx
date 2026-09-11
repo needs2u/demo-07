@@ -5,7 +5,6 @@ import {
   StyleSheet,
   Image,
   TouchableOpacity,
-  Dimensions,
   ScrollView,
   TextInput,
   ActivityIndicator,
@@ -32,8 +31,7 @@ import {
   ZapIcon,
   LockIcon
 } from '../components/CustomIcons';
-
-const { width, height } = Dimensions.get('window');
+import { useResponsive } from '../lib/useResponsive';
 
 // ==========================================
 // 1. SPLASH SCREEN
@@ -167,6 +165,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const { isTablet, gridColumns } = useResponsive();
+  const socialColumns = isTablet ? gridColumns : 2;
+  const socialBtnWidthPercent = 100 / socialColumns - 2;
 
   const handleLogin = async () => {
     if (!email.includes('@') || email.trim().length < 5) {
@@ -266,11 +267,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       </View>
 
       <View style={styles.socialRow}>
-        <TouchableOpacity style={styles.socialBtn} onPress={handleGoogleSignIn}>
+        <TouchableOpacity style={[styles.socialBtn, { width: `${socialBtnWidthPercent}%` }]} onPress={handleGoogleSignIn}>
           <Text style={styles.socialTextGoogle}>G</Text>
           <Text style={styles.socialLabel}>Google</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.socialBtn} onPress={() => alert("Facebook Login requires production build credentials.")}>
+        <TouchableOpacity style={[styles.socialBtn, { width: `${socialBtnWidthPercent}%` }]} onPress={() => alert("Facebook Login requires production build credentials.")}>
           <Text style={styles.socialTextFB}>f</Text>
           <Text style={styles.socialLabel}>Facebook</Text>
         </TouchableOpacity>
@@ -647,7 +648,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 12,
-    width: '48%',
     height: 48,
   },
   socialTextGoogle: {

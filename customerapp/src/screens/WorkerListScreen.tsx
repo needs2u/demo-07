@@ -8,8 +8,14 @@ import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
+import useResponsive from '../lib/useResponsive';
 
 export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({ route, navigation }) => {
+  // Had zero tablet handling — every section stretched full-bleed edge to
+  // edge on a tablet, with a fixed-size avatar and a large empty gap
+  // opening up between name/rating and price. Cap and center the whole
+  // body on tablets instead of touching this per-element.
+  const { isTablet, layout } = useResponsive();
   const { subcategoryId, formRequirements } = route.params;
   const { subcategories, setSelectedWorker, setSelectedSubcategory, loadWorkers, isLoading, cart } = useStore(
     useShallow((state) => ({
@@ -72,7 +78,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
   return (
     <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
-      
+      <View style={{ flex: 1, width: '100%', maxWidth: isTablet ? layout.maxContentWidth : undefined, alignSelf: 'center' }}>
       {/* Header */}
       <View className="bg-white px-5 py-4 border-b border-slate-100/80 flex-row items-center justify-between">
         <View className="flex-row items-center flex-1">
@@ -109,7 +115,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
                 <View className="bg-primary-50 border border-[#083281] px-2.5 py-1 rounded-full mr-2 mb-1 flex-row items-center">
                   <LucideIcon name="Users" size={11} color="#083281" className="mr-1" />
                   <Text className="text-[#083281] text-xxs font-bold">
-                    {formRequirements.numWorkers} {t('workers') || 'Workers'}
+                    {formRequirements.numWorkers} {t('workers') || 'Helpers'}
                   </Text>
                 </View>
                 <View className="bg-primary-50 border border-[#083281] px-2.5 py-1 rounded-full mr-2 mb-1 flex-row items-center">
@@ -264,6 +270,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
           </TouchableOpacity>
         )}
       />
+      </View>
     </SafeAreaView>
   );
 };

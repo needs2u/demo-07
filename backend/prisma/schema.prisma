@@ -14,6 +14,10 @@ model User {
   email          String   @unique
   passwordHash   String
   phone          String?
+  // The Edit Profile screen showed a camera-badge avatar circle that
+  // looked tappable but had no picker/upload wired to it at all — there
+  // was nowhere on the User model to even save one.
+  avatar         String?
   role           String   @default("customer")
   walletBalance  Float    @default(0)
   rewardCoins    Float    @default(0)
@@ -447,6 +451,12 @@ model Property {
   bedrooms    Int?
   bathrooms   Int?
   type        String   // House, Apartment, PG/Hostel, etc.
+  // Coworking-only seat count, and Rent vs Sale — both were collected in
+  // the post form and silently discarded before reaching here, so a
+  // Coworking listing's seat count was never saved and every listing was
+  // indistinguishable as "Rent" regardless of what the poster picked.
+  seats       Int?
+  purpose     String?  @default("Rent") // Rent, Sale
   verified    Boolean  @default(false)
   // Admin explicitly declined this listing (distinct from just not-yet-
   // reviewed) — still excluded from public browsing same as unverified, but

@@ -26,7 +26,7 @@ import { useTranslation } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
 import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from 'react-native-maps';
-import { loadAddressesFromStorage, saveOrUpdateAddress, AddressItem } from '../utils/addressManager';
+import { loadAddressesFromStorage, saveOrUpdateAddress, AddressItem, formatGeocodedAddress } from '../utils/addressManager';
 import { resolveFeeAmount } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
@@ -286,11 +286,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             const geocode = await Location.reverseGeocodeAsync(currentCoords);
             if (isMounted && geocode && geocode.length > 0) {
               const item = geocode[0];
-              const streetPart = [item.name, item.street, item.subregion || item.district]
-                .filter(Boolean)
-                .join(', ');
-              const cityPart = [item.city, item.postalCode].filter(Boolean).join(' - ');
-              const fullAddr = [streetPart, cityPart].filter(Boolean).join(', ');
+              const fullAddr = formatGeocodedAddress(item);
 
               if (fullAddr && fullAddr.trim().length > 0) {
                 setPickupAddress(fullAddr);
@@ -403,7 +399,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       let geocode = await Location.reverseGeocodeAsync(coords);
       if (geocode.length > 0) {
         const item = geocode[0];
-        const formatted = `${item.name || ''} ${item.street || ''}, ${item.city || item.district || ''}, ${item.postalCode || ''}`.trim();
+        const formatted = formatGeocodedAddress(item);
         // pickupCoords is already the real GPS position regardless of
         // whether reverse geocoding produced readable text — label it
         // generically rather than a fabricated, unrelated city name.
@@ -587,13 +583,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         const geocode = await Location.reverseGeocodeAsync({ latitude, longitude });
         if (geocode && geocode.length > 0) {
           const item = geocode[0];
-          const parts = [
-            item.name,
-            item.street,
-            item.subregion || item.city || item.district,
-            item.postalCode
-          ].filter(Boolean);
-          const formatted = parts.join(', ');
+          const formatted = formatGeocodedAddress(item);
           setPickerAddressText(formatted || `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`);
         } else {
           setPickerAddressText(`${latitude.toFixed(4)}, ${longitude.toFixed(4)}`);
@@ -1524,6 +1514,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         <KeyboardAwareScrollView
           showsVerticalScrollIndicator={false}
           className="flex-1 px-5 pt-4"
+          style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
           contentContainerStyle={{ paddingBottom: selectedVehicle ? 220 : 80 }}
           enableOnAndroid
           keyboardShouldPersistTaps="handled"
@@ -2000,7 +1991,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                                 <Text className="text-slate-800 font-bold text-xs" numberOfLines={1}>
                                   {item.title}
                                 </Text>
-                                <Text className="text-slate-500 text-[11px]" numberOfLines={1}>
+                                <Text className="text-slate-500 text-[11px]">
                                   {item.subtitle}
                                 </Text>
                               </View>
@@ -2099,7 +2090,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                                 <Text className="text-slate-800 font-bold text-xs" numberOfLines={1}>
                                   {item.title}
                                 </Text>
-                                <Text className="text-slate-500 text-[11px]" numberOfLines={1}>
+                                <Text className="text-slate-500 text-[11px]">
                                   {item.subtitle}
                                 </Text>
                               </View>
@@ -2127,7 +2118,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 </View>
 
                 {/* Map View Section */}
-                <View className="bg-white border border-slate-100 shadow-sm rounded-[24px] overflow-hidden mb-6 relative" style={{ height: 260 }}>
+                <View className="bg-white border border-slate-100 shadow-sm rounded-[24px] overflow-hidden mb-6 relative" style={{ height: isTablet ? Math.min(260, layout.maxContentWidth * 0.5) : 260 }}>
                   <MapView
                     ref={previewMapRef}
                     provider={PROVIDER_DEFAULT}
@@ -2517,7 +2508,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     <View className="flex-row justify-between items-center mb-3">
                       <Text className="text-slate-800 font-bold text-sm">Shifting Helpers</Text>
                       <View className="bg-[#eaf5e8] border border-[#2CA01C] px-2 py-0.5 rounded-full">
-                        <Text className="text-[#2CA01C] text-[9px] font-bold">₹500 / Worker</Text>
+                        <Text className="text-[#2CA01C] text-[9px] font-bold">₹500 / Helper</Text>
                       </View>
                     </View>
                     <Text className="text-slate-400 text-xs leading-4 mb-4">
@@ -2593,10 +2584,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     </View>
                     <View className="flex-1">
                       <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">DELIVERY ROUTE</Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1" numberOfLines={2}>
+                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
                         <Text className="text-[#2CA01C] font-bold">From: </Text>{pickupAddress}
                       </Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1" numberOfLines={2}>
+                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
                         <Text className="text-red-500 font-bold">To: </Text>{dropAddress}
                       </Text>
                     </View>
@@ -2938,7 +2929,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                   {isGeocodingPin ? (
                     <ActivityIndicator size="small" color="#083281" className="self-start mt-1" />
                   ) : (
-                    <Text className="text-slate-800 font-extrabold text-xs mt-0.5" numberOfLines={2}>
+                    <Text className="text-slate-800 font-extrabold text-xs mt-0.5">
                       {pickerAddressText}
                     </Text>
                   )}

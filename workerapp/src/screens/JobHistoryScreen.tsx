@@ -5,7 +5,6 @@ import {
   StyleSheet, 
   ScrollView, 
   TouchableOpacity,
-  Dimensions,
   Image,
   Alert
 } from 'react-native';
@@ -25,8 +24,6 @@ import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { getNetWorkerPayout } from '../lib/api';
-
-const { width } = Dimensions.get('window');
 
 interface JobHistoryScreenProps {
   onNavigateTo: (screen: string) => void;

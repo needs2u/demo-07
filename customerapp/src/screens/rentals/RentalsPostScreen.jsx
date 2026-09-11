@@ -14,6 +14,7 @@ import { uploadImage } from '../../api/client';
 import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../constants/translations';
+import { formatGeocodedAddress } from '../../utils/addressManager';
 
 // Used only if the admin-managed rentals subcategories haven't loaded yet —
 // mirrors the same load/fallback pattern RentalsHomeScreen.jsx uses.
@@ -117,9 +118,7 @@ export default function PostPropertyScreen({ navigation }) {
 
       if (geocode && geocode.length > 0) {
         const item = geocode[0];
-        const streetPart = [item.name, item.street, item.subregion || item.district].filter(Boolean).join(', ');
-        const cityPart = [item.city, item.postalCode].filter(Boolean).join(' - ');
-        const fullAddress = [streetPart, cityPart].filter(Boolean).join(', ');
+        const fullAddress = formatGeocodedAddress(item);
 
         if (fullAddress.trim().length > 0) {
           updateForm('address', fullAddress);
@@ -228,6 +227,12 @@ export default function PostPropertyScreen({ navigation }) {
         bedrooms: parseInt(form.bedrooms) || 1,
         bathrooms: parseInt(form.bathrooms) || 1,
         type: form.type,
+        // Both were being collected in the form and silently discarded
+        // here — Coworking listings never actually saved a seat count, and
+        // every listing was indistinguishable as "Rent" regardless of what
+        // the poster picked on the Purpose toggle.
+        seats: form.type === 'Coworking' ? (parseInt(form.seats) || null) : null,
+        purpose: form.purpose || 'Rent',
         // The backend forces this false for a regular customer regardless
         // of what's sent — a listing only goes live once admin verifies it.
         noBrokerage: true,

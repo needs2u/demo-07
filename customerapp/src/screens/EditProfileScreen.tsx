@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Platform } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Platform, Image } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { TRANSLATIONS } from '../constants/translations';
 import { StatusBar } from 'expo-status-bar';
+import { uploadImage, resolveImageUrl } from '../api/client';
 
 export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = ({ navigation }) => {
   const { user, updateUser, language } = useStore(
@@ -22,17 +24,89 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
   const [phone, setPhone] = useState(user?.phone || '');
+  // The avatar circle had a camera badge that looked tappable but nothing
+  // was wired to it — no picker, no upload, no way to ever set a photo.
+  const [avatar, setAvatar] = useState(user?.avatar || '');
   const [isLoading, setIsLoading] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+
+  const handlePickAvatar = async () => {
+    const pickFromGallery = async () => {
+      try {
+        const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permissionResult.granted) {
+          Alert.alert('Permission needed', 'Please allow photo library access to change your profile photo.');
+          return;
+        }
+        const result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          allowsEditing: true,
+          aspect: [1, 1],
+          quality: 0.8,
+        });
+        if (!result.canceled && result.assets && result.assets.length > 0) {
+          await uploadAndSetAvatar(result.assets[0].uri);
+        }
+      } catch (error) {
+        console.log('Error picking avatar:', error);
+      }
+    };
+
+    const captureFromCamera = async () => {
+      try {
+        const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permissionResult.granted) {
+          Alert.alert('Permission needed', 'Please allow camera access to take a profile photo.');
+          return;
+        }
+        const result = await ImagePicker.launchCameraAsync({
+          cameraType: ImagePicker.CameraType.front,
+          allowsEditing: true,
+          aspect: [1, 1],
+          quality: 0.8,
+        });
+        if (!result.canceled && result.assets && result.assets.length > 0) {
+          await uploadAndSetAvatar(result.assets[0].uri);
+        }
+      } catch (error) {
+        console.log('Error capturing avatar:', error);
+      }
+    };
+
+    Alert.alert(
+      'Update Profile Photo',
+      'Take a new photo or choose one from your gallery',
+      [
+        { text: 'Take Photo', onPress: captureFromCamera },
+        { text: 'Choose from Gallery', onPress: pickFromGallery },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+      { cancelable: true }
+    );
+  };
+
+  const uploadAndSetAvatar = async (localUri: string) => {
+    setIsUploadingAvatar(true);
+    try {
+      const uploadedUrl = await uploadImage(localUri);
+      setAvatar(uploadedUrl);
+    } catch (error) {
+      console.log('Avatar upload failed:', error);
+      Alert.alert('Upload Failed', 'Could not upload your photo. Please try again.');
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
 
   const handleSave = async () => {
     if (!name.trim()) {
       Alert.alert('Error', 'Name cannot be empty');
       return;
     }
-    
+
     setIsLoading(true);
     try {
-      await updateUser({ name, email, phone });
+      await updateUser({ name, email, phone, avatar });
       Alert.alert('Success', 'Profile updated successfully!');
       navigation.goBack();
     } catch (error: any) {
@@ -61,12 +135,22 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
         extraScrollHeight={20}
       >
         <View className="items-center mb-8">
-          <View className="bg-primary-50 w-24 h-24 rounded-full items-center justify-center border border-[#083281] shadow-inner relative">
-            <LucideIcon name="User" size={40} color="#063970" />
+          <TouchableOpacity
+            onPress={handlePickAvatar}
+            disabled={isUploadingAvatar}
+            className="bg-primary-50 w-24 h-24 rounded-full items-center justify-center border border-[#083281] shadow-inner relative"
+          >
+            {isUploadingAvatar ? (
+              <ActivityIndicator color="#063970" size="small" />
+            ) : avatar ? (
+              <Image source={{ uri: resolveImageUrl(avatar) || undefined }} className="w-24 h-24 rounded-full" />
+            ) : (
+              <LucideIcon name="User" size={40} color="#063970" />
+            )}
             <View className="absolute bottom-0 right-0 bg-primary-brand w-8 h-8 rounded-full items-center justify-center border-2 border-white">
               <LucideIcon name="Camera" size={14} color="#ffffff" />
             </View>
-          </View>
+          </TouchableOpacity>
         </View>
 
         <View className="space-y-4">

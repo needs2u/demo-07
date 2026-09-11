@@ -8,8 +8,12 @@ import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
+import useResponsive from '../lib/useResponsive';
 
 export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>> = ({ route, navigation }) => {
+  // Had zero tablet handling — content stretched full-bleed edge to edge on
+  // a tablet, with a fixed-size avatar and overly wide body text.
+  const { isTablet, layout } = useResponsive();
   const { workerId, formRequirements } = route.params;
   const { selectedWorker, cart } = useStore(
     useShallow((state) => ({
@@ -45,7 +49,7 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
       <StatusBar style="dark" />
       
       {/* Header Bar */}
-      <View className="px-5 py-4 flex-row items-center justify-between border-b border-slate-100/80 bg-white">
+      <View className="px-5 py-4 flex-row items-center justify-between border-b border-slate-100/80 bg-white" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <TouchableOpacity 
           className="bg-slate-50 p-2.5 rounded-full border border-slate-100 active:scale-95"
           onPress={() => navigation.goBack()}
@@ -72,7 +76,7 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
         </View>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-6 pb-28">
+      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-6 pb-28" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         {/* Centered Profile Header Card */}
         <View className="items-center mb-6">
           {worker.avatar && worker.avatar.startsWith('http') ? (

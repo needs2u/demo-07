@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -9,11 +9,14 @@ import { resolveImageUrl } from '../api/client';
 import { LucideIcon } from '../components/LucideIcon';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'N2UProduct'>;
-const { width } = Dimensions.get('window');
 
 export default function N2UProductScreen({ route, navigation }: Props) {
   const { product } = route.params || {};
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+  // Was a module-scope Dimensions.get('window') snapshot baked into the
+  // carousel's StyleSheet width — stale on rotation/fold. useWindowDimensions()
+  // re-renders live, so the carousel stays sized to the actual current width.
+  const { width } = useWindowDimensions();
 
   if (!product) {
     return (
@@ -56,20 +59,20 @@ export default function N2UProductScreen({ route, navigation }: Props) {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         
         {/* Image Carousel */}
-        <View style={styles.carouselContainer}>
+        <View style={[styles.carouselContainer, { width, height: width * 0.8 }]}>
           {imagesToDisplay.length > 0 ? (
             <ScrollView
               horizontal
               pagingEnabled
               showsHorizontalScrollIndicator={false}
               onMomentumScrollEnd={handleScroll}
-              style={styles.carousel}
+              style={[styles.carousel, { width }]}
             >
               {imagesToDisplay.map((imgKey, index) => (
                 <Image
                   key={index}
                   source={{ uri: resolveImageUrl(imgKey) || '' }}
-                  style={styles.carouselImage}
+                  style={[styles.carouselImage, { width }]}
                   contentFit="cover"
                 />
               ))}
@@ -199,17 +202,13 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   carouselContainer: {
-    width: width,
-    height: width * 0.8,
     position: 'relative',
     backgroundColor: '#f8fafc',
   },
   carousel: {
-    width: width,
     height: '100%',
   },
   carouselImage: {
-    width: width,
     height: '100%',
   },
   placeholderImage: {

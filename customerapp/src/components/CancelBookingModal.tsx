@@ -10,7 +10,7 @@ interface CancelBookingModalProps {
 }
 
 const CANCEL_REASONS = [
-  "Worker is taking too long to arrive",
+  "Helper is taking too long to arrive",
   "Partner is unprofessional or rude",
   "Partner lacks necessary tools/skills",
   "Price negotiation/extras issue",

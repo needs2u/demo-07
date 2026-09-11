@@ -196,10 +196,11 @@ function Roles() {
             </div>
 
             <div className="rounded-xl border border-[#e5e1d8] bg-white overflow-hidden shadow-sm">
+              <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-[#fbf9f4] border-b border-[#e5e1d8]">
                   <tr>
-                    <th className="px-5 py-4 text-left font-bold text-[#444] text-[11px] uppercase tracking-wider w-[350px]">
+                    <th className="px-5 py-4 text-left font-bold text-[#444] text-[11px] uppercase tracking-wider w-[220px] md:w-[350px]">
                       Permission
                     </th>
                     {roles.map((r: any) => (
@@ -260,11 +261,13 @@ function Roles() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           </TabsContent>
 
           <TabsContent value="admins" className="mt-6">
             <div className="rounded-lg border border-border bg-card">
+              <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-muted/40">
                   <tr className="text-left text-muted-foreground">
@@ -299,6 +302,7 @@ function Roles() {
                   )}
                 </tbody>
               </table>
+              </div>
             </div>
           </TabsContent>
         </Tabs>

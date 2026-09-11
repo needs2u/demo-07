@@ -6,7 +6,6 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  Dimensions,
   RefreshControl,
   Modal,
   Platform
@@ -19,8 +18,7 @@ import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { getWorkerEarnings, getWorkerBankInfo, getNetWorkerPayout, requestWorkerWithdrawal } from '../lib/api';
-
-const { width } = Dimensions.get('window');
+import { useResponsive } from '../lib/useResponsive';
 
 interface EarningsScreenProps {
   onNavigateTo: (screen: string) => void;
@@ -35,6 +33,9 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
     }))
   );
   const { t } = useTranslation();
+  const { isTablet, gridColumns } = useResponsive();
+  const metricColumns = isTablet ? gridColumns : 2;
+  const metricCardWidthPercent = 100 / metricColumns - 2;
 
   const completedBookings = bookings.filter(b => b.status === 'Completed');
   
@@ -307,7 +308,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           
           <View style={styles.metricsGrid}>
             {earningsPeriod.map((p, idx) => (
-              <View key={idx} style={[styles.metricCard, { backgroundColor: p.bg, borderColor: p.border }]}>
+              <View key={idx} style={[styles.metricCard, { width: `${metricCardWidthPercent}%` }, { backgroundColor: p.bg, borderColor: p.border }]}>
                 <View style={[styles.metricAccentBar, { backgroundColor: p.border }]} />
                 <Text style={[styles.metricLabel, { color: p.accent }]}>{p.label}</Text>
                 <Text style={[styles.metricVal, { color: p.accent }]}>{p.val}</Text>
@@ -810,7 +811,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   metricCard: {
-    width: '48%',
     padding: 14,
     borderRadius: 16,
     borderWidth: 1.5,

@@ -100,7 +100,7 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
       </View>
 
       {/* Illustration Area — Welcome image */}
-      <View className="items-center justify-center my-6" style={[styles.illustrationContainer, { height: Math.min(380, screenWidth * 0.8) }]}>
+      <View className="items-center justify-center my-6" style={[styles.illustrationContainer, { width: isTablet ? layout.maxContentWidth : '100%', alignSelf: 'center', height: Math.min(380, (isTablet ? layout.maxContentWidth : screenWidth) * 0.8) }]}>
         <Image
           source={require('../../assets/1.jpeg')}
           style={{ width: '100%', height: '100%', resizeMode: 'cover', borderRadius: 28, overflow: 'hidden' }}

@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   TextInput,
   Image,
-  Dimensions,
   RefreshControl,
   KeyboardAvoidingView,
   Platform,
@@ -20,6 +19,7 @@ import { UploadCloudIcon, TruckIcon, PackageIcon } from '../components/CustomIco
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getWorkerVehicles, addWorkerVehicle, uploadImage, resolveImageUrl } from '../lib/api';
+import { useResponsive } from '../lib/useResponsive';
 
 type VehicleDocType = 'rc' | 'rcBack' | 'vehiclePhoto';
 
@@ -41,14 +41,18 @@ interface Vehicle {
   rejectionReason?: string;
 }
 
-const { width } = Dimensions.get('window');
-
 export const VehicleScreen: React.FC = () => {
   const { worker } = useWorkerStore(
     useShallow((state) => ({
       worker: state.worker,
     }))
   );
+  // Was a fixed 2-column grid (width: '48%') and a stale module-scope
+  // Dimensions.get('window') snapshot — neither responded to the actual
+  // screen size, so a tablet just got 2 huge cards instead of more columns.
+  const { isTablet, gridColumns } = useResponsive();
+  const vehicleColumns = isTablet ? gridColumns : 2;
+  const vehicleCardWidthPercent = 100 / vehicleColumns - 2;
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -312,7 +316,7 @@ export const VehicleScreen: React.FC = () => {
 
         {/* Catalog Headline */}
         <View style={styles.catalogHeadingRow}>
-          <View>
+          <View style={{ flex: 1, marginRight: 12 }}>
             <Text style={styles.catalogTitle}>My Logistics Fleet</Text>
             <Text style={styles.catalogSub}>Manage and register vehicles for logistics bookings</Text>
           </View>
@@ -326,9 +330,9 @@ export const VehicleScreen: React.FC = () => {
           {vehicles.map((v) => {
             const isSelected = selectedVehicle?.id === v.id;
             return (
-              <Card 
-                key={v.id} 
-                style={[styles.vehicleGridCard, isSelected ? styles.vehicleGridCardSelected : null]}
+              <Card
+                key={v.id}
+                style={[styles.vehicleGridCard, { width: `${vehicleCardWidthPercent}%` }, isSelected ? styles.vehicleGridCardSelected : null]}
                 onPress={() => handleSelectVehicle(v)}
               >
                 <View style={styles.gridCardTop}>
@@ -557,7 +561,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: COLORS.textSecondary,
     marginTop: 2,
-    width: width * 0.7,
   },
   addBtn: {
     backgroundColor: COLORS.primaryLight,
@@ -576,7 +579,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   vehicleGridCard: {
-    width: '48%',
     padding: 12,
     borderRadius: 14,
     marginVertical: 5,
@@ -638,6 +640,9 @@ const styles = StyleSheet.create({
   modalCard: {
     padding: 20,
     borderRadius: 18,
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
   },
   modalTitle: {
     fontSize: 18,

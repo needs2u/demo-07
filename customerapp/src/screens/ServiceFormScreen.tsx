@@ -924,7 +924,7 @@ const FORM_TRANSLATIONS: Record<string, Record<string, string>> = {
 };
 
 export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = ({ route, navigation }) => {
-  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const { width: screenWidth, spacing, layout, typography, isTablet, gridColumns } = useResponsive();
   const { subcategoryId } = route.params;
   const { subcategories, cart, addToCart, removeFromCart, updateCartQuantity, setSelectedSubcategory } = useStore(
     useShallow((state) => ({
@@ -984,22 +984,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
   const [selectedIssue, setSelectedIssue] = useState<string>('');
 
 
-
-  const getSelectedFanImage = () => {
-    if (selectedFanType === 'Ceiling Fan') {
-      return 'https://i.pinimg.com/736x/b9/11/44/b911449fa17bf13be4224b9002f3ec41.jpg';
-    }
-    if (selectedFanType === 'Exhaust Fan') {
-      return 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRYkq_x1Hkis8XNCRqK6gKMQI-E_zrmxIdpQFq8GBsRzi7siMmPNwYZYCc&s=10';
-    }
-    if (selectedFanType === 'Pedestal Fan') {
-      return 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ-U-QMZfICdWr0bLOsG8yY2_2742AxrUAo4mGPYmmEig&s=10';
-    }
-    if (selectedFanType === 'Tower Fan (Cooler)') {
-      return 'https://5.imimg.com/data5/SELLER/Default/2021/3/HW/VJ/MQ/1707145/tower-fan.png';
-    }
-    return require('../../assets/n2pics/fanclean.png');
-  };
 
   const handleOptionPress = (opt: string) => {
     if (opt === 'Fan Installation' || opt === 'Fan') {
@@ -1122,7 +1106,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
         )}
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-5">
+      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-5" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
 
         {isDelivery ? (
           <View className="flex-1">
@@ -1465,7 +1449,11 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                       }
                     };
 
-                    const cardWidth = isTablet ? (screenWidth - spacing.lg * 2 - spacing.md * 2 - spacing.md) / 2 : '100__pct__';
+                    // gridColumns scales with actual device class (2/3/4)
+                    // instead of a fixed 2, so a large tablet/desktop gets
+                    // more columns instead of the same 2 wide cards.
+                    const svcColumns = isTablet ? gridColumns : 1;
+                    const cardWidth = isTablet ? (screenWidth - spacing.lg * 2 - spacing.md * (svcColumns - 1)) / svcColumns : '100__pct__';
 
                     const subcatSub = 'Professional • Reliable • Quick Service';
 
@@ -1702,19 +1690,19 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
             {false && (
               <View className="bg-white rounded-[28px] p-5.5 mb-8 border border-slate-100/80 shadow-md shadow-slate-100/30">
                 <Text className="text-slate-800 font-black text-sm uppercase tracking-wider mb-1">
-                  {translateFormText('number_of_workers') || 'Number of Workers'}
+                  {translateFormText('number_of_workers') || 'Number of Helpers'}
                 </Text>
                 <Text className="text-slate-400 text-xs font-bold mb-4">
-                  {translateFormText('select_workers_desc') || 'Select how many workers are needed for the service'}
+                  {translateFormText('select_workers_desc') || 'Select how many helpers are needed for the service'}
                 </Text>
 
                 <View className="flex-row justify-between items-center bg-slate-50 rounded-[20px] p-4 border border-slate-100/80">
                   <View className="flex-1 pr-2">
                     <Text className="text-slate-800 font-extrabold text-sm">
-                      {translateFormText('total_workers') || 'Total Workers'}
+                      {translateFormText('total_workers') || 'Total Helpers'}
                     </Text>
                     <Text className="text-slate-400 text-[10px] font-bold mt-0.5">
-                      {translateFormText('worker_charge_info') || 'Scale labor count (1 to 10 workers)'}
+                      {translateFormText('worker_charge_info') || 'Scale labor count (1 to 10 helpers)'}
                     </Text>
                   </View>
                   <View className="flex-row items-center bg-white rounded-2xl p-1.5 border border-slate-200/80">
@@ -1838,14 +1826,10 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                 </Text> */}
                 <View className="flex-row flex-wrap justify-between">
                   {[
-                    // TODO: Replace 'fanclean.png' with your manual image for Installation
-                    { name: 'Installation', image: require('../../assets/n2pics/fanclean.png') },
-                    // TODO: Replace 'fanclean.png' with your manual image for Uninstallation
-                    { name: 'Uninstallation', image: require('../../assets/n2pics/fanclean.png') },
-                    // TODO: Replace 'fanclean.png' with your manual image for Replacement
-                    { name: 'Replacement', image: require('../../assets/n2pics/fanclean.png') },
-                    // TODO: Replace 'fanclean.png' with your manual image for Repair
-                    { name: 'Repair', image: require('../../assets/n2pics/fanclean.png') },
+                    { name: 'Installation', icon: 'Wrench' },
+                    { name: 'Uninstallation', icon: 'Unplug' },
+                    { name: 'Replacement', icon: 'RefreshCw' },
+                    { name: 'Repair', icon: 'Settings' },
                   ].map((item) => (
                     <TouchableOpacity
                       key={item.name}
@@ -1871,11 +1855,15 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                       style={{ width: '48%', height: 150 }}
                       className="bg-white border border-slate-150 rounded-2xl overflow-hidden mb-4 shadow-sm active:bg-primary-50/50 active:border-[#083281]"
                     >
-                      <Image
-                        source={typeof getSelectedFanImage() === 'string' ? { uri: getSelectedFanImage() } : getSelectedFanImage()}
-                        style={styles.cardImage}
-                        contentFit="cover"
-                      />
+                      {/* Was rendering getSelectedFanImage() here instead of
+                          a per-option image — every card in this step showed
+                          the identical fan-type photo from Step 1 regardless
+                          of which action it represented. No real per-action
+                          photography exists, so a distinct icon per option
+                          replaces the misleading repeated photo. */}
+                      <View className="bg-primary-50/60 items-center justify-center" style={styles.cardImage}>
+                        <LucideIcon name={item.icon as any} size={40} color="#083281" />
+                      </View>
                       <View className="flex-1 justify-center items-center px-2 py-1 bg-white">
                         <Text className="text-slate-800 font-extrabold text-xs text-center">
                           {item.name}
@@ -1894,12 +1882,9 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                 </Text> */}
                 <View className="flex-row flex-wrap justify-between">
                   {[
-                    // TODO: Replace 'fanclean.png' with your manual image for Noise
-                    { label: 'Noise', image: require('../../assets/n2pics/fanclean.png') },
-                    // TODO: Replace 'fanclean.png' with your manual image for Slow Speed
-                    { label: 'Slow Speed', image: require('../../assets/n2pics/fanclean.png') },
-                    // TODO: Replace 'fanclean.png' with your manual image for Not Working
-                    { label: 'Not Working', image: require('../../assets/n2pics/fanclean.png') },
+                    { label: 'Noise', icon: 'Volume2' },
+                    { label: 'Slow Speed', icon: 'Gauge' },
+                    { label: 'Not Working', icon: 'XCircle' },
                   ].map((item) => (
                     <TouchableOpacity
                       key={item.label}
@@ -1920,11 +1905,12 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                       style={{ width: '48%', height: 150 }}
                       className="bg-white border border-slate-150 rounded-2xl overflow-hidden mb-4 shadow-sm active:bg-primary-50/50 active:border-[#083281]"
                     >
-                      <Image
-                        source={typeof getSelectedFanImage() === 'string' ? { uri: getSelectedFanImage() } : getSelectedFanImage()}
-                        style={styles.cardImage}
-                        contentFit="cover"
-                      />
+                      {/* Was rendering getSelectedFanImage() — same
+                          identical-image bug as Step 2. Distinct icon per
+                          issue instead of a misleading repeated photo. */}
+                      <View className="bg-primary-50/60 items-center justify-center" style={styles.cardImage}>
+                        <LucideIcon name={item.icon as any} size={40} color="#083281" />
+                      </View>
                       <View className="flex-1 justify-center items-center px-2 py-1 bg-white">
                         <Text className="text-slate-800 font-extrabold text-xs text-center">
                           {item.label}

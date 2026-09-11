@@ -7,6 +7,7 @@ import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../../api/client';
 import { useTranslation } from '../../constants/translations';
+import { useResponsive } from '../../lib/useResponsive';
 
 export default function AmenitiesScreen({ navigation, route }) {
   const { id } = route.params || {};
@@ -15,6 +16,9 @@ export default function AmenitiesScreen({ navigation, route }) {
   );
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const { isTablet, gridColumns } = useResponsive();
+  const amenityColumns = isTablet ? gridColumns : 2;
+  const amenityItemWidth = `${100 / amenityColumns - 3}%`;
   const [startingChat, setStartingChat] = useState(false);
 
   // Find property by ID, or fallback to first
@@ -117,7 +121,7 @@ export default function AmenitiesScreen({ navigation, route }) {
             return (
               <View
                 key={item.id}
-                style={{ width: '47%' }}
+                style={{ width: amenityItemWidth }}
                 className={`flex-row items-center p-3.5 rounded-xl mb-3 border ${
                   active
                     ? 'bg-primary-light border-primary/20'

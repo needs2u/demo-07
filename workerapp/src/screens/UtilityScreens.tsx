@@ -5,8 +5,7 @@ import {
   StyleSheet, 
   ScrollView, 
   TouchableOpacity, 
-  TextInput, 
-  Dimensions 
+  TextInput
 } from 'react-native';
 import { Card, Badge, Button, Input } from '../components/UI';
 import { useWorkerStore } from '../store/workerStore';
@@ -16,13 +15,12 @@ import { Linking, FlatList, KeyboardAvoidingView, Platform, ActivityIndicator } 
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { PhoneIcon, MessageSquareIcon, CheckCircleIcon, ArrowLeftIcon, SendIcon } from '../components/CustomIcons';
 import { COLORS } from '../theme/colors';
+import { useResponsive } from '../lib/useResponsive';
 
 const FAQS = [
   { q: 'How do I withdraw earnings?', a: 'Go to the Wallet section and tap Withdraw.' },
   { q: 'What happens if a customer cancels?', a: 'You will receive a small cancellation fee if you have already started traveling.' },
 ];
-
-const { width } = Dimensions.get('window');
 
 interface UtilityScreensProps {
   activeModule: 'notifications' | 'support';
@@ -36,6 +34,9 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
   );
   // Notifications State
   const [notifications, setNotifications] = useState<any[]>([]);
+  const { isTablet, gridColumns } = useResponsive();
+  const contactColumns = isTablet ? gridColumns : 2;
+  const contactBtnWidthPercent = 100 / contactColumns - 2;
 
   React.useEffect(() => {
     if (activeModule === 'notifications' && worker?._id) {
@@ -269,14 +270,14 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
             <Text style={styles.contactCardSub}>Get immediate assistance for active booking issues</Text>
             
             <View style={styles.contactRow}>
-              <TouchableOpacity style={styles.contactBtn} onPress={handleCall}>
+              <TouchableOpacity style={[styles.contactBtn, { width: `${contactBtnWidthPercent}%` }]} onPress={handleCall}>
                 <PhoneIcon color={COLORS.primary} size={18} />
                 <View style={styles.contactBtnDetails}>
                   <Text style={styles.contactBtnLabel}>Call Partner Support</Text>
                   <Text style={styles.contactBtnMeta}>Toll-free • Available 24/7</Text>
                 </View>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.contactBtn} onPress={() => setShowChat(true)}>
+              <TouchableOpacity style={[styles.contactBtn, { width: `${contactBtnWidthPercent}%` }]} onPress={() => setShowChat(true)}>
                 <MessageSquareIcon color="#083281" size={18} />
                 <View style={styles.contactBtnDetails}>
                   <Text style={[styles.contactBtnLabel, { color: '#083281' }]}>Chat in App</Text>
@@ -497,7 +498,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   contactBtn: {
-    width: '48%',
     backgroundColor: COLORS.background,
     borderRadius: 10,
     padding: 10,

@@ -7,8 +7,10 @@ import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../api/client';
+import { useResponsive } from '../lib/useResponsive';
 
 export const NotificationScreen: React.FC<RootStackScreenProps<'Notifications'>> = ({ navigation }) => {
+  const { isTablet, layout } = useResponsive();
   const { user } = useStore(
     useShallow((state) => ({ user: state.user }))
   );
@@ -93,8 +95,9 @@ export const NotificationScreen: React.FC<RootStackScreenProps<'Notifications'>>
         )}
       </View>
 
-      <ScrollView 
+      <ScrollView
         className="flex-1 px-5 pt-4"
+        style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#063970" />}
       >

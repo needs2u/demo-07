@@ -15,8 +15,12 @@ import * as Sharing from 'expo-sharing';
 import CancelBookingModal from '../components/CancelBookingModal';
 import apiClient from '../api/client';
 import { getPropertyImage } from './rentals/utils/imageUtils';
+import useResponsive from '../lib/useResponsive';
 
 export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ navigation }) => {
+  // Had zero tablet handling — the list stretched full-bleed edge to edge
+  // on a tablet. Cap and center the main content column on tablets instead.
+  const { isTablet, layout } = useResponsive();
   const { bookings, loadBookings, cancelBooking, addBookingTip } = useStore(
     useShallow((state) => ({
       bookings: state.bookings,
@@ -164,8 +168,8 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
                 <span class="detail-value">${booking.subcategoryId?.name || booking.serviceName || 'Service'}</span>
               </div>
               <div class="detail-row">
-                <span class="detail-label">Worker:</span>
-                <span class="detail-value">${booking.workerId?.name || 'Assigned Worker'}</span>
+                <span class="detail-label">Helper:</span>
+                <span class="detail-value">${booking.workerId?.name || 'Assigned Helper'}</span>
               </div>
               <div class="detail-row">
                 <span class="detail-label">Payment Method:</span>
@@ -333,7 +337,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
           <LucideIcon name="XCircle" size={14} color="#dc2626" className="mr-2 mt-0.5" />
           <View className="flex-1">
             <Text className="text-red-700 text-xxs font-extrabold uppercase tracking-wider mb-0.5">
-              {item.status === 'Expired' ? 'No Worker Found' : 'Cancellation Reason'}
+              {item.status === 'Expired' ? 'No Helper Found' : 'Cancellation Reason'}
             </Text>
             <Text className="text-red-600 text-xs font-semibold" numberOfLines={3}>
               {item.cancelReason}
@@ -653,12 +657,12 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="bg-white px-5 py-4 border-b border-slate-100/80">
+      <View className="bg-white px-5 py-4 border-b border-slate-100/80" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <Text className="text-slate-800 font-extrabold text-lg">{t('my_bookings')}</Text>
       </View>
 
       {/* Tabs */}
-      <View className="bg-white py-3.5 px-5 border-b border-slate-100 flex-row">
+      <View className="bg-white py-3.5 px-5 border-b border-slate-100 flex-row" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <TouchableOpacity
           className={`px-5 py-2 rounded-full mr-2 transition-all active:scale-95 ${activeTab === 'all' ? 'bg-[#083281]' : 'bg-slate-100/80'}`}
           style={activeTab === 'all' ? styles.activeTab : {}}
@@ -700,6 +704,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
       <ReanimatedAnimated.FlatList
         data={filteredBookings}
         keyExtractor={(item) => item.id}
+        style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
         contentContainerStyle={{ padding: 20, paddingBottom: 40 }}
         showsVerticalScrollIndicator={false}
         refreshing={refreshing}

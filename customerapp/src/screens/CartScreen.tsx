@@ -214,7 +214,9 @@ const getOriginalSubcategoryId = (itemId: string, loadedSubcategories: any[]) =>
 };
 
 export const CartScreen: React.FC<any> = ({ navigation }) => {
-  const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet } = useResponsive();
+  const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet, gridColumns } = useResponsive();
+  const timeSlotColumns = isTablet ? gridColumns : 3;
+  const timeSlotChipWidthPercent = (100 - (timeSlotColumns - 1) * 3.5) / timeSlotColumns;
   const insets = useSafeAreaInsets();
   const {
     cart,
@@ -913,7 +915,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                             <View className="flex-row flex-wrap">
                               {ALL_SLOTS.map((timeChip, index) => {
                                 const isChipSelected = slot?.time.startsWith(timeChip);
-                                const isLastInRow = index % 3 === 2;
+                                const isLastInRow = index % timeSlotColumns === timeSlotColumns - 1;
                                 const activeDate = tempSelectedDate[slotKey] || next7Days[0];
                                 const isToday = activeDate.id === next7Days[0].id;
                                 const isDisabled = isToday && isTimeInPast(timeChip);
@@ -925,7 +927,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                                     activeOpacity={0.7}
                                     style={[
                                       timeSlotStyles.chip,
-                                      { width: '31%', marginRight: isLastInRow ? 0 : '3.5%' },
+                                      { width: `${timeSlotChipWidthPercent}%`, marginRight: isLastInRow ? 0 : '3.5%' },
                                       isDisabled
                                         ? timeSlotStyles.chipDisabled
                                         : isChipSelected

@@ -4,8 +4,7 @@ import {
   Text, 
   StyleSheet, 
   ScrollView, 
-  TouchableOpacity, 
-  Dimensions,
+  TouchableOpacity,
   RefreshControl,
   Image,
   Alert,
@@ -41,7 +40,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { updateWorkerAvailability, resolveImageUrl, getNetWorkerPayout } from '../lib/api';
 import * as Location from 'expo-location';
-const { width } = Dimensions.get('window');
 
 interface DashboardScreenProps {
   isOnline: boolean;

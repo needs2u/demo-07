@@ -153,6 +153,10 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
         bedrooms: parseInt(form.bedrooms) || 1,
         bathrooms: parseInt(form.bathrooms) || 1,
         type: form.type,
+        // Was read into the initial form state (line 62) but never sent
+        // back here — editing a listing silently reverted its purpose to
+        // whatever the backend's default was, discarding the actual value.
+        purpose: form.purpose,
         images: uploadedUrls,
         description: form.description,
         amenities: selectedAmenities,

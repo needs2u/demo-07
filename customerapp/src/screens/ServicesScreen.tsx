@@ -31,24 +31,26 @@ import { useBottomTabBarClearance } from '../lib/tabBarShared';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { resolveThumbnailUrl } from '../api/client';
 
-// Helper to convert hex to rgba gradient colors
-const getGradientColors = (hex: string): readonly [string, string, string] => {
-  let rgb = '11, 74, 183';
-  if (hex) {
-    // Clean hex if it contains alpha or formatting
-    const cleanHex = hex.replace('#', '').substring(0, 6);
-    if (cleanHex.length === 6) {
-      const r = parseInt(cleanHex.substring(0, 2), 16);
-      const g = parseInt(cleanHex.substring(2, 4), 16);
-      const b = parseInt(cleanHex.substring(4, 6), 16);
-      rgb = `${r}, ${g}, ${b}`;
+// contentFit="cover" only avoids both cropping AND letterbox gaps when the
+// container's own aspect ratio exactly matches the image's real aspect
+// ratio — otherwise it's forced to pick one (crop to fill, or gap to avoid
+// cropping). For a bundled local asset, Image.resolveAssetSource exposes
+// its actual pixel dimensions (React Native embeds this at bundle time),
+// so the container can be shaped to match it exactly instead of guessing
+// a fixed height. Falls back to 16:9 for anything it can't measure this
+// way (e.g. a remote {uri} source, which resolveAssetSource can't measure).
+const getImageAspectRatio = (source: any, fallback = 16 / 9): number => {
+  try {
+    if (typeof source === 'number') {
+      const resolved = Image.resolveAssetSource(source);
+      if (resolved?.width && resolved?.height) {
+        return resolved.width / resolved.height;
+      }
     }
+  } catch (e) {
+    // fall through to default
   }
-  return [
-    `rgba(${rgb}, 0)`,
-    `rgba(${rgb}, 0.45)`,
-    `rgba(${rgb}, 0.85)`
-  ];
+  return fallback;
 };
 
 // Premium Bento Grid configuration for categories using local assets and light gradients
@@ -108,7 +110,10 @@ export const BENTO_CONFIG: Record<string, {
     startingPrice: '₹400/day',
     icon: 'Users',
     iconBg: '#dff1ffff',
-    iconColor: '#87cee6ff', // Dark orange
+    // Was a pale, low-contrast blue-gray despite this category being
+    // orange-themed everywhere else (badge/gradient) — matches
+    // badgeTextColor now so the "Book Now" pill actually stands out.
+    iconColor: '#C2410C', // Vivid orange
     gradient: ['#dff1ffff', '#a3cde8ff'], // Light orange
     rating: '4.8'
   },
@@ -123,7 +128,9 @@ export const BENTO_CONFIG: Record<string, {
     startingPrice: '₹6000/mo',
     icon: 'BedDouble',
     iconBg: '#e4e9ffff',
-    iconColor: '#7095e6ca', // Dark purple
+    // Was a muted, washed-out blue despite this category being pink-themed
+    // everywhere else (badge/gradient) — matches badgeTextColor now.
+    iconColor: '#BE185D', // Vivid pink
     gradient: ['#f3f6ffd8', '#495fc4e2'], // Light purple
     rating: '4.8'
   },
@@ -138,7 +145,9 @@ export const BENTO_CONFIG: Record<string, {
     startingPrice: '₹299/visit',
     icon: 'Building2',
     iconBg: '#FFF7ED',
-    iconColor: '#9bb6f0ff', // Indigo
+    // Was a pale, low-contrast blue — matches badgeTextColor now so the
+    // "Book Now" pill actually stands out.
+    iconColor: '#0369A1', // Vivid sky blue
     gradient: ['#EEF2FF', '#E0E7FF'], // Light indigo
     rating: '4.7'
   },
@@ -168,7 +177,9 @@ export const BENTO_CONFIG: Record<string, {
     startingPrice: '₹999/order',
     icon: 'Briefcase',
     iconBg: '#F0FDF4',
-    iconColor: '#b1c8fcff', // Royal Blue theme
+    // Was a very pale, near-white blue — matches badgeTextColor now so
+    // the "Book Now" pill actually stands out.
+    iconColor: '#0369A1', // Vivid sky blue
     gradient: ['#EFF6FF', '#DBEAFE'],
     rating: '4.8'
   }
@@ -312,7 +323,7 @@ const ScaleButton: React.FC<{
 };
 
 export const ServicesScreen: React.FC<any> = ({ navigation }) => {
-  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const { width: screenWidth, spacing, layout, typography, isTablet, gridColumns } = useResponsive();
   // Was a flat 60 — too little clearance for the floating pill tab bar's
   // actual footprint, so the last bit of content ended up hidden under it.
   const bottomTabBarClearance = useBottomTabBarClearance();
@@ -537,7 +548,10 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       ? 'AC Repair • Installation • Servicing'
       : 'Professional • Reliable • Quick Service';
 
-    const cardWidth = isTablet ? (screenWidth - spacing.lg * 2 - spacing.md) / 2 : '100%';
+    // Kept single-column (one card per row) even on tablet — this list's
+    // row-style cards (wide image + text) are meant to stay one per row,
+    // not reflow into a multi-column grid.
+    const cardWidth = '100%';
     const imageWidth = isTablet ? 140 : (screenWidth < 360 ? 110 : 125);
 
     return (
@@ -771,77 +785,68 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                     }}
                     style={{
                       width: screenWidth - 40,
-                      minHeight: 200,
-                      marginRight: banner.id !== '3' ? 10 : 0
+                      marginRight: banner.id !== '3' ? 10 : 0,
+                      borderWidth: 1.5,
+                      borderColor: `${banner.color}1A`,
                     }}
-                    className="rounded-[32px] overflow-hidden shadow-sm shadow-slate-200/40"
+                    className="rounded-[32px] overflow-hidden shadow-sm shadow-slate-200/40 bg-white"
                   >
-                    <View className="flex-1 relative justify-end" style={{ height: 200 }}>
-                      {/* Was overshooting to height:'135%' anchored at top
-                      (same bug fixed on the Top Services cards below) —
-                      cropped away 35% of every photo instead of just
-                      biasing the crop toward the top. contentPosition
-                      does that without discarding real image content. */}
+                    <View style={{ height: 160 }} className="bg-white">
                       <ExpoImage
                         source={banner.image}
-                        style={StyleSheet.absoluteFill}
+                        style={{ width: '100%', height: '100%' }}
                         contentFit="cover"
                         contentPosition="top"
                       />
+                    </View>
 
-                      {/* Gradient Overlay */}
-                      <LinearGradient
-                        colors={getGradientColors(banner.color)}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 0, y: 1 }}
-                        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '60%' }}
-                      />
-
-                      {/* Content Overlay */}
-                      <View
-                        style={{
-                          padding: spacing.lg,
-                          flexDirection: 'row',
-                          justifyContent: 'space-between',
-                          alignItems: 'flex-end',
-                          zIndex: 10,
-                          flex: 1
-                        }}
-                      >
-                        {/* Left Content */}
-                        <View className="flex-1 mr-4">
-                          {/* Status Badge */}
-                          <View className="bg-white/20 px-3 py-1 rounded-full self-start mb-2">
-                            <Text className="text-white font-extrabold uppercase tracking-widest text-[9px]">
-                              {banner.badge}
-                            </Text>
-                          </View>
-
-                          {/* Banner Title */}
-                          <Text
-                            style={{ fontSize: typography.title2, color: '#ffffff' }}
-                            className="font-extrabold mb-1"
-                          >
-                            {banner.title}
-                          </Text>
-
-                          {/* Subtitle */}
-                          <Text
-                            style={{ fontSize: typography.subheadline, color: 'rgba(255, 255, 255, 0.85)' }}
-                            className="font-medium"
-                            numberOfLines={1}
-                          >
-                            {banner.subtitle}
+                    {/* Text content below the image on a white background
+                    instead of overlaid on top of the photo. No top padding
+                    so the badge sits flush against the image instead of
+                    leaving a visible gap. */}
+                    <View
+                      style={{
+                        paddingHorizontal: spacing.lg,
+                        paddingBottom: spacing.lg,
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      {/* Left Content */}
+                      <View className="flex-1 mr-4">
+                        {/* Status Badge */}
+                        <View style={{ backgroundColor: `${banner.color}1A` }} className="px-3 py-1 rounded-full self-start mb-2">
+                          <Text style={{ color: banner.color }} className="font-extrabold uppercase tracking-widest text-[9px]">
+                            {banner.badge}
                           </Text>
                         </View>
 
-                        {/* Right Content: Pill Button with "Book Now" and Arrow */}
-                        <View className="flex-row items-center bg-white px-3.5 py-2.5 rounded-full shadow-md" style={{ gap: 6 }}>
-                          <Text style={{ fontSize: 10, fontWeight: '800', color: banner.color }} className="uppercase tracking-wider">
-                            Book Now
-                          </Text>
-                          <LucideIcon name="ArrowRight" size={layout.iconSize(14)} color={banner.color} />
-                        </View>
+                        {/* Banner Title */}
+                        <Text
+                          style={{ fontSize: typography.subheadline }}
+                          className="text-slate-800 font-extrabold mb-1"
+                          numberOfLines={1}
+                        >
+                          {banner.title}
+                        </Text>
+
+                        {/* Subtitle */}
+                        <Text
+                          style={{ fontSize: typography.small }}
+                          className="text-slate-500 font-medium"
+                          numberOfLines={1}
+                        >
+                          {banner.subtitle}
+                        </Text>
+                      </View>
+
+                      {/* Right Content: Pill Button with "Book Now" and Arrow */}
+                      <View style={{ backgroundColor: `${banner.color}1A`, gap: 6 }} className="flex-row items-center px-3.5 py-2.5 rounded-full">
+                        <Text style={{ fontSize: 10, fontWeight: '800', color: banner.color }} className="uppercase tracking-wider">
+                          Book Now
+                        </Text>
+                        <LucideIcon name="ArrowRight" size={layout.iconSize(14)} color={banner.color} />
                       </View>
                     </View>
                   </ScaleButton>
@@ -866,7 +871,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
                 {sortedCategories.map((category, index) => {
                   const bento = BENTO_CONFIG[category.id] || BENTO_CONFIG['house-workers'];
-                  const cardWidth = isTablet ? (screenWidth - spacing.lg * 2 - spacing.md) / 2 : '100%';
+                  const cardWidth = (screenWidth - spacing.lg * 2 - spacing.md) / 2;
                   // Admin-uploaded category photo (Category.image) takes priority over the
                   // bundled illustration. Fetched in the card's actual wide-banner
                   // aspect ratio (not a square) so `cover` below doesn't have to
@@ -881,78 +886,64 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       onPress={() => handleCategoryNavigation(category)}
                       style={{
                         width: cardWidth,
-                        marginBottom: spacing.md
+                        marginBottom: spacing.md,
+                        borderWidth: 1.5,
+                        borderColor: bento.badgeBg,
                       }}
-                      className="rounded-[32px] overflow-hidden shadow-sm shadow-slate-200/40"
+                      className="rounded-[32px] overflow-hidden shadow-sm shadow-slate-200/40 bg-white"
                     >
-                      <View style={{ minHeight: isTablet ? 220 : 200 }} className="relative justify-end">
-                        {/* Was overshooting to height:'135%' anchored at
-                        top to avoid a centered crop cutting off faces, but
-                        that ended up cropping away far too much of the
-                        photo (35% of it, always from the bottom) — visibly
-                        cutting the image instead of just avoiding a face
-                        crop. contentPosition="top" gets the same "bias
-                        toward the top" effect without discarding actual
-                        image content. */}
+                      {/* A fixed height + cover always either crops or gaps
+                      unless it happens to match the photo's real shape.
+                      Shaping the container to the image's own aspect ratio
+                      means cover has nothing left to crop — the whole photo
+                      fits exactly, edge to edge, no gap either. The admin
+                      photo is always fetched at a fixed 800x450 (see
+                      resolveThumbnailUrl above), so its ratio is known
+                      without needing to measure it. */}
+                      <View style={{ width: '100%', aspectRatio: adminImage ? 800 / 450 : getImageAspectRatio(bento.image) }} className="bg-white">
                         <ExpoImage
                           source={adminImage || bento.image}
-                          style={StyleSheet.absoluteFill}
+                          style={{ width: '100%', height: '100%' }}
                           contentFit="cover"
-                          contentPosition="top"
                         />
+                      </View>
 
-                        {/* Rich Dark Overlay Gradient for Text Contrast */}
-                        <LinearGradient
-                          colors={['rgba(0, 0, 0, 0.05)', 'rgba(0, 0, 0, 0.45)', 'rgba(0, 0, 0, 0.88)']}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 0, y: 1 }}
-                          style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '100%' }}
-                        />
+                      {/* Text content now lives below the image on a white
+                      background instead of overlaid on top of the photo.
+                      No top padding so the badge sits flush against the
+                      image instead of leaving a visible gap. */}
+                      <View style={{ paddingHorizontal: spacing.md, paddingBottom: spacing.lg }}>
+                        {/* Status Badge */}
+                        <View style={{ backgroundColor: bento.badgeBg }} className="px-3 py-1 rounded-full self-start mb-3">
+                          <Text style={{ color: bento.badgeTextColor }} className="font-extrabold uppercase tracking-widest text-[9px]">
+                            {bento.badge}
+                          </Text>
+                        </View>
 
-                        {/* Content Overlay */}
-                        <View
-                          style={{
-                            padding: spacing.lg,
-                            flexDirection: 'row',
-                            justifyContent: 'space-between',
-                            alignItems: 'flex-end',
-                            zIndex: 10
-                          }}
+                        {/* Category Title */}
+                        <Text
+                          style={{ fontSize: typography.subheadline }}
+                          className="text-slate-800 font-extrabold mb-1.5"
+                          numberOfLines={1}
                         >
-                          {/* Left Content */}
-                          <View className="flex-1 mr-4">
-                            {/* Status Badge */}
-                            <View className="bg-white/20 px-3 py-1 rounded-full self-start mb-2">
-                              <Text className="text-white font-extrabold uppercase tracking-widest text-[9px]">
-                                {bento.badge}
-                              </Text>
-                            </View>
+                          {category.title}
+                        </Text>
 
-                            {/* Category Title */}
-                            <Text
-                              style={{ fontSize: typography.title2, color: '#ffffff' }}
-                              className="font-extrabold mb-1"
-                            >
-                              {category.title}
-                            </Text>
+                        {/* Subtitle */}
+                        <Text
+                          style={{ fontSize: typography.small }}
+                          className="text-slate-500 font-medium mb-3.5"
+                          numberOfLines={1}
+                        >
+                          {bento.subTitle}
+                        </Text>
 
-                            {/* Subtitle */}
-                            <Text
-                              style={{ fontSize: typography.subheadline, color: 'rgba(255, 255, 255, 0.85)' }}
-                              className="font-medium"
-                              numberOfLines={1}
-                            >
-                              {bento.subTitle}
-                            </Text>
-                          </View>
-
-                          {/* Right Content: Pill Button with "Book Now" and Arrow */}
-                          <View className="flex-row items-center bg-white px-3.5 py-2.5 rounded-full shadow-md" style={{ gap: 6 }}>
-                            <Text style={{ fontSize: 10, fontWeight: '800', color: bento.iconColor }} className="uppercase tracking-wider">
-                              Book Now
-                            </Text>
-                            <LucideIcon name="ArrowRight" size={layout.iconSize(14)} color={bento.iconColor} />
-                          </View>
+                        {/* Pill Button with "Book Now" and Arrow */}
+                        <View style={{ backgroundColor: bento.iconBg, gap: 4 }} className="flex-row items-center px-3 py-1.5 rounded-full self-start">
+                          <Text style={{ fontSize: 9, fontWeight: '800', color: bento.iconColor }} className="uppercase tracking-wider">
+                            Book Now
+                          </Text>
+                          <LucideIcon name="ArrowRight" size={layout.iconSize(12)} color={bento.iconColor} />
                         </View>
                       </View>
                     </ScaleButton>
@@ -1166,10 +1157,11 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                           style={{ width: 195, marginRight: 12 }}
                           className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 overflow-hidden"
                         >
-                          <Image
+                          <ExpoImage
                             source={typeof serviceImg === 'string' || (serviceImg && serviceImg.uri) ? (typeof serviceImg === 'string' ? { uri: serviceImg } : serviceImg) : serviceImg}
-                            style={{ width: '100%', height: 125, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F1F5F9' }}
-                            resizeMode="cover"
+                            style={{ width: '100%', height: 145, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F1F5F9' }}
+                            contentFit="cover"
+                            contentPosition="top"
                           />
 
                           <View className="pt-2.5 px-3.5 pb-3.5">
@@ -1220,7 +1212,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       style={{ width: 195, marginRight: 12 }}
                       className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 overflow-hidden"
                     >
-                      <Image source={recommendedImg} style={{ width: '100%', height: 125, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F1F5F9' }} resizeMode="cover" />
+                      <ExpoImage source={recommendedImg} style={{ width: '100%', height: 145, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F1F5F9' }} contentFit="cover" contentPosition="top" />
 
                       {!!item.discount && (
                         <View className="absolute top-3 left-3 bg-red-500 px-2 py-1 rounded">

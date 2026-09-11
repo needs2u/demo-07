@@ -4,8 +4,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
 import apiClient from '../../api/client';
+import { useBottomTabBarClearance } from '../../lib/tabBarShared';
 
 export default function B2BDashboardScreen({ navigation }: any) {
+  // This screen is a Tab.Screen, so the redesigned flush bottom bar sits
+  // over its content — the ScrollView had no contentContainerStyle at all.
+  const tabBarClearance = useBottomTabBarClearance();
   const [stats, setStats] = useState({ totalViews: 0, newLeads: 0, ownerName: 'Loading...', recentLeads: [] as any[] });
   const [loading, setLoading] = useState(true);
 
@@ -31,7 +35,7 @@ export default function B2BDashboardScreen({ navigation }: any) {
   };
   return (
     <SafeAreaView style={globalStyles.container}>
-      <ScrollView showsVerticalScrollIndicator={false}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: tabBarClearance }}>
         <View style={styles.header}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>

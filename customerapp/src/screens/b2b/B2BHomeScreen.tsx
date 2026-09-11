@@ -9,6 +9,8 @@ import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import apiClient, { uploadImage } from '../../api/client';
 import { ActivityIndicator } from 'react-native';
+import { useBottomTabBarClearance } from '../../lib/tabBarShared';
+import useResponsive from '../../lib/useResponsive';
 
 const mapIonIconToLucide = (name: string): string => {
   if (!name) return 'Grid';
@@ -86,6 +88,16 @@ const B2B_IMAGES: Record<string, any> = {
 };
 
 export default function B2BHomeScreen({ navigation }: any) {
+  // This screen is a Tab.Screen, so the redesigned flush bottom bar sits
+  // over its content — had a hardcoded paddingBottom: 40, well short of
+  // the bar's real height + gesture-area inset.
+  const tabBarClearance = useBottomTabBarClearance();
+  // Category grid was a fixed 3-column layout with no useResponsive/isTablet
+  // handling anywhere in this file — same 3 columns on a large tablet as
+  // on a phone, icons look tiny inside oversized cards.
+  const { isTablet, gridColumns } = useResponsive();
+  const categoryColumns = isTablet ? gridColumns : 3;
+  const categoryItemWidthPercent = 100 / categoryColumns - 2;
   const { subcategories, loadSubcategories, location } = useStore(
     useShallow((state) => ({
       subcategories: state.subcategories,
@@ -276,7 +288,7 @@ export default function B2BHomeScreen({ navigation }: any) {
       </View>
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: tabBarClearance }}>
 
         {/* Search Bar - IndiaMART/JustDial style */}
         <View style={styles.searchSection}>
@@ -338,9 +350,9 @@ export default function B2BHomeScreen({ navigation }: any) {
           {mainCategories.map((cat, i) => {
             const imageAsset = B2B_IMAGES[cat.id] || B2B_IMAGES[cat.id.replace(/-/g, '_')];
             return (
-              <TouchableOpacity 
-                key={i} 
-                style={styles.gridItem}
+              <TouchableOpacity
+                key={i}
+                style={[styles.gridItem, { width: `${categoryItemWidthPercent}%` }]}
                 onPress={() => navigation.navigate('B2BSearch', { category: cat.name })}
               >
                 <View style={[styles.iconCircle, { overflow: 'hidden', backgroundColor: '#f8fafc', alignItems: 'center', justifyContent: 'center' }]}>
@@ -689,7 +701,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   gridItem: {
-    width: '31%',
     backgroundColor: colors.surface,
     borderRadius: 16,
     padding: 15,

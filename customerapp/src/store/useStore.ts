@@ -180,7 +180,7 @@ interface AppState {
   checkAuth: () => Promise<void>;
   login: (data?: any) => Promise<void>;
   register: (data: any) => Promise<void>;
-  updateUser: (data: { name?: string; email?: string; phone?: string }) => Promise<void>;
+  updateUser: (data: { name?: string; email?: string; phone?: string; avatar?: string }) => Promise<void>;
   logout: () => Promise<void>;
   // Language
   language: Language;
@@ -360,6 +360,13 @@ export const useStore = create<AppState>((set, get) => ({
         get().loadCart();
         get().loadFavorites();
       }
+      // Kick off as early as possible (in parallel with the rest of app
+      // boot, well before HomeScreen ever mounts) instead of only starting
+      // once the Home screen's own effect runs — by the time Home actually
+      // renders, this has usually already hydrated from cache (or even
+      // finished the real fetch), so the "Top Services" grid doesn't show
+      // one image then swap to a different one moments later.
+      get().loadCategories();
     } catch (e) {
       setAuthToken(null);
       set({ isAuthenticated: false, user: null, isAuthLoading: false, walletBalance: 0, rewardCoins: 0 });
@@ -392,7 +399,7 @@ export const useStore = create<AppState>((set, get) => ({
     get().loadCart();
     get().loadFavorites();
   },
-  updateUser: async (data: { name?: string; email?: string; phone?: string }) => {
+  updateUser: async (data: { name?: string; email?: string; phone?: string; avatar?: string }) => {
     try {
       const res = await apiClient.put('/auth/me', data);
       const updatedUser = res.data;
@@ -612,12 +619,34 @@ export const useStore = create<AppState>((set, get) => ({
 
   // Async API Actions
   loadCategories: async () => {
+    // categories (and their admin-uploaded images) only ever came from the
+    // network call below, so the Home screen's "Top Services" grid always
+    // rendered its bundled fallback icon first and only swapped to the
+    // real admin image once this resolved — visible as a flash on every
+    // single app open, not just the first. A cached copy from the last
+    // successful fetch renders instantly instead of waiting on the network.
+    if (get().categories.length === 0) {
+      try {
+        const cached = await AsyncStorage.getItem('cached_categories');
+        if (cached) {
+          const parsedCache = JSON.parse(cached);
+          if (Array.isArray(parsedCache) && parsedCache.length > 0) {
+            set({ categories: parsedCache });
+          }
+        }
+      } catch (cacheErr) {
+        console.warn('Failed to read cached categories:', cacheErr);
+      }
+    }
     set({ isLoading: true, error: null });
     try {
       const res = await apiClient.get('/categories');
       // Map MongoDB _id or id to id to match frontend types
       const mapped = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
       set({ categories: mapped, isLoading: false });
+      AsyncStorage.setItem('cached_categories', JSON.stringify(mapped)).catch((cacheErr) => {
+        console.warn('Failed to cache categories:', cacheErr);
+      });
     } catch (err: any) {
       console.warn('Backend categories failed:', err.message);
       set({ categories: [], isLoading: false, error: err.message });

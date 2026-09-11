@@ -3,7 +3,7 @@
     "name": "Needs2U",
     "slug": "customerapp",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/n2pics/logo-full-color.png",
     "userInterfaceStyle": "light",
     "ios": {
@@ -50,6 +50,8 @@
     },
     "plugins": [
       "./plugins/withGradleProperties.js",
+      "./plugins/withResizeableActivity.js",
+      "./plugins/withPerDeviceOrientation.js",
       "expo-speech-recognition",
       [
         "expo-splash-screen",

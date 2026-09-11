@@ -259,7 +259,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
           ? 'The assigned professional has cancelled this booking.'
           : 'This booking has been cancelled by Needs2U support.';
         Alert.alert(
-          newStatus === 'Expired' ? 'No Worker Found' : 'Booking Cancelled',
+          newStatus === 'Expired' ? 'No Helper Found' : 'Booking Cancelled',
           data.cancelReason ? `${who} Reason: ${data.cancelReason}` : who,
           [{ text: 'OK', onPress: () => navigation.goBack() }]
         );
@@ -384,10 +384,10 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
   const handleReloadWorker = () => { if (socketRef.current) socketRef.current.emit('request_worker_location_update', { bookingId }); };
   const handleCallWorker = () => {
-    if (!booking?.workerId && !booking?.worker) { Alert.alert('Error', 'Worker details not available'); return; }
+    if (!booking?.workerId && !booking?.worker) { Alert.alert('Error', 'Helper details not available'); return; }
     const rawWorker = booking.workerId || booking.worker;
     const targetPhone = typeof rawWorker === 'object' ? (rawWorker?.phone || rawWorker?.mobile || '') : '';
-    if (!targetPhone) { Alert.alert('Error', 'Worker phone number not available'); return; }
+    if (!targetPhone) { Alert.alert('Error', 'Helper phone number not available'); return; }
     Linking.openURL(`tel:${targetPhone}`);
   };
   const handleSendChatMessage = () => {
@@ -546,7 +546,11 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             </Text>
           </View>
           <View className="bg-primary-50 px-3.5 py-2 rounded-xl border border-[#083281]/30">
-            <Text className="text-[#083281] text-[13px] font-extrabold">{booking.etaMinutes || 12} {t('mins')}</Text>
+            {booking.etaMinutes ? (
+              <Text className="text-[#083281] text-[13px] font-extrabold">{booking.etaMinutes} {t('mins')}</Text>
+            ) : (
+              <Text className="text-[#083281] text-[11px] font-bold">Calculating...</Text>
+            )}
           </View>
         </View>
       </View>
@@ -695,7 +699,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               {/* Address */}
               <View className="flex-row items-center mb-2">
                 <LucideIcon name="MapPin" size={13} color="#64748B" className="mr-1.5" />
-                <Text className="text-slate-700 text-[12px] font-semibold flex-1 leading-4" numberOfLines={1}>
+                <Text className="text-slate-700 text-[12px] font-semibold flex-1 leading-4">
                   {serviceAddress}
                 </Text>
               </View>
@@ -704,7 +708,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               {!!(booking as any)?.dropAddress && (
                 <View className="flex-row items-center mb-2">
                   <LucideIcon name="Flag" size={13} color="#DC2626" className="mr-1.5" />
-                  <Text className="text-slate-700 text-[12px] font-semibold flex-1 leading-4" numberOfLines={1}>
+                  <Text className="text-slate-700 text-[12px] font-semibold flex-1 leading-4">
                     {(booking as any).dropAddress}
                   </Text>
                 </View>

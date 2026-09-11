@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useCallback } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -26,7 +26,7 @@ import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { SOCKET_URL } from '../api/client';
 import Reanimated, { useAnimatedStyle, useSharedValue, interpolate, withTiming, Easing as ReanimatedEasing } from 'react-native-reanimated';
-import { getTabBarSharedValue, TAB_BAR_HEIGHT, TAB_BAR_BOTTOM_OFFSET } from '../lib/tabBarShared';
+import { getTabBarSharedValue, getTabBarHeight } from '../lib/tabBarShared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 // Import Screens
@@ -150,7 +150,7 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
 // Liquid Glass Custom Tab Bar Component
-const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
+const CustomTabBar = ({ state, descriptors, navigation }: any) => {
   const { width: totalWidth, isTablet } = useResponsive();
   const { isTabBarVisible } = useStore(
     useShallow((state) => ({
@@ -167,7 +167,7 @@ const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
   // Shared with useBottomTabBarClearance() (tabBarShared.ts) — screens
   // computing their own scroll-content bottom padding read the same
   // constants from there instead of guessing, so they can't drift apart.
-  const tabHeight = TAB_BAR_HEIGHT;
+  const tabHeight = getTabBarHeight(isTablet);
   const totalBarHeight = tabHeight + insets.bottom;
   const tabBarSharedValue = getTabBarSharedValue();
 
@@ -178,10 +178,9 @@ const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
   const activeTabColor = '#1D4ED8';
   const inactiveTabColor = '#64748B';
 
-  // Pill bar needs side margins for its rounded ends to actually be
-  // visible (an edge-to-edge bar can't show rounded left/right ends).
-  const sideInset = isTablet ? 24 : 16;
-  const barWidth = totalWidth - sideInset * 2;
+  // No longer a floating pill — the bar is edge-to-edge and flush with the
+  // bottom of the screen, so it needs no side margins.
+  const barWidth = totalWidth;
 
   const mainTabRoutes = ['HomeTab', 'ServicesTab', 'HelpTab', 'ProfileTab'];
   const tabWidth = barWidth / mainTabRoutes.length;
@@ -243,8 +242,12 @@ const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
     lastTabWidthRef.current = tabWidth;
   }, [state.index, tabWidth, isMainTabActive, activeMainTabIndex]);
 
-  const circleSize = 58;
-  const fabTopOffset = 38;
+  // Was a pure constant while everything else in this bar (icon size, tab
+  // button height, font size, padding) already scaled with isTablet —
+  // made the floating circle look proportionally thin next to the larger
+  // icons/wider bar on a tablet.
+  const circleSize = isTablet ? 68 : 58;
+  const fabTopOffset = 26;
 
   const animatedCircleStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: notchX.value + tabWidth / 2 - circleSize / 2 }],
@@ -301,24 +304,25 @@ const CustomTabBar = ({ state, descriptors, navigation, t }: any) => {
 
   return (
     <Reanimated.View style={[styles.container, {
-      left: sideInset,
-      right: sideInset,
-      bottom: TAB_BAR_BOTTOM_OFFSET,
+      left: 0,
+      right: 0,
+      bottom: 0,
       height: totalBarHeight,
       overflow: 'visible',
       zIndex: 100,
     }, animatedStyle]}>
-      {/* Bar background — a true pill (all 4 corners rounded to half the
-          bar's own height), floating above the safe-area strip (bottom:
-          insets.bottom, not 0) so the rounded bottom edge is actually
-          visible against the screen instead of being flush with it. */}
+      {/* Bar background — edge-to-edge flat rectangle, flush with the
+          bottom of the screen (bottom: 0, not floating above it), and
+          tall enough (tabHeight + insets.bottom) to extend its color
+          behind the system gesture bar/home indicator instead of leaving
+          a gap or a hard seam above it. */}
       <View
         style={[
           styles.barBackground,
           {
-            bottom: insets.bottom,
-            height: tabHeight,
-            borderRadius: tabHeight / 2,
+            bottom: 0,
+            height: totalBarHeight,
+            borderRadius: 0,
             backgroundColor: containerBg,
           },
         ]}
@@ -464,9 +468,20 @@ const styles = StyleSheet.create({
 // Bottom Tab Navigator Setup
 const MainTabNavigator = () => {
   const { t } = useTranslation();
+  // Was a new inline arrow function on every render of this component
+  // (which happens far more often than just language changes — any
+  // re-render of an ancestor cascades down here too) — React Navigation
+  // treats a changed `tabBar` prop identity as a new component and
+  // remounts it, silently resetting CustomTabBar's own animated position
+  // state (notchX and the refs tracking it) for the floating active-tab
+  // circle. That's what made it "sometimes" drift out of sync with the
+  // actual focused tab. CustomTabBar doesn't actually use the `t` prop
+  // (labels already come pre-translated via each Tab.Screen's own
+  // tabBarLabel below), so this can stay stable with an empty dep array.
+  const renderTabBar = useCallback((props: any) => <CustomTabBar {...props} />, []);
   return (
     <Tab.Navigator
-      tabBar={(props) => <CustomTabBar {...props} t={t} />}
+      tabBar={renderTabBar}
       screenOptions={{
         headerShown: false,
       }}

@@ -5,8 +5,7 @@ import {
   StyleSheet, 
   ScrollView, 
   TouchableOpacity, 
-  TextInput, 
-  Dimensions, 
+  TextInput,
   Image,
   ActivityIndicator,
   Platform,
@@ -16,6 +15,7 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { COLORS } from '../theme/colors';
+import { useResponsive } from '../lib/useResponsive';
 
 // Real Webcam Preview Component for Web Viewport
 const WebCameraView: React.FC = () => {
@@ -257,8 +257,6 @@ import {
   ChevronDownIcon
 } from '../components/CustomIcons';
 
-const { width } = Dimensions.get('window');
-
 interface OnboardingScreenProps {
   onComplete: (data?: any) => void;
   onBackToWelcome: () => void;
@@ -267,6 +265,9 @@ interface OnboardingScreenProps {
 export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, onBackToWelcome }) => {
   const [currentStep, setCurrentStep] = useState(1);
   const totalSteps = 7; // Steps 1 to 7, Step 8 is the final Success screen!
+  const { isTablet, gridColumns } = useResponsive();
+  const catColumns = isTablet ? gridColumns : 2;
+  const catCardWidthPercent = 100 / catColumns - 2;
 
   const [categoriesList, setCategoriesList] = useState<ServiceCategory[]>(WORKER_CATEGORIES);
 
@@ -976,7 +977,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                   return (
                     <TouchableOpacity
                       key={cat.id}
-                      style={[styles.catCard, isSelected ? styles.catCardActive : null]}
+                      style={[styles.catCard, { width: `${catCardWidthPercent}%` }, isSelected ? styles.catCardActive : null]}
                       activeOpacity={0.85}
                       onPress={() => {
                         if (isSelected) {
@@ -1803,7 +1804,6 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   catCard: {
-    width: '48%',
     backgroundColor: '#F8FAFC',
     borderRadius: 18,
     padding: 14,

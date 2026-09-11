@@ -22,6 +22,51 @@ const STORAGE_KEY = 'saved_addresses';
 const SELECTED_ADDRESS_KEY = 'selected_full_address';
 
 /**
+ * Builds a genuinely complete address string from an expo-location
+ * reverse-geocode result. Was duplicated (and incomplete — silently
+ * dropping streetNumber/region/country) across HomeScreen.tsx,
+ * DeliveryFlowScreen.tsx, RentalsPostScreen.jsx, and AddressScreen.tsx,
+ * each with its own slightly different, equally-incomplete inline
+ * version — B2B's location field reads the same shared store value
+ * HomeScreen writes here, so the same gap silently showed up there too.
+ * BookingScreen.tsx already had the correct, complete version of this
+ * (from an earlier fix) — promoted here as the single shared
+ * implementation instead of staying local to that one screen.
+ */
+export const formatGeocodedAddress = (item: {
+  streetNumber?: string | null;
+  street?: string | null;
+  name?: string | null;
+  district?: string | null;
+  subregion?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postalCode?: string | null;
+  country?: string | null;
+}): string => {
+  const streetLine = [item.streetNumber, item.street].filter(Boolean).join(' ');
+  const parts = [
+    streetLine,
+    item.name,
+    item.district,
+    item.subregion,
+    item.city,
+    item.region,
+    item.postalCode,
+    item.country,
+  ].filter((p): p is string => !!p && p.trim().length > 0);
+
+  const seen = new Set<string>();
+  const uniqueParts = parts.filter((p) => {
+    if (seen.has(p)) return false;
+    seen.add(p);
+    return true;
+  });
+
+  return uniqueParts.join(', ');
+};
+
+/**
  * Deduplicates an array of AddressItems by matching normalized subtitle or ID.
  */
 export const deduplicateAddresses = (list: AddressItem[]): AddressItem[] => {

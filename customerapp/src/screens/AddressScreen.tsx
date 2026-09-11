@@ -15,7 +15,7 @@ import * as Location from 'expo-location';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
-import { loadAddressesFromStorage, saveOrUpdateAddress, deleteAddressFromStorage, setDefaultAddressInStorage, AddressItem as ManagedAddressItem } from '../utils/addressManager';
+import { loadAddressesFromStorage, saveOrUpdateAddress, deleteAddressFromStorage, setDefaultAddressInStorage, AddressItem as ManagedAddressItem, formatGeocodedAddress } from '../utils/addressManager';
 
 type AddressItem = {
   id: string;
@@ -130,7 +130,10 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
   // user lands on a location, Confirm Location carries all of it into the
   // form instead of just the locality.
   const applyGeocodedAddress = (item: Location.LocationGeocodedAddress) => {
-    const formatted = `${item.name || ''} ${item.street || ''}, ${item.city || item.district || ''}, ${item.postalCode || ''}`.trim();
+    // Was dropping the state/region from the displayed preview entirely
+    // (it was only ever captured into the separate stateName form field) —
+    // "full address" should actually show the full address.
+    const formatted = formatGeocodedAddress(item);
     setMapAddress(formatted);
     setStreetName(item.street || item.name || '');
     setLocality(item.district || item.subregion || item.city || '');
@@ -313,7 +316,10 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     const newAddr: ManagedAddressItem = {
       id: editingId || Date.now().toString(),
       title: labelTitle,
-      subtitle: `${flatNo}, ${apartmentName ? apartmentName + ', ' : ''}${locality}, ${cityName} - ${pinCode}`,
+      // landmark was collected and saved on the item (below) but never
+      // actually included in the address text shown to the worker/partner
+      // — the whole point of typing one is to help them find the place.
+      subtitle: `${flatNo}, ${apartmentName ? apartmentName + ', ' : ''}${locality}, ${cityName}${landmark ? ' (near ' + landmark + ')' : ''} - ${pinCode}`,
       type: addressType as any,
       flatNo,
       apartmentName,
@@ -472,7 +478,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                             </View>
                           )}
                         </View>
-                        <Text className="text-slate-400 font-semibold text-xxs mt-1" numberOfLines={1}>
+                        <Text className="text-slate-400 font-semibold text-xxs mt-1">
                           {item.subtitle}
                         </Text>
                       </View>
@@ -911,7 +917,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                   <Text className="text-slate-400 font-semibold text-[11px]">Geocoding location...</Text>
                 </View>
               ) : (
-                <Text className="text-slate-800 font-extrabold text-xs mt-1" numberOfLines={2}>
+                <Text className="text-slate-800 font-extrabold text-xs mt-1">
                   {mapAddress}
                 </Text>
               )}

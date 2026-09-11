@@ -33,7 +33,10 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
     }))
   );
   const { t } = useTranslation();
-  const { spacing } = useResponsive();
+  // Was destructuring only `spacing` even though useResponsive() was already
+  // called — isTablet/layout were computed and simply never used, so none
+  // of this screen's cards adapted to a tablet width at all.
+  const { spacing, isTablet, layout } = useResponsive();
   const insets = useSafeAreaInsets();
 
   const subcat = subcategories.find((s) => s.id === subcategoryId);
@@ -416,7 +419,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
           )}
         </View>
 
-        <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-6 pt-5" contentContainerStyle={{ paddingBottom: 30 }}>
+        <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-6 pt-5" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined} contentContainerStyle={{ paddingBottom: 30 }}>
           {subServiceSearch.trim().length > 0 && filteredOptions.length === 0 && (
             <View className="items-center py-10">
               <LucideIcon name="SearchX" size={32} color="#cbd5e1" />
@@ -450,7 +453,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
               >
                 <Image
                   source={cardImage}
-                  style={{ width: 120, height: '100%', minHeight: 130 }}
+                  style={{ width: isTablet ? 150 : 120, height: '100%', minHeight: 130 }}
                   contentFit="cover"
                 />
 

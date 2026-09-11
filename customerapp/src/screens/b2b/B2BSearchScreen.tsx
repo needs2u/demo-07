@@ -5,6 +5,7 @@ import { colors, globalStyles } from './b2bStyles';
 import B2BBusinessCard from '../../components/b2b/B2BBusinessCard';
 import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
+import { useBottomTabBarClearance } from '../../lib/tabBarShared';
 
 const fallbackB2bSubcategories = [
   { id: 'b2b-pharmaceuticals', name: 'Pharmaceuticals', icon: 'flask-outline' },
@@ -33,6 +34,10 @@ import { useFocusEffect } from '@react-navigation/native';
 import React, { useState, useEffect, useCallback } from 'react';
 
 export default function B2BSearchScreen({ route, navigation }: any) {
+  // This screen is a Tab.Screen, so the redesigned flush bottom bar sits
+  // over its content — had only a static `padding: 20`, letting the last
+  // result sit under/behind the bar.
+  const tabBarClearance = useBottomTabBarClearance();
   const { subcategories, loadSubcategories } = useStore(
     useShallow((state) => ({
       subcategories: state.subcategories,
@@ -181,7 +186,7 @@ export default function B2BSearchScreen({ route, navigation }: any) {
       </View>
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-        <ScrollView showsVerticalScrollIndicator={false} style={styles.resultsContainer}>
+        <ScrollView showsVerticalScrollIndicator={false} style={styles.resultsContainer} contentContainerStyle={{ paddingBottom: tabBarClearance }}>
           <Text style={styles.resultsCount}>{filteredBusinesses.length} results found</Text>
 
           {filteredBusinesses.length > 0 ? (

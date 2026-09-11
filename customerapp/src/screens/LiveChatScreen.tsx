@@ -156,9 +156,6 @@ export const LiveChatScreen: React.FC<RootStackScreenProps<'LiveChat'>> = ({ nav
 
         {/* Input Area */}
         <View className="bg-white px-5 py-3 border-t border-slate-100 flex-row items-center shadow-lg">
-          <TouchableOpacity className="p-2 mr-1">
-            <LucideIcon name="Paperclip" size={20} color="#94a3b8" />
-          </TouchableOpacity>
           <View className="flex-1 bg-slate-50 border border-slate-200 rounded-full px-4 py-1.5 flex-row items-center">
             <TextInput
               value={inputText}

@@ -17,6 +17,9 @@ export default function ListingScreen({ navigation, route }) {
   );
   const { t } = useTranslation();
   const [sortBy, setSortBy] = useState('newest');
+  // The sort chips only ever updated this and never actually reordered
+  // anything — selecting a sort option changed the chip highlight only.
+  const [sortAsc, setSortAsc] = useState(false);
 
   const selectedType = route.params?.selectedType;
   const matchesCategory = (propertyType, catName) => {
@@ -33,6 +36,25 @@ export default function ListingScreen({ navigation, route }) {
   const filteredProperties = selectedType
     ? verifiedProperties.filter(p => matchesCategory(p.type, selectedType))
     : verifiedProperties;
+
+  const sortedProperties = [...filteredProperties].sort((a, b) => {
+    let result;
+    switch (sortBy) {
+      case 'price_low':
+        result = (a.price || 0) - (b.price || 0);
+        break;
+      case 'price_high':
+        result = (b.price || 0) - (a.price || 0);
+        break;
+      case 'rating':
+        result = (b.rating || 0) - (a.rating || 0);
+        break;
+      case 'newest':
+      default:
+        result = new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    }
+    return sortAsc ? -result : result;
+  });
 
   return (
     <SafeAreaView style={{ flex: 1 }} className="bg-bg">
@@ -54,10 +76,11 @@ export default function ListingScreen({ navigation, route }) {
         </View>
         <View className="flex-row gap-2">
           <TouchableOpacity
-            className="w-10 h-10 rounded-full bg-primary/10 items-center justify-center"
+            onPress={() => setSortAsc((prev) => !prev)}
+            className={`w-10 h-10 rounded-full items-center justify-center ${sortAsc ? 'bg-primary' : 'bg-primary/10'}`}
             activeOpacity={0.7}
           >
-            <Ionicons name="swap-vertical" size={20} color="#083281" />
+            <Ionicons name="swap-vertical" size={20} color={sortAsc ? '#ffffff' : '#083281'} />
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => navigation.navigate('RentalsSearch', { openFilters: 'true' })}
@@ -91,7 +114,7 @@ export default function ListingScreen({ navigation, route }) {
 
       {/* Property List */}
       <FlatList
-        data={filteredProperties}
+        data={sortedProperties}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingTop: 4, paddingBottom: 20 }}
         keyExtractor={(item) => String(item.id || item._id || Math.random())}

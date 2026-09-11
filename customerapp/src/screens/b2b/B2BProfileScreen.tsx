@@ -5,9 +5,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
 import apiClient, { resolveImageUrl } from '../../api/client';
+import { useResponsive } from '../../lib/useResponsive';
 
 export default function B2BProfileScreen({ route, navigation }: any) {
   const { business: b } = route.params || {};
+  const { isTablet, layout } = useResponsive();
   const insets = useSafeAreaInsets();
   const [showQuote, setShowQuote] = useState(false);
   const [showChat, setShowChat] = useState(false);
@@ -120,7 +122,7 @@ export default function B2BProfileScreen({ route, navigation }: any) {
     <View style={globalStyles.container}>
       <ScrollView showsVerticalScrollIndicator={false}>
         {/* Banner */}
-        <View style={styles.bannerContainer}>
+        <View style={[styles.bannerContainer, isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined]}>
           <Image source={{ uri: b.image }} style={styles.banner} />
           <TouchableOpacity style={[styles.backBtn, { top: 12 + insets.top }]} onPress={() => navigation.goBack()}>
             <LucideIcon name="ArrowLeft" size={24} color="#fff" />

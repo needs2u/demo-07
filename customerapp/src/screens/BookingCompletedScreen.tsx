@@ -9,8 +9,10 @@ import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
+import { useResponsive } from '../lib/useResponsive';
 
 export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompleted'>> = ({ route, navigation }) => {
+  const { isTablet, layout } = useResponsive();
   const { bookingId } = route.params;
   const { bookings, completeBooking } = useStore(
     useShallow((state) => ({
@@ -66,6 +68,7 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
       <KeyboardAwareScrollView
         showsVerticalScrollIndicator={false}
         className="flex-1 px-5 pt-6 pb-12"
+        style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
         enableOnAndroid
         keyboardShouldPersistTaps="handled"
         extraScrollHeight={20}

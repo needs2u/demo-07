@@ -25,6 +25,7 @@ import MapViewDirections from 'react-native-maps-directions';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge, Input } from '../components/UI';
 import { API_URL, api } from '../lib/api';
+import { useResponsive } from '../lib/useResponsive';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { 
@@ -100,6 +101,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [jobFlowStep, setJobFlowStep] = useState<'list' | 'details' | 'accepted' | 'navigation' | 'start' | 'wip' | 'complete' | 'success'>('list');
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [activeFilter, setActiveFilter] = useState<'Nearby' | 'Urgent' | 'Highest Pay' | 'Latest'>('Nearby');
+  const { isTablet, gridColumns } = useResponsive();
+  const travelColumns = isTablet ? gridColumns : 2;
+  const travelCallBtnWidthPercent = 100 / travelColumns - 2;
 
   // This tab always opens on the available-jobs list — an active/accepted
   // job's status and progress live entirely on the separate Active Jobs
@@ -996,13 +1000,13 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
             <View style={styles.travelActions}>
               <TouchableOpacity
-                style={styles.travelCallBtn}
+                style={[styles.travelCallBtn, { width: `${travelCallBtnWidthPercent}%` }]}
                 onPress={handleCallCustomer}
               >
                 <PhoneIcon color="#083281" size={18} />
                 <Text style={styles.travelCallText}>{t('accepted_call_customer')}</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.travelCallBtn} onPress={() => setChatModalVisible(true)}>
+              <TouchableOpacity style={[styles.travelCallBtn, { width: `${travelCallBtnWidthPercent}%` }]} onPress={() => setChatModalVisible(true)}>
                 <MessageSquareIcon color="#083281" size={20} />
                 <Text style={[styles.travelCallText, { color: '#083281' }]}>{t('accepted_chat')}</Text>
               </TouchableOpacity>
@@ -1161,7 +1165,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
           <Modal visible={supportOptionsVisible} animationType="fade" transparent={true} onRequestClose={() => setSupportOptionsVisible(false)}>
             <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.6)', justifyContent: 'center', alignItems: 'center' }}>
-              <View style={{ backgroundColor: COLORS.surface, borderRadius: 16, width: '85%', overflow: 'hidden' }}>
+              <View style={{ backgroundColor: COLORS.surface, borderRadius: 16, width: '85%', maxWidth: 420, overflow: 'hidden' }}>
                 <View style={{ backgroundColor: COLORS.background, paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: COLORS.borderLight, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text style={{ color: COLORS.textPrimary, fontWeight: '800', fontSize: 18 }}>{t('support_modal_title')}</Text>
                   <TouchableOpacity onPress={() => setSupportOptionsVisible(false)} style={{ padding: 4, borderRadius: 20, backgroundColor: COLORS.border }}>
@@ -2345,7 +2349,6 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     borderRadius: 10,
     height: 44,
-    width: '48%',
   },
   travelCallText: {
     fontSize: 13,

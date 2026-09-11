@@ -112,7 +112,7 @@ export const OnboardingScreen: React.FC<
       {/* Slide Content */}
       <View className="items-center justify-center flex-1 my-6 w-full">
         {/* Main Onboarding Image */}
-        <View style={[styles.imageFrame, { width: '100%', height: Math.min(320, screenWidth * 0.75) }]}>
+        <View style={[styles.imageFrame, { width: isTablet ? layout.maxContentWidth : '100%', alignSelf: 'center', height: Math.min(320, (isTablet ? layout.maxContentWidth : screenWidth) * 0.75) }]}>
           <Image
             source={currentSlide.image}
             style={styles.mainImage}

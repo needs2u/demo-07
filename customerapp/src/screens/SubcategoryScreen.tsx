@@ -83,7 +83,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
     }))
   );
   const { t } = useTranslation();
-  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const { width: screenWidth, spacing, layout, typography, isTablet, gridColumns } = useResponsive();
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
@@ -352,7 +352,10 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
               activeOpacity: 0.9
             };
 
-            const cardWidth = isTablet ? (screenWidth - spacing.lg * 2 - spacing.md) / 2 : '100%';
+            // Kept single-column (one card per row) even on tablet — this
+            // list's row-style cards (wide image + text) are meant to stay
+            // one per row, not reflow into a multi-column grid.
+            const cardWidth = '100%';
             const imageWidth = isTablet ? 140 : (screenWidth < 360 ? 110 : 125);
 
             return (

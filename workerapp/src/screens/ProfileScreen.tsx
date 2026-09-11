@@ -4,8 +4,7 @@ import {
   Text, 
   StyleSheet, 
   ScrollView, 
-  TouchableOpacity, 
-  Dimensions,
+  TouchableOpacity,
   Image,
   RefreshControl
 } from 'react-native';
@@ -30,8 +29,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { resolveImageUrl } from '../lib/api';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
-
-const { width } = Dimensions.get('window');
 
 interface ProfileScreenProps {
   onNavigateTo: (screen: string) => void;
