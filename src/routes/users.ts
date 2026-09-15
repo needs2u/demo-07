@@ -57,10 +57,12 @@ const getUsers: RequestHandler = async (req, res): Promise<void> => {
       role: u.role,
       bookings: u._count.bookings,
       createdAt: u.createdAt,
-      status: "Active",
-      kyc: "Verified",
-      risk: "Low",
-      city: "Hyderabad"
+      // Was hardcoded "Active"/"Verified"/"Low"/"Hyderabad" for every user
+      // regardless of the actual record. `isDeleted` is real; there's no
+      // per-customer KYC or risk-scoring concept anywhere in this app (only
+      // workers have KYC), and no city/address field on User at all, so
+      // those three are dropped rather than faked.
+      status: u.isDeleted ? "Deleted" : "Active"
     }));
     res.json(mappedUsers);
   } catch (err: any) {

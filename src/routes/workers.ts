@@ -13,6 +13,38 @@ const router = express.Router();
 const signWorkerToken = (workerId: string) =>
   jwt.sign({ id: workerId, role: 'worker' }, process.env.JWT_SECRET || 'fallback_secret', { expiresIn: '30d' });
 
+// GET / and GET /:id are public (customerapp browses workers with no
+// token), but Prisma's `include` on those handlers pulls in KYC documents
+// (Aadhaar/PAN/DL images + numbers) and bank account details — customerapp
+// never reads any of that (confirmed: no `.kyc`/`.bankInfo`/`.vehicles`
+// usage anywhere in it), so a public caller was getting every worker's ID
+// documents and bank info in plain JSON for free. Only an authenticated
+// admin gets the full objects back for any worker; a worker's own token
+// still gets its own full record too (workerStore.refreshWorker() hits
+// this exact GET /:id route to show the worker their own KYC/bank/vehicle
+// status) — everyone else gets a document-free worker record.
+function canSeeFullWorkerRecord(req: Request, workerId?: string): boolean {
+  try {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.split(' ')[1];
+    if (!token) return false;
+    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id?: string; role?: string };
+    return decoded.role === 'admin' || (!!workerId && decoded.id === workerId);
+  } catch {
+    return false;
+  }
+}
+
+function sanitizePublicWorker<T extends { kyc?: any; bankInfo?: any; vehicles?: any[]; transactions?: any[] }>(w: T) {
+  const { kyc, bankInfo, transactions, vehicles, ...rest } = w;
+  return {
+    ...rest,
+    vehicles: (vehicles || []).map((v: any) => ({
+      id: v.id, type: v.type, model: v.model, capacity: v.capacity, status: v.status
+    })),
+  };
+}
+
 // A worker acting on their own resource, or an admin acting on anyone's —
 // every route below that reads/writes a specific worker's data (KYC, bank
 // info, bookings, availability, vehicles, profile) previously had no auth
@@ -68,14 +100,18 @@ const getWorkers: RequestHandler = async (req, res): Promise<void> => {
         transactions: { orderBy: { createdAt: 'desc' }, take: 10 },
       }
     });
-    res.json(workers.map(w => ({
-      ...sanitizeWorker(w),
-      _id: w.id,
-      // Was `w.isVerified ? 'Verified' : 'Pending'` — collapsed an actual
-      // Rejected KYC into "Pending" here, inconsistent with `kyc.status`
-      // in the same payload.
-      kycStatus: w.kyc?.status || 'Pending'
-    })));
+    const isAdmin = canSeeFullWorkerRecord(req);
+    res.json(workers.map(w => {
+      const full = {
+        ...sanitizeWorker(w),
+        _id: w.id,
+        // Was `w.isVerified ? 'Verified' : 'Pending'` — collapsed an actual
+        // Rejected KYC into "Pending" here, inconsistent with `kyc.status`
+        // in the same payload.
+        kycStatus: w.kyc?.status || 'Pending'
+      };
+      return isAdmin ? full : sanitizePublicWorker(full);
+    }));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -97,7 +133,8 @@ const getWorkerById: RequestHandler = async (req, res): Promise<void> => {
       where: { workerId: worker.id, status: 'Completed' }
     });
 
-    res.json({ ...sanitizeWorker(worker), _id: worker.id, completedJobs: completedCount });
+    const full = { ...sanitizeWorker(worker), _id: worker.id, completedJobs: completedCount };
+    res.json(canSeeFullWorkerRecord(req, worker.id) ? full : sanitizePublicWorker(full));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
