@@ -116,10 +116,10 @@ jobs:
             PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
             archive > "$RUNNER_TEMP/archive.log" 2>&1
           XC_STATUS=$?
-          echo "===== error/warning/signing/result lines ====="
-          grep -E "error:|warning:|Signing Identity|\*\* ARCHIVE" "$RUNNER_TEMP/archive.log" || echo "(no matching lines found)"
-          echo "===== last 60 lines of full log ====="
-          tail -60 "$RUNNER_TEMP/archive.log"
+          echo "===== error/crash/signing/result lines (with context) ====="
+          grep -n -E "error:|fatal error|Fatal error|Stack dump|Please submit a bug report|Segmentation fault|Assertion failed|SIGABRT|SIGSEGV|swift-frontend|Compiler crashed|Signing Identity|\*\* ARCHIVE" "$RUNNER_TEMP/archive.log" -A 15 -B 2 || echo "(no matching lines found)"
+          echo "===== last 150 lines of full log ====="
+          tail -150 "$RUNNER_TEMP/archive.log"
           exit $XC_STATUS
 
       - name: Upload full archive log (always, for debugging)
