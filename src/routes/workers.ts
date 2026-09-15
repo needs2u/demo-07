@@ -77,41 +77,59 @@ function requireAdminAuth(req: Request, res: Response, next: () => void) {
   authenticateToken(req, res, () => requireAdmin(req as AuthRequest, res, next));
 }
 
+const fetchWorkerList = (subcategoryId: unknown) => {
+  let query: any = {};
+  if (subcategoryId && typeof subcategoryId === 'string') {
+    query = {
+      subcategories: {
+        some: {
+          id: subcategoryId
+        }
+      }
+    };
+  }
+  return prisma.worker.findMany({
+    where: query,
+    include: {
+      subcategories: true,
+      vehicles: true,
+      kyc: true,
+      bankInfo: true,
+      transactions: { orderBy: { createdAt: 'desc' }, take: 10 },
+    }
+  });
+};
+
 const getWorkers: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const { subcategoryId } = req.query;
-    let query: any = {};
-    if (subcategoryId && typeof subcategoryId === 'string') {
-      query = {
-        subcategories: {
-          some: {
-            id: subcategoryId
-          }
-        }
-      };
-    }
-    const workers = await prisma.worker.findMany({
-      where: query,
-      include: {
-        subcategories: true,
-        vehicles: true,
-        kyc: true,
-        bankInfo: true,
-        transactions: { orderBy: { createdAt: 'desc' }, take: 10 },
-      }
-    });
-    const isAdmin = canSeeFullWorkerRecord(req);
-    res.json(workers.map(w => {
-      const full = {
-        ...sanitizeWorker(w),
-        _id: w.id,
-        // Was `w.isVerified ? 'Verified' : 'Pending'` — collapsed an actual
-        // Rejected KYC into "Pending" here, inconsistent with `kyc.status`
-        // in the same payload.
-        kycStatus: w.kyc?.status || 'Pending'
-      };
-      return isAdmin ? full : sanitizePublicWorker(full);
-    }));
+    const workers = await fetchWorkerList(req.query.subcategoryId);
+    // Public route (customerapp browses workers with no token) — always
+    // sanitized. The admin panel does NOT use this route; it hits
+    // GET /admin/all below instead, which is gated by the same
+    // requireAdminAuth middleware already proven correct on the KYC/bank/
+    // vehicle status routes, rather than re-deciding "is this an admin?"
+    // per request here.
+    res.json(workers.map(w => sanitizePublicWorker({
+      ...sanitizeWorker(w),
+      _id: w.id,
+      kycStatus: w.kyc?.status || 'Pending'
+    })));
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// Admin-only — full worker records (KYC/bank/vehicle documents included)
+// for the Partner Operations page and its Verification Queue. Must be
+// registered before GET /:id or Express would match "admin" as an :id.
+const getWorkersForAdmin: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const workers = await fetchWorkerList(req.query.subcategoryId);
+    res.json(workers.map(w => ({
+      ...sanitizeWorker(w),
+      _id: w.id,
+      kycStatus: w.kyc?.status || 'Pending'
+    })));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -188,6 +206,11 @@ const updateWorkerProfile: RequestHandler = async (req, res): Promise<void> => {
 // GET / and GET /:id stay public — the customer app browses workers
 // (HomeScreen, worker listings) without a worker-specific token.
 router.get('/', getWorkers);
+
+// Same reason /check-exists below is registered here rather than after
+// GET /:id — Express matches route registration order, so /:id would
+// otherwise swallow /admin/all as if "admin" were a worker id.
+router.get('/admin/all', requireAdminAuth, getWorkersForAdmin);
 
 // Pre-registration duplicate check — the app has always called this
 // (workerapp/src/lib/api.ts's checkWorkerExists), but the route never
