@@ -5,11 +5,14 @@ import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
 import apiClient from '../../api/client';
 import { useBottomTabBarClearance } from '../../lib/tabBarShared';
+import { useResponsive } from '../../lib/useResponsive';
 
 export default function B2BDashboardScreen({ navigation }: any) {
   // This screen is a Tab.Screen, so the redesigned flush bottom bar sits
   // over its content — the ScrollView had no contentContainerStyle at all.
   const tabBarClearance = useBottomTabBarClearance();
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const [stats, setStats] = useState({ totalViews: 0, newLeads: 0, ownerName: 'Loading...', recentLeads: [] as any[] });
   const [loading, setLoading] = useState(true);
 
@@ -36,7 +39,7 @@ export default function B2BDashboardScreen({ navigation }: any) {
   return (
     <SafeAreaView style={globalStyles.container}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: tabBarClearance }}>
-        <View style={styles.header}>
+        <View style={[styles.header, centerOnTablet]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
               <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
@@ -52,7 +55,7 @@ export default function B2BDashboardScreen({ navigation }: any) {
           </TouchableOpacity>
         </View>
 
-        <View style={styles.statsContainer}>
+        <View style={[styles.statsContainer, centerOnTablet]}>
           <View style={styles.statCard}>
             <View style={[styles.iconWrapper, { backgroundColor: colors.primaryLight }]}>
               <LucideIcon name="Users" size={24} color={colors.primary} />
@@ -74,7 +77,7 @@ export default function B2BDashboardScreen({ navigation }: any) {
           </View>
         </View>
 
-        <View style={styles.section}>
+        <View style={[styles.section, centerOnTablet]}>
           <Text style={[globalStyles.heading2, { marginBottom: 20 }]}>B2B Management</Text>
           
           <TouchableOpacity 
@@ -109,7 +112,7 @@ export default function B2BDashboardScreen({ navigation }: any) {
         {/* Was fetched by dashboard-stats and discarded — never rendered
             anywhere on this screen. */}
         {stats.recentLeads.length > 0 && (
-          <View style={styles.section}>
+          <View style={[styles.section, centerOnTablet]}>
             <Text style={[globalStyles.heading2, { marginBottom: 20 }]}>Recent Leads</Text>
             {stats.recentLeads.map((lead: any) => (
               <TouchableOpacity

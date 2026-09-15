@@ -9,6 +9,7 @@ import apiClient from '../api/client';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useBottomTabBarClearance } from '../lib/tabBarShared';
+import { useResponsive } from '../lib/useResponsive';
 
 interface FAQ {
   id: number;
@@ -24,6 +25,7 @@ const FAQS: FAQ[] = [
 ];
 
 export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation }) => {
+  const { isTablet, layout } = useResponsive();
   const [expandedFaq, setExpandedFaq] = useState<number | null>(null);
   const { t } = useTranslation();
   const { user } = useStore(
@@ -122,13 +124,14 @@ export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="bg-white px-5 py-4 border-b border-slate-100">
+      <View className="bg-white px-5 py-4 border-b border-slate-100" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <Text className="text-slate-800 font-extrabold text-lg">{t('help_support')}</Text>
       </View>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
         className="flex-1 px-5 pt-4"
+        style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
         contentContainerStyle={{ paddingBottom: bottomTabBarClearance }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#063970" />}
       >

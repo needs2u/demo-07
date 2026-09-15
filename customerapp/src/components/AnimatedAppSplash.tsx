@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Dimensions, View, Image } from 'react-native';
+import { StyleSheet, View, Image } from 'react-native';
 import Reanimated, {
   useSharedValue,
   useAnimatedStyle,
@@ -10,8 +10,6 @@ import Reanimated, {
   runOnJS
 } from 'react-native-reanimated';
 import { useStore } from '../store/useStore';
-
-const { width, height } = Dimensions.get('window');
 
 interface AnimatedAppSplashProps {
   children: React.ReactNode;

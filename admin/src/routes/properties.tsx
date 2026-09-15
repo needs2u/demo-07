@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useImageCropper } from "@/components/admin/ImageCropDialog";
 
 export const Route = createFileRoute("/properties")({
   head: () => ({ meta: [{ title: "Properties — needs2u Admin" }, { name: "description", content: "Manage and verify rental properties." }] }),
@@ -55,6 +56,7 @@ function Properties() {
   const [newProperty, setNewProperty] = useState(DEFAULT_PROPERTY);
   const [isUploading, setIsUploading] = useState(false);
   const [isEditingInReview, setIsEditingInReview] = useState(false);
+  const { cropImage, cropperElement } = useImageCropper();
 
   const { data: properties = [], isLoading } = useQuery({ 
     queryKey: ["properties"], 
@@ -205,6 +207,22 @@ function Properties() {
         </div>
         <div className="space-y-1.5"><Label>Bedrooms</Label><Input type="number" value={state.bedrooms} onChange={e => setState({...state, bedrooms: parseInt(e.target.value) || 0})} /></div>
         <div className="space-y-1.5"><Label>Bathrooms</Label><Input type="number" value={state.bathrooms} onChange={e => setState({...state, bathrooms: parseInt(e.target.value) || 0})} /></div>
+        <div className="space-y-1.5">
+          <Label>Owner Name</Label>
+          <Input
+            value={state.ownerName || ''}
+            onChange={e => setState({...state, ownerName: e.target.value})}
+            placeholder={state.owner?.name || "Contact name shown to renters"}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label>Owner Phone</Label>
+          <Input
+            value={state.ownerPhone || ''}
+            onChange={e => setState({...state, ownerPhone: e.target.value})}
+            placeholder={state.owner?.phone || "Contact number shown to renters"}
+          />
+        </div>
         <div className="space-y-1.5 col-span-2">
           <Label>Amenities (comma separated)</Label>
           <Input 
@@ -231,10 +249,16 @@ function Properties() {
               accept="image/*" 
               onChange={async (e) => {
                 const files = e.target.files;
-                if (!files) return;
+                if (!files || files.length === 0) return;
                 setIsUploading(true);
                 try {
-                  const uploadPromises = Array.from(files).map(f => api.uploadImage(f));
+                  const cropped: File[] = [];
+                  for (const f of Array.from(files)) {
+                    const result = await cropImage(f);
+                    if (result) cropped.push(result);
+                  }
+                  if (cropped.length === 0) return;
+                  const uploadPromises = cropped.map(f => api.uploadImage(f));
                   const results = await Promise.all(uploadPromises);
                   const newImages = results.map(r => r.url);
                   setState({...state, images: [...(state.images || []), ...newImages]});
@@ -242,8 +266,9 @@ function Properties() {
                   toast.error("Failed to upload images");
                 } finally {
                   setIsUploading(false);
+                  e.target.value = '';
                 }
-              }} 
+              }}
               disabled={isUploading}
             />
             {isUploading && <span className="text-xs text-muted-foreground flex items-center gap-2"><Loader2 className="h-3 w-3 animate-spin"/> Uploading...</span>}
@@ -625,6 +650,8 @@ function Properties() {
           )}
         </DialogContent>
       </Dialog>
+
+      {cropperElement}
     </AdminShell>
   );
 }

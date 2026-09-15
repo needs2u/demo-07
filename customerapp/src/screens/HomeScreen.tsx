@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, KeyboardAvoidingView, Platform, Linking } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, KeyboardAvoidingView, Platform, Linking, PixelRatio } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MainTabScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
+import { ExploreOurWorkSection } from '../components/ExploreOurWorkSection';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { TRANSLATIONS } from '../constants/translations';
@@ -811,7 +812,16 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
   const getTrendingImage = (subcat: any, width = 300, height = width) => {
     const raw = (subcat.images && subcat.images.length > 0) ? subcat.images[0] : subcat.imageKey;
-    if (raw && raw.startsWith('http')) return { uri: resolveThumbnailUrl(raw, width, height) };
+    if (raw && raw.startsWith('http')) {
+      // width/height are passed in as CSS/layout dp — requesting the
+      // render endpoint at those exact dimensions returns a bitmap
+      // smaller than the physical pixels it's stretched across on
+      // any 2x/3x-density phone, which is what made these cards look
+      // blurry. Scale by the device pixel ratio so the fetched image
+      // matches the screen's actual pixel density.
+      const scale = PixelRatio.get();
+      return { uri: resolveThumbnailUrl(raw, Math.round(width * scale), Math.round(height * scale)) };
+    }
     return SERVICE_IMAGES[raw || ''] || { uri: 'https://images.unsplash.com/photo-1621905252507-b354bc25edac?q=80&w=300' };
   };
 
@@ -985,8 +995,13 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                 // priority order the Services page's own Top Services
                 // section uses, so both screens show the same photo.
                 const liveCategory = categories.find((c: any) => c.id === cat.id);
+                // fit='contain' so the render transform doesn't pre-crop a
+                // non-square admin photo down to a square before it even
+                // reaches the client — this tile is meant to show the whole
+                // photo (see contentFit="contain" below), and a server-side
+                // resize=cover would defeat that before contentFit can help.
                 const adminImage = typeof liveCategory?.image === 'string' && liveCategory.image.startsWith('http')
-                  ? { uri: resolveThumbnailUrl(liveCategory.image, 200, 200) }
+                  ? { uri: resolveThumbnailUrl(liveCategory.image, 200, 200, 'contain') }
                   : null;
                 // Was a fixed 3-per-row grid with a fixed 76x108 tile — no
                 // tablet handling at all, unlike every other section on
@@ -1017,7 +1032,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     <Image
                       source={adminImage || BENTO_CONFIG[cat.id]?.image || cat.image}
                       style={{ width: topCatCellWidth, height: topCatImageHeight }}
-                      contentFit="cover"
+                      contentFit="contain"
                       transition={200}
                     />
                     <Text style={{ fontSize: 10, height: 30 }} className="text-slate-900 font-extrabold text-center leading-3 mt-1 px-1" numberOfLines={2}>
@@ -1077,6 +1092,9 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
             </ScrollView>
           </View>
           )}
+
+          {/* 7. Explore Our Work — autoplaying, muted video cards */}
+          <ExploreOurWorkSection />
 
           {/* 8. Trending Services Cards — same card style as the Services page's Trending Services section */}
           <View className="mb-6">

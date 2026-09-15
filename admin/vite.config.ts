@@ -10,8 +10,14 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   plugins: [
     tailwindcss(),
+    // autoCodeSplitting: each route's component/pendingComponent/
+    // errorComponent is split into its own chunk automatically — without it
+    // every route (including recharts/leaflet-heavy pages like analytics
+    // and live-ops) was bundled into the single initial JS payload. Must
+    // come before react() — the router plugin needs to run before JSX
+    // transformation to split each route's JSX out correctly.
+    TanStackRouterVite({ autoCodeSplitting: true }),
     react(),
-    TanStackRouterVite(),
     tsconfigPaths()
   ],
   server: {

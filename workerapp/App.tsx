@@ -4,10 +4,11 @@ import {
   Text,
   TextInput,
   View,
+  Image,
   TouchableOpacity,
   StatusBar,
   Platform,
-  Dimensions,
+  useWindowDimensions,
   ScrollView,
   Alert,
   AppState,
@@ -44,17 +45,13 @@ Notifications.setNotificationHandler({
 
 // Import Icons
 import {
-  HomeIcon,
-  BriefcaseIcon,
-  WalletIcon,
-  BellIcon,
-  UserIcon,
   CheckCircleIcon,
   ChevronLeftIcon,
   TruckIcon,
   HelpCircleIcon,
   PhoneIcon
 } from './src/components/CustomIcons';
+import { PartnerTabBar } from './src/components/PartnerTabBar';
 
 // Import Screens
 import { SplashScreen, WelcomeScreen, LoginScreen, OTPScreen } from './src/screens/AuthScreens';
@@ -78,7 +75,6 @@ import { IncomingJobModal } from './src/components/IncomingJobModal';
 
 import { Job } from './src/screens/JobScreens';
 
-const { width: windowWidth, height: windowHeight } = Dimensions.get('window');
 const isWeb = Platform.OS === 'web';
 
 async function registerForPushNotificationsAsync() {
@@ -163,6 +159,11 @@ function buildJobFromSnapshot(bookingId: string, snapshot: any): Job {
 }
 
 export default function App() {
+  // Was a module-scope Dimensions.get('window') snapshot — stale if the
+  // browser window is resized on web (the only place it's read: deciding
+  // whether to show the phone-frame emulator wrapper). useWindowDimensions()
+  // re-renders live instead.
+  const { width: windowWidth } = useWindowDimensions();
   // Navigation State
   const [activeScreen, setActiveScreen] = useState<
     'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory' | 'ActiveJobs'
@@ -1076,50 +1077,12 @@ export default function App() {
     }
   };
 
-  // Bottom Navigation Bar Renderer
-  const renderBottomNavigation = () => {
-    // Only show bottom navigation when the user is inside dashboard / operations screens!
-    const showTabs = [
-      'Dashboard', 
-      'Jobs', 
-      'Wallet', 
-      'Earnings', 
-      'Notifications', 
-      'Profile', 
-      'Support', 
-      'Vehicles'
-    ].includes(activeScreen);
-
-    if (!showTabs) return null;
-
-    const tabs = [
-      { id: 'Dashboard' as const, label: t('tab_home'), icon: <HomeIcon color={activeScreen === 'Dashboard' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
-      { id: 'Jobs' as const, label: t('tab_jobs'), icon: <BriefcaseIcon color={activeScreen === 'Jobs' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
-      { id: 'Wallet' as const, label: t('tab_wallet'), icon: <WalletIcon color={['Wallet', 'Earnings'].includes(activeScreen) ? COLORS.primary : COLORS.textSecondary} size={22} /> },
-      { id: 'Notifications' as const, label: t('tab_alerts'), icon: <BellIcon color={activeScreen === 'Notifications' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
-      { id: 'Profile' as const, label: t('tab_profile'), icon: <UserIcon color={['Profile', 'Vehicles'].includes(activeScreen) ? COLORS.primary : COLORS.textSecondary} size={22} /> }
-    ];
-
-    return (
-      <View style={styles.tabBar}>
-        {tabs.map((tab) => {
-          const isActive = activeScreen === tab.id || 
-            (tab.id === 'Wallet' && activeScreen === 'Earnings') ||
-            (tab.id === 'Profile' && activeScreen === 'Vehicles');
-          return (
-            <TouchableOpacity
-              key={tab.id}
-              style={styles.tabBtn}
-              onPress={() => navigateTo(tab.id)}
-            >
-              {tab.icon}
-              <Text style={[styles.tabLabel, isActive ? styles.tabLabelActive : null]}>{tab.label}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    );
-  };
+  // Bottom Navigation Bar Renderer — same floating-notch tab bar design as
+  // the customer app (see PartnerTabBar.tsx), which also owns the
+  // show/hide-per-screen logic.
+  const renderBottomNavigation = () => (
+    <PartnerTabBar activeScreen={activeScreen} onNavigate={(screen) => navigateTo(screen)} />
+  );
 
   // Render custom header title based on active screen
   const getHeaderTitle = () => {
@@ -1266,7 +1229,20 @@ export default function App() {
   );
 
   if (!fontsLoaded) {
-    return null;
+    // Was `return null` — a genuinely blank white flash between the native
+    // splash hiding (as soon as JS takes over) and Montserrat finishing
+    // registration, on every cold start. Same background/logo the native
+    // splash (app.json) and the SplashScreen component itself show next, so
+    // there's no visible flash/mismatch once fonts resolve and take over.
+    return (
+      <View style={styles.preFontSplash}>
+        <Image
+          source={require('./assets/splash-icon.png')}
+          style={styles.preFontLogo}
+          resizeMode="contain"
+        />
+      </View>
+    );
   }
 
   // If running on PC browser, wrap the app inside a gorgeous high-fidelity iPhone Frame Emulator
@@ -1582,30 +1558,14 @@ const styles = StyleSheet.create({
   screenBody: {
     flex: 1,
   },
-
-  // Bottom Navigation Bar
-  tabBar: {
-    height: 62,
-    backgroundColor: '#fff',
-    borderTopWidth: 1,
-    borderColor: COLORS.borderLight,
-    flexDirection: 'row',
-    paddingBottom: Platform.OS === 'ios' ? 12 : 6,
-    paddingTop: 6,
-  },
-  tabBtn: {
+  preFontSplash: {
     flex: 1,
-    alignItems: 'center',
+    backgroundColor: '#ffffff',
     justifyContent: 'center',
+    alignItems: 'center',
   },
-  tabLabel: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-    marginTop: 4,
-  },
-  tabLabelActive: {
-    color: COLORS.primary,
-    fontWeight: '800',
+  preFontLogo: {
+    width: 160,
+    height: 160,
   },
 });

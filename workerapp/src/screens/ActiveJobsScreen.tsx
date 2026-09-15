@@ -14,6 +14,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { getNetWorkerPayout } from '../lib/api';
 import { Job } from './JobScreens';
+import { useResponsive } from '../lib/useResponsive';
 
 const ACTIVE_STATUSES = ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'];
 
@@ -45,6 +46,8 @@ interface ActiveJobsScreenProps {
 // state. Tapping a card here hands the full booking back to the caller
 // (App.tsx), which sets it as the active job and opens the Jobs tab.
 export const ActiveJobsScreen: React.FC<ActiveJobsScreenProps> = ({ onBack, onSelectJob }) => {
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const { bookings } = useWorkerStore(
     useShallow((state) => ({
       bookings: state.bookings,
@@ -85,7 +88,7 @@ export const ActiveJobsScreen: React.FC<ActiveJobsScreenProps> = ({ onBack, onSe
     <View style={styles.container}>
       <Header title="Active Jobs" onBack={onBack} />
 
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView style={[styles.scroll, centerOnTablet]} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {activeBookings.length === 0 ? (
           <View style={styles.emptyContainer}>
             <View style={styles.emptyIconCircle}>

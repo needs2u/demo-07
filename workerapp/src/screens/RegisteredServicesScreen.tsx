@@ -10,6 +10,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { getCategories, getSubcategories, updateWorkerProfile } from '../lib/api';
 import { useTranslation } from '../constants/translations';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
+import { useResponsive } from '../lib/useResponsive';
 
 const mapDatabaseIdsToUiIds = (ids: string[]): string[] => {
   const result = new Set<string>(ids);
@@ -71,6 +72,8 @@ interface RegisteredServicesScreenProps {
 }
 
 export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> = ({ onBack }) => {
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const { worker, refreshWorker } = useWorkerStore(
     useShallow((state) => ({
       worker: state.worker,
@@ -284,7 +287,7 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
   return (
     <View style={styles.container}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, centerOnTablet]}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack}>
           <ChevronLeftIcon color={COLORS.textPrimary} size={24} />
         </TouchableOpacity>
@@ -293,7 +296,7 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
       </View>
 
       <KeyboardAwareScrollView
-        style={styles.scroll}
+        style={[styles.scroll, centerOnTablet]}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />

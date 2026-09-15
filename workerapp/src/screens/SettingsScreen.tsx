@@ -7,6 +7,7 @@ import { ChevronLeftIcon, SettingsIcon, GlobeIcon, BellIcon, LockIcon, ShieldIco
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
+import { useResponsive } from '../lib/useResponsive';
 
 interface SettingsScreenProps {
   onBack: () => void;
@@ -14,6 +15,8 @@ interface SettingsScreenProps {
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNavigateTo }) => {
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const { logout, refreshWorker, preferences, setPreferences } = useWorkerStore(
     useShallow((state) => ({
       logout: state.logout,
@@ -75,7 +78,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
   return (
     <View style={styles.container}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, centerOnTablet]}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack}>
           <ChevronLeftIcon color={COLORS.textPrimary} size={24} />
         </TouchableOpacity>
@@ -84,7 +87,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
       </View>
 
       <KeyboardAwareScrollView
-        style={styles.scroll}
+        style={[styles.scroll, centerOnTablet]}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
@@ -373,6 +376,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     padding: 24,
     width: '100%',
+    maxWidth: 400,
     alignItems: 'center',
     shadowColor: COLORS.textPrimary,
     shadowOffset: { width: 0, height: 10 },

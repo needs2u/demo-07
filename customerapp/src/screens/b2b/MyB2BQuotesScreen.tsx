@@ -5,9 +5,12 @@ import { LucideIcon } from '../../components/LucideIcon';
 import { useNavigation } from '@react-navigation/native';
 import apiClient from '../../api/client';
 import { globalStyles, colors } from './b2bStyles';
+import { useResponsive } from '../../lib/useResponsive';
 
 export default function MyB2BQuotesScreen() {
   const navigation = useNavigation<any>();
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const [quotes, setQuotes] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -59,7 +62,7 @@ export default function MyB2BQuotesScreen() {
 
   return (
     <SafeAreaView style={globalStyles.container}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', padding: 20 }}>
+      <View style={[{ flexDirection: 'row', alignItems: 'center', padding: 20 }, centerOnTablet]}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginRight: 15 }}>
           <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
         </TouchableOpacity>
@@ -68,6 +71,7 @@ export default function MyB2BQuotesScreen() {
 
       <FlatList
         data={quotes}
+        style={centerOnTablet}
         contentContainerStyle={{ padding: 20 }}
         keyExtractor={item => item.id}
         renderItem={({ item }) => (

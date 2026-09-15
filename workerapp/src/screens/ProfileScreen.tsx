@@ -29,12 +29,15 @@ import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { resolveImageUrl } from '../lib/api';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
+import { useResponsive } from '../lib/useResponsive';
 
 interface ProfileScreenProps {
   onNavigateTo: (screen: string) => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) => {
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const { worker, bookings, logout, refreshWorker, preferences } = useWorkerStore(
     useShallow((state) => ({
       worker: state.worker,
@@ -100,7 +103,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
     <View style={styles.container}>
 
       {/* ── Tab Header ── */}
-      <View style={styles.tabHeader}>
+      <View style={[styles.tabHeader, centerOnTablet]}>
         {[
           { id: 'menu' as const, label: t('profile_tab_my_profile') },
           { id: 'reviews' as const, label: t('profile_tab_reviews') },
@@ -120,8 +123,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
           TAB 1: CORE PROFILE / MENU LISTS
           ========================================== */}
       {activeTab === 'menu' && (
-        <ScrollView 
-          style={styles.scroll} 
+        <ScrollView
+          style={[styles.scroll, centerOnTablet]}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
@@ -258,8 +261,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
           TAB 2: RATINGS & REVIEWS BREAKDOWN
           ========================================== */}
       {activeTab === 'reviews' && (
-        <ScrollView 
-          style={styles.scroll} 
+        <ScrollView
+          style={[styles.scroll, centerOnTablet]}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
@@ -379,8 +382,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
           TAB 3: REPUTATION PERFORMANCE DASHBOARD
           ========================================== */}
       {activeTab === 'performance' && (
-        <ScrollView 
-          style={styles.scroll} 
+        <ScrollView
+          style={[styles.scroll, centerOnTablet]}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />

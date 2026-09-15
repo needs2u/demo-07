@@ -1,5 +1,5 @@
 import React from 'react';
-import * as Icons from 'lucide-react-native';
+import { ICON_MAP } from '../constants/lucideIconMap';
 
 interface LucideIconProps {
   name: string;
@@ -20,7 +20,7 @@ export const LucideIcon: React.FC<LucideIconProps> = ({
 }) => {
   // Map icon strings to Lucide components
   // Fallback to HelpCircle if icon is not found
-  const IconComponent = (Icons as any)[name] || Icons.HelpCircle;
+  const IconComponent = ICON_MAP[name] || ICON_MAP.HelpCircle;
 
   return <IconComponent size={size} color={color} fill={fill} className={className} style={style} />;
 };

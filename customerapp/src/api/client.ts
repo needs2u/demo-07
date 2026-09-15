@@ -60,14 +60,14 @@ export const resolveImageUrl = (url?: string | null) => {
 // plain resolved URL for any host/path that isn't a Supabase storage object
 // (backend-hosted /uploads images, local assets, etc. have no transform
 // endpoint available).
-export const resolveThumbnailUrl = (url?: string | null, width = 200, height = width) => {
+export const resolveThumbnailUrl = (url?: string | null, width = 200, height = width, fit: 'cover' | 'contain' = 'cover') => {
   const resolved = resolveImageUrl(url);
   if (!resolved) return null;
   const marker = '/storage/v1/object/public/';
   if (!resolved.includes(marker)) return resolved;
   const transformed = resolved.replace(marker, '/storage/v1/render/image/public/');
   const separator = transformed.includes('?') ? '&' : '?';
-  return `${transformed}${separator}width=${width}&height=${height}&resize=cover&quality=75`;
+  return `${transformed}${separator}width=${width}&height=${height}&resize=${fit}&quality=75`;
 };
 
 const apiClient = axios.create({

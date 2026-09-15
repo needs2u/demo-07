@@ -306,48 +306,44 @@ export const useStore = create<AppState>((set, get) => ({
   user: null,
   checkAuth: async () => {
     try {
-      const savedLang = await AsyncStorage.getItem('appLanguage');
-      const savedIsLangSelected = await AsyncStorage.getItem('appIsLanguageSelected');
-      
+      // Was 6 sequential AsyncStorage.getItem calls — each one its own
+      // native bridge round trip — all gating the splash screen's reveal
+      // (see AnimatedAppSplash.tsx's isAuthLoading gate). One multiGet
+      // batches them into a single round trip.
+      const entries = await AsyncStorage.multiGet([
+        'appLanguage',
+        'appIsLanguageSelected',
+        'appPushNotifications',
+        'userLoggedIn',
+        'user',
+        'token',
+      ]);
+      const values = Object.fromEntries(entries) as Record<string, string | null>;
+      const savedLang = values.appLanguage;
+      const savedIsLangSelected = values.appIsLanguageSelected;
+      const savedPushPref = values.appPushNotifications;
+      const auth = values.userLoggedIn;
+      const userStr = values.user;
+      const token = values.token;
+
       if (savedLang) {
         set({ language: savedLang as Language });
       }
       if (savedIsLangSelected === 'true') {
         set({ isLanguageSelected: true });
       }
-
-      const savedPushPref = await AsyncStorage.getItem('appPushNotifications');
       if (savedPushPref !== null) {
         set({ pushNotifications: savedPushPref === 'true' });
       }
 
-      let auth = await AsyncStorage.getItem('userLoggedIn');
-      let userStr = await AsyncStorage.getItem('user');
-      const token = await AsyncStorage.getItem('token');
-      
       if (token) {
         setAuthToken(token);
-        // Fetch fresh user data from backend
-        try {
-          const res = await apiClient.get('/auth/me');
-          if (res.data) {
-            userStr = JSON.stringify(res.data);
-            await AsyncStorage.setItem('user', userStr);
-          }
-        } catch (meError: any) {
-          if (meError.response?.status === 401 || meError.response?.status === 403) {
-            // Token is invalid or expired, log out cleanly
-            await AsyncStorage.removeItem('token');
-            await AsyncStorage.removeItem('userLoggedIn');
-            await AsyncStorage.removeItem('user');
-            setAuthToken(null);
-            set({ isAuthenticated: false, user: null, isAuthLoading: false, walletBalance: 0 });
-            return;
-          }
-          console.warn('Failed to fetch fresh user profile', meError);
-        }
       }
-      
+
+      // Reveal the app immediately off the cached user (stale-while-
+      // revalidate) instead of blocking isAuthLoading on the /auth/me
+      // network round trip below — that network call now only refreshes
+      // the store in the background once it lands.
       const parsedUser = userStr ? JSON.parse(userStr) : null;
       set({
         isAuthenticated: auth === 'true',
@@ -367,6 +363,32 @@ export const useStore = create<AppState>((set, get) => ({
       // finished the real fetch), so the "Top Services" grid doesn't show
       // one image then swap to a different one moments later.
       get().loadCategories();
+
+      if (token) {
+        // Fetch fresh user data from backend, in the background — not
+        // awaited, so a slow/offline network never delays app startup.
+        apiClient.get('/auth/me').then(async (res) => {
+          if (res.data) {
+            await AsyncStorage.setItem('user', JSON.stringify(res.data));
+            set({
+              user: res.data,
+              walletBalance: res.data?.walletBalance || 0,
+              rewardCoins: res.data?.rewardCoins || 0,
+            });
+          }
+        }).catch(async (meError: any) => {
+          if (meError.response?.status === 401 || meError.response?.status === 403) {
+            // Token is invalid or expired, log out cleanly
+            await AsyncStorage.removeItem('token');
+            await AsyncStorage.removeItem('userLoggedIn');
+            await AsyncStorage.removeItem('user');
+            setAuthToken(null);
+            set({ isAuthenticated: false, user: null, walletBalance: 0 });
+            return;
+          }
+          console.warn('Failed to fetch fresh user profile', meError);
+        });
+      }
     } catch (e) {
       setAuthToken(null);
       set({ isAuthenticated: false, user: null, isAuthLoading: false, walletBalance: 0, rewardCoins: 0 });

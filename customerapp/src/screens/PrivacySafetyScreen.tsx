@@ -4,21 +4,23 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
+import { useResponsive } from '../lib/useResponsive';
 
 export const PrivacySafetyScreen: React.FC<RootStackScreenProps<'PrivacySafety'>> = ({ navigation }) => {
+  const { isTablet, layout } = useResponsive();
   return (
     <SafeAreaView className="flex-1 bg-white">
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="flex-row items-center px-5 py-4 border-b border-slate-100 shadow-sm z-10 bg-white">
+      <View className="flex-row items-center px-5 py-4 border-b border-slate-100 shadow-sm z-10 bg-white" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <TouchableOpacity onPress={() => navigation.goBack()} className="mr-4 p-2 -ml-2 rounded-full active:bg-slate-50">
           <LucideIcon name="ArrowLeft" size={24} color="#1e293b" />
         </TouchableOpacity>
         <Text className="text-slate-800 font-extrabold text-lg flex-1">Privacy & Safety</Text>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-6 bg-slate-50">
+      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-6 bg-slate-50" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <View className="items-center mb-6">
           <View className="bg-[#2CA01C] w-20 h-20 rounded-full items-center justify-center mb-4">
             <LucideIcon name="ShieldCheck" size={40} color="#ffffff" />
