@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useImageCropper } from "@/components/admin/ImageCropDialog";
 
 export const Route = createFileRoute("/b2b")({
   head: () => ({ meta: [{ title: "B2B Businesses — needs2u Admin" }, { name: "description", content: "Manage and verify B2B businesses." }] }),
@@ -37,6 +38,7 @@ function B2BBusinesses() {
   const [editingBusiness, setEditingBusiness] = useState<any>(null);
   const [newBusiness, setNewBusiness] = useState(DEFAULT_BUSINESS);
   const [isUploading, setIsUploading] = useState(false);
+  const { cropImage, cropperElement } = useImageCropper();
 
   const { data: businesses = [], isLoading } = useQuery({ 
     queryKey: ["b2b"], 
@@ -193,10 +195,16 @@ function B2BBusinesses() {
               accept="image/*" 
               onChange={async (e) => {
                 const files = e.target.files;
-                if (!files) return;
+                if (!files || files.length === 0) return;
                 setIsUploading(true);
                 try {
-                  const uploadPromises = Array.from(files).map(f => api.uploadImage(f));
+                  const cropped: File[] = [];
+                  for (const f of Array.from(files)) {
+                    const result = await cropImage(f);
+                    if (result) cropped.push(result);
+                  }
+                  if (cropped.length === 0) return;
+                  const uploadPromises = cropped.map(f => api.uploadImage(f));
                   const results = await Promise.all(uploadPromises);
                   const newImages = results.map(r => r.url);
                   setState({...state, images: [...(state.images || []), ...newImages]});
@@ -204,8 +212,9 @@ function B2BBusinesses() {
                   toast.error("Failed to upload images");
                 } finally {
                   setIsUploading(false);
+                  e.target.value = '';
                 }
-              }} 
+              }}
               disabled={isUploading}
             />
             {isUploading && <span className="text-xs text-muted-foreground flex items-center gap-2"><Loader2 className="h-3 w-3 animate-spin"/> Uploading...</span>}
@@ -483,6 +492,8 @@ function B2BBusinesses() {
           )}
         </DialogContent>
       </Dialog>
+
+      {cropperElement}
     </AdminShell>
   );
 }
