@@ -9,6 +9,7 @@ import apiClient, { uploadImage } from '../../api/client';
 import { globalStyles, colors } from './b2bStyles';
 import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
+import { useResponsive } from '../../lib/useResponsive';
 
 const fallbackB2bSubcategories = [
   { id: 'b2b-pharmaceuticals', name: 'Pharmaceuticals', icon: 'flask-outline' },
@@ -34,6 +35,8 @@ const fallbackB2bSubcategories = [
 export default function EditB2BBusinessScreen({ route }: any) {
   const { business } = route.params;
   const navigation = useNavigation<any>();
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const { subcategories } = useStore(
     useShallow((state) => ({ subcategories: state.subcategories }))
   );
@@ -152,7 +155,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
 
   return (
     <SafeAreaView style={globalStyles.container}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', padding: 20 }}>
+      <View style={[{ flexDirection: 'row', alignItems: 'center', padding: 20 }, centerOnTablet]}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginRight: 15 }}>
           <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
         </TouchableOpacity>
@@ -161,7 +164,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
       <ScrollView contentContainerStyle={{ padding: 20 }}>
-        <View style={globalStyles.card}>
+        <View style={[globalStyles.card, centerOnTablet]}>
           <Text style={globalStyles.heading2}>Business Details</Text>
           
           <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Business Name <Text style={{color:"red"}}>*</Text></Text>

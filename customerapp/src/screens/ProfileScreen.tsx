@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, TextInput, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
-import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MainTabScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -14,8 +13,12 @@ import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { useBottomTabBarClearance } from '../lib/tabBarShared';
+import { useResponsive } from '../lib/useResponsive';
 
 export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navigation }) => {
+  const { isTablet, isLargeTablet, layout } = useResponsive();
+  const quickActionColumns = isLargeTablet ? 4 : isTablet ? 3 : 2;
+  const quickActionWidthPercent = 100 / quickActionColumns - (quickActionColumns > 1 ? 1.5 : 0);
   const { walletBalance, rewardCoins, location, logout, user, checkAuth, bookings, loadBookings, updateUser, setLanguage, cart, pushNotifications, setPushNotifications } = useStore(
     useShallow((state) => ({
       walletBalance: state.walletBalance,
@@ -62,6 +65,9 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
   const [issueType, setIssueType] = useState('Payment');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [tickets, setTickets] = useState<any[]>([]);
+  const [ticketsLoading, setTicketsLoading] = useState(true);
+  const [ticketStatusFilter, setTicketStatusFilter] = useState<'All' | 'Open' | 'In Progress' | 'Resolved'>('All');
+  const [selectedTicket, setSelectedTicket] = useState<any | null>(null);
 
   const ISSUE_TYPES = [
     'Payment',
@@ -72,6 +78,8 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
     'Other'
   ];
 
+  const TICKET_STATUS_FILTERS: Array<'All' | 'Open' | 'In Progress' | 'Resolved'> = ['All', 'Open', 'In Progress', 'Resolved'];
+
   const fetchMyTickets = async () => {
     if (!user) return;
     try {
@@ -79,8 +87,42 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
       setTickets(res.data);
     } catch (err) {
       console.log('Failed to fetch tickets', err);
+    } finally {
+      setTicketsLoading(false);
     }
   };
+
+  const getTicketStatusStyles = (status: string) => {
+    if (status === 'Resolved') return { bg: 'bg-[#eaf5e8]', text: 'text-[#2CA01C]' };
+    if (status === 'In Progress') return { bg: 'bg-amber-50', text: 'text-amber-600' };
+    return { bg: 'bg-primary-50', text: 'text-[#083281]' };
+  };
+
+  const getTicketPriorityColor = (priority: string) => {
+    if (priority === 'High' || priority === 'Urgent') return '#dc2626';
+    if (priority === 'Low') return '#64748b';
+    return '#d97706';
+  };
+
+  const formatTicketDate = (value: string) => {
+    const d = new Date(value);
+    const diffMs = Date.now() - d.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    if (diffMins < 1) return 'Just now';
+    if (diffMins < 60) return `${diffMins}m ago`;
+    const diffHours = Math.floor(diffMins / 60);
+    if (diffHours < 24) return `${diffHours}h ago`;
+    const diffDays = Math.floor(diffHours / 24);
+    if (diffDays < 7) return `${diffDays}d ago`;
+    return d.toLocaleDateString();
+  };
+
+  const filteredTickets = ticketStatusFilter === 'All'
+    ? tickets
+    : tickets.filter((tk: any) => tk.status === ticketStatusFilter);
+
+  const ticketCountForStatus = (statusFilter: 'All' | 'Open' | 'In Progress' | 'Resolved') =>
+    statusFilter === 'All' ? tickets.length : tickets.filter((tk: any) => tk.status === statusFilter).length;
 
   const handleRaiseTicket = async () => {
     if (!subject.trim() || !description.trim()) {
@@ -240,7 +282,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
       <StatusBar style="dark" />
 
       {/* Header */}
-      <View className="bg-[#F7F9FC] px-6 py-4 flex-row items-center justify-between">
+      <View className="bg-[#F7F9FC] px-6 py-4 flex-row items-center justify-between" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <Text className="text-slate-800 font-extrabold text-2xl tracking-tight">{t('my_profile')}</Text>
         <TouchableOpacity
           onPress={() => navigation.navigate('Cart')}
@@ -259,6 +301,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
       <ReanimatedAnimated.ScrollView
         showsVerticalScrollIndicator={false}
         className="flex-1 px-5 pt-2"
+        style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
         contentContainerStyle={{ paddingBottom: bottomTabBarClearance }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#2CA01C" />}
         onScroll={handleScroll}
@@ -266,7 +309,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
       >
         {/* User Gradient Card */}
         <LinearGradient
-          colors={['#2CA01C', '#059669']}
+          colors={['#083281', '#2563EB']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={[styles.heroCard, { padding: 20, borderRadius: 28, marginBottom: 24 }]}
@@ -288,11 +331,9 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                   colors={['#ffffff', 'rgba(255, 255, 255, 0.4)']}
                   style={{ padding: 3, borderRadius: 36 }}
                 >
-                  <Image
-                    source={{ uri: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=150&auto=format&fit=crop' }}
-                    className="w-16 h-16 rounded-full"
-                    contentFit="cover"
-                  />
+                  <View className="w-16 h-16 rounded-full bg-slate-300 items-center justify-center overflow-hidden">
+                    <LucideIcon name="User" size={38} color="#ffffff" />
+                  </View>
                 </LinearGradient>
               </View>
 
@@ -357,11 +398,11 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                   className="flex-1 bg-white py-3 rounded-2xl items-center justify-center flex-row active:scale-[0.98]"
                 >
                   {isSaveLoading ? (
-                    <ActivityIndicator size="small" color="#059669" />
+                    <ActivityIndicator size="small" color="#083281" />
                   ) : (
                     <>
-                      <LucideIcon name="Check" size={16} color="#059669" />
-                      <Text className="text-[#059669] font-extrabold text-sm ml-1.5">Save Changes</Text>
+                      <LucideIcon name="Check" size={16} color="#083281" />
+                      <Text className="text-[#083281] font-extrabold text-sm ml-1.5">Save Changes</Text>
                     </>
                   )}
                 </TouchableOpacity>
@@ -375,11 +416,9 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                   colors={['#ffffff', 'rgba(255, 255, 255, 0.4)']}
                   style={{ padding: 3, borderRadius: 36 }}
                 >
-                  <Image
-                    source={{ uri: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=150&auto=format&fit=crop' }}
-                    className="w-16 h-16 rounded-full"
-                    contentFit="cover"
-                  />
+                  <View className="w-16 h-16 rounded-full bg-slate-300 items-center justify-center overflow-hidden">
+                    <LucideIcon name="User" size={38} color="#ffffff" />
+                  </View>
                 </LinearGradient>
                 {/* Verified badge absolute on photo */}
                 <View className="absolute bottom-0 right-0 bg-[#059669] border-2 border-white rounded-full p-0.5 items-center justify-center">
@@ -393,8 +432,8 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                   {user?.name ? `Hi, ${user.name.split(' ')[0]} 👋` : ''}
                 </Text>
 
-                <Text className="text-emerald-50/80 font-bold text-xs mt-1.5" numberOfLines={1}>{user?.email || 'N/A'}</Text>
-                <Text className="text-emerald-50/80 font-bold text-xs mt-0.5">{user?.phone || 'No phone number'}</Text>
+                <Text className="text-white/80 font-bold text-xs mt-1.5" numberOfLines={1}>{user?.email || 'N/A'}</Text>
+                <Text className="text-white/80 font-bold text-xs mt-0.5">{user?.phone || 'No phone number'}</Text>
               </View>
             </View>
           )}
@@ -449,7 +488,8 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
               key={index}
               activeOpacity={0.9}
               onPress={action.action}
-              className="w-[48.5%] bg-white border border-slate-100/80 p-3.5 rounded-[24px] mb-3 flex-row items-center shadow-sm shadow-slate-100/10 active:scale-[0.98]"
+              style={{ width: `${quickActionWidthPercent}%` }}
+              className="bg-white border border-slate-100/80 p-3.5 rounded-[24px] mb-3 flex-row items-center shadow-sm shadow-slate-100/10 active:scale-[0.98]"
             >
               <View style={{ backgroundColor: action.bg }} className="w-10 h-10 rounded-2xl items-center justify-center mr-3 shadow-inner">
                 <LucideIcon name={action.icon} size={18} color={action.color} />
@@ -590,37 +630,92 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         </View>
 
         {/* My Tickets Section */}
-        {tickets.length > 0 && (
-          <View className="mb-6">
-            <Text className="text-slate-800 font-extrabold text-base mb-3.5">My Tickets</Text>
-            <View className="space-y-3">
-              {tickets.map((ticket: any) => (
-                <View key={ticket.id} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm">
-                  <View className="flex-row justify-between items-start mb-2">
-                    <View className="flex-1 mr-2">
-                      <Text className="text-slate-800 font-bold text-sm" numberOfLines={1}>{ticket.subject}</Text>
-                      <Text className="text-xs font-semibold text-[#083281] mt-0.5">{ticket.issueType}</Text>
-                    </View>
-                    <View className={`px-2 py-1 rounded-md ${
-                      ticket.status === 'Resolved' ? 'bg-[#eaf5e8]' : 
-                      ticket.status === 'In Progress' ? 'bg-amber-50' : 'bg-primary-50'
-                    }`}>
-                      <Text className={`text-xs font-bold ${
-                        ticket.status === 'Resolved' ? 'text-[#2CA01C]' :
-                        ticket.status === 'In Progress' ? 'text-amber-600' : 'text-[#083281]'
-                      }`}>{ticket.status}</Text>
-                    </View>
-                  </View>
-                  <Text className="text-slate-500 text-xs mb-3" numberOfLines={2}>{ticket.description}</Text>
-                  <View className="flex-row justify-between items-center border-t border-slate-50 pt-3">
-                    <Text className="text-slate-400 text-xs font-mono">#{ticket.id.substring(0, 8).toUpperCase()}</Text>
-                    <Text className="text-slate-400 text-xs">{new Date(ticket.createdAt).toLocaleDateString()}</Text>
-                  </View>
-                </View>
-              ))}
-            </View>
+        <View className="mb-6">
+          <View className="flex-row items-center justify-between mb-3.5">
+            <Text className="text-slate-800 font-extrabold text-base">My Tickets</Text>
+            {tickets.length > 0 && (
+              <Text className="text-slate-400 font-bold text-xs">{tickets.length} total</Text>
+            )}
           </View>
-        )}
+
+          {tickets.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3.5 -mt-1">
+              {TICKET_STATUS_FILTERS.map((filter) => {
+                const isActive = ticketStatusFilter === filter;
+                const count = ticketCountForStatus(filter);
+                return (
+                  <TouchableOpacity
+                    key={filter}
+                    onPress={() => setTicketStatusFilter(filter)}
+                    className={`mr-2 px-3.5 py-1.5 rounded-full border flex-row items-center ${
+                      isActive ? 'bg-primary-50 border-[#083281]' : 'bg-white border-slate-200'
+                    }`}
+                  >
+                    <Text className={`text-xs font-bold ${isActive ? 'text-[#083281]' : 'text-slate-600'}`}>
+                      {filter} ({count})
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
+
+          {ticketsLoading ? (
+            <View className="bg-white border border-slate-100/80 py-8 rounded-[22px] items-center justify-center">
+              <ActivityIndicator size="small" color="#083281" />
+            </View>
+          ) : tickets.length === 0 ? (
+            <View className="bg-white border border-slate-100/80 py-8 px-6 rounded-[22px] items-center justify-center shadow-inner">
+              <LucideIcon name="Inbox" size={28} color="#cbd5e1" />
+              <Text className="text-slate-500 font-bold text-sm mt-3 text-center">No tickets raised yet</Text>
+              <Text className="text-slate-400 font-medium text-xs mt-1 text-center">Tickets you raise below will show up here with their status.</Text>
+            </View>
+          ) : filteredTickets.length === 0 ? (
+            <View className="bg-white border border-slate-100/80 py-6 rounded-[22px] items-center justify-center">
+              <Text className="text-slate-400 font-semibold text-xs">No {ticketStatusFilter.toLowerCase()} tickets.</Text>
+            </View>
+          ) : (
+            <View className="space-y-3">
+              {filteredTickets.map((ticket: any) => {
+                const statusStyles = getTicketStatusStyles(ticket.status);
+                const wasUpdated = ticket.updatedAt && ticket.updatedAt !== ticket.createdAt;
+                return (
+                  <TouchableOpacity
+                    key={ticket.id}
+                    activeOpacity={0.85}
+                    onPress={() => setSelectedTicket(ticket)}
+                    className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm"
+                  >
+                    <View className="flex-row justify-between items-start mb-2">
+                      <View className="flex-1 mr-2">
+                        <Text className="text-slate-800 font-bold text-sm" numberOfLines={1}>{ticket.subject}</Text>
+                        <View className="flex-row items-center mt-0.5">
+                          <Text className="text-xs font-semibold text-[#083281]">{ticket.issueType}</Text>
+                          {ticket.priority ? (
+                            <View className="flex-row items-center ml-2">
+                              <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: getTicketPriorityColor(ticket.priority) }} />
+                              <Text className="text-[10px] font-bold text-slate-400 ml-1">{ticket.priority} priority</Text>
+                            </View>
+                          ) : null}
+                        </View>
+                      </View>
+                      <View className={`px-2 py-1 rounded-md ${statusStyles.bg}`}>
+                        <Text className={`text-xs font-bold ${statusStyles.text}`}>{ticket.status}</Text>
+                      </View>
+                    </View>
+                    <Text className="text-slate-500 text-xs mb-3" numberOfLines={2}>{ticket.description}</Text>
+                    <View className="flex-row justify-between items-center border-t border-slate-50 pt-3">
+                      <Text className="text-slate-400 text-xs font-mono">#{ticket.id.substring(0, 8).toUpperCase()}</Text>
+                      <Text className="text-slate-400 text-xs">
+                        {wasUpdated ? `Updated ${formatTicketDate(ticket.updatedAt)}` : formatTicketDate(ticket.createdAt)}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+        </View>
 
         {/* Log Out CTA */}
         <TouchableOpacity
@@ -713,6 +808,74 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                 );
               })}
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Ticket Detail Modal */}
+      <Modal
+        animationType="fade"
+        transparent={true}
+        visible={!!selectedTicket}
+        onRequestClose={() => setSelectedTicket(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalContent, { maxWidth: 420 }]}>
+            {selectedTicket && (
+              <>
+                <View className="flex-row items-start justify-between mb-3">
+                  <View className="flex-1 mr-3">
+                    <Text className="text-[10px] font-bold text-slate-400 font-mono uppercase tracking-wider">
+                      #{selectedTicket.id.substring(0, 8).toUpperCase()}
+                    </Text>
+                    <Text className="text-slate-800 font-extrabold text-base mt-0.5">{selectedTicket.subject}</Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setSelectedTicket(null)} className="p-1 -mr-1 -mt-1">
+                    <LucideIcon name="X" size={18} color="#94a3b8" />
+                  </TouchableOpacity>
+                </View>
+
+                <View className="flex-row items-center mb-4" style={{ gap: 8 }}>
+                  <View className={`px-2.5 py-1 rounded-md ${getTicketStatusStyles(selectedTicket.status).bg}`}>
+                    <Text className={`text-xs font-bold ${getTicketStatusStyles(selectedTicket.status).text}`}>{selectedTicket.status}</Text>
+                  </View>
+                  <View className="px-2.5 py-1 rounded-md bg-slate-100 flex-row items-center">
+                    <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: getTicketPriorityColor(selectedTicket.priority), marginRight: 5 }} />
+                    <Text className="text-xs font-bold text-slate-600">{selectedTicket.priority || 'Medium'} priority</Text>
+                  </View>
+                  <View className="px-2.5 py-1 rounded-md bg-slate-100">
+                    <Text className="text-xs font-bold text-slate-600">{selectedTicket.issueType}</Text>
+                  </View>
+                </View>
+
+                <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider mb-1.5">Description</Text>
+                <View className="bg-slate-50 border border-slate-100 rounded-xl p-3 mb-4">
+                  <Text className="text-slate-700 text-sm leading-5">{selectedTicket.description}</Text>
+                </View>
+
+                <View className="flex-row justify-between border-t border-slate-100 pt-3">
+                  <View>
+                    <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Raised on</Text>
+                    <Text className="text-slate-700 text-xs font-bold mt-0.5">{new Date(selectedTicket.createdAt).toLocaleString()}</Text>
+                  </View>
+                  {selectedTicket.updatedAt && selectedTicket.updatedAt !== selectedTicket.createdAt && (
+                    <View className="items-end">
+                      <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Last updated</Text>
+                      <Text className="text-slate-700 text-xs font-bold mt-0.5">{new Date(selectedTicket.updatedAt).toLocaleString()}</Text>
+                    </View>
+                  )}
+                </View>
+
+                {selectedTicket.status !== 'Resolved' && (
+                  <View className="bg-primary-50/60 rounded-xl px-3 py-2.5 mt-4 flex-row items-center">
+                    <LucideIcon name="Clock" size={14} color="#083281" />
+                    <Text className="text-[#083281] text-xs font-semibold ml-2 flex-1">
+                      Our support team will get back to you soon on this ticket.
+                    </Text>
+                  </View>
+                )}
+              </>
+            )}
           </View>
         </View>
       </Modal>

@@ -7,6 +7,7 @@ import { RootStackParamList } from '../navigation/types';
 import { Ionicons } from '@expo/vector-icons';
 import { resolveImageUrl } from '../api/client';
 import { LucideIcon } from '../components/LucideIcon';
+import { useResponsive } from '../lib/useResponsive';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'N2UProduct'>;
 
@@ -17,6 +18,11 @@ export default function N2UProductScreen({ route, navigation }: Props) {
   // carousel's StyleSheet width — stale on rotation/fold. useWindowDimensions()
   // re-renders live, so the carousel stays sized to the actual current width.
   const { width } = useWindowDimensions();
+  const { isTablet, layout } = useResponsive();
+  // On a tablet, a full-width * 0.8-tall carousel/content column becomes
+  // an oversized image and edge-to-edge text — cap the content to the
+  // same centered max width the rest of the app uses on larger screens.
+  const contentWidth = isTablet ? layout.maxContentWidth : width;
 
   if (!product) {
     return (
@@ -46,7 +52,7 @@ export default function N2UProductScreen({ route, navigation }: Props) {
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined]}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.iconButton}>
           <Ionicons name="arrow-back" size={24} color="#0f172a" />
         </TouchableOpacity>
@@ -57,22 +63,22 @@ export default function N2UProductScreen({ route, navigation }: Props) {
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        
+
         {/* Image Carousel */}
-        <View style={[styles.carouselContainer, { width, height: width * 0.8 }]}>
+        <View style={[styles.carouselContainer, { width: contentWidth, height: contentWidth * 0.8, alignSelf: 'center' }]}>
           {imagesToDisplay.length > 0 ? (
             <ScrollView
               horizontal
               pagingEnabled
               showsHorizontalScrollIndicator={false}
               onMomentumScrollEnd={handleScroll}
-              style={[styles.carousel, { width }]}
+              style={[styles.carousel, { width: contentWidth }]}
             >
               {imagesToDisplay.map((imgKey, index) => (
                 <Image
                   key={index}
                   source={{ uri: resolveImageUrl(imgKey) || '' }}
-                  style={[styles.carouselImage, { width }]}
+                  style={[styles.carouselImage, { width: contentWidth }]}
                   contentFit="cover"
                 />
               ))}
@@ -100,7 +106,7 @@ export default function N2UProductScreen({ route, navigation }: Props) {
         </View>
 
         {/* Product Info */}
-        <View style={styles.infoSection}>
+        <View style={[styles.infoSection, { width: contentWidth, alignSelf: 'center' }]}>
           <View style={styles.titleRow}>
             <Text style={styles.productName}>{product.name}</Text>
             <Text style={styles.productPrice}>₹{Number(product.price || 0).toFixed(0)}</Text>
@@ -140,7 +146,7 @@ export default function N2UProductScreen({ route, navigation }: Props) {
       </ScrollView>
 
       {/* Bottom Action Bar */}
-      <View style={styles.bottomBar}>
+      <View style={[styles.bottomBar, isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined]}>
         <TouchableOpacity style={styles.secondaryButton}>
           <Ionicons name="chatbubble-outline" size={24} color="#083281" />
         </TouchableOpacity>

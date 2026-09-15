@@ -4,8 +4,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
+import { useResponsive } from '../lib/useResponsive';
 
 export const CallSupportScreen: React.FC<RootStackScreenProps<'CallSupport'>> = ({ navigation }) => {
+  const { isTablet, layout } = useResponsive();
   const SUPPORT_NUMBER = '+918074471028';
 
   const handleCall = () => {
@@ -26,15 +28,15 @@ export const CallSupportScreen: React.FC<RootStackScreenProps<'CallSupport'>> = 
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="flex-row items-center px-5 py-4 border-b border-slate-100 shadow-sm z-10 bg-white">
+      <View className="flex-row items-center px-5 py-4 border-b border-slate-100 shadow-sm z-10 bg-white" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <TouchableOpacity onPress={() => navigation.goBack()} className="mr-4 p-2 -ml-2 rounded-full active:bg-slate-50">
           <LucideIcon name="ArrowLeft" size={24} color="#1e293b" />
         </TouchableOpacity>
         <Text className="text-slate-800 font-extrabold text-lg flex-1">Call Support</Text>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-10">
-        
+      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-10" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
+
         <View className="items-center mb-10 mt-6">
           <View className="bg-[#2CA01C] w-28 h-28 rounded-full items-center justify-center mb-6 shadow-inner relative">
             <LucideIcon name="PhoneOutgoing" size={48} color="#ffffff" />

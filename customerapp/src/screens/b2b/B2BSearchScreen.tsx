@@ -6,6 +6,7 @@ import B2BBusinessCard from '../../components/b2b/B2BBusinessCard';
 import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useBottomTabBarClearance } from '../../lib/tabBarShared';
+import { useResponsive } from '../../lib/useResponsive';
 
 const fallbackB2bSubcategories = [
   { id: 'b2b-pharmaceuticals', name: 'Pharmaceuticals', icon: 'flask-outline' },
@@ -38,6 +39,8 @@ export default function B2BSearchScreen({ route, navigation }: any) {
   // over its content — had only a static `padding: 20`, letting the last
   // result sit under/behind the bar.
   const tabBarClearance = useBottomTabBarClearance();
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const { subcategories, loadSubcategories } = useStore(
     useShallow((state) => ({
       subcategories: state.subcategories,
@@ -143,7 +146,7 @@ export default function B2BSearchScreen({ route, navigation }: any) {
 
   return (
     <SafeAreaView style={globalStyles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, centerOnTablet]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 15 }}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
@@ -186,7 +189,7 @@ export default function B2BSearchScreen({ route, navigation }: any) {
       </View>
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-        <ScrollView showsVerticalScrollIndicator={false} style={styles.resultsContainer} contentContainerStyle={{ paddingBottom: tabBarClearance }}>
+        <ScrollView showsVerticalScrollIndicator={false} style={[styles.resultsContainer, centerOnTablet]} contentContainerStyle={{ paddingBottom: tabBarClearance }}>
           <Text style={styles.resultsCount}>{filteredBusinesses.length} results found</Text>
 
           {filteredBusinesses.length > 0 ? (

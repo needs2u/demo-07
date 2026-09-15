@@ -10,8 +10,10 @@ import { useShallow } from 'zustand/react/shallow';
 import { TRANSLATIONS } from '../constants/translations';
 import { StatusBar } from 'expo-status-bar';
 import { uploadImage, resolveImageUrl } from '../api/client';
+import { useResponsive } from '../lib/useResponsive';
 
 export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = ({ navigation }) => {
+  const { isTablet, layout } = useResponsive();
   const { user, updateUser, language } = useStore(
     useShallow((state) => ({
       user: state.user,
@@ -121,7 +123,7 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="flex-row items-center px-5 py-4 border-b border-slate-100">
+      <View className="flex-row items-center px-5 py-4 border-b border-slate-100" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <TouchableOpacity onPress={() => navigation.goBack()} className="mr-4 p-2 -ml-2 rounded-full active:bg-slate-50">
           <LucideIcon name="ArrowLeft" size={24} color="#1e293b" />
         </TouchableOpacity>
@@ -130,6 +132,7 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
 
       <KeyboardAwareScrollView
         className="flex-1 px-5 pt-6"
+        style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
         enableOnAndroid
         keyboardShouldPersistTaps="handled"
         extraScrollHeight={20}
