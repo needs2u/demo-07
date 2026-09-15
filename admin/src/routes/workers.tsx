@@ -45,14 +45,39 @@ const ImageWithFallback = ({ src, alt, className }: { src: string; alt: string; 
   }
   
   return (
-    <img 
-      src={src} 
-      alt={alt} 
-      className={className} 
-      onError={() => setError(true)} 
+    <img
+      src={src}
+      alt={alt}
+      className={className}
+      onError={() => setError(true)}
     />
   );
 };
+
+// One document slot in edit mode — current image (or a placeholder) plus a
+// "Replace" file input that uploads immediately and fills the form field
+// with the new URL. No crop step here (unlike catalog/property photos) —
+// ID documents need to stay exactly as scanned, not square-cropped.
+const DocumentEditField = ({ label, url, uploading, onUpload }: { label: string; url: string; uploading: boolean; onUpload: (file: File) => void }) => (
+  <div className="flex flex-col items-center p-1 border rounded bg-white">
+    <span className="text-[10px] text-slate-400 font-medium mb-1">{label}</span>
+    {url ? (
+      <ImageWithFallback src={resolveImageUrl(url)} alt={label} className="w-20 h-20 object-cover rounded border" />
+    ) : (
+      <div className="w-20 h-20 flex items-center justify-center text-[9px] text-slate-400 bg-slate-100 rounded border">No image</div>
+    )}
+    <label className="mt-1 text-[10px] text-primary cursor-pointer hover:underline">
+      {uploading ? 'Uploading...' : 'Replace'}
+      <input
+        type="file"
+        accept="image/*"
+        className="hidden"
+        disabled={uploading}
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) onUpload(f); e.target.value = ''; }}
+      />
+    </label>
+  </div>
+);
 
 function WorkersPage() {
   const queryClient = useQueryClient();
@@ -159,6 +184,104 @@ function WorkersPage() {
     );
   };
 
+  // Worker detail dialog was view + approve/reject only — admin had no way
+  // to correct a typo or replace a bad document scan without the worker
+  // redoing it themselves. These reuse the exact same POST /kyc, /bank,
+  // /vehicles routes the worker's own app calls (requireSelfOrAdmin already
+  // lets an admin token through), so a saved edit resets that section back
+  // to Pending the same way a worker's own edit would — the new "Approve
+  // Application" button immediately re-approves it if the admin is done.
+  const [editingSection, setEditingSection] = React.useState<'kyc' | 'bank' | 'vehicle' | null>(null);
+  const [kycForm, setKycForm] = React.useState<any>({});
+  const [bankForm, setBankForm] = React.useState<any>({});
+  const [vehicleForm, setVehicleForm] = React.useState<any>({});
+  const [savingSection, setSavingSection] = React.useState(false);
+  const [uploadingField, setUploadingField] = React.useState<string | null>(null);
+
+  const startEditKyc = (w: any) => {
+    setKycForm({
+      aadhaarNumber: w.kyc?.aadhaarNumber || '', panNumber: w.kyc?.panNumber || '',
+      aadhaarImage: w.kyc?.aadhaarImage || '', aadhaarBackImage: w.kyc?.aadhaarBackImage || '',
+      panImage: w.kyc?.panImage || '', panBackImage: w.kyc?.panBackImage || '',
+      drivingLicense: w.kyc?.drivingLicense || '', drivingLicenseBackImage: w.kyc?.drivingLicenseBackImage || '',
+    });
+    setEditingSection('kyc');
+  };
+  const startEditBank = (w: any) => {
+    setBankForm({
+      accountHolderName: w.bankInfo?.accountHolderName || '', bankName: w.bankInfo?.bankName || '',
+      accountNumber: w.bankInfo?.accountNumber || '', ifscCode: w.bankInfo?.ifscCode || '', upiId: w.bankInfo?.upiId || '',
+    });
+    setEditingSection('bank');
+  };
+  const startEditVehicle = (w: any) => {
+    const v = w.vehicles?.[0] || {};
+    setVehicleForm({
+      type: v.type || '', model: v.model || '', plate: v.plate || '', capacity: v.capacity || '',
+      rcImage: v.rcImage || '', rcBackImage: v.rcBackImage || '', vehicleImage: v.vehicleImage || '',
+    });
+    setEditingSection('vehicle');
+  };
+  const cancelEdit = () => setEditingSection(null);
+
+  const handleReplaceDocument = async (field: string, file: File, setForm: (fn: (prev: any) => any) => void) => {
+    setUploadingField(field);
+    try {
+      const { url } = await api.uploadImage(file);
+      setForm((prev: any) => ({ ...prev, [field]: url }));
+    } catch (err) {
+      toast.error('Failed to upload image');
+    } finally {
+      setUploadingField(null);
+    }
+  };
+
+  const saveKyc = async (workerId: string) => {
+    setSavingSection(true);
+    try {
+      await api.updateWorkerKyc(workerId, kycForm);
+      await queryClient.invalidateQueries({ queryKey: ['workers'] });
+      const fresh = (queryClient.getQueryData(['workers']) as any[] | undefined)?.find(w => w._id === workerId);
+      if (fresh) setSelectedWorker(fresh);
+      setEditingSection(null);
+      toast.success('KYC details updated');
+    } catch (err) {
+      toast.error('Failed to save KYC details');
+    } finally {
+      setSavingSection(false);
+    }
+  };
+  const saveBank = async (workerId: string) => {
+    setSavingSection(true);
+    try {
+      await api.updateWorkerBank(workerId, bankForm);
+      await queryClient.invalidateQueries({ queryKey: ['workers'] });
+      const fresh = (queryClient.getQueryData(['workers']) as any[] | undefined)?.find(w => w._id === workerId);
+      if (fresh) setSelectedWorker(fresh);
+      setEditingSection(null);
+      toast.success('Bank details updated');
+    } catch (err) {
+      toast.error('Failed to save bank details');
+    } finally {
+      setSavingSection(false);
+    }
+  };
+  const saveVehicle = async (workerId: string) => {
+    setSavingSection(true);
+    try {
+      await api.updateWorkerVehicle(workerId, vehicleForm);
+      await queryClient.invalidateQueries({ queryKey: ['workers'] });
+      const fresh = (queryClient.getQueryData(['workers']) as any[] | undefined)?.find(w => w._id === workerId);
+      if (fresh) setSelectedWorker(fresh);
+      setEditingSection(null);
+      toast.success('Vehicle details updated');
+    } catch (err) {
+      toast.error('Failed to save vehicle details');
+    } finally {
+      setSavingSection(false);
+    }
+  };
+
   const onExport = () => {
     const csvContent = [
       ["Partner ID", "Name", "Location", "Rating", "Jobs", "Joined"],
@@ -182,7 +305,7 @@ function WorkersPage() {
 
   return (
     <AdminShell>
-      <Dialog open={!!selectedWorker} onOpenChange={(open) => !open && setSelectedWorker(null)}>
+      <Dialog open={!!selectedWorker} onOpenChange={(open) => !open && (setSelectedWorker(null), setEditingSection(null))}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           {selectedWorker && (
             <>
@@ -271,15 +394,43 @@ function WorkersPage() {
                 <div className="border rounded-lg p-4 bg-slate-50 space-y-3">
                   <div className="flex justify-between items-center border-b pb-1">
                     <h4 className="font-semibold text-slate-900 text-sm">KYC Documents</h4>
-                    <StatusBadge value={selectedWorker.kyc?.status || 'Not Submitted'} />
+                    <div className="flex items-center gap-2">
+                      <StatusBadge value={selectedWorker.kyc?.status || 'Not Submitted'} />
+                      {editingSection !== 'kyc' && (
+                        <button onClick={() => startEditKyc(selectedWorker)} className="text-[11px] text-primary hover:underline font-medium">
+                          {selectedWorker.kyc ? 'Edit' : 'Add KYC'}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  {selectedWorker.kyc ? (
+
+                  {editingSection === 'kyc' ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Aadhaar Number</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={kycForm.aadhaarNumber} onChange={e => setKycForm((p: any) => ({...p, aadhaarNumber: e.target.value.replace(/\D/g, '').slice(0, 12)}))} placeholder="12 digits" /></div>
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">PAN Number</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs uppercase" value={kycForm.panNumber} onChange={e => setKycForm((p: any) => ({...p, panNumber: e.target.value.toUpperCase().slice(0, 10)}))} placeholder="ABCDE1234F" /></div>
+                      </div>
+                      <div className="text-xs font-semibold text-slate-500 mt-2">Document Images:</div>
+                      <div className="flex flex-wrap gap-3">
+                        <DocumentEditField label="Aadhaar Front" url={kycForm.aadhaarImage} uploading={uploadingField === 'aadhaarImage'} onUpload={f => handleReplaceDocument('aadhaarImage', f, setKycForm)} />
+                        <DocumentEditField label="Aadhaar Back" url={kycForm.aadhaarBackImage} uploading={uploadingField === 'aadhaarBackImage'} onUpload={f => handleReplaceDocument('aadhaarBackImage', f, setKycForm)} />
+                        <DocumentEditField label="PAN Front" url={kycForm.panImage} uploading={uploadingField === 'panImage'} onUpload={f => handleReplaceDocument('panImage', f, setKycForm)} />
+                        <DocumentEditField label="PAN Back" url={kycForm.panBackImage} uploading={uploadingField === 'panBackImage'} onUpload={f => handleReplaceDocument('panBackImage', f, setKycForm)} />
+                        <DocumentEditField label="License Front" url={kycForm.drivingLicense} uploading={uploadingField === 'drivingLicense'} onUpload={f => handleReplaceDocument('drivingLicense', f, setKycForm)} />
+                        <DocumentEditField label="License Back" url={kycForm.drivingLicenseBackImage} uploading={uploadingField === 'drivingLicenseBackImage'} onUpload={f => handleReplaceDocument('drivingLicenseBackImage', f, setKycForm)} />
+                      </div>
+                      <div className="flex gap-2 pt-2">
+                        <button onClick={cancelEdit} disabled={savingSection} className="flex-1 border border-slate-300 py-1.5 rounded text-xs font-medium hover:bg-slate-100 disabled:opacity-50">Cancel</button>
+                        <button onClick={() => saveKyc(selectedWorker._id)} disabled={savingSection || !!uploadingField} className="flex-1 bg-primary text-white py-1.5 rounded text-xs font-medium hover:bg-primary/90 disabled:opacity-50">{savingSection ? 'Saving...' : 'Save KYC'}</button>
+                      </div>
+                    </div>
+                  ) : selectedWorker.kyc ? (
                     <div className="space-y-3">
                       <div className="grid grid-cols-2 gap-3 text-xs text-slate-600">
                         <div><span className="font-medium text-slate-900">Aadhaar Number:</span> {selectedWorker.kyc.aadhaarNumber || 'N/A'}</div>
                         <div><span className="font-medium text-slate-900">PAN Number:</span> {selectedWorker.kyc.panNumber || 'N/A'}</div>
                       </div>
-                      
+
                       <div className="text-xs font-semibold text-slate-500 mt-2">Document Images (Click to View):</div>
                       <div className="flex flex-wrap gap-3">
                         {selectedWorker.kyc.aadhaarImage && (
@@ -331,7 +482,7 @@ function WorkersPage() {
                           </div>
                         )}
                       </div>
-                      
+
                       {selectedWorker.kyc.status === 'Pending' && (
                         <div className="flex gap-2 mt-3 pt-2">
                           <button onClick={() => { handleKycStatus(selectedWorker._id, 'Rejected'); setSelectedWorker(null); }} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject KYC</button>
@@ -347,9 +498,30 @@ function WorkersPage() {
                 <div className="border rounded-lg p-4 bg-slate-50 space-y-3">
                   <div className="flex justify-between items-center border-b pb-1">
                     <h4 className="font-semibold text-slate-900 text-sm">Bank Payout details</h4>
-                    <StatusBadge value={selectedWorker.bankInfo?.status || 'Not Submitted'} />
+                    <div className="flex items-center gap-2">
+                      <StatusBadge value={selectedWorker.bankInfo?.status || 'Not Submitted'} />
+                      {editingSection !== 'bank' && (
+                        <button onClick={() => startEditBank(selectedWorker)} className="text-[11px] text-primary hover:underline font-medium">
+                          {selectedWorker.bankInfo ? 'Edit' : 'Add Bank'}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  {selectedWorker.bankInfo ? (
+                  {editingSection === 'bank' ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Account Holder Name</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={bankForm.accountHolderName} onChange={e => setBankForm((p: any) => ({...p, accountHolderName: e.target.value}))} /></div>
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Bank Name</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={bankForm.bankName} onChange={e => setBankForm((p: any) => ({...p, bankName: e.target.value}))} /></div>
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Account Number</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={bankForm.accountNumber} onChange={e => setBankForm((p: any) => ({...p, accountNumber: e.target.value.replace(/\D/g, '')}))} /></div>
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">IFSC Code</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs uppercase" value={bankForm.ifscCode} onChange={e => setBankForm((p: any) => ({...p, ifscCode: e.target.value.toUpperCase().slice(0, 11)}))} /></div>
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">UPI ID</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={bankForm.upiId} onChange={e => setBankForm((p: any) => ({...p, upiId: e.target.value}))} /></div>
+                      </div>
+                      <div className="flex gap-2 pt-2">
+                        <button onClick={cancelEdit} disabled={savingSection} className="flex-1 border border-slate-300 py-1.5 rounded text-xs font-medium hover:bg-slate-100 disabled:opacity-50">Cancel</button>
+                        <button onClick={() => saveBank(selectedWorker._id)} disabled={savingSection} className="flex-1 bg-primary text-white py-1.5 rounded text-xs font-medium hover:bg-primary/90 disabled:opacity-50">{savingSection ? 'Saving...' : 'Save Bank'}</button>
+                      </div>
+                    </div>
+                  ) : selectedWorker.bankInfo ? (
                     <div>
                       <div className="grid grid-cols-2 gap-3 text-xs text-slate-600">
                         <div><span className="font-medium text-slate-900">Account Holder Name:</span> {selectedWorker.bankInfo.accountHolderName || 'N/A'}</div>
@@ -358,7 +530,7 @@ function WorkersPage() {
                         <div><span className="font-medium text-slate-900">IFSC Code:</span> {selectedWorker.bankInfo.ifscCode || 'N/A'}</div>
                         <div><span className="font-medium text-slate-900">UPI ID:</span> {selectedWorker.bankInfo.upiId || 'N/A'}</div>
                       </div>
-                      
+
                       {selectedWorker.bankInfo.status === 'Pending' && (
                         <div className="flex gap-2 mt-3 pt-2">
                           <button onClick={() => { handleBankStatus(selectedWorker._id, 'Rejected'); setSelectedWorker(null); }} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Bank</button>
@@ -374,9 +546,35 @@ function WorkersPage() {
                 <div className="border rounded-lg p-4 bg-slate-50 space-y-3">
                   <div className="flex justify-between items-center border-b pb-1">
                     <h4 className="font-semibold text-slate-900 text-sm">Vehicle Details</h4>
-                    <StatusBadge value={selectedWorker.vehicles?.[0]?.status || 'Not Registered'} />
+                    <div className="flex items-center gap-2">
+                      <StatusBadge value={selectedWorker.vehicles?.[0]?.status || 'Not Registered'} />
+                      {editingSection !== 'vehicle' && (
+                        <button onClick={() => startEditVehicle(selectedWorker)} className="text-[11px] text-primary hover:underline font-medium">
+                          {selectedWorker.vehicles?.length > 0 ? 'Edit' : 'Add Vehicle'}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  {selectedWorker.vehicles && selectedWorker.vehicles.length > 0 ? (
+                  {editingSection === 'vehicle' ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Vehicle Type</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={vehicleForm.type} onChange={e => setVehicleForm((p: any) => ({...p, type: e.target.value}))} placeholder="e.g. Motorcycle" /></div>
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Plate Number</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs uppercase" value={vehicleForm.plate} onChange={e => setVehicleForm((p: any) => ({...p, plate: e.target.value.toUpperCase()}))} /></div>
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Model</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={vehicleForm.model} onChange={e => setVehicleForm((p: any) => ({...p, model: e.target.value}))} /></div>
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Capacity</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={vehicleForm.capacity} onChange={e => setVehicleForm((p: any) => ({...p, capacity: e.target.value}))} placeholder="e.g. Up to 20 kg" /></div>
+                      </div>
+                      <div className="text-xs font-semibold text-slate-500 mt-2">Vehicle Images:</div>
+                      <div className="flex flex-wrap gap-3">
+                        <DocumentEditField label="RC Front" url={vehicleForm.rcImage} uploading={uploadingField === 'rcImage'} onUpload={f => handleReplaceDocument('rcImage', f, setVehicleForm)} />
+                        <DocumentEditField label="RC Back" url={vehicleForm.rcBackImage} uploading={uploadingField === 'rcBackImage'} onUpload={f => handleReplaceDocument('rcBackImage', f, setVehicleForm)} />
+                        <DocumentEditField label="Vehicle Photo" url={vehicleForm.vehicleImage} uploading={uploadingField === 'vehicleImage'} onUpload={f => handleReplaceDocument('vehicleImage', f, setVehicleForm)} />
+                      </div>
+                      <div className="flex gap-2 pt-2">
+                        <button onClick={cancelEdit} disabled={savingSection} className="flex-1 border border-slate-300 py-1.5 rounded text-xs font-medium hover:bg-slate-100 disabled:opacity-50">Cancel</button>
+                        <button onClick={() => saveVehicle(selectedWorker._id)} disabled={savingSection || !!uploadingField} className="flex-1 bg-primary text-white py-1.5 rounded text-xs font-medium hover:bg-primary/90 disabled:opacity-50">{savingSection ? 'Saving...' : 'Save Vehicle'}</button>
+                      </div>
+                    </div>
+                  ) : selectedWorker.vehicles && selectedWorker.vehicles.length > 0 ? (
                     <div className="space-y-3">
                       <div className="grid grid-cols-2 gap-3 text-xs text-slate-600">
                         <div><span className="font-medium text-slate-900">Vehicle Type:</span> {selectedWorker.vehicles[0].type}</div>
@@ -384,7 +582,7 @@ function WorkersPage() {
                         <div><span className="font-medium text-slate-900">Model:</span> {selectedWorker.vehicles[0].model || 'N/A'}</div>
                         <div><span className="font-medium text-slate-900">Capacity:</span> {selectedWorker.vehicles[0].capacity || 'N/A'}</div>
                       </div>
-                      
+
                       <div className="text-xs font-semibold text-slate-500 mt-2">Vehicle Images:</div>
                       <div className="flex flex-wrap gap-3">
                         {selectedWorker.vehicles[0].rcImage && (
@@ -664,7 +862,7 @@ function WorkersPage() {
           <KpiCard label="Pending Verifications" value={pendingWorkers.length.toString()} delta="" trend={pendingWorkers.length > 0 ? "down" : "up"} />
           <KpiCard label="Avg Rating" value={workers.length > 0 ? (workers.reduce((acc: number, w: any) => acc + (w.rating || 0), 0) / workers.filter((w: any) => w.rating > 0).length || 0).toFixed(1) : "0.0"} delta="" trend="up" />
         </div>
-        <DataTable title="Worker Directory" columns={cols} rows={workers} onRowClick={setSelectedWorker} />
+        <DataTable title="Worker Directory" columns={cols} rows={workers} onRowClick={(w) => { setEditingSection(null); setSelectedWorker(w); }} />
       </div>
     </AdminShell>
   );

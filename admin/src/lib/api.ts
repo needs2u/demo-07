@@ -98,7 +98,14 @@ export const api = {
   updateWorkerKycStatus: (id: string, status: string, reason?: string) => apiClient.patch(`/workers/${id}/kyc/status`, { status, reason }).then(res => res.data),
   updateWorkerBankStatus: (id: string, status: string, reason?: string) => apiClient.patch(`/workers/${id}/bank/status`, { status, reason }).then(res => res.data),
   updateWorkerVehicleStatus: (workerId: string, vehicleId: string, status: string, reason?: string) => apiClient.patch(`/workers/${workerId}/vehicles/${vehicleId}/status`, { status, reason }).then(res => res.data),
-  
+  // Same routes the worker's own app calls to submit/edit their KYC/bank/
+  // vehicle info — requireSelfOrAdmin on the backend already lets an admin
+  // token through, so admin can now directly correct these instead of only
+  // being able to approve/reject whatever the worker submitted.
+  updateWorkerKyc: (id: string, data: any) => apiClient.post(`/workers/${id}/kyc`, data).then(res => res.data),
+  updateWorkerBank: (id: string, data: any) => apiClient.post(`/workers/${id}/bank`, data).then(res => res.data),
+  updateWorkerVehicle: (id: string, data: any) => apiClient.post(`/workers/${id}/vehicles`, data).then(res => res.data),
+
   // Bookings
   getBookings: () => apiClient.get('/bookings/all').then(res => res.data),
   getBooking: (id: string) => apiClient.get(`/bookings/${id}`).then(res => res.data),
