@@ -134,7 +134,7 @@ router.get('/my-quotes', authenticateToken as RequestHandler, async (req: AuthRe
 // POST to add/list a new B2B business
 router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { name, category, location, email, phone, description, images, brochure, rating, reviews, isSponsored, isVerified } = req.body;
+    const { name, category, location, lat, lng, email, phone, description, images, brochure, rating, reviews, isSponsored, isVerified } = req.body;
 
     if (!name || !category || !location || !email) {
       res.status(400).json({ message: 'Name, Category, Location, and Email are required fields' });
@@ -151,6 +151,8 @@ router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, r
         name,
         category,
         location,
+        lat: lat !== undefined ? lat : null,
+        lng: lng !== undefined ? lng : null,
         email,
         phone,
         description,
@@ -194,7 +196,7 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
     // to this route previously had no guard against those protected fields
     // getting overwritten by whatever the request body happened to contain.
     const editableFields = [
-      'name', 'category', 'location', 'email', 'phone', 'description',
+      'name', 'category', 'location', 'lat', 'lng', 'email', 'phone', 'description',
       'images', 'brochure', 'rating', 'reviews', 'isSponsored', 'isVerified',
     ];
     const updateData: any = {};

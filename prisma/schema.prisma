@@ -444,6 +444,12 @@ model Property {
   id          String   @id @default(uuid())
   title       String
   location    String
+  // Was nothing here at all — "View on Map" had to text-search the free-
+  // form `location` string, which fails or lands on the wrong spot for
+  // anything but a clean, well-formatted address. Captured from the same
+  // GPS fix the "Use Current Location" button already gets when available.
+  lat         Float?
+  lng         Float?
   price       Float
   area        String?
   furnishing  String?
@@ -534,6 +540,8 @@ model B2BBusiness {
   name        String
   category    String
   location    String
+  lat         Float?
+  lng         Float?
   email       String
   phone       String?
   description String?
