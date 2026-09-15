@@ -163,14 +163,7 @@ const updateWorkerProfile: RequestHandler = async (req, res): Promise<void> => {
     const { name, email, avatar, subcategories, phone, address, experienceYears, about, skills, qrCode, dob, gender, languages, prefArea } = req.body;
     const { id } = req.params;
 
-    const subcategoryData: any = {};
-    if (subcategories && Array.isArray(subcategories)) {
-      subcategoryData.subcategories = {
-        set: subcategories.map((subId: string) => ({ id: subId }))
-      };
-    }
-
-    const worker = await prisma.worker.update({
+    let worker = await prisma.worker.update({
       where: { id: id as string },
       data: {
         name,
@@ -186,10 +179,27 @@ const updateWorkerProfile: RequestHandler = async (req, res): Promise<void> => {
         languages,
         prefArea,
         ...(qrCode !== undefined && { qrCode }),
-        ...subcategoryData
       },
       include: { subcategories: true }
     });
+
+    // Separate update — Prisma's `set` throws if any subcategory id doesn't
+    // exist (e.g. a stale client-side id-remapping table, which really
+    // happened — see App.tsx's SUBCAT_MAPPING comment). That used to be
+    // bundled into the single update above, so one bad id silently wiped
+    // out dob/gender/languages/prefArea/address/avatar/experienceYears too,
+    // not just the subcategory selection. Now a bad id only fails this part.
+    if (subcategories && Array.isArray(subcategories)) {
+      try {
+        worker = await prisma.worker.update({
+          where: { id: id as string },
+          data: { subcategories: { set: subcategories.map((subId: string) => ({ id: subId })) } },
+          include: { subcategories: true }
+        });
+      } catch (subErr) {
+        console.error('Failed to update worker subcategories (invalid id in list?):', subcategories, subErr);
+      }
+    }
 
     // Dynamically calculate actual completed jobs count
     const completedCount = await prisma.booking.count({
