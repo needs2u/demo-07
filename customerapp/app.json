@@ -52,6 +52,7 @@
       "./plugins/withGradleProperties.js",
       "./plugins/withResizeableActivity.js",
       "./plugins/withPerDeviceOrientation.js",
+      "./plugins/withSwiftStrictConcurrencyFix.js",
       "expo-speech-recognition",
       [
         "expo-splash-screen",
