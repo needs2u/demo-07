@@ -98,7 +98,10 @@ export const api = {
   deleteSubService: (categoryId: string, subId: string, serviceId: string) => apiClient.delete(`/categories/${categoryId}/subcategories/${subId}/services/${serviceId}`).then(res => res.data),
 
   // Workers
-  getWorkers: () => apiClient.get('/workers').then(res => res.data),
+  // /workers/admin/all (not the public /workers list) — returns full KYC/
+  // bank/vehicle document data via requireAdminAuth, needed for the
+  // Verification Queue and worker detail dialog.
+  getWorkers: () => apiClient.get('/workers/admin/all').then(res => res.data),
   updateWorkerKycStatus: (id: string, status: string, reason?: string) => apiClient.patch(`/workers/${id}/kyc/status`, { status, reason }).then(res => res.data),
   updateWorkerBankStatus: (id: string, status: string, reason?: string) => apiClient.patch(`/workers/${id}/bank/status`, { status, reason }).then(res => res.data),
   updateWorkerVehicleStatus: (workerId: string, vehicleId: string, status: string, reason?: string) => apiClient.patch(`/workers/${workerId}/vehicles/${vehicleId}/status`, { status, reason }).then(res => res.data),
