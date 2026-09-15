@@ -6,6 +6,7 @@ import { sendTwilioOTP, verifyTwilioOTP } from '../lib/twilioVerify';
 import { sendInvoiceToCustomer, sendEarningStatementToWorker } from '../utils/emailService';
 import { sendKycEmail } from '../utils/email';
 import { sanitizeWorker, sanitizeBookingWorker } from '../utils/sanitizeWorker';
+import { sendExpoPushNotification } from '../utils/push';
 import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
 
 const router = express.Router();
@@ -700,6 +701,26 @@ router.patch('/:id/vehicles/:vehicleId/status', requireAdminAuth, async (req: Au
       }
     });
 
+    // Was completely silent — unlike KYC's status route below (which emails
+    // the worker), approving/rejecting a vehicle never told the worker at
+    // all; they'd only find out by opening the Vehicle screen themselves.
+    if (status === 'Approved' || status === 'Rejected') {
+      const message = status === 'Approved'
+        ? `Your ${vehicle.type} (${vehicle.plate}) has been approved.`
+        : `Your ${vehicle.type} (${vehicle.plate}) was rejected.${reason ? ` Reason: ${reason}` : ''}`;
+      try {
+        await prisma.notification.create({
+          data: { workerId: vehicle.workerId, title: `Vehicle ${status}`, message, type: 'system' }
+        });
+      } catch (notifyErr) {
+        console.error('Failed to create vehicle status notification:', notifyErr);
+      }
+      const worker = await prisma.worker.findUnique({ where: { id: vehicle.workerId }, select: { expoPushToken: true } });
+      if (worker?.expoPushToken) {
+        await sendExpoPushNotification(worker.expoPushToken, `Vehicle ${status}`, message, { type: 'VEHICLE_STATUS', status });
+      }
+    }
+
     res.json(vehicle);
   } catch (error) {
     res.status(500).json({ message: 'Server error updating vehicle status' });
@@ -1017,20 +1038,32 @@ router.patch('/:id/kyc/status', requireAdminAuth, async (req: AuthRequest, res: 
       });
     }
 
-    // Try sending notification email to worker
+    // Email was the only notification here — worked, but a worker who
+    // doesn't check that inbox promptly would have no idea their KYC was
+    // decided. Push + in-app now match what booking-cancellation and other
+    // worker-facing events already do elsewhere in this file.
+    if (status === 'Verified' || status === 'Rejected') {
       try {
         const worker = await prisma.worker.findUnique({
           where: { id: workerId },
-          select: { name: true, phone: true, email: true }
+          select: { name: true, phone: true, email: true, expoPushToken: true }
         });
-        
+
         const workerEmail = worker?.email || `${worker?.phone || workerId}@needs2u.com`;
-      
-      if (status === 'Verified' || status === 'Rejected') {
         await sendKycEmail(workerEmail, status, worker?.name || 'Partner', reason);
+
+        const message = status === 'Verified'
+          ? 'Your KYC has been verified. Your profile is now fully active.'
+          : `Your KYC was rejected.${reason ? ` Reason: ${reason}` : ''}`;
+        await prisma.notification.create({
+          data: { workerId, title: `KYC ${status}`, message, type: 'system' }
+        });
+        if (worker?.expoPushToken) {
+          await sendExpoPushNotification(worker.expoPushToken, `KYC ${status}`, message, { type: 'KYC_STATUS', status });
+        }
+      } catch (notifyErr) {
+        console.warn('Failed to send KYC status notification:', notifyErr);
       }
-    } catch (emailErr) {
-      console.warn('Failed to send KYC status email:', emailErr);
     }
 
     res.json(kyc);
@@ -1043,8 +1076,9 @@ router.patch('/:id/kyc/status', requireAdminAuth, async (req: AuthRequest, res: 
 router.patch('/:id/bank/status', requireAdminAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { status, reason } = req.body;
+    const workerId = req.params.id as string;
     const bank = await prisma.workerBankInfo.update({
-      where: { workerId: (req.params.id as string) },
+      where: { workerId },
       data: {
         status,
         // Only meaningful on rejection — clear it on approval so a stale
@@ -1054,6 +1088,26 @@ router.patch('/:id/bank/status', requireAdminAuth, async (req: AuthRequest, res:
         rejectionReason: status === 'Rejected' ? (reason || null) : null,
       }
     });
+
+    // Was completely silent, unlike KYC — a worker only found out their
+    // bank details were approved/rejected by opening the Bank screen.
+    if (status === 'Verified' || status === 'Rejected') {
+      const message = status === 'Verified'
+        ? 'Your bank details have been verified.'
+        : `Your bank details were rejected.${reason ? ` Reason: ${reason}` : ''}`;
+      try {
+        await prisma.notification.create({
+          data: { workerId, title: `Bank Details ${status}`, message, type: 'system' }
+        });
+        const worker = await prisma.worker.findUnique({ where: { id: workerId }, select: { expoPushToken: true } });
+        if (worker?.expoPushToken) {
+          await sendExpoPushNotification(worker.expoPushToken, `Bank Details ${status}`, message, { type: 'BANK_STATUS', status });
+        }
+      } catch (notifyErr) {
+        console.error('Failed to send bank status notification:', notifyErr);
+      }
+    }
+
     res.json(bank);
   } catch (error) {
     res.status(500).json({ message: 'Server error' });

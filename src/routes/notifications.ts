@@ -60,6 +60,22 @@ const markAllAsRead: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
+// Mark all notifications as read for a worker — workerapp's Notifications
+// screen only had a customer-facing "read-all" route to call, so its own
+// "Mark all read" button only updated local state and never persisted.
+const markAllAsReadForWorker: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const workerId = req.params.workerId as string;
+    await prisma.notification.updateMany({
+      where: { workerId, isRead: false },
+      data: { isRead: true }
+    });
+    res.json({ message: 'All notifications marked as read' });
+  } catch (err: any) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
 // Broadcast a new notification campaign to all users
 const createCampaign: RequestHandler = async (req, res): Promise<void> => {
   try {
@@ -142,5 +158,6 @@ router.get('/user/:userId', getUserNotifications);
 router.get('/worker/:workerId', getWorkerNotifications);
 router.patch('/:id/read', markAsRead);
 router.patch('/user/:userId/read-all', markAllAsRead);
+router.patch('/worker/:workerId/read-all', markAllAsReadForWorker);
 
 export default router;
