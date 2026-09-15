@@ -190,6 +190,11 @@ export const getWorkerNotifications = async (workerId: string) => {
   return response.data;
 };
 
+export const markAllWorkerNotificationsRead = async (workerId: string) => {
+  const response = await api.patch(`/api/notifications/worker/${workerId}/read-all`);
+  return response.data;
+};
+
 export const getWorkerTickets = async (workerId: string) => {
   const response = await api.get(`/api/tickets/worker/${workerId}`);
   return response.data;

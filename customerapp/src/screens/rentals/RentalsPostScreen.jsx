@@ -42,6 +42,8 @@ export default function PostPropertyScreen({ navigation }) {
     purpose: 'Rent',
     price: '',
     address: '',
+    lat: null,
+    lng: null,
     bedrooms: '2',
     bathrooms: '1',
     sharing: ['1'],
@@ -121,7 +123,12 @@ export default function PostPropertyScreen({ navigation }) {
         const fullAddress = formatGeocodedAddress(item);
 
         if (fullAddress.trim().length > 0) {
-          updateForm('address', fullAddress);
+          // GPS coords were already available from the fix above (used only
+          // for reverse-geocoding into text) but were never actually saved —
+          // "View on Map" had nothing but the free-text address to work
+          // with, which fails or lands on the wrong spot for anything but a
+          // perfectly clean address string.
+          setForm((prev) => ({ ...prev, address: fullAddress, lat: loc.coords.latitude, lng: loc.coords.longitude }));
           await AsyncStorage.setItem('selected_full_address', fullAddress);
         } else {
           Alert.alert(t('rentalspost_location_failed_title') || 'Location Unavailable', t('rentalspost_location_failed_body') || 'Could not determine your address. Please enter it manually.');
@@ -217,6 +224,8 @@ export default function PostPropertyScreen({ navigation }) {
       const propertyData = {
         title: form.title,
         location: form.address,
+        lat: form.lat ?? null,
+        lng: form.lng ?? null,
         price: parseFloat(form.price) || 0,
         // Leave it unset rather than inventing a fake "1200 sqft" default —
         // area is optional (nullable) on the Property model, no reason to
@@ -452,7 +461,10 @@ export default function PostPropertyScreen({ navigation }) {
             </View>
             <TextInput
               value={form.address}
-              onChangeText={(v) => updateForm('address', v)}
+              // Editing the text after using "Current Location" would
+              // otherwise leave the old GPS lat/lng attached to a now-
+              // different address, pointing "View on Map" at the wrong spot.
+              onChangeText={(v) => setForm((prev) => ({ ...prev, address: v, lat: null, lng: null }))}
               placeholder={t('rentalspost_address_placeholder')}
               placeholderTextColor="#9CA3AF"
               multiline

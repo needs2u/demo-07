@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, TextInput, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, TextInput, ActivityIndicator, Modal, KeyboardAvoidingView, Platform, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MainTabScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -8,7 +8,7 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
-import apiClient from '../api/client';
+import apiClient, { resolveImageUrl } from '../api/client';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
@@ -332,7 +332,11 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                   style={{ padding: 3, borderRadius: 36 }}
                 >
                   <View className="w-16 h-16 rounded-full bg-slate-300 items-center justify-center overflow-hidden">
-                    <LucideIcon name="User" size={38} color="#ffffff" />
+                    {user?.avatar ? (
+                      <Image source={{ uri: resolveImageUrl(user.avatar) || undefined }} className="w-16 h-16" resizeMode="cover" />
+                    ) : (
+                      <LucideIcon name="User" size={38} color="#ffffff" />
+                    )}
                   </View>
                 </LinearGradient>
               </View>
@@ -417,7 +421,11 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                   style={{ padding: 3, borderRadius: 36 }}
                 >
                   <View className="w-16 h-16 rounded-full bg-slate-300 items-center justify-center overflow-hidden">
-                    <LucideIcon name="User" size={38} color="#ffffff" />
+                    {user?.avatar ? (
+                      <Image source={{ uri: resolveImageUrl(user.avatar) || undefined }} className="w-16 h-16" resizeMode="cover" />
+                    ) : (
+                      <LucideIcon name="User" size={38} color="#ffffff" />
+                    )}
                   </View>
                 </LinearGradient>
                 {/* Verified badge absolute on photo */}

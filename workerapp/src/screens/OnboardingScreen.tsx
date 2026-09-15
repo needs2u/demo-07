@@ -17,53 +17,6 @@ import * as Location from 'expo-location';
 import { COLORS } from '../theme/colors';
 import { useResponsive } from '../lib/useResponsive';
 
-// Real Webcam Preview Component for Web Viewport
-const WebCameraView: React.FC = () => {
-  const videoRef = React.useRef<HTMLVideoElement | null>(null);
-
-  React.useEffect(() => {
-    let stream: MediaStream | null = null;
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.mediaDevices) {
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 220, height: 220 } })
-        .then(s => {
-          stream = s;
-          if (videoRef.current) {
-            videoRef.current.srcObject = s;
-          }
-        })
-        .catch(err => {
-          console.log("Webcam access error:", err);
-        });
-    }
-    return () => {
-      if (stream) {
-        stream.getTracks().forEach(track => track.stop());
-      }
-    };
-  }, []);
-
-  if (Platform.OS !== 'web') {
-    return null;
-  }
-
-  return (
-    <video 
-      ref={videoRef} 
-      autoPlay 
-      playsInline 
-      muted 
-      style={{ 
-        width: 180, 
-        height: 180, 
-        objectFit: 'cover', 
-        borderRadius: 90, 
-        borderWidth: 2, 
-        borderColor: COLORS.primary 
-      }} 
-    />
-  );
-};
-
 // Web Image Picker Helper
 const pickImageWeb = (callback: (uri: string) => void) => {
   if (Platform.OS === 'web' && typeof document !== 'undefined') {
@@ -241,7 +194,6 @@ import {
   CheckCircleIcon,
   ChevronRightIcon,
   UploadCloudIcon,
-  UserIcon,
   BriefcaseIcon,
   WalletIcon,
   MapPinIcon,
@@ -264,7 +216,7 @@ interface OnboardingScreenProps {
 
 export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, onBackToWelcome }) => {
   const [currentStep, setCurrentStep] = useState(1);
-  const totalSteps = 7; // Steps 1 to 7, Step 8 is the final Success screen!
+  const totalSteps = 6; // Steps 1 to 6, Step 7 is the final Success screen!
   const { isTablet, gridColumns } = useResponsive();
   const catColumns = isTablet ? gridColumns : 2;
   const catCardWidthPercent = 100 / catColumns - 2;
@@ -373,7 +325,12 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
             return true;
           });
 
-          const filteredCats = cats.filter((cat: any) => cat.id !== 'b2b' && !cat.id.startsWith('b2b-'));
+          const filteredCats = cats.filter((cat: any) =>
+            cat.id !== 'b2b' && !cat.id.startsWith('b2b-')
+            // Rentals and Apartment & Community temporarily hidden from Step 2
+            // worker-category selection — uncomment to bring them back.
+            && cat.id !== 'rentals' && cat.id !== 'apartment-community'
+          );
           const mapped: ServiceCategory[] = filteredCats.map((cat: any) => {
             const catSubcats = processedSubs.filter((s: any) => s.categoryId === cat.id);
             return {
@@ -445,13 +402,20 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   const [pincode, setPincode] = useState('');
   const [detectingLocation, setDetectingLocation] = useState(false);
 
-  // Step 5: Bank
+  // Step 4: Bank
   const [accHolder, setAccHolder] = useState('');
   const [bankName, setBankName] = useState('');
   const [accNumber, setAccNumber] = useState('');
   const [ifsc, setIfsc] = useState('');
 
-  // Step 6: Documents Uploads
+  // Step 5: Documents Uploads
+  // Onboarding used to only collect document photos, never the actual
+  // Aadhaar/PAN numbers — a worker had to separately open the KYC screen
+  // after registration just to type in numbers they could have entered
+  // right here, and admin saw document images with blank number fields
+  // until then.
+  const [aadhaarNumber, setAadhaarNumber] = useState('');
+  const [panNumber, setPanNumber] = useState('');
   const [docs, setDocs] = useState<{
     [key: string]: { uploaded: boolean; progress: number; uri?: string };
   }>({
@@ -466,10 +430,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     vehicleRcBack: { uploaded: false, progress: 0 },
     vehiclePhoto: { uploaded: false, progress: 0 }
   });
-
-  // Step 7: Face Verification
-  const [selfieCaptured, setSelfieCaptured] = useState(false);
-  const [isVerifyingFace, setIsVerifyingFace] = useState(false);
 
   // Helper getters
   const activeCategories = categoriesList.filter(c => selectedCatIds.includes(c.id));
@@ -537,6 +497,12 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         alert('Please fill in all required fields.');
         return;
       }
+      // Was only checked for non-empty — "abc" passed straight through to
+      // registration with no format validation at all.
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        alert('Please enter a valid email address.');
+        return;
+      }
       // The photo circle is labelled "required" but nothing here ever
       // enforced it — a worker could skip it entirely and only get caught
       // later by Step 5's blanket documentFields check, well after they'd
@@ -581,8 +547,8 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         alert('Please select at least one primary subcategory.');
         return;
       }
-      if (!experience.trim()) {
-        alert('Please enter your experience.');
+      if (!experience.trim() || !/^\d+$/.test(experience.trim())) {
+        alert('Please enter a valid number of years of experience.');
         return;
       }
       if (languages.length === 0) {
@@ -607,6 +573,14 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
       }
     }
     if (currentStep === 5) {
+      if (!/^\d{12}$/.test(aadhaarNumber.trim())) {
+        alert('Please enter a valid 12-digit Aadhaar number.');
+        return;
+      }
+      if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(panNumber.trim())) {
+        alert('Please enter a valid 10-character PAN number (e.g. ABCDE1234F).');
+        return;
+      }
       if (documentFields.some(d => !docs[d.key].uploaded)) {
         alert('Please upload all required documents.');
         return;
@@ -620,19 +594,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         return;
       }
     }
-    if (currentStep === 6) {
-      if (!selfieCaptured) {
-        alert('Please capture your face profile to continue.');
-        return;
-      }
-    }
     // The button that calls this handler is unmounted once currentStep
-    // reaches 8 (see the `{currentStep < 8 && (...)}` guard around it
+    // reaches 7 (see the `{currentStep < 7 && (...)}` guard around it
     // further down) — this function can never actually run with
-    // currentStep >= 8, so there used to be an unreachable `else` branch
+    // currentStep >= 7, so there used to be an unreachable `else` branch
     // here that duplicated (and had drifted from) the real completion
-    // trigger, the dedicated submit button on the step-8 Success screen.
-    if (currentStep === 7) {
+    // trigger, the dedicated submit button on the step-7 Success screen.
+    if (currentStep === 6) {
       Alert.alert(
         "Application Submitted",
         "After verification, you will receive an email about the verification result."
@@ -704,34 +672,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     }
   };
 
-  const triggerFaceVerify = () => {
-    if (Platform.OS === 'web') {
-      setIsVerifyingFace(true);
-      setTimeout(() => {
-        setIsVerifyingFace(false);
-        setSelfieCaptured(true);
-        setProfilePic('https://images.unsplash.com/photo-1540569014015-19a7be504e3a?w=120&auto=format&fit=crop');
-        setDocs(prev => ({
-          ...prev,
-          profilePhoto: { uploaded: true, progress: 100 }
-        }));
-      }, 2000);
-    } else {
-      capturePhotoMobile((uri) => {
-        setIsVerifyingFace(true);
-        setTimeout(() => {
-          setIsVerifyingFace(false);
-          setSelfieCaptured(true);
-          setProfilePic(uri);
-          setDocs(prev => ({
-            ...prev,
-            profilePhoto: { uploaded: true, progress: 100, uri }
-          }));
-        }, 1500); // Analysis simulation
-      });
-    }
-  };
-
   const handleAutoDetectLocation = async () => {
     setDetectingLocation(true);
     try {
@@ -797,7 +737,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     <View style={{ flex: 1 }}>
       <View style={styles.container}>
       {/* Header with back button */}
-      {currentStep < 8 && (
+      {currentStep < 7 && (
         <View style={styles.header}>
           <TouchableOpacity onPress={handlePrevStep} style={styles.backBtn} activeOpacity={0.7}>
             <ArrowLeftIcon size={18} color={COLORS.primaryDark} />
@@ -808,7 +748,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
       )}
 
       {/* Step Progress Bar */}
-      {currentStep < 8 && (
+      {currentStep < 7 && (
         <View style={styles.progressContainer}>
           <ProgressBar 
             progress={currentStep / totalSteps} 
@@ -854,7 +794,16 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
               </View>
 
               <Input label="Full Name (as in Aadhaar)" required placeholder="Enter full name" value={fullName} onChangeText={setFullName} />
-              <Input label="Email Address" required placeholder="Enter email" value={email} onChangeText={setEmail} keyboardType="email-address" />
+              <Input
+                label="Email Address"
+                required
+                placeholder="Enter email"
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                error={email.trim().length > 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? 'Enter a valid email address' : undefined}
+              />
               <Input label="Phone Number" required placeholder="Enter 10-digit mobile number" value={phoneNumber} onChangeText={setPhoneNumber} keyboardType="phone-pad" maxLength={10} />
               <View style={[styles.row, { alignItems: 'flex-start' }]}>
                 <View style={{ flex: 1, marginRight: 8 }}>
@@ -1072,7 +1021,14 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
 
               <View style={styles.row}>
                 <View style={{ flex: 1, marginRight: 8 }}>
-                  <Input label="Experience (Years)" required placeholder="e.g. 5 Years" value={experience} onChangeText={setExperience} />
+                  <Input
+                    label="Experience (Years)"
+                    required
+                    placeholder="e.g. 5"
+                    value={experience}
+                    onChangeText={(text) => setExperience(text.replace(/[^0-9]/g, ''))}
+                    keyboardType="number-pad"
+                  />
                 </View>
                 <View style={{ flex: 1, marginLeft: 8 }}>
                   <Text style={styles.dropdownLabel}>Languages Known<Text style={styles.requiredAsterisk}> *</Text></Text>
@@ -1236,6 +1192,26 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                   style={{ marginBottom: 16 }}
                 />
               )}
+              <Input
+                label="Aadhaar Number"
+                required
+                placeholder="0000 0000 0000"
+                value={aadhaarNumber}
+                onChangeText={(text) => setAadhaarNumber(text.replace(/[^0-9]/g, '').slice(0, 12))}
+                keyboardType="number-pad"
+                maxLength={12}
+                style={{ marginBottom: 16 }}
+              />
+              <Input
+                label="PAN Number"
+                required
+                placeholder="ABCDE1234F"
+                value={panNumber}
+                onChangeText={(text) => setPanNumber(text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))}
+                autoCapitalize="characters"
+                maxLength={10}
+                style={{ marginBottom: 16 }}
+              />
               {documentFields.map((doc) => {
                 const isUploaded = docs[doc.key].uploaded;
                 const progress = docs[doc.key].progress;
@@ -1304,67 +1280,9 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         )}
 
         {/* ==========================================
-            STEP 6: FACE VERIFICATION
+            STEP 6: REVIEW & SUBMIT APPLICATION
             ========================================== */}
         {currentStep === 6 && (
-          <View>
-            <Text style={styles.stepTitle}>Face Verification</Text>
-            <Text style={styles.stepDesc}>Verify your identity using our instant face scan to activate your profile.</Text>
-            
-            <Card style={styles.cameraFrameCard}>
-              <View style={styles.cameraViewfinder}>
-                {selfieCaptured ? (
-                  <View style={styles.selfieResult}>
-                    {profilePic ? (
-                      <Image source={{ uri: resolveImageUrl(profilePic) || profilePic }} style={{ width: 120, height: 120, borderRadius: 60 }} />
-                    ) : (
-                      <UserIcon color={COLORS.primary} size={60} />
-                    )}
-                    <View style={styles.successBadgeCircle}>
-                      <CheckIcon size={16} color="#fff" strokeWidth={3} />
-                    </View>
-                  </View>
-                ) : (
-                  <View style={{ width: '100%', height: '100%', position: 'relative', justifyContent: 'center', alignItems: 'center' }}>
-                    {Platform.OS === 'web' && !isVerifyingFace && <WebCameraView />}
-                    
-                    <View style={styles.cameraOverlay}>
-                      {isVerifyingFace ? (
-                        <View style={{ alignItems: 'center' }}>
-                          <Text style={styles.cameraText}>Verifying Face Profile...</Text>
-                          <Text style={styles.cameraSubtext}>Don't close or look away</Text>
-                        </View>
-                      ) : (
-                        <View style={styles.faceOutline} />
-                      )}
-                    </View>
-                  </View>
-                )}
-              </View>
-
-              <View style={styles.cameraInstructions}>
-                <Text style={styles.instructionHeadline}>Selfie Instructions:</Text>
-                <Text style={styles.instructionBullet}>• Place your face inside the oval frame above.</Text>
-                <Text style={styles.instructionBullet}>• Ensure there is proper lighting in the room.</Text>
-                <Text style={styles.instructionBullet}>• Do not wear caps, hats, or dark sunglasses.</Text>
-              </View>
-
-              <Button
-                title={selfieCaptured ? "Face Profile Match: 99.4%" : isVerifyingFace ? "Analyzing..." : "Capture Face Profile"}
-                onPress={triggerFaceVerify}
-                variant={selfieCaptured ? "success" : "primary"}
-                size="md"
-                disabled={isVerifyingFace}
-                style={{ marginTop: 10 }}
-              />
-            </Card>
-          </View>
-        )}
-
-        {/* ==========================================
-            STEP 7: REVIEW & SUBMIT APPLICATION
-            ========================================== */}
-        {currentStep === 7 && (
           <View>
             <Text style={styles.stepTitle}>Review & Submit</Text>
             <Text style={styles.stepDesc}>Check all details carefully. Once submitted, profile verification takes 4 hours.</Text>
@@ -1479,20 +1397,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                     </View>
                   );
                 })}
-                <View style={[styles.reviewDocRow, { borderTopWidth: 1, borderTopColor: COLORS.borderLight, paddingTop: 10, marginTop: 4 }]}>
-                  <Text style={{ fontSize: 13, color: COLORS.textSecondary, flex: 1 }}>Face selfie profile</Text>
-                  {selfieCaptured ? (
-                    <>
-                      <CheckCircleIcon size={14} color={COLORS.primaryDark} />
-                      <Text style={[styles.summaryValSuccess, { marginLeft: 4 }]}>99.4% Match</Text>
-                    </>
-                  ) : (
-                    <>
-                      <AlertTriangleIcon size={14} color={COLORS.warning} />
-                      <Text style={[styles.summaryValPending, { marginLeft: 4 }]}>Not Captured</Text>
-                    </>
-                  )}
-                </View>
               </View>
             </Card>
 
@@ -1507,7 +1411,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         {/* ==========================================
             STEP 8: SUCCESS / APPLICATION SUBMITTED
             ========================================== */}
-        {currentStep === 8 && (
+        {currentStep === 7 && (
           <View style={styles.successScreen}>
             <View style={styles.successBadge}>
               <AwardIcon color={COLORS.success} size={40} />
@@ -1571,6 +1475,8 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 city,
                 state,
                 pincode,
+                aadhaarNumber,
+                panNumber,
                 bankInfo: {
                   accHolder,
                   bankName,
@@ -1578,7 +1484,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                   ifsc
                 },
                 docs
-              })} 
+              })}
               variant="primary" 
               size="lg" 
               style={{ width: '100%', marginTop: 20 }}
@@ -1587,10 +1493,10 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         )}
 
         {/* Standard flow actions (Continue / Next) */}
-        {currentStep < 8 && (
+        {currentStep < 7 && (
           <View style={styles.actionRow}>
             <Button
-              title={isCheckingStep1 ? "Checking..." : currentStep === 7 ? "Submit Application" : "Save & Continue"}
+              title={isCheckingStep1 ? "Checking..." : currentStep === 6 ? "Submit Application" : "Save & Continue"}
               onPress={handleNextStep}
               variant="primary"
               size="lg"
@@ -2013,7 +1919,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
 
-  // Step 5: Bank
+  // Step 4: Bank
   bankSecurityBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2031,7 +1937,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
-  // Step 6: Documents
+  // Step 5: Documents
   uploadRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -2078,82 +1984,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
 
-  // Step 7: Face Verification Selfie Frame
-  cameraFrameCard: {
-    alignItems: 'center',
-    padding: 16,
-  },
-  cameraViewfinder: {
-    width: '100%',
-    height: 240,
-    backgroundColor: '#0F172A',
-    borderRadius: 16,
-    overflow: 'hidden',
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cameraOverlay: {
-    flex: 1,
-    width: '100%',
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.4)',
-  },
-  faceOutline: {
-    width: 140,
-    height: 180,
-    borderRadius: 70,
-    borderWidth: 2,
-    borderColor: COLORS.primary,
-    borderStyle: 'dashed',
-  },
-  cameraText: {
-    color: COLORS.textOnPrimary,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  cameraSubtext: {
-    color: COLORS.primaryLight,
-    fontSize: 12,
-    marginTop: 4,
-  },
-  selfieResult: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  successBadgeCircle: {
-    position: 'absolute',
-    bottom: -5,
-    right: -5,
-    backgroundColor: COLORS.primary,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#0F172A',
-  },
-  cameraInstructions: {
-    width: '100%',
-    marginVertical: 14,
-  },
-  instructionHeadline: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    marginBottom: 6,
-  },
-  instructionBullet: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    lineHeight: 18,
-  },
-
-  // Step 8: Review & Submit
+  // Step 7: Review & Submit
   summaryCard: {
     padding: 14,
     borderRadius: 14,
@@ -2209,7 +2040,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 
-  // Step 9: Application Submitted Timeline
+  // Step 8: Application Submitted Timeline
   successScreen: {
     alignItems: 'center',
     paddingVertical: 10,

@@ -91,6 +91,12 @@ export default function AmenitiesScreen({ navigation, route }) {
   };
 
   const handleViewOnMap = () => {
+    if (property.lat != null && property.lng != null) {
+      // Real coordinates from the poster's GPS fix — opens Maps right at
+      // the actual pin instead of Maps having to guess from free text.
+      Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${property.lat},${property.lng}`);
+      return;
+    }
     if (!property.location) {
       Alert.alert(t('rentalsamenities_location_unavailable_title'), t('rentalsamenities_location_unavailable_body'));
       return;

@@ -20,7 +20,7 @@ const cols: Column<any>[] = [
   { key: "_id", label: "Partner ID", mono: true },
   { key: "name", label: "Name" },
   { key: "profession", label: "Category", render: (r) => r.subcategories?.[0]?.name || "N/A" },
-  { key: "city", label: "City", render: () => "Hyderabad" },
+  { key: "address", label: "Location", render: (r) => <span className="truncate block max-w-[180px]" title={r.address || ''}>{r.address || 'N/A'}</span> },
   { key: "rating", label: "Rating", mono: true, className: "text-right",
     render: (r) => <span className="num">★ {r.rating || 0}</span> },
   { key: "jobs", label: "Jobs", mono: true, className: "text-right", render: (r) => r.completedJobs || 0 },
@@ -130,11 +130,43 @@ function WorkersPage() {
     );
   };
 
+  // Worker applications used to need 3 separate Approve clicks (KYC, Bank,
+  // Vehicle) even though approving is a single reviewer decision on the
+  // whole application — one combined button approves every section that's
+  // currently Pending in one call. Rejecting stays per-section since it
+  // needs a reason tied to the specific document that's wrong.
+  const getPendingVehicle = (w: any) => w.vehicles?.find((v: any) => v.status === 'Pending');
+  const hasPendingSections = (w: any) =>
+    w.kyc?.status === 'Pending' || w.bankInfo?.status === 'Pending' || !!getPendingVehicle(w);
+
+  const handleApproveApplication = (w: any) => {
+    const tasks: Promise<any>[] = [];
+    if (w.kyc?.status === 'Pending') tasks.push(api.updateWorkerKycStatus(w._id, 'Verified'));
+    if (w.bankInfo?.status === 'Pending') tasks.push(api.updateWorkerBankStatus(w._id, 'Verified'));
+    const pendingVehicle = getPendingVehicle(w);
+    if (pendingVehicle) tasks.push(api.updateWorkerVehicleStatus(w._id, pendingVehicle.id, 'Approved'));
+    if (tasks.length === 0) return;
+
+    toast.promise(
+      Promise.all(tasks).then(() => {
+        queryClient.invalidateQueries({ queryKey: ['workers'] });
+      }),
+      {
+        loading: 'Approving application...',
+        success: 'Application approved',
+        error: 'Failed to approve one or more sections'
+      }
+    );
+  };
+
   const onExport = () => {
     const csvContent = [
-      ["Partner ID", "Name", "City", "Rating", "Jobs", "Joined"],
+      ["Partner ID", "Name", "Location", "Rating", "Jobs", "Joined"],
       ...workers.map((w: any) => [
-        w._id, w.name, "Hyderabad", w.rating, w.completedJobs, new Date(w.createdAt || Date.now()).toLocaleDateString()
+        // Address is free text and likely contains commas — quote it so
+        // the CSV column alignment doesn't break (every other field here
+        // is an id/number/date we control, so left unquoted).
+        w._id, w.name, `"${(w.address || '').replace(/"/g, '""')}"`, w.rating, w.completedJobs, new Date(w.createdAt || Date.now()).toLocaleDateString()
       ])
     ].map(e => e.join(",")).join("\n");
     
@@ -169,6 +201,17 @@ function WorkersPage() {
                   </div>
                 </div>
               </DialogHeader>
+
+              {hasPendingSections(selectedWorker) && (
+                <div className="flex justify-end mt-2">
+                  <button
+                    onClick={() => { handleApproveApplication(selectedWorker); setSelectedWorker(null); }}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded text-sm font-medium flex items-center gap-1.5"
+                  >
+                    <Check className="w-4 h-4" /> Approve Application
+                  </button>
+                </div>
+              )}
 
               <div className="space-y-6 mt-4">
                 {/* 1. General Profile Info */}
@@ -291,8 +334,7 @@ function WorkersPage() {
                       
                       {selectedWorker.kyc.status === 'Pending' && (
                         <div className="flex gap-2 mt-3 pt-2">
-                          <button onClick={() => { handleKycStatus(selectedWorker._id, 'Verified'); setSelectedWorker(null); }} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><Check className="w-3.5 h-3.5" /> Approve KYC</button>
-                          <button onClick={() => { handleKycStatus(selectedWorker._id, 'Rejected'); setSelectedWorker(null); }} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject</button>
+                          <button onClick={() => { handleKycStatus(selectedWorker._id, 'Rejected'); setSelectedWorker(null); }} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject KYC</button>
                         </div>
                       )}
                     </div>
@@ -319,8 +361,7 @@ function WorkersPage() {
                       
                       {selectedWorker.bankInfo.status === 'Pending' && (
                         <div className="flex gap-2 mt-3 pt-2">
-                          <button onClick={() => { handleBankStatus(selectedWorker._id, 'Verified'); setSelectedWorker(null); }} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><Check className="w-3.5 h-3.5" /> Approve Bank</button>
-                          <button onClick={() => { handleBankStatus(selectedWorker._id, 'Rejected'); setSelectedWorker(null); }} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject</button>
+                          <button onClick={() => { handleBankStatus(selectedWorker._id, 'Rejected'); setSelectedWorker(null); }} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Bank</button>
                         </div>
                       )}
                     </div>
@@ -373,8 +414,7 @@ function WorkersPage() {
                       </div>
                       {selectedWorker.vehicles[0].status === 'Pending' && (
                         <div className="flex gap-2 mt-3 pt-2 border-t">
-                          <button onClick={() => { handleVehicleStatus(selectedWorker._id, selectedWorker.vehicles[0].id, 'Approved'); setSelectedWorker(null); }} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><Check className="w-3.5 h-3.5" /> Approve Vehicle</button>
-                          <button onClick={() => { handleVehicleStatus(selectedWorker._id, selectedWorker.vehicles[0].id, 'Rejected'); setSelectedWorker(null); }} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject</button>
+                          <button onClick={() => { handleVehicleStatus(selectedWorker._id, selectedWorker.vehicles[0].id, 'Rejected'); setSelectedWorker(null); }} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Vehicle</button>
                         </div>
                       )}
                     </div>
@@ -414,6 +454,7 @@ function WorkersPage() {
                       <h4 className="font-semibold text-slate-900">{w.name}</h4>
                       <p className="text-xs text-slate-500 font-mono">{w.phone}</p>
                     </div>
+                    <button onClick={() => handleApproveApplication(w)} className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded text-xs font-medium flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Approve Application</button>
                   </div>
 
                   {w.kyc && w.kyc.status === 'Pending' && (
@@ -518,8 +559,7 @@ function WorkersPage() {
                         </div>
                       </div>
                       <div className="flex gap-2">
-                        <button onClick={() => handleKycStatus(w._id, 'Verified')} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><Check className="w-3.5 h-3.5" /> Approve KYC</button>
-                        <button onClick={() => handleKycStatus(w._id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject</button>
+                        <button onClick={() => handleKycStatus(w._id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject KYC</button>
                       </div>
                     </div>
                   )}
@@ -538,8 +578,7 @@ function WorkersPage() {
                         <div><span className="font-medium">UPI:</span> {w.bankInfo.upiId || 'Not provided'}</div>
                       </div>
                       <div className="flex gap-2">
-                        <button onClick={() => handleBankStatus(w._id, 'Verified')} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><Check className="w-3.5 h-3.5" /> Approve Bank</button>
-                        <button onClick={() => handleBankStatus(w._id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject</button>
+                        <button onClick={() => handleBankStatus(w._id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Bank</button>
                       </div>
                     </div>
                   )}
@@ -591,8 +630,7 @@ function WorkersPage() {
                       )}
 
                       <div className="flex gap-2">
-                        <button onClick={() => handleVehicleStatus(w._id, w.vehicles[0].id, 'Approved')} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><Check className="w-3.5 h-3.5" /> Approve Vehicle</button>
-                        <button onClick={() => handleVehicleStatus(w._id, w.vehicles[0].id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject</button>
+                        <button onClick={() => handleVehicleStatus(w._id, w.vehicles[0].id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Vehicle</button>
                       </div>
                     </div>
                   )}

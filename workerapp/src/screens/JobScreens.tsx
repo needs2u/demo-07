@@ -26,6 +26,7 @@ import { COLORS } from '../theme/colors';
 import { Card, Button, Badge, Input } from '../components/UI';
 import { API_URL, api } from '../lib/api';
 import { useResponsive } from '../lib/useResponsive';
+import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { 
@@ -454,18 +455,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     }
   }, [workerLocation, customerLocation, jobFlowStep]);
 
-  // Calculate actual distance between two coordinates
-  const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number) => {
-    const R = 6371; // Radius of the earth in km
-    const dLat = (lat2 - lat1) * Math.PI / 180;  
-    const dLon = (lon2 - lon1) * Math.PI / 180; 
-    const a = 
-      Math.sin(dLat/2) * Math.sin(dLat/2) +
-      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * 
-      Math.sin(dLon/2) * Math.sin(dLon/2); 
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)); 
-    return R * c; // Distance in km
-  };
 
   // Dynamic Distance and ETA
   const computedDistance = useMemo(() => {
@@ -506,7 +495,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       priorityFee: b.priorityFee || 0,
       serviceType: tName(b.subcategory?.id, b.subcategory?.name || b.serviceName || 'General Service') + (b.subServicePreference ? ` - ${b.subServicePreference}` : '') + ((b.quantity || 1) > 1 ? ` × ${b.quantity}` : ''),
       address: b.address,
-      eta: distanceKm !== null ? `${Math.max(1, Math.round((distanceKm / 20) * 60))} mins` : '—',
+      eta: distanceKm !== null ? `${estimateEtaMinutes(distanceKm)} mins` : '—',
       distance: distanceKm !== null ? `${distanceKm.toFixed(1)} km` : '—',
       customerName: b.user?.name || 'Customer',
       customerPhone: b.user?.phone || b.user?.phoneNumber || '1234567890',

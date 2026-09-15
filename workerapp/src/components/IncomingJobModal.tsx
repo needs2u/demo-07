@@ -6,26 +6,13 @@ import { MapPinIcon, CalendarIcon, WalletIcon, ZapIcon, CompassIcon } from './Cu
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
+import { calculateDistance as calculateDistanceKm } from '../lib/distance';
 
 interface IncomingJobModalProps {
   jobData: any;
   onAccept: (jobId: string) => void;
   onDecline: () => void;
 }
-
-// Haversine distance in km — same formula used in JobScreens.tsx/
-// DashboardScreen.tsx for consistency across the app.
-const calculateDistanceKm = (lat1: number, lon1: number, lat2: number, lon2: number) => {
-  const R = 6371;
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-    Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-};
 
 export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onAccept, onDecline }) => {
   // Was a module-scope Dimensions.get('window') snapshot baked into the

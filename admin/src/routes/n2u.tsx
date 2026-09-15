@@ -8,6 +8,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, resolveImageUrl } from "@/lib/api";
 import { Plus, Edit, Trash2, FolderOpen, Package, Save, X, Image as ImageIcon } from "lucide-react";
 import { useImageCropper } from "@/components/admin/ImageCropDialog";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/n2u")({
   head: () => ({ meta: [{ title: "N2U Catalog — needs2u Admin" }] }),
@@ -131,8 +132,15 @@ function N2UPage() {
   const uploadMutation = useMutation({
     mutationFn: (file: File) => api.uploadImage(file),
     onSuccess: (data: any) => {
-      const newImages = [...prodForm.images, data.key];
+      const newImages = [...prodForm.images, data.url];
       setProdForm({ ...prodForm, images: newImages, imageKey: newImages[0] });
+    },
+    // uploadImage now throws on failure instead of silently falling back
+    // to a doomed disk-storage URL — this mutation had no onError at all,
+    // so a failure would previously just leave "Uploading..." stuck with
+    // no explanation.
+    onError: () => {
+      toast.error("Failed to upload image. Please try again.");
     }
   });
 

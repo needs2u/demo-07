@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { useNavigation } from '@react-navigation/native';
-import apiClient from '../../api/client';
+import apiClient, { resolveImageUrl } from '../../api/client';
 import { globalStyles, colors } from './b2bStyles';
 import { useResponsive } from '../../lib/useResponsive';
 
@@ -57,9 +57,9 @@ export default function MyB2BBusinessesScreen() {
         keyExtractor={item => item.id}
         renderItem={({ item }) => (
           <View style={[globalStyles.card, { marginBottom: 15, flexDirection: 'row', padding: 15 }]}>
-            <Image 
-              source={{ uri: item.images?.[0] || 'https://via.placeholder.com/100' }} 
-              style={{ width: 80, height: 80, borderRadius: 10, marginRight: 15 }} 
+            <Image
+              source={{ uri: resolveImageUrl(item.images?.[0]) || 'https://via.placeholder.com/100' }}
+              style={{ width: 80, height: 80, borderRadius: 10, marginRight: 15 }}
             />
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>

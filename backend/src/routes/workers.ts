@@ -6,12 +6,45 @@ import { sendTwilioOTP, verifyTwilioOTP } from '../lib/twilioVerify';
 import { sendInvoiceToCustomer, sendEarningStatementToWorker } from '../utils/emailService';
 import { sendKycEmail } from '../utils/email';
 import { sanitizeWorker, sanitizeBookingWorker } from '../utils/sanitizeWorker';
+import { sendExpoPushNotification } from '../utils/push';
 import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
 
 const router = express.Router();
 
 const signWorkerToken = (workerId: string) =>
   jwt.sign({ id: workerId, role: 'worker' }, process.env.JWT_SECRET || 'fallback_secret', { expiresIn: '30d' });
+
+// GET / and GET /:id are public (customerapp browses workers with no
+// token), but Prisma's `include` on those handlers pulls in KYC documents
+// (Aadhaar/PAN/DL images + numbers) and bank account details — customerapp
+// never reads any of that (confirmed: no `.kyc`/`.bankInfo`/`.vehicles`
+// usage anywhere in it), so a public caller was getting every worker's ID
+// documents and bank info in plain JSON for free. Only an authenticated
+// admin gets the full objects back for any worker; a worker's own token
+// still gets its own full record too (workerStore.refreshWorker() hits
+// this exact GET /:id route to show the worker their own KYC/bank/vehicle
+// status) — everyone else gets a document-free worker record.
+function canSeeFullWorkerRecord(req: Request, workerId?: string): boolean {
+  try {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.split(' ')[1];
+    if (!token) return false;
+    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id?: string; role?: string };
+    return decoded.role === 'admin' || (!!workerId && decoded.id === workerId);
+  } catch {
+    return false;
+  }
+}
+
+function sanitizePublicWorker<T extends { kyc?: any; bankInfo?: any; vehicles?: any[]; transactions?: any[] }>(w: T) {
+  const { kyc, bankInfo, transactions, vehicles, ...rest } = w;
+  return {
+    ...rest,
+    vehicles: (vehicles || []).map((v: any) => ({
+      id: v.id, type: v.type, model: v.model, capacity: v.capacity, status: v.status
+    })),
+  };
+}
 
 // A worker acting on their own resource, or an admin acting on anyone's —
 // every route below that reads/writes a specific worker's data (KYC, bank
@@ -45,35 +78,57 @@ function requireAdminAuth(req: Request, res: Response, next: () => void) {
   authenticateToken(req, res, () => requireAdmin(req as AuthRequest, res, next));
 }
 
+const fetchWorkerList = (subcategoryId: unknown) => {
+  let query: any = {};
+  if (subcategoryId && typeof subcategoryId === 'string') {
+    query = {
+      subcategories: {
+        some: {
+          id: subcategoryId
+        }
+      }
+    };
+  }
+  return prisma.worker.findMany({
+    where: query,
+    include: {
+      subcategories: true,
+      vehicles: true,
+      kyc: true,
+      bankInfo: true,
+      transactions: { orderBy: { createdAt: 'desc' }, take: 10 },
+    }
+  });
+};
+
 const getWorkers: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const { subcategoryId } = req.query;
-    let query: any = {};
-    if (subcategoryId && typeof subcategoryId === 'string') {
-      query = {
-        subcategories: {
-          some: {
-            id: subcategoryId
-          }
-        }
-      };
-    }
-    const workers = await prisma.worker.findMany({
-      where: query,
-      include: {
-        subcategories: true,
-        vehicles: true,
-        kyc: true,
-        bankInfo: true,
-        transactions: { orderBy: { createdAt: 'desc' }, take: 10 },
-      }
-    });
+    const workers = await fetchWorkerList(req.query.subcategoryId);
+    // Public route (customerapp browses workers with no token) — always
+    // sanitized. The admin panel does NOT use this route; it hits
+    // GET /admin/all below instead, which is gated by the same
+    // requireAdminAuth middleware already proven correct on the KYC/bank/
+    // vehicle status routes, rather than re-deciding "is this an admin?"
+    // per request here.
+    res.json(workers.map(w => sanitizePublicWorker({
+      ...sanitizeWorker(w),
+      _id: w.id,
+      kycStatus: w.kyc?.status || 'Pending'
+    })));
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// Admin-only — full worker records (KYC/bank/vehicle documents included)
+// for the Partner Operations page and its Verification Queue. Must be
+// registered before GET /:id or Express would match "admin" as an :id.
+const getWorkersForAdmin: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const workers = await fetchWorkerList(req.query.subcategoryId);
     res.json(workers.map(w => ({
       ...sanitizeWorker(w),
       _id: w.id,
-      // Was `w.isVerified ? 'Verified' : 'Pending'` — collapsed an actual
-      // Rejected KYC into "Pending" here, inconsistent with `kyc.status`
-      // in the same payload.
       kycStatus: w.kyc?.status || 'Pending'
     })));
   } catch (error) {
@@ -97,7 +152,8 @@ const getWorkerById: RequestHandler = async (req, res): Promise<void> => {
       where: { workerId: worker.id, status: 'Completed' }
     });
 
-    res.json({ ...sanitizeWorker(worker), _id: worker.id, completedJobs: completedCount });
+    const full = { ...sanitizeWorker(worker), _id: worker.id, completedJobs: completedCount };
+    res.json(canSeeFullWorkerRecord(req, worker.id) ? full : sanitizePublicWorker(full));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -108,14 +164,7 @@ const updateWorkerProfile: RequestHandler = async (req, res): Promise<void> => {
     const { name, email, avatar, subcategories, phone, address, experienceYears, about, skills, qrCode, dob, gender, languages, prefArea } = req.body;
     const { id } = req.params;
 
-    const subcategoryData: any = {};
-    if (subcategories && Array.isArray(subcategories)) {
-      subcategoryData.subcategories = {
-        set: subcategories.map((subId: string) => ({ id: subId }))
-      };
-    }
-
-    const worker = await prisma.worker.update({
+    let worker = await prisma.worker.update({
       where: { id: id as string },
       data: {
         name,
@@ -131,10 +180,27 @@ const updateWorkerProfile: RequestHandler = async (req, res): Promise<void> => {
         languages,
         prefArea,
         ...(qrCode !== undefined && { qrCode }),
-        ...subcategoryData
       },
       include: { subcategories: true }
     });
+
+    // Separate update — Prisma's `set` throws if any subcategory id doesn't
+    // exist (e.g. a stale client-side id-remapping table, which really
+    // happened — see App.tsx's SUBCAT_MAPPING comment). That used to be
+    // bundled into the single update above, so one bad id silently wiped
+    // out dob/gender/languages/prefArea/address/avatar/experienceYears too,
+    // not just the subcategory selection. Now a bad id only fails this part.
+    if (subcategories && Array.isArray(subcategories)) {
+      try {
+        worker = await prisma.worker.update({
+          where: { id: id as string },
+          data: { subcategories: { set: subcategories.map((subId: string) => ({ id: subId })) } },
+          include: { subcategories: true }
+        });
+      } catch (subErr) {
+        console.error('Failed to update worker subcategories (invalid id in list?):', subcategories, subErr);
+      }
+    }
 
     // Dynamically calculate actual completed jobs count
     const completedCount = await prisma.booking.count({
@@ -151,6 +217,11 @@ const updateWorkerProfile: RequestHandler = async (req, res): Promise<void> => {
 // GET / and GET /:id stay public — the customer app browses workers
 // (HomeScreen, worker listings) without a worker-specific token.
 router.get('/', getWorkers);
+
+// Same reason /check-exists below is registered here rather than after
+// GET /:id — Express matches route registration order, so /:id would
+// otherwise swallow /admin/all as if "admin" were a worker id.
+router.get('/admin/all', requireAdminAuth, getWorkersForAdmin);
 
 // Pre-registration duplicate check — the app has always called this
 // (workerapp/src/lib/api.ts's checkWorkerExists), but the route never
@@ -630,6 +701,26 @@ router.patch('/:id/vehicles/:vehicleId/status', requireAdminAuth, async (req: Au
       }
     });
 
+    // Was completely silent — unlike KYC's status route below (which emails
+    // the worker), approving/rejecting a vehicle never told the worker at
+    // all; they'd only find out by opening the Vehicle screen themselves.
+    if (status === 'Approved' || status === 'Rejected') {
+      const message = status === 'Approved'
+        ? `Your ${vehicle.type} (${vehicle.plate}) has been approved.`
+        : `Your ${vehicle.type} (${vehicle.plate}) was rejected.${reason ? ` Reason: ${reason}` : ''}`;
+      try {
+        await prisma.notification.create({
+          data: { workerId: vehicle.workerId, title: `Vehicle ${status}`, message, type: 'system' }
+        });
+      } catch (notifyErr) {
+        console.error('Failed to create vehicle status notification:', notifyErr);
+      }
+      const worker = await prisma.worker.findUnique({ where: { id: vehicle.workerId }, select: { expoPushToken: true } });
+      if (worker?.expoPushToken) {
+        await sendExpoPushNotification(worker.expoPushToken, `Vehicle ${status}`, message, { type: 'VEHICLE_STATUS', status });
+      }
+    }
+
     res.json(vehicle);
   } catch (error) {
     res.status(500).json({ message: 'Server error updating vehicle status' });
@@ -947,20 +1038,32 @@ router.patch('/:id/kyc/status', requireAdminAuth, async (req: AuthRequest, res: 
       });
     }
 
-    // Try sending notification email to worker
+    // Email was the only notification here — worked, but a worker who
+    // doesn't check that inbox promptly would have no idea their KYC was
+    // decided. Push + in-app now match what booking-cancellation and other
+    // worker-facing events already do elsewhere in this file.
+    if (status === 'Verified' || status === 'Rejected') {
       try {
         const worker = await prisma.worker.findUnique({
           where: { id: workerId },
-          select: { name: true, phone: true, email: true }
+          select: { name: true, phone: true, email: true, expoPushToken: true }
         });
-        
+
         const workerEmail = worker?.email || `${worker?.phone || workerId}@needs2u.com`;
-      
-      if (status === 'Verified' || status === 'Rejected') {
         await sendKycEmail(workerEmail, status, worker?.name || 'Partner', reason);
+
+        const message = status === 'Verified'
+          ? 'Your KYC has been verified. Your profile is now fully active.'
+          : `Your KYC was rejected.${reason ? ` Reason: ${reason}` : ''}`;
+        await prisma.notification.create({
+          data: { workerId, title: `KYC ${status}`, message, type: 'system' }
+        });
+        if (worker?.expoPushToken) {
+          await sendExpoPushNotification(worker.expoPushToken, `KYC ${status}`, message, { type: 'KYC_STATUS', status });
+        }
+      } catch (notifyErr) {
+        console.warn('Failed to send KYC status notification:', notifyErr);
       }
-    } catch (emailErr) {
-      console.warn('Failed to send KYC status email:', emailErr);
     }
 
     res.json(kyc);
@@ -973,8 +1076,9 @@ router.patch('/:id/kyc/status', requireAdminAuth, async (req: AuthRequest, res: 
 router.patch('/:id/bank/status', requireAdminAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { status, reason } = req.body;
+    const workerId = req.params.id as string;
     const bank = await prisma.workerBankInfo.update({
-      where: { workerId: (req.params.id as string) },
+      where: { workerId },
       data: {
         status,
         // Only meaningful on rejection — clear it on approval so a stale
@@ -984,6 +1088,26 @@ router.patch('/:id/bank/status', requireAdminAuth, async (req: AuthRequest, res:
         rejectionReason: status === 'Rejected' ? (reason || null) : null,
       }
     });
+
+    // Was completely silent, unlike KYC — a worker only found out their
+    // bank details were approved/rejected by opening the Bank screen.
+    if (status === 'Verified' || status === 'Rejected') {
+      const message = status === 'Verified'
+        ? 'Your bank details have been verified.'
+        : `Your bank details were rejected.${reason ? ` Reason: ${reason}` : ''}`;
+      try {
+        await prisma.notification.create({
+          data: { workerId, title: `Bank Details ${status}`, message, type: 'system' }
+        });
+        const worker = await prisma.worker.findUnique({ where: { id: workerId }, select: { expoPushToken: true } });
+        if (worker?.expoPushToken) {
+          await sendExpoPushNotification(worker.expoPushToken, `Bank Details ${status}`, message, { type: 'BANK_STATUS', status });
+        }
+      } catch (notifyErr) {
+        console.error('Failed to send bank status notification:', notifyErr);
+      }
+    }
+
     res.json(bank);
   } catch (error) {
     res.status(500).json({ message: 'Server error' });

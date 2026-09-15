@@ -718,6 +718,7 @@ export default function App() {
                 let rcBackImageUrl = '';
                 let vehicleImageUrl = '';
 
+                let avatarUploadFailed = false;
                 try {
                   if (data?.profilePic) {
                     const uploaded = await uploadImage(data.profilePic);
@@ -725,6 +726,7 @@ export default function App() {
                   }
                 } catch (err) {
                   console.log("Avatar upload failed:", err);
+                  avatarUploadFailed = true;
                 }
 
                 try {
@@ -870,23 +872,33 @@ export default function App() {
                   subcategories = (data?.selectedCatIds || []).map((id: string) => catIdToSubcatDbId[id]).filter(Boolean);
                 }
 
+                // Was rerouting several ids that are now real, backend-seeded
+                // subcategories (OnboardingScreen.tsx's own loadDynamicCatalog
+                // pushes apt-babysitter/apt-adult-care/apt-car-wash/
+                // apt-housekeeping/apt-maid/maid/pest_control_house/
+                // pest_control_skilled/pest_control_daily/lift_maintenance as
+                // real, valid ids with real categoryIds) onto WRONG or
+                // entirely nonexistent ids instead (e.g. 'utensils',
+                // 'construction_labor' — the real one is hyphenated
+                // 'construction-labor' — and 'security_guard'/'adult_care'/
+                // 'sweeping_mopping'/'car_cleaning', none of which exist at
+                // all). Prisma's subcategories `set` throws if any id in the
+                // list doesn't exist, and since subcategories/dob/gender/
+                // languages/prefArea/address/avatar/experienceYears all go
+                // through the same updateWorkerProfile call, one worker
+                // picking e.g. "Pest Control" or "Adult Care" silently lost
+                // their ENTIRE profile update, not just the subcategory —
+                // this is exactly what happened to a real worker record
+                // (createdAt === updatedAt to the millisecond, meaning the
+                // profile update never actually landed). Only the ids below
+                // still genuinely need remapping (they're not pushed anywhere
+                // as their own real id).
                 const SUBCAT_MAPPING: Record<string, string> = {
-                  'apt-babysitter': 'babysitter',
-                  'apt-adult-care': 'adult_care',
-                  'apt-car-wash': 'car_cleaning',
                   'apt-pest-control': 'pest_control_house',
-                  'apt-housekeeping': 'sweeping_mopping',
-                  'apt-maid': 'maid',
-                  'maid': 'utensils',
-                  'pest_control_house': 'utensils',
-                  'pest_control_skilled': 'electrician',
-                  'pest_control_daily': 'construction_labor',
-                  'lift_maintenance': 'electrician',
                   'apt-electrician': 'electrician',
                   'apt-plumbing': 'plumber',
                   'apt-ac': 'ac-cooling',
                   'apt-laundry': 'laundry',
-                  'apt-security': 'security_guard',
                   'apt-lift': 'lift_maintenance'
                 };
 
@@ -905,6 +917,7 @@ export default function App() {
                 // visible in admin's Verification Queue (which only looks at
                 // kyc/bankInfo/vehicle status, not the worker profile fields).
                 const submissionWarnings: string[] = [];
+                if (avatarUploadFailed) submissionWarnings.push('profile photo');
 
                 // 4. Update basic details
                 try {
@@ -924,15 +937,17 @@ export default function App() {
                 }
 
                 // 5. Update KYC
-                // Onboarding only collects document *images*, never the
-                // actual Aadhaar/PAN numbers — this used to send the
+                // OnboardingScreen's Documents step now collects the real
+                // Aadhaar/PAN numbers directly (previously only document
+                // photos were collected here — this used to send the
                 // literal string "PENDING" as if it were the real number,
                 // which then got saved and later shown back to the worker
-                // as if it were their actual saved ID. Omit the fields
-                // entirely instead; the KYC edit screen collects the real
-                // numbers later.
+                // as if it were their actual saved ID; omitting the fields
+                // was the interim fix until the real inputs existed).
                 try {
                   await updateWorkerKyc(workerId, {
+                    aadhaarNumber: data?.aadhaarNumber || undefined,
+                    panNumber: data?.panNumber ? data.panNumber.toUpperCase() : undefined,
                     aadhaarImage: aadhaarUrl,
                     aadhaarBackImage: aadhaarBackUrl,
                     panImage: panUrl,

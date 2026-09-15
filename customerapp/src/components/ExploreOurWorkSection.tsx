@@ -95,6 +95,14 @@ const ExploreWorkCard = ({
         contentFit="cover"
         nativeControls={false}
         fullscreenOptions={{ enable: true }}
+        // Android defaults to SurfaceView, which composites in its own
+        // native layer outside the normal view hierarchy — expo-video's
+        // own docs call out that this causes exactly this symptom with
+        // multiple/overlapping video views (each card's video bleeding
+        // into the next one in this horizontally-scrolling row). TextureView
+        // renders through the normal hierarchy instead, so each card's
+        // `overflow: hidden` actually clips its own video correctly.
+        surfaceType="textureView"
       />
 
       <LinearGradient

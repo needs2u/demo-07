@@ -15,6 +15,7 @@ import { useTranslation } from '../constants/translations';
 import { getNetWorkerPayout } from '../lib/api';
 import { Job } from './JobScreens';
 import { useResponsive } from '../lib/useResponsive';
+import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
 
 const ACTIVE_STATUSES = ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'];
 
@@ -48,9 +49,10 @@ interface ActiveJobsScreenProps {
 export const ActiveJobsScreen: React.FC<ActiveJobsScreenProps> = ({ onBack, onSelectJob }) => {
   const { isTablet, layout } = useResponsive();
   const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
-  const { bookings } = useWorkerStore(
+  const { bookings, worker } = useWorkerStore(
     useShallow((state) => ({
       bookings: state.bookings,
+      worker: state.worker,
     }))
   );
   const { tName } = useTranslation();
@@ -58,6 +60,8 @@ export const ActiveJobsScreen: React.FC<ActiveJobsScreenProps> = ({ onBack, onSe
   const activeBookings = bookings.filter((b) => ACTIVE_STATUSES.includes(b.status));
 
   const handleSelect = (booking: any) => {
+    const hasCoords = worker?.lat != null && worker?.lng != null && booking?.lat != null && booking?.lng != null;
+    const distanceKm = hasCoords ? calculateDistance(worker!.lat!, worker!.lng!, booking.lat, booking.lng) : null;
     const formattedJob: Job = {
       id: booking._id || booking.id,
       tag: 'Assigned',
@@ -71,8 +75,8 @@ export const ActiveJobsScreen: React.FC<ActiveJobsScreenProps> = ({ onBack, onSe
         typeof booking.address === 'object'
           ? `${booking.address.street || ''}, ${booking.address.city || ''}`
           : booking.address || 'Customer Location',
-      eta: '15 mins',
-      distance: '3.2 km',
+      eta: distanceKm !== null ? `${estimateEtaMinutes(distanceKm)} mins` : '—',
+      distance: distanceKm !== null ? `${distanceKm.toFixed(1)} km` : '—',
       customerName: booking.user?.name || 'Customer',
       customerPhone: booking.user?.phone || booking.user?.phoneNumber || '1234567890',
       duration: booking.subcategory?.estimatedTime || '1 hr',

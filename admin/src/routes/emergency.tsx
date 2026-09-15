@@ -8,6 +8,7 @@ import { Siren, Phone } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { averageResolutionTime } from "@/lib/utils";
 
 export const Route = createFileRoute("/emergency")({
   head: () => ({ meta: [{ title: "Emergency — needs2u Admin" }, { name: "description", content: "Priority dispatch for emergency services with SLA tracking." }] }),
@@ -65,7 +66,7 @@ function Emergency() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <KpiCard label="Open Tickets" value={tickets.filter((t: any) => t.status !== 'Resolved').length.toString()} delta="" trend="warn" hint="Active" />
           <KpiCard label="Resolved Tickets" value={tickets.filter((t: any) => t.status === 'Resolved').length.toString()} delta="" trend="up" />
-          <KpiCard label="Avg Dispatch" value="2m 04s" delta="-12s" trend="up" />
+          <KpiCard label="Avg Dispatch" value={averageResolutionTime(tickets)} delta="" trend="up" />
           <KpiCard label="Resolved (24h)" value={tickets.filter((t: any) => t.status === 'Resolved').length.toString()} delta="" trend="up" />
         </div>
 

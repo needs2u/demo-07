@@ -52,30 +52,23 @@ export const api = {
 
   // Upload
   uploadImage: async (file: File) => {
-    try {
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${Math.random()}.${fileExt}`;
-      const filePath = `${fileName}`;
+    // Was falling back to POST /upload (backend disk storage) on any
+    // Supabase failure — Railway wipes that disk on every redeploy, so a
+    // "successful" fallback upload still silently died later, showing fine
+    // to the admin who uploaded it (still in browser cache / that deploy)
+    // and 404ing for everyone else after the next deploy. Confirmed in
+    // production: 7 of 7 category images and 84 of 130 subcategory images
+    // are dead railway.app/uploads/... links from exactly this path.
+    // customerapp/workerapp's uploadImage already throws instead of
+    // silently downgrading to a doomed URL — this matches that.
+    const fileExt = file.name.split('.').pop();
+    const fileName = `${Math.random()}.${fileExt}`;
+    const filePath = `${fileName}`;
 
-      // Try uploading to Supabase Storage bucket named 'images'
-      const { error } = await supabase.storage.from('images').upload(filePath, file);
-      
-      if (!error) {
-        const { data } = supabase.storage.from('images').getPublicUrl(filePath);
-        return { url: data.publicUrl };
-      }
-      
-      console.warn('Supabase upload failed, falling back to local server upload:', error.message);
-    } catch (err) {
-      console.warn('Error with Supabase upload:', err);
-    }
-
-    // Fallback to local upload
-    const formData = new FormData();
-    formData.append('image', file);
-    return apiClient.post('/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    }).then(res => res.data);
+    const { error } = await supabase.storage.from('images').upload(filePath, file);
+    if (error) throw error;
+    const { data } = supabase.storage.from('images').getPublicUrl(filePath);
+    return { url: data.publicUrl };
   },
 
   // Categories
@@ -98,7 +91,10 @@ export const api = {
   deleteSubService: (categoryId: string, subId: string, serviceId: string) => apiClient.delete(`/categories/${categoryId}/subcategories/${subId}/services/${serviceId}`).then(res => res.data),
 
   // Workers
-  getWorkers: () => apiClient.get('/workers').then(res => res.data),
+  // /workers/admin/all (not the public /workers list) — returns full KYC/
+  // bank/vehicle document data via requireAdminAuth, needed for the
+  // Verification Queue and worker detail dialog.
+  getWorkers: () => apiClient.get('/workers/admin/all').then(res => res.data),
   updateWorkerKycStatus: (id: string, status: string, reason?: string) => apiClient.patch(`/workers/${id}/kyc/status`, { status, reason }).then(res => res.data),
   updateWorkerBankStatus: (id: string, status: string, reason?: string) => apiClient.patch(`/workers/${id}/bank/status`, { status, reason }).then(res => res.data),
   updateWorkerVehicleStatus: (workerId: string, vehicleId: string, status: string, reason?: string) => apiClient.patch(`/workers/${workerId}/vehicles/${vehicleId}/status`, { status, reason }).then(res => res.data),

@@ -62,6 +62,8 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
     purpose: property.purpose || 'Rent',
     price: property.price ? String(property.price) : '',
     address: property.location || property.address || '',
+    lat: property.lat ?? null,
+    lng: property.lng ?? null,
     bedrooms: property.bedrooms ? String(property.bedrooms) : '2',
     bathrooms: property.bathrooms ? String(property.bathrooms) : '1',
     sharing: property.sharing || ['1'],
@@ -145,6 +147,8 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
       const updatedData = {
         title: form.title,
         location: form.address,
+        lat: form.lat ?? null,
+        lng: form.lng ?? null,
         price: parseFloat(form.price) || 0,
         // Leave it unset rather than inventing a fake "1200 sqft" default —
         // area is optional (nullable) on the Property model.
@@ -318,7 +322,10 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
               <TextInput
                 className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 font-medium"
                 value={form.address}
-                onChangeText={(val) => updateForm('address', val)}
+                // Clears the preserved lat/lng once the address text no
+                // longer matches them — otherwise "View on Map" would keep
+                // pointing at the original spot after the text is edited.
+                onChangeText={(val) => setForm((prev) => ({ ...prev, address: val, lat: null, lng: null }))}
                 placeholder={t('rentalsedit_address_placeholder')}
               />
             </View>

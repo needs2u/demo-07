@@ -41,6 +41,7 @@ import { useTranslation } from '../constants/translations';
 import { updateWorkerAvailability, resolveImageUrl, getNetWorkerPayout } from '../lib/api';
 import * as Location from 'expo-location';
 import { useResponsive } from '../lib/useResponsive';
+import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
 
 interface DashboardScreenProps {
   isOnline: boolean;
@@ -142,6 +143,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   // horizontal scroll handles however many there are.
   const upcomingJobs = activeBookings;
   const recentJobs = bookings.filter(b => b.status === 'Completed').slice(0, 3);
+
+  const getEtaAndDistance = (job: any) => {
+    const hasCoords = worker?.lat != null && worker?.lng != null && job?.lat != null && job?.lng != null;
+    const distanceKm = hasCoords ? calculateDistance(worker!.lat!, worker!.lng!, job.lat, job.lng) : null;
+    return {
+      eta: distanceKm !== null ? `${estimateEtaMinutes(distanceKm)} mins` : '—',
+      distance: distanceKm !== null ? `${distanceKm.toFixed(1)} km` : '—',
+    };
+  };
 
   const stats = [
     {
@@ -315,8 +325,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               priorityFee: activeJob.priorityFee || 0,
               serviceType: tName(activeJob.subcategory?.id, activeJob.subcategory?.name || activeJob.serviceName || 'General Service') + ((activeJob.quantity || 1) > 1 ? ` × ${activeJob.quantity}` : ''),
               address: activeJob.address,
-              eta: '15 mins',
-              distance: '3.2 km',
+              ...getEtaAndDistance(activeJob),
               customerName: activeJob.user?.name || 'Customer',
               customerPhone: activeJob.user?.phone || activeJob.user?.phoneNumber || '1234567890',
               duration: activeJob.subcategory?.estimatedTime || '1 hr',
@@ -420,8 +429,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   priorityFee: job.priorityFee || 0,
                   serviceType: tName(job.subcategory?.id, job.subcategory?.name || job.serviceName || 'General Service') + ((job.quantity || 1) > 1 ? ` × ${job.quantity}` : ''),
                   address: job.address,
-                  eta: '15 mins',
-                  distance: '3.2 km',
+                  ...getEtaAndDistance(job),
                   customerName: job.user?.name || 'Customer',
                   customerPhone: job.user?.phone || job.user?.phoneNumber || '1234567890',
                   duration: job.subcategory?.estimatedTime || '1 hr',

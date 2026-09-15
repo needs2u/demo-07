@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
-import apiClient, { resolveImageUrl } from '../../api/client';
+import apiClient, { resolveImageUrl, resolveThumbnailUrl } from '../../api/client';
 import { useResponsive } from '../../lib/useResponsive';
 
 export default function B2BProfileScreen({ route, navigation }: any) {
@@ -123,7 +123,10 @@ export default function B2BProfileScreen({ route, navigation }: any) {
       <ScrollView showsVerticalScrollIndicator={false}>
         {/* Banner */}
         <View style={[styles.bannerContainer, isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined]}>
-          <Image source={{ uri: b.image }} style={styles.banner} />
+          {/* Was `b.image` — that field doesn't exist on B2BBusiness at all
+              (the real field is the plural `images` array), so this banner
+              was always blank regardless of what the owner uploaded. */}
+          <Image source={{ uri: resolveImageUrl(b.images?.[0]) || undefined }} style={styles.banner} contentFit="cover" />
           <TouchableOpacity style={[styles.backBtn, { top: 12 + insets.top }]} onPress={() => navigation.goBack()}>
             <LucideIcon name="ArrowLeft" size={24} color="#fff" />
           </TouchableOpacity>
@@ -146,10 +149,22 @@ export default function B2BProfileScreen({ route, navigation }: any) {
               <LucideIcon name="Star" size={20} color={colors.warning} fill={colors.warning} />
               <Text style={styles.statValue}>{b.rating} <Text style={{fontSize: 12, fontWeight: 'normal'}}>({b.reviews})</Text></Text>
             </View>
-            <View style={styles.statItem}>
+            <TouchableOpacity
+              style={styles.statItem}
+              disabled={!b.location}
+              onPress={() => {
+                // Real coordinates when the poster used "Use Current
+                // Location" — falls back to a text search only when they
+                // typed the address manually with no GPS fix behind it.
+                const url = (b.lat != null && b.lng != null)
+                  ? `https://www.google.com/maps/search/?api=1&query=${b.lat},${b.lng}`
+                  : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.location)}`;
+                Linking.openURL(url).catch(() => {});
+              }}
+            >
               <LucideIcon name="MapPin" size={20} color={colors.primary} />
               <Text style={styles.statValue}>{b.location}</Text>
-            </View>
+            </TouchableOpacity>
             <View style={styles.statItem}>
               <LucideIcon name="Clock" size={20} color={colors.primary} />
               <Text style={styles.statValue}>Open Now</Text>

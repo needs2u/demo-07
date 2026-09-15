@@ -1,15 +1,17 @@
-import React, { useState } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, ActivityIndicator, Alert, Image, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, ActivityIndicator, Alert, Image, StyleSheet, KeyboardAvoidingView, Platform, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { useNavigation } from '@react-navigation/native';
 import { pickImages } from '../../lib/imagePicker';
 import * as DocumentPicker from 'expo-document-picker';
-import apiClient, { uploadImage } from '../../api/client';
+import * as Location from 'expo-location';
+import apiClient, { uploadImage, resolveImageUrl } from '../../api/client';
 import { globalStyles, colors } from './b2bStyles';
 import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../../lib/useResponsive';
+import { formatGeocodedAddress } from '../../utils/addressManager';
 
 const fallbackB2bSubcategories = [
   { id: 'b2b-pharmaceuticals', name: 'Pharmaceuticals', icon: 'flask-outline' },
@@ -44,6 +46,28 @@ export default function EditB2BBusinessScreen({ route }: any) {
   const b2bSubcategories = subcategories.filter(s => s.categoryId === 'b2b');
   const activeB2bSubcats = b2bSubcategories.length > 0 ? b2bSubcategories : fallbackB2bSubcategories;
 
+  // Same "custom categories already in use" list B2BHomeScreen's dropdown
+  // uses — this screen previously only offered the static/admin-managed
+  // list, so a custom category someone else already added under "Other"
+  // never showed up here even though it's a real, live category.
+  const [allBusinesses, setAllBusinesses] = useState<any[]>([]);
+  useEffect(() => {
+    apiClient.get('/b2b').then(res => {
+      if (Array.isArray(res.data)) setAllBusinesses(res.data);
+    }).catch(() => {});
+  }, []);
+  const dropdownCategories = React.useMemo(() => {
+    const list = [...activeB2bSubcats];
+    allBusinesses.forEach((biz) => {
+      if (!biz.category) return;
+      const exists = list.some(s => s.name.toLowerCase().trim() === biz.category.toLowerCase().trim());
+      if (!exists) {
+        list.push({ id: 'b2b-custom-' + biz.category.toLowerCase().trim().replace(/[^a-z0-9]/g, '-'), name: biz.category, icon: 'briefcase', categoryId: 'b2b' } as any);
+      }
+    });
+    return list.sort((a, b) => a.name.localeCompare(b.name));
+  }, [activeB2bSubcats, allBusinesses]);
+
   const isPredefined = activeB2bSubcats.some(s => s.name.toLowerCase().trim() === (business?.category || '').toLowerCase().trim());
   
   const [name, setName] = useState(business?.name || '');
@@ -51,7 +75,53 @@ export default function EditB2BBusinessScreen({ route }: any) {
   const [customCategoryText, setCustomCategoryText] = useState(isPredefined ? '' : (business?.category || ''));
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [location, setLocation] = useState(business?.location || '');
+  const [lat, setLat] = useState<number | null>(business?.lat ?? null);
+  const [lng, setLng] = useState<number | null>(business?.lng ?? null);
+  const [isLocating, setIsLocating] = useState(false);
   const [email, setEmail] = useState(business?.email || '');
+
+  const handleUseCurrentLocation = async () => {
+    try {
+      setIsLocating(true);
+      const { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        if (!canAskAgain) {
+          Alert.alert(
+            'Location Access Needed',
+            "Location access is turned off for this app. Please enable it in your phone's Settings to use this feature.",
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ]
+          );
+        } else {
+          Alert.alert('Permission Denied', 'Allow location access to detect your business address.');
+        }
+        return;
+      }
+      let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+      if (!loc) loc = await Location.getLastKnownPositionAsync({});
+      if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const geocode = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+      if (geocode && geocode.length > 0) {
+        const fullAddress = formatGeocodedAddress(geocode[0]);
+        if (fullAddress.trim().length > 0) {
+          setLocation(fullAddress);
+          setLat(loc.coords.latitude);
+          setLng(loc.coords.longitude);
+        } else {
+          Alert.alert('Location Unavailable', 'Could not determine your address. Please enter it manually.');
+        }
+      } else {
+        Alert.alert('Location Unavailable', 'Could not determine your address. Please enter it manually.');
+      }
+    } catch (e) {
+      console.log('B2B edit GPS locate error:', e);
+      Alert.alert('Location Unavailable', 'Could not determine your address. Please enter it manually.');
+    } finally {
+      setIsLocating(false);
+    }
+  };
   
   // Format incoming phone number to maximum 10 digits
   const formatPhone = (val: string) => {
@@ -134,6 +204,8 @@ export default function EditB2BBusinessScreen({ route }: any) {
         name,
         category: categoryToSend,
         location,
+        lat,
+        lng,
         email,
         phone,
         description,
@@ -189,7 +261,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
           {showCategoryDropdown && (
             <View style={styles.dropdownContainer}>
               <ScrollView nestedScrollEnabled={true} style={{ maxHeight: 200 }}>
-                {activeB2bSubcats.map((cat, idx) => (
+                {dropdownCategories.map((cat, idx) => (
                   <TouchableOpacity 
                     key={idx}
                     style={styles.dropdownOption}
@@ -226,12 +298,29 @@ export default function EditB2BBusinessScreen({ route }: any) {
             </View>
           )}
 
-          <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Location <Text style={{color:"red"}}>*</Text></Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 15 }}>
+            <Text style={[globalStyles.textMuted, { marginBottom: 5 }]}>Location <Text style={{color:"red"}}>*</Text></Text>
+            <TouchableOpacity
+              onPress={handleUseCurrentLocation}
+              disabled={isLocating}
+              activeOpacity={0.7}
+              style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primaryLight, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 16 }}
+            >
+              {isLocating ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <LucideIcon name="Navigation" size={13} color={colors.primary} />
+              )}
+              <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700', marginLeft: 5 }}>
+                {isLocating ? 'Locating...' : 'Use Current Location'}
+              </Text>
+            </TouchableOpacity>
+          </View>
           <TextInput
             style={globalStyles.input}
             placeholder="e.g. Mumbai, MH"
             value={location}
-            onChangeText={setLocation}
+            onChangeText={(v) => { setLocation(v); setLat(null); setLng(null); }}
           />
 
           <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Email <Text style={{color:"red"}}>*</Text></Text>
@@ -269,7 +358,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.imagesScroll}>
                 {images.map((uri, index) => (
                   <View key={index} style={styles.imageWrapper}>
-                    <Image source={{ uri }} style={styles.uploadedImage} />
+                    <Image source={{ uri: resolveImageUrl(uri) || uri }} style={styles.uploadedImage} />
                     <TouchableOpacity style={styles.deleteImgBtn} onPress={() => removeImage(index)}>
                       <LucideIcon name="X" size={12} color="#fff" />
                     </TouchableOpacity>

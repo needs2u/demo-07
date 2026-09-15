@@ -80,7 +80,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
     { id: 'bank',         label: t('menu_bank'),              sub: t('menu_bank_sub'),                               icon: <BuildingIcon color={COLORS.primary} size={19} />, iconBg: '#DCE5F4', screen: 'BankInfo' },
     { id: 'services',     label: t('menu_services'),          sub: servicesSub,                                      icon: <WrenchIcon color="#D97706" size={19} />,        iconBg: '#FFFBEB', screen: 'RegisteredServices' },
     { id: 'settings',     label: t('settings_title'),         sub: languageDisplayName + (preferences.pushNotifications ? t('menu_settings_sub_on') : t('menu_settings_sub_off')), icon: <SettingsIcon color="#475569" size={19} />, iconBg: '#F1F5F9', screen: 'Settings' },
-    { id: 'support',      label: t('menu_support'),           sub: t('menu_support_sub'),                            icon: <MessageSquareIcon color="#0891B2" size={19} />, iconBg: '#ECFEFF', screen: 'SupportChat' }
+    // Was 'SupportChat' — no such screen exists in App.tsx's routing (the
+    // real support screen is 'Support', rendered via UtilityScreens), so
+    // this silently fell through to the default case (Dashboard) with the
+    // tab bar gone too, since 'SupportChat' isn't in PartnerTabBar's list.
+    { id: 'support',      label: t('menu_support'),           sub: t('menu_support_sub'),                            icon: <MessageSquareIcon color="#0891B2" size={19} />, iconBg: '#ECFEFF', screen: 'Support' }
   ];
 
   // Ratings calculation
@@ -393,10 +397,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
           <Text style={styles.screenHeading}>{t('perf_heading')}</Text>
           <Text style={styles.screenSub}>{t('perf_sub')}</Text>
 
+          {/* Job Acceptance Rate and Avg Response Time used to be here too,
+              both hardcoded (98% / 2.4m for every worker, always "excellent")
+              — the backend has no data to compute either (no tracking of
+              jobs offered vs. accepted, or offer-to-response timing), so
+              rather than keep showing fabricated numbers as if they were
+              real performance data, only the two metrics actually computed
+              from real bookings stay. */}
           {[
-            { title: t('perf_job_acceptance_rate'), val: '98%',                statusKey: 'excellent',                                    desc: t('perf_job_acceptance_desc'), color: COLORS.primaryDark, pct: 98 },
             { title: t('perf_job_completion_rate'), val: `${completionRate}%`, statusKey: completionRate > 90 ? 'good' : 'fair',           desc: t('perf_job_completion_desc'), color: COLORS.accent,      pct: completionRate },
-            { title: t('perf_avg_response_time'),   val: '2.4m',               statusKey: 'excellent',                                    desc: t('perf_avg_response_desc'),   color: COLORS.warning,     pct: 85 },
             { title: t('perf_csat'),                val: `${csat}%`,           statusKey: csat > 90 ? 'outstanding' : 'good',             desc: t('perf_csat_desc'),           color: COLORS.primary,     pct: csat }
           ].map((metric, idx) => (
             <View key={idx} style={styles.perfCard}>

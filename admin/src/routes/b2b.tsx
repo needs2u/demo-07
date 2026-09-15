@@ -40,10 +40,28 @@ function B2BBusinesses() {
   const [isUploading, setIsUploading] = useState(false);
   const { cropImage, cropperElement } = useImageCropper();
 
-  const { data: businesses = [], isLoading } = useQuery({ 
-    queryKey: ["b2b"], 
-    queryFn: api.getB2BBusinesses 
+  const { data: businesses = [], isLoading } = useQuery({
+    queryKey: ["b2b"],
+    queryFn: api.getB2BBusinesses
   });
+
+  const { data: b2bSubcategories = [] } = useQuery({
+    queryKey: ["subcategories", "b2b"],
+    queryFn: () => api.getSubcategories("b2b"),
+  });
+
+  // Category field was free text with no list at all — an admin creating a
+  // business had to guess/retype an exact existing category name to match
+  // one, and a category a customer added via the app's "Other" option
+  // never showed up here as a reusable option either. Same source the
+  // customer app's own dropdown now uses: the admin-managed b2b
+  // subcategories plus any custom category already in use on a real
+  // business, deduped and alphabetized.
+  const categoryOptions = (() => {
+    const names = new Set<string>(b2bSubcategories.map((s: any) => s.name));
+    businesses.forEach((b: any) => { if (b.category) names.add(b.category); });
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  })();
 
   const verifyMutation = useMutation({
     mutationFn: ({ id, isVerified }: { id: string, isVerified: boolean }) => api.verifyB2BBusiness(id, isVerified),
@@ -165,7 +183,47 @@ function B2BBusinesses() {
     <div className="grid gap-4 py-2 max-h-[60vh] overflow-y-auto px-2">
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-1.5 col-span-2"><Label>Business Name</Label><Input value={state.name} onChange={e => setState({...state, name: e.target.value})} placeholder="e.g. Acme Corp" /></div>
-        <div className="space-y-1.5"><Label>Category</Label><Input value={state.category} onChange={e => setState({...state, category: e.target.value})} placeholder="e.g. Pharmaceuticals" /></div>
+        <div className="space-y-1.5">
+          <Label>Category</Label>
+          {(() => {
+            // __categoryCustom is a transient UI-only flag carried on the
+            // form state so "Other" stays selected (and the text box stays
+            // open) while the admin types — deriving this purely from
+            // whether state.category is currently empty would make the
+            // select snap back to the placeholder the instant "Other" was
+            // picked, since picking it clears the text to start fresh.
+            // Both create/update only destructure known fields from this
+            // object, so this extra flag never reaches the API.
+            const isCustom = state.__categoryCustom || (!!state.category && !categoryOptions.includes(state.category));
+            return (
+              <>
+                <select
+                  className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  value={isCustom ? "__custom__" : (state.category || "")}
+                  onChange={e => {
+                    if (e.target.value === "__custom__") {
+                      setState({...state, category: '', __categoryCustom: true});
+                    } else {
+                      setState({...state, category: e.target.value, __categoryCustom: false});
+                    }
+                  }}
+                >
+                  <option value="" disabled>Select a category</option>
+                  {categoryOptions.map(name => <option key={name} value={name}>{name}</option>)}
+                  <option value="__custom__">Other (Custom Category)</option>
+                </select>
+                {isCustom && (
+                  <Input
+                    className="mt-1.5"
+                    value={state.category}
+                    onChange={e => setState({...state, category: e.target.value, __categoryCustom: true})}
+                    placeholder="Enter custom category name"
+                  />
+                )}
+              </>
+            );
+          })()}
+        </div>
         <div className="space-y-1.5"><Label>Location</Label><Input value={state.location} onChange={e => setState({...state, location: e.target.value})} placeholder="City, State" /></div>
         <div className="space-y-1.5"><Label>Email</Label><Input type="email" value={state.email} onChange={e => setState({...state, email: e.target.value})} placeholder="contact@company.com" /></div>
         <div className="space-y-1.5"><Label>Phone</Label><Input value={state.phone || ''} onChange={e => setState({...state, phone: e.target.value})} placeholder="+91 9876543210" /></div>

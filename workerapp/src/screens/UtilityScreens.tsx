@@ -10,7 +10,7 @@ import {
 import { Card, Badge, Button, Input } from '../components/UI';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
-import { api, getWorkerNotifications, createWorkerTicket, getWorkerTickets } from '../lib/api';
+import { api, getWorkerNotifications, markAllWorkerNotificationsRead, createWorkerTicket, getWorkerTickets } from '../lib/api';
 import { Linking, FlatList, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { PhoneIcon, MessageSquareIcon, CheckCircleIcon, ArrowLeftIcon, SendIcon } from '../components/CustomIcons';
@@ -107,8 +107,18 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
     }
   }, [activeModule, worker]);
 
-  const handleMarkAllRead = () => {
-    setNotifications(notifications.map(n => ({ ...n, read: true })));
+  const handleMarkAllRead = async () => {
+    // Was local-only — reopening this screen (or the badge count elsewhere,
+    // if one is ever added) would show every notification as unread again
+    // since nothing was ever persisted.
+    setNotifications(notifications.map(n => ({ ...n, isRead: true })));
+    if (worker?._id) {
+      try {
+        await markAllWorkerNotificationsRead(worker._id);
+      } catch (err) {
+        console.log('Error marking notifications as read:', err);
+      }
+    }
   };
 
   const handleToggleFaq = (idx: number) => {
@@ -177,24 +187,34 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
             </TouchableOpacity>
           </View>
 
-          {notifications.map((n) => (
-            <Card key={n.id} style={[styles.notiCard, !n.read ? styles.notiCardUnread : null]}>
-              <View style={styles.notiHeader}>
-                <Badge 
-                  label={n.type} 
-                  type={
-                    n.type === 'New Job' ? 'info' : 
-                    n.type === 'Payment Received' ? 'success' : 
-                    n.type === 'Approval Updates' ? 'warning' : 'neutral'
-                  } 
-                />
-                <Text style={styles.notiTime}>{n.time}</Text>
-              </View>
-              <Text style={[styles.notiTitle, !n.read ? styles.notiTitleUnread : null]}>{n.title}</Text>
-              <Text style={styles.notiBody}>{n.body}</Text>
-              {!n.read && <View style={styles.unreadDot} />}
-            </Card>
-          ))}
+          {notifications.length === 0 && (
+            <Text style={{ textAlign: 'center', color: COLORS.textMuted, marginTop: 30 }}>No notifications yet.</Text>
+          )}
+          {notifications.map((n) => {
+            // Real rows from GET /api/notifications/worker/:id are
+            // {title, message, type, isRead, createdAt} — this was reading
+            // n.body/n.time/n.read (all undefined) and comparing n.type
+            // against display strings ("New Job", "Payment Received") that
+            // never match the actual stored values ('system'/'booking'/
+            // 'promo'), so every notification rendered with an empty body,
+            // no time, and always looked unread regardless of real state.
+            const badgeInfo = n.type === 'booking'
+              ? { label: 'Booking', type: 'info' as const }
+              : n.type === 'promo'
+              ? { label: 'Promotion', type: 'warning' as const }
+              : { label: 'Update', type: 'neutral' as const };
+            return (
+              <Card key={n.id} style={[styles.notiCard, !n.isRead ? styles.notiCardUnread : null]}>
+                <View style={styles.notiHeader}>
+                  <Badge label={badgeInfo.label} type={badgeInfo.type} />
+                  <Text style={styles.notiTime}>{n.createdAt ? new Date(n.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</Text>
+                </View>
+                <Text style={[styles.notiTitle, !n.isRead ? styles.notiTitleUnread : null]}>{n.title}</Text>
+                <Text style={styles.notiBody}>{n.message}</Text>
+                {!n.isRead && <View style={styles.unreadDot} />}
+              </Card>
+            );
+          })}
         </ScrollView>
       )}
 

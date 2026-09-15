@@ -8,8 +8,10 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { OpsMap } from "@/components/admin/OpsMap";
 import { Maximize2, MapPin, Radio } from "lucide-react";
 import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
 
-import { SOCKET_URL } from "@/lib/api";
+import { SOCKET_URL, api } from "@/lib/api";
+import { averageResolutionTime } from "@/lib/utils";
 
 export const Route = createFileRoute("/live-ops")({
   head: () => ({ meta: [{ title: "Live Operations — needs2u Admin" }, { name: "description", content: "Real-time command center for workers, bookings, and incidents." }] }),
@@ -22,6 +24,15 @@ function LiveOps() {
   const [layer, setLayer] = useState<Layer>("workers");
   const [activeWorkers, setActiveWorkers] = useState<Record<string, { lat: number, lng: number, updatedAt: number, bookingId?: string }>>({});
   const [isConnected, setIsConnected] = useState(false);
+
+  // Same tickets query emergency.tsx uses — react-query dedupes it against
+  // that page's own fetch under the shared 'tickets' key, so opening both
+  // doesn't double-fetch.
+  const { data: tickets = [] } = useQuery({
+    queryKey: ['tickets'],
+    queryFn: api.getTickets,
+    refetchInterval: 5000,
+  });
 
   useEffect(() => {
     const socket = io(SOCKET_URL);
@@ -67,8 +78,11 @@ function LiveOps() {
 
   const cityStats: any[] = [];
   const activityFeed: any[] = [];
-  
+
   const workerCount = Object.keys(activeWorkers).length;
+  const openIncidents = tickets.filter((t: any) => t.status !== 'Resolved');
+  const p1Count = openIncidents.filter((t: any) => t.priority === 'P1').length;
+  const p2Count = openIncidents.filter((t: any) => t.priority === 'P2').length;
   
   return (
     <AdminShell>
@@ -105,8 +119,8 @@ function LiveOps() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <KpiCard label="Online Partners" value={workerCount.toString()} delta="" trend="up" />
           <KpiCard label="Live Bookings" value={Object.values(activeWorkers).filter(w => w.bookingId).length.toString()} delta="" trend="up" />
-          <KpiCard label="Active Incidents" value="0" delta="" trend="warn" hint="P1: 0 · P2: 0" />
-          <KpiCard label="Avg Response" value="0m" delta="" trend="up" />
+          <KpiCard label="Active Incidents" value={openIncidents.length.toString()} delta="" trend="warn" hint={`P1: ${p1Count} · P2: ${p2Count}`} />
+          <KpiCard label="Avg Response" value={averageResolutionTime(tickets)} delta="" trend="up" />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
@@ -144,7 +158,19 @@ function LiveOps() {
               <div className="text-[11px] text-muted-foreground">Sorted by SLA breach risk</div>
             </div>
             <ul className="divide-y divide-border max-h-[460px] overflow-y-auto">
-              <div className="p-4 text-xs text-muted-foreground">No active incidents</div>
+              {openIncidents.length === 0 ? (
+                <div className="p-4 text-xs text-muted-foreground">No active incidents</div>
+              ) : (
+                openIncidents.map((i: any) => (
+                  <li key={i.id} className="flex items-center justify-between px-4 py-2.5 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-medium truncate">{i.subject}</div>
+                      <div className="text-[11px] text-muted-foreground">{new Date(i.createdAt).toLocaleTimeString()}</div>
+                    </div>
+                    <StatusBadge value={i.priority} />
+                  </li>
+                ))
+              )}
             </ul>
           </div>
         </div>

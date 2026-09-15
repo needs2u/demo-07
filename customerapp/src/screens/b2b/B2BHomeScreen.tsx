@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity, Modal, KeyboardAvoidingView, Platform, Image } from 'react-native';
+import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity, Modal, KeyboardAvoidingView, Platform, Image, Alert, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { pickImages } from '../../lib/imagePicker';
 import * as DocumentPicker from 'expo-document-picker';
+import * as Location from 'expo-location';
 import { colors, globalStyles } from './b2bStyles';
 import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -11,6 +12,7 @@ import apiClient, { uploadImage } from '../../api/client';
 import { ActivityIndicator } from 'react-native';
 import { useBottomTabBarClearance } from '../../lib/tabBarShared';
 import useResponsive from '../../lib/useResponsive';
+import { formatGeocodedAddress } from '../../utils/addressManager';
 
 const mapIonIconToLucide = (name: string): string => {
   if (!name) return 'Grid';
@@ -119,9 +121,60 @@ export default function B2BHomeScreen({ navigation }: any) {
   const [customCategoryText, setCustomCategoryText] = useState('');
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [bizLocation, setBizLocation] = useState(location || '');
+  const [bizLat, setBizLat] = useState<number | null>(null);
+  const [bizLng, setBizLng] = useState<number | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
   const [bizEmail, setBizEmail] = useState('');
   const [bizPhone, setBizPhone] = useState('');
   const [bizDescription, setBizDescription] = useState('');
+
+  const handleUseCurrentLocation = async () => {
+    try {
+      setIsLocating(true);
+      const { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        if (!canAskAgain) {
+          Alert.alert(
+            'Location Access Needed',
+            "Location access is turned off for this app. Please enable it in your phone's Settings to use this feature.",
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ]
+          );
+        } else {
+          Alert.alert('Permission Denied', 'Allow location access to detect your business address.');
+        }
+        return;
+      }
+
+      let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+      if (!loc) loc = await Location.getLastKnownPositionAsync({});
+      if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const geocode = await Location.reverseGeocodeAsync({
+        latitude: loc.coords.latitude,
+        longitude: loc.coords.longitude,
+      });
+
+      if (geocode && geocode.length > 0) {
+        const fullAddress = formatGeocodedAddress(geocode[0]);
+        if (fullAddress.trim().length > 0) {
+          setBizLocation(fullAddress);
+          setBizLat(loc.coords.latitude);
+          setBizLng(loc.coords.longitude);
+        } else {
+          Alert.alert('Location Unavailable', 'Could not determine your address. Please enter it manually.');
+        }
+      } else {
+        Alert.alert('Location Unavailable', 'Could not determine your address. Please enter it manually.');
+      }
+    } catch (e) {
+      console.log('B2B GPS locate error:', e);
+      Alert.alert('Location Unavailable', 'Could not determine your address. Please enter it manually.');
+    } finally {
+      setIsLocating(false);
+    }
+  };
 
   const fetchBusinesses = async () => {
     try {
@@ -186,6 +239,11 @@ export default function B2BHomeScreen({ navigation }: any) {
   const dynamicCategories = getDynamicCategories();
   const mainCategories = dynamicCategories.slice(0, 12);
   const pillCategories = dynamicCategories.slice(12);
+  // Same list the icon grid above already uses (admin-managed categories +
+  // any custom ones already posted under), just alphabetized for the
+  // dropdown specifically — the grid's own order (admin-managed first,
+  // then custom ones appended as discovered) stays as-is.
+  const sortedDropdownCategories = [...dynamicCategories].sort((a, b) => a.name.localeCompare(b.name));
 
   const handlePickImages = async () => {
     const uris = await pickImages({ multiple: true, quality: 0.8 });
@@ -225,6 +283,8 @@ export default function B2BHomeScreen({ navigation }: any) {
     setCustomCategoryText('');
     setShowCategoryDropdown(false);
     setBizLocation(location || '');
+    setBizLat(null);
+    setBizLng(null);
     setBizEmail('');
     setBizDescription('');
   };
@@ -238,14 +298,29 @@ export default function B2BHomeScreen({ navigation }: any) {
     }
 
     setIsUploading(true);
+    // Split into two try/catches — previously a genuine image-upload
+    // failure and a real backend-validation failure both showed the exact
+    // same generic "Failed to list business", giving no way to tell which
+    // step actually failed or why.
+    let uploadedImages: string[] = [];
+    let uploadedBrochure: string | null = null;
     try {
-      const uploadedImages = await Promise.all(images.map(uri => uploadImage(uri)));
-      const uploadedBrochure = brochure ? await uploadImage(brochure) : null;
+      uploadedImages = await Promise.all(images.map(uri => uploadImage(uri)));
+      uploadedBrochure = brochure ? await uploadImage(brochure) : null;
+    } catch (error: any) {
+      console.error('Error uploading B2B images:', error);
+      alert(`Failed to upload one or more images: ${error?.message || 'unknown error'}. Please check your connection and try again.`);
+      setIsUploading(false);
+      return;
+    }
 
+    try {
       await apiClient.post('/b2b', {
         name: bizName,
         category: categoryToSend,
         location: bizLocation,
+        lat: bizLat,
+        lng: bizLng,
         email: bizEmail,
         phone: bizPhone,
         description: bizDescription,
@@ -256,9 +331,10 @@ export default function B2BHomeScreen({ navigation }: any) {
       handleClose();
       // Re-fetch businesses to update categories dynamically on B2B home page
       fetchBusinesses();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error listing business:', error);
-      alert('Failed to list business. Please try again.');
+      const serverMessage = error?.response?.data?.message;
+      alert(serverMessage ? `Failed to list business: ${serverMessage}` : 'Failed to list business. Please check your connection and try again.');
     } finally {
       setIsUploading(false);
     }
@@ -440,7 +516,13 @@ export default function B2BHomeScreen({ navigation }: any) {
               {showCategoryDropdown && (
                 <View style={styles.dropdownContainer}>
                   <ScrollView nestedScrollEnabled={true} style={{ maxHeight: 200 }}>
-                    {activeB2bSubcats.map((cat, idx) => (
+                    {/* Was activeB2bSubcats — the static/admin-managed list
+                        only, so a custom category someone typed via "Other"
+                        never showed up here for the next person to pick, even
+                        though it already appeared elsewhere on this same
+                        screen (the icon grid) via dynamicCategories, which
+                        scans existing businesses for custom category names. */}
+                    {sortedDropdownCategories.map((cat, idx) => (
                       <TouchableOpacity 
                         key={idx}
                         style={styles.dropdownOption}
@@ -477,12 +559,32 @@ export default function B2BHomeScreen({ navigation }: any) {
                 </View>
               )}
               
-              <Text style={styles.label}>City & State <Text style={{color:"red"}}>*</Text></Text>
-              <TextInput 
-                style={styles.input} 
-                placeholder="e.g. Mumbai, MH" 
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={styles.label}>Business Location <Text style={{color:"red"}}>*</Text></Text>
+                <TouchableOpacity
+                  onPress={handleUseCurrentLocation}
+                  disabled={isLocating}
+                  activeOpacity={0.7}
+                  style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primaryLight, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 16 }}
+                >
+                  {isLocating ? (
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  ) : (
+                    <LucideIcon name="Navigation" size={13} color={colors.primary} />
+                  )}
+                  <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700', marginLeft: 5 }}>
+                    {isLocating ? 'Locating...' : 'Use Current Location'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <TextInput
+                style={styles.input}
+                placeholder="e.g. Mumbai, MH"
                 value={bizLocation}
-                onChangeText={setBizLocation}
+                // Editing the text after using "Use Current Location" would
+                // otherwise leave the old GPS lat/lng attached to a now-
+                // different address.
+                onChangeText={(v) => { setBizLocation(v); setBizLat(null); setBizLng(null); }}
               />
 
               <Text style={styles.label}>Business Email <Text style={{color:"red"}}>*</Text></Text>

@@ -95,11 +95,18 @@ function Subscriptions() {
       />
 
       <div className="p-6 space-y-5">
+        {/* Was fixed literals ("12,874" active subs, "₹5.51 Cr" MRR, "1.7%"
+            churn, "892" renewals) that never moved regardless of real data.
+            MRR/churn/renewals have no backing data at all — nothing in this
+            app ever sets SubscriptionPlan.mrr/churn (the create/edit form
+            above only collects name/price/status), so there's no real
+            number to show for those yet. These four are genuinely computed
+            from the loaded `plans` instead. */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <KpiCard label="Active Subs" value="12,874" delta="+3.4%" trend="up" />
-          <KpiCard label="MRR" value="₹5.51 Cr" delta="+4.1%" trend="up" />
-          <KpiCard label="Churn (30d)" value="1.7%" delta="-0.2%" trend="up" />
-          <KpiCard label="Renewals Due (7d)" value="892" delta="" trend="" />
+          <KpiCard label="Active Subs" value={plans.reduce((sum: number, p: any) => sum + (p.subs || 0), 0).toLocaleString()} delta="" trend="up" />
+          <KpiCard label="Active Plans" value={plans.filter((p: any) => p.status === 'Active').length.toString()} delta="" trend="up" />
+          <KpiCard label="Draft Plans" value={plans.filter((p: any) => p.status === 'Draft').length.toString()} delta="" trend="" />
+          <KpiCard label="Total Plans" value={plans.length.toString()} delta="" trend="" />
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
