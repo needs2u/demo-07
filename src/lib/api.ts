@@ -52,30 +52,23 @@ export const api = {
 
   // Upload
   uploadImage: async (file: File) => {
-    try {
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${Math.random()}.${fileExt}`;
-      const filePath = `${fileName}`;
+    // Was falling back to POST /upload (backend disk storage) on any
+    // Supabase failure — Railway wipes that disk on every redeploy, so a
+    // "successful" fallback upload still silently died later, showing fine
+    // to the admin who uploaded it (still in browser cache / that deploy)
+    // and 404ing for everyone else after the next deploy. Confirmed in
+    // production: 7 of 7 category images and 84 of 130 subcategory images
+    // are dead railway.app/uploads/... links from exactly this path.
+    // customerapp/workerapp's uploadImage already throws instead of
+    // silently downgrading to a doomed URL — this matches that.
+    const fileExt = file.name.split('.').pop();
+    const fileName = `${Math.random()}.${fileExt}`;
+    const filePath = `${fileName}`;
 
-      // Try uploading to Supabase Storage bucket named 'images'
-      const { error } = await supabase.storage.from('images').upload(filePath, file);
-      
-      if (!error) {
-        const { data } = supabase.storage.from('images').getPublicUrl(filePath);
-        return { url: data.publicUrl };
-      }
-      
-      console.warn('Supabase upload failed, falling back to local server upload:', error.message);
-    } catch (err) {
-      console.warn('Error with Supabase upload:', err);
-    }
-
-    // Fallback to local upload
-    const formData = new FormData();
-    formData.append('image', file);
-    return apiClient.post('/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    }).then(res => res.data);
+    const { error } = await supabase.storage.from('images').upload(filePath, file);
+    if (error) throw error;
+    const { data } = supabase.storage.from('images').getPublicUrl(filePath);
+    return { url: data.publicUrl };
   },
 
   // Categories
