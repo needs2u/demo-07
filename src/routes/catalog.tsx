@@ -9,11 +9,35 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
-import * as Icons from "lucide-react";
-const { ChevronDown, ChevronRight, Plus, Pencil, Trash2, MapPin, IndianRupee, Loader2 } = Icons;
+import {
+  AlertTriangle, Armchair, ArrowUpDown, BedDouble, Bike, Box, Boxes, Briefcase, Bug, Building2,
+  Camera, Car, ChefHat, ChevronDown, ChevronRight, Clock, Code, Cpu, Droplet, Factory, Flame,
+  FlaskConical, Gamepad2, Gem, GraduationCap, Grid, Hammer, Headphones, Heart, HeartPulse,
+  HelpCircle, Home, IndianRupee, Laptop, LayoutGrid, Leaf, Loader2, Luggage, MapPin, Package,
+  PackageOpen, Paintbrush, PartyPopper, Pencil, Plus, Scale, Shield, Shirt, Smartphone, Sparkles,
+  Sprout, Stethoscope, Sun, Trash2, Truck, Tv, Users, Utensils, WashingMachine, Wifi, Wind,
+  Wrench, Zap,
+} from "lucide-react";
+
+// Explicit map of every category/service `icon` value actually stored in
+// the database (see backend/prisma/mockDataCopy.ts's seed data) — this
+// replaces `import * as Icons from "lucide-react"`, which pulled the
+// entire icon library into this route's bundle just to look up a handful
+// of names at runtime. An icon value with no entry here (e.g. the "Tools"
+// placeholder used for brand-new, not-yet-configured services) falls back
+// to HelpCircle exactly as it already did before this change.
+const ICON_MAP: Record<string, any> = {
+  AlertTriangle, Armchair, ArrowUpDown, BedDouble, Bike, Box, Boxes, Briefcase, Bug, Building2,
+  Camera, Car, ChefHat, Clock, Code, Cpu, Droplet, Factory, Flame, FlaskConical, Gamepad2, Gem,
+  GraduationCap, Grid, Hammer, Headphones, Heart, HeartPulse, HelpCircle, Home, Laptop,
+  LayoutGrid, Leaf, Luggage, Package, PackageOpen, Paintbrush, PartyPopper, Scale, Shield, Shirt,
+  Smartphone, Sparkles, Sprout, Stethoscope, Sun, Trash2, Truck, Tv, Users, Utensils,
+  WashingMachine, Wifi, Wind, Wrench, Zap,
+};
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { SERVICE_IMAGES } from "@/lib/serviceImages";
+import { useImageCropper } from "@/components/admin/ImageCropDialog";
 
 export const Route = createFileRoute("/catalog")({
   head: () => ({ meta: [{ title: "Catalog — needs2u Admin" }, { name: "description", content: "Categories, services, pricing and availability." }] }),
@@ -81,6 +105,7 @@ function Catalog() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
+  const { cropImage, cropperElement } = useImageCropper();
 
   const [deliveryDistanceSettings, setDeliveryDistanceSettings] = useState({
     baseKm: 2,
@@ -344,12 +369,15 @@ function Catalog() {
     if (!file) return;
     setSubServiceUploading(true);
     try {
-      const { url } = await api.uploadImage(file);
+      const cropped = await cropImage(file, 1);
+      if (!cropped) return;
+      const { url } = await api.uploadImage(cropped);
       setEditingSubService((s: any) => ({ ...s, imageUrl: url }));
     } catch (err) {
       toast.error("Failed to upload image");
     } finally {
       setSubServiceUploading(false);
+      e.target.value = '';
     }
   };
 
@@ -496,8 +524,10 @@ function Catalog() {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
+      const cropped = await cropImage(file, 1);
+      if (!cropped) return;
       const toastId = toast.loading("Uploading image...");
-      const { url } = await api.uploadImage(file);
+      const { url } = await api.uploadImage(cropped);
       if (isCategory) {
         setEditingCat(c => ({ ...c, image: url }));
       } else {
@@ -506,6 +536,8 @@ function Catalog() {
       toast.success("Image uploaded", { id: toastId });
     } catch (err) {
       toast.error("Failed to upload image");
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -601,7 +633,7 @@ function Catalog() {
                   ) : (
                     <div className="w-10 h-10 rounded-md bg-muted flex items-center justify-center text-xs text-muted-foreground">
                       {(() => {
-                        const Icon = (Icons as any)[cat.icon] || Icons.HelpCircle;
+                        const Icon = ICON_MAP[cat.icon] || HelpCircle;
                         return <Icon className="w-5 h-5" />;
                       })()}
                     </div>
@@ -646,7 +678,7 @@ function Catalog() {
                               ) : SERVICE_IMAGES[srv.imageKey] ? (
                                 <img src={SERVICE_IMAGES[srv.imageKey]} alt={srv.name} className="w-full h-full object-cover" />
                               ) : (() => {
-                                const Icon = (Icons as any)[srv.icon] || Icons.HelpCircle;
+                                const Icon = ICON_MAP[srv.icon] || HelpCircle;
                                 return <Icon className="w-4 h-4" />;
                               })()}
                             </div>
@@ -1084,7 +1116,7 @@ function Catalog() {
                   ) : editingSrv.imageKey && SERVICE_IMAGES[editingSrv.imageKey] ? (
                     <img src={SERVICE_IMAGES[editingSrv.imageKey]} className="h-full w-full object-cover" alt="Preview" />
                   ) : (() => {
-                    const Icon = (Icons as any)[editingSrv.icon || "Tools"] || Icons.HelpCircle;
+                    const Icon = ICON_MAP[editingSrv.icon || "Tools"] || HelpCircle;
                     return <Icon className="h-6 w-6 text-muted-foreground" />;
                   })()}
                 </div>
@@ -1177,7 +1209,7 @@ function Catalog() {
                 {subServiceList.map((ss) => (
                   <div key={ss.id} className="flex items-center gap-3 rounded-md border border-border p-2">
                     <div className="w-10 h-10 rounded bg-muted/50 flex items-center justify-center overflow-hidden shrink-0">
-                      {ss.imageUrl ? <img src={ss.imageUrl} className="w-full h-full object-cover" alt={ss.name} /> : <Icons.Wrench className="w-4 h-4 text-muted-foreground" />}
+                      {ss.imageUrl ? <img src={ss.imageUrl} className="w-full h-full object-cover" alt={ss.name} /> : <Wrench className="w-4 h-4 text-muted-foreground" />}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-medium truncate">{ss.name}</div>
@@ -1345,7 +1377,7 @@ function Catalog() {
                   {editingSubService.imageUrl ? (
                     <img src={editingSubService.imageUrl} className="h-full w-full object-cover" alt="Preview" />
                   ) : (
-                    <Icons.Wrench className="h-6 w-6 text-muted-foreground" />
+                    <Wrench className="h-6 w-6 text-muted-foreground" />
                   )}
                 </div>
                 <span className="text-[11px] text-muted-foreground">
@@ -1404,6 +1436,8 @@ function Catalog() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {cropperElement}
     </AdminShell>
   );
 }

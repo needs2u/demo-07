@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, resolveImageUrl } from "@/lib/api";
 import { Plus, Edit, Trash2, FolderOpen, Package, Save, X, Image as ImageIcon } from "lucide-react";
+import { useImageCropper } from "@/components/admin/ImageCropDialog";
 
 export const Route = createFileRoute("/n2u")({
   head: () => ({ meta: [{ title: "N2U Catalog — needs2u Admin" }] }),
@@ -33,6 +34,7 @@ function Modal({ isOpen, onClose, title, children }: any) {
 function N2UPage() {
   const queryClient = useQueryClient();
   const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
+  const { cropImage, cropperElement } = useImageCropper();
 
   // Modals state
   const [catModalOpen, setCatModalOpen] = useState(false);
@@ -129,7 +131,7 @@ function N2UPage() {
   const uploadMutation = useMutation({
     mutationFn: (file: File) => api.uploadImage(file),
     onSuccess: (data: any) => {
-      const newImages = [...prodForm.images, data.key];
+      const newImages = [...prodForm.images, data.url];
       setProdForm({ ...prodForm, images: newImages, imageKey: newImages[0] });
     }
   });
@@ -279,8 +281,12 @@ function N2UPage() {
               
               <label className="flex flex-col items-center justify-center w-14 h-14 bg-muted hover:bg-muted/80 rounded-md cursor-pointer border border-dashed border-border transition-colors">
                 <ImageIcon size={16} className="text-muted-foreground mb-1" />
-                <input type="file" className="hidden" accept="image/*" onChange={(e) => {
-                  if (e.target.files && e.target.files[0]) uploadMutation.mutate(e.target.files[0]);
+                <input type="file" className="hidden" accept="image/*" onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const cropped = await cropImage(file, 1);
+                  e.target.value = '';
+                  if (cropped) uploadMutation.mutate(cropped);
                 }} />
               </label>
               
@@ -294,6 +300,7 @@ function N2UPage() {
         </div>
       </Modal>
 
+      {cropperElement}
     </AdminShell>
   );
 }

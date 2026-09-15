@@ -30,7 +30,8 @@ function Notifications() {
     }
   });
   const totalSent = campaigns.reduce((sum: number, c: any) => sum + parseInt(c.sent || "0", 10), 0);
-  const avgCtr = campaigns.length > 0 ? (campaigns.reduce((sum: number, c: any) => sum + parseFloat(c.ctr || "0"), 0) / campaigns.length).toFixed(2) : "0.00";
+  const totalRead = campaigns.reduce((sum: number, c: any) => sum + (c.readCount || 0), 0);
+  const avgReadRate = totalSent > 0 ? ((totalRead / totalSent) * 100).toFixed(2) : "0.00";
 
   return (
     <AdminShell>
@@ -57,9 +58,9 @@ function Notifications() {
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <KpiCard label="Total Sent" value={totalSent.toLocaleString()} delta="" trend="up" />
-          <KpiCard label="Delivery Rate" value="99.9%" delta="" trend="up" hint="Platform avg" />
-          <KpiCard label="Avg CTR" value={`${avgCtr}%`} delta="" trend="up" />
-          <KpiCard label="Opt-outs" value="0.00%" delta="" trend="up" />
+          <KpiCard label="Avg Read Rate" value={`${avgReadRate}%`} delta="" trend="up" hint="Opened / total sent" />
+          <KpiCard label="Unread" value={(totalSent - totalRead).toLocaleString()} delta="" trend="" />
+          <KpiCard label="Campaigns" value={campaigns.length.toString()} delta="" trend="" />
         </div>
 
         <div className="rounded-lg border border-border bg-card overflow-hidden">
@@ -67,7 +68,7 @@ function Notifications() {
           <table className="w-full text-xs">
             <thead className="bg-muted/60">
               <tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground">
-                {["ID","Campaign","Channel","Audience","Sent","CTR","Status"].map(h => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}
+                {["ID","Campaign","Channel","Audience","Sent","Read Rate","Status"].map(h => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -80,7 +81,7 @@ function Notifications() {
                   <td className="px-3 py-2">{c.channel}</td>
                   <td className="px-3 py-2 num">{c.audience}</td>
                   <td className="px-3 py-2 num">{c.sent}</td>
-                  <td className="px-3 py-2 num">{c.ctr}</td>
+                  <td className="px-3 py-2 num">{c.readRate}</td>
                   <td className="px-3 py-2"><StatusBadge value={c.status === "Live" ? "Active" : c.status === "Completed" ? "Completed" : c.status === "Scheduled" ? "Pending" : "Low"} /></td>
                 </tr>
               ))}

@@ -53,7 +53,6 @@ function UsersPage() {
     { key: "_id", label: "User ID", mono: true },
     { key: "name", label: "Name" },
     { key: "phone", label: "Phone", mono: true },
-    { key: "city", label: "City" },
     {
       key: "role",
       label: "Role",
@@ -86,7 +85,6 @@ function UsersPage() {
     },
     { key: "bookings", label: "Bookings", mono: true, className: "text-right" },
     { key: "wallet", label: "Wallet", mono: true, className: "text-right" },
-    { key: "risk", label: "Risk", status: true },
     { key: "status", label: "Status", status: true },
     { key: "createdAt", label: "Joined", mono: true, render: (r) => new Date(r.createdAt || Date.now()).toLocaleDateString() },
     {
@@ -115,9 +113,9 @@ function UsersPage() {
 
   const onExport = () => {
     const csvContent = [
-      ["User ID", "Name", "Phone", "Email", "City", "Wallet", "Bookings", "Joined"],
+      ["User ID", "Name", "Phone", "Email", "Status", "Wallet", "Bookings", "Joined"],
       ...users.map((u: any) => [
-        u._id, u.name, u.phone, u.email || "", u.city, u.wallet, u.bookings, new Date(u.createdAt || Date.now()).toLocaleDateString()
+        u._id, u.name, u.phone, u.email || "", u.status, u.wallet, u.bookings, new Date(u.createdAt || Date.now()).toLocaleDateString()
       ])
     ].map(e => e.join(",")).join("\n");
     
@@ -144,8 +142,13 @@ function UsersPage() {
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           <KpiCard label="Total Users" value={users.length.toString()} delta="" trend="up" />
-          <KpiCard label="High Risk" value="0" delta="" trend="warn" hint="flagged accounts" />
-          <KpiCard label="New (7d)" value="0" delta="" trend="up" />
+          <KpiCard label="Deleted" value={users.filter((u: any) => u.status === 'Deleted').length.toString()} delta="" trend="" hint="soft-deleted accounts" />
+          <KpiCard
+            label="New (7d)"
+            value={users.filter((u: any) => u.createdAt && (Date.now() - new Date(u.createdAt).getTime()) < 7 * 24 * 60 * 60 * 1000).length.toString()}
+            delta=""
+            trend="up"
+          />
         </div>
         <DataTable title="All Users" columns={cols} rows={users} />
       </div>

@@ -617,8 +617,10 @@ function BookingsPage() {
                   const gstAmount = selectedBooking.gstAmount !== undefined ? selectedBooking.gstAmount.toFixed(2) : (total * (gstRate / 100)).toFixed(2);
                   const convenienceAmount = selectedBooking.convenienceFee !== undefined ? selectedBooking.convenienceFee.toFixed(2) : (total * (convenienceRate / 100)).toFixed(2);
                   const insuranceAmount = selectedBooking.insuranceFee !== undefined ? selectedBooking.insuranceFee.toFixed(2) : "0.00";
-                  const net = (total - Number(gstAmount) - Number(convenienceAmount) - Number(insuranceAmount)).toFixed(2);
-                  const totalDeductions = (Number(gstAmount) + Number(convenienceAmount) + Number(insuranceAmount)).toFixed(2);
+                  const platformFeeRate = selectedBooking.subcategoryId?.platformFee ?? 0;
+                  const platformFeeAmount = selectedBooking.platformFee !== undefined ? selectedBooking.platformFee.toFixed(2) : (total * (platformFeeRate / 100)).toFixed(2);
+                  const net = (total - Number(gstAmount) - Number(convenienceAmount) - Number(insuranceAmount) - Number(platformFeeAmount)).toFixed(2);
+                  const totalDeductions = (Number(gstAmount) + Number(convenienceAmount) + Number(insuranceAmount) + Number(platformFeeAmount)).toFixed(2);
                   const isCash = !selectedBooking.paymentMethod || selectedBooking.paymentMethod === 'Cash';
                   
                   // Map and Tracking
@@ -686,7 +688,13 @@ function BookingsPage() {
                             <span>- ₹${insuranceAmount}</span>
                           </div>
                           ` : ''}
-                          
+                          ${Number(platformFeeAmount) > 0 ? `
+                          <div class="row deduction">
+                            <span>Platform Fee</span>
+                            <span>- ₹${platformFeeAmount}</span>
+                          </div>
+                          ` : ''}
+
                           <div class="row total">
                             <span>Net Earnings</span>
                             <span>₹${net}</span>
