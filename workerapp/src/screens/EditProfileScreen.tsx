@@ -32,6 +32,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { updateWorkerProfile, uploadImage, getCategories, getSubcategories, resolveImageUrl } from '../lib/api';
 import { useTranslation } from '../constants/translations';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
+import { useResponsive } from '../lib/useResponsive';
 
 const SUBCAT_MAPPING: Record<string, string> = {
   'apt-babysitter': 'babysitter',
@@ -90,6 +91,8 @@ interface EditProfileScreenProps {
 }
 
 export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) => {
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const { worker, setWorker, refreshWorker } = useWorkerStore(
     useShallow((state) => ({
       worker: state.worker,
@@ -463,7 +466,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
   return (
     <View style={styles.container}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, centerOnTablet]}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack}>
           <Text style={{ fontSize: 24, color: COLORS.textPrimary }}>←</Text>
         </TouchableOpacity>
@@ -471,8 +474,8 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
         <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView 
-        style={styles.scroll} 
+      <ScrollView
+        style={[styles.scroll, centerOnTablet]}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />

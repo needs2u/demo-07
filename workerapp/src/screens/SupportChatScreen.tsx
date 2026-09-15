@@ -8,6 +8,7 @@ import { api as apiClient, SOCKET_URL } from '../lib/api';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { COLORS } from '../theme/colors';
+import { useResponsive } from '../lib/useResponsive';
 
 type Props = {
   navigation: any;
@@ -22,6 +23,8 @@ type Message = {
 };
 
 export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const { worker } = useWorkerStore(
     useShallow((state) => ({
       worker: state.worker,
@@ -114,7 +117,7 @@ export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, centerOnTablet]}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
           <LucideIcon name="ArrowLeft" size={24} color="#1e293b" />
         </TouchableOpacity>
@@ -148,6 +151,7 @@ export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
             keyExtractor={(item, index) => item.id || `local-${index}`}
             renderItem={renderMessage}
             contentContainerStyle={{ padding: 20, paddingBottom: 10 }}
+            style={centerOnTablet}
             showsVerticalScrollIndicator={false}
             ListEmptyComponent={
               <View style={styles.emptyWrap}>
@@ -158,7 +162,7 @@ export const SupportChatScreen: React.FC<Props> = ({ navigation }) => {
         )}
 
         {/* Input Area */}
-        <View style={styles.inputArea}>
+        <View style={[styles.inputArea, centerOnTablet]}>
           <TouchableOpacity style={{ padding: 6, marginRight: 4 }}>
             <LucideIcon name="Paperclip" size={20} color="#94a3b8" />
           </TouchableOpacity>

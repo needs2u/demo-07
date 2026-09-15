@@ -40,6 +40,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { updateWorkerAvailability, resolveImageUrl, getNetWorkerPayout } from '../lib/api';
 import * as Location from 'expo-location';
+import { useResponsive } from '../lib/useResponsive';
 
 interface DashboardScreenProps {
   isOnline: boolean;
@@ -51,6 +52,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onNavigateTo
 }) => {
   const insets = useSafeAreaInsets();
+  const { isTablet, isLargeTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
+  const statColumns = isLargeTablet ? 4 : isTablet ? 3 : 2;
+  const statCardWidthPercent = statColumns === 2 ? 48 : 100 / statColumns - 1.5;
   const { worker, isOnline, setOnlineStatus, bookings, refreshWorker } = useWorkerStore(
     useShallow((state) => ({
       worker: state.worker,
@@ -193,7 +198,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         end={{ x: 1, y: 1 }}
         style={[styles.gradientHeader, { paddingTop: insets.top + 10 }]}
       >
-        <View style={styles.headerSafeArea}>
+        <View style={[styles.headerSafeArea, centerOnTablet]}>
           <View style={styles.headerRow}>
             <Text style={styles.headerTitleText}>
               Needs2U <Text style={styles.headerTitleSub}>Partner</Text>
@@ -221,7 +226,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {/* END: Header */}
 
       {/* BEGIN: Main Content Area */}
-      <View style={styles.mainContainer}>
+      <View style={[styles.mainContainer, centerOnTablet]}>
         {/* BEGIN: Profile Card */}
         <View style={styles.profileCard}>
           <View style={styles.profileRow}>
@@ -346,9 +351,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       <Text style={styles.sectionTitle}>{t('dash_performance_overview')}</Text>
       <View style={styles.statsGrid}>
         {stats.map((s, idx) => (
-          <TouchableOpacity 
-            key={idx} 
-            style={[styles.statCard, { borderLeftColor: s.accentColor }]}
+          <TouchableOpacity
+            key={idx}
+            style={[styles.statCard, { borderLeftColor: s.accentColor, width: `${statCardWidthPercent}%` }]}
             activeOpacity={0.8}
             onPress={() => {
               if (s.screen === 'Jobs' && activeBookingsCount > 1) {
@@ -697,7 +702,6 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   statCard: {
-    width: '48%',
     backgroundColor: '#ffffff',
     borderRadius: 20,
     padding: 16,

@@ -22,7 +22,15 @@ export const useResponsive = () => {
     gridColumns = 3;
   }
 
-  return { width, height, isTablet, isLargeTablet, gridColumns };
+  // Same idea as customerapp's src/lib/responsive.ts maxContentWidth — on a
+  // tablet, cap a screen's main content column instead of letting it stretch
+  // edge-to-edge, and center it. `layout.maxContentWidth` mirrors that shape
+  // so screens can use the identical `isTablet ? { width: layout.maxContentWidth,
+  // alignSelf: 'center' } : undefined` pattern already used across the app.
+  const maxContentWidth = isTablet ? 580 : width * 0.92;
+  const layout = { maxContentWidth };
+
+  return { width, height, isTablet, isLargeTablet, gridColumns, layout };
 };
 
 export default useResponsive;

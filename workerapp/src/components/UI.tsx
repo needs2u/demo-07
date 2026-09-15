@@ -3,19 +3,16 @@ import {
   View, 
   Text, 
   TouchableOpacity, 
-  TextInput, 
-  StyleSheet, 
-  Dimensions, 
-  ActivityIndicator, 
-  ViewStyle, 
+  TextInput,
+  StyleSheet,
+  ActivityIndicator,
+  ViewStyle,
   TextStyle,
   TextInputProps
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS } from '../theme/colors';
 import { ChevronLeftIcon } from './CustomIcons';
-
-const { width } = Dimensions.get('window');
 
 // 1. Card Component
 interface CardProps {

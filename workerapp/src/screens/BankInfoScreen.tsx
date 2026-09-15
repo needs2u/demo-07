@@ -18,12 +18,15 @@ import {
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getWorkerBankInfo, updateWorkerBankInfo } from '../lib/api';
+import { useResponsive } from '../lib/useResponsive';
 
 interface BankInfoScreenProps {
   onBack: () => void;
 }
 
 export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const { worker, refreshWorker } = useWorkerStore(
     useShallow((state) => ({
       worker: state.worker,
@@ -118,7 +121,7 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
   return (
     <View style={styles.container}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, centerOnTablet]}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack}>
           <Text style={{ fontSize: 24, color: COLORS.textPrimary }}>←</Text>
         </TouchableOpacity>
@@ -133,8 +136,8 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
         </TouchableOpacity>
       </View>
 
-      <ScrollView 
-        style={styles.scroll} 
+      <ScrollView
+        style={[styles.scroll, centerOnTablet]}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />

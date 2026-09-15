@@ -1,13 +1,11 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Modal, TouchableOpacity, Animated, Easing, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, Modal, TouchableOpacity, Animated, Easing, useWindowDimensions } from 'react-native';
 import { Audio } from 'expo-av';
 import { COLORS } from '../theme/colors';
 import { MapPinIcon, CalendarIcon, WalletIcon, ZapIcon, CompassIcon } from './CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-
-const { width, height } = Dimensions.get('window');
 
 interface IncomingJobModalProps {
   jobData: any;
@@ -30,6 +28,12 @@ const calculateDistanceKm = (lat1: number, lon1: number, lat2: number, lon2: num
 };
 
 export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onAccept, onDecline }) => {
+  // Was a module-scope Dimensions.get('window') snapshot baked into the
+  // card's fixed StyleSheet width — stale on rotation/fold, and on a tablet
+  // stretched to a huge 90%-width card. useWindowDimensions() re-renders
+  // live and the width is capped so it doesn't blow up on larger screens.
+  const { width: screenWidth } = useWindowDimensions();
+  const cardWidth = Math.min(screenWidth * 0.9, 420);
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const sound = useRef<Audio.Sound | null>(null);
   const { preferences, worker } = useWorkerStore(
@@ -105,8 +109,8 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
     <View style={StyleSheet.absoluteFillObject} pointerEvents="auto">
       <View style={styles.container}>
         <View style={styles.overlay} />
-        
-        <View style={styles.content}>
+
+        <View style={[styles.content, { width: cardWidth }]}>
           <Animated.View style={[styles.pulseCircle, { transform: [{ scale: pulseAnim }] }]} />
           
           <View style={styles.iconContainer}>
@@ -172,7 +176,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.85)',
   },
   content: {
-    width: width * 0.9,
     backgroundColor: '#1E293B',
     borderRadius: 24,
     padding: 30,

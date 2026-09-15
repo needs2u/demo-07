@@ -24,12 +24,15 @@ import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { getNetWorkerPayout } from '../lib/api';
+import { useResponsive } from '../lib/useResponsive';
 
 interface JobHistoryScreenProps {
   onNavigateTo: (screen: string) => void;
 }
 
 export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo }) => {
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const { bookings } = useWorkerStore(
     useShallow((state) => ({
       bookings: state.bookings,
@@ -178,7 +181,7 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
       />
 
       {/* Tabs */}
-      <View style={styles.tabContainer}>
+      <View style={[styles.tabContainer, centerOnTablet]}>
         <TouchableOpacity
           style={[styles.tabBtn, activeTab === 'completed' && styles.tabBtnActive]}
           onPress={() => setActiveTab('completed')}
@@ -198,8 +201,8 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
         </TouchableOpacity>
       </View>
 
-      <ScrollView 
-        style={styles.scroll} 
+      <ScrollView
+        style={[styles.scroll, centerOnTablet]}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
