@@ -221,7 +221,9 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
       amenities,
       hostelType,
       ownerName,
-      ownerPhone
+      ownerPhone,
+      tenantPreference,
+      availability
     } = req.body || {};
 
     const propertyData: any = {
@@ -238,7 +240,12 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
       type: String(type || 'Apartments'),
       seats: typeof seats === 'number' ? seats : (seats ? parseInt(seats) : null),
       purpose: purpose ? String(purpose) : 'Rent',
-      noBrokerage: typeof noBrokerage === 'boolean' ? noBrokerage : true,
+      // Was `: true` — silently forced every listing whose client omitted
+      // this field to "No Brokerage" regardless of reality (and the
+      // client, RentalsPostScreen, previously always omitted a real value
+      // and hardcoded true itself). Now an honest false-by-default, same
+      // as the Property model's own schema default.
+      noBrokerage: typeof noBrokerage === 'boolean' ? noBrokerage : false,
       verified: isAdmin ? true : false,
       rejected: false,
       postedByAgent: isAgent,
@@ -246,6 +253,8 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
       description: description ? String(description) : '',
       amenities: Array.isArray(amenities) ? amenities : [],
       hostelType: hostelType ? String(hostelType) : null,
+      tenantPreference: tenantPreference ? String(tenantPreference) : null,
+      availability: availability ? String(availability) : null,
       ownerName: ownerName ? String(ownerName) : null,
       ownerPhone: ownerPhone ? String(ownerPhone) : null,
       ownerId: req.user.id,
