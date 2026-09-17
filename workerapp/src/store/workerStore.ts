@@ -48,6 +48,7 @@ export interface Booking {
   date: string;
   time: string;
   address: string;
+  notes?: string;
   totalAmount: number;
   user: any;
   subcategory: any;

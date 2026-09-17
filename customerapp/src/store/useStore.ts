@@ -697,6 +697,24 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   loadAllSubcategories: async () => {
+    // Same stale-while-revalidate pattern as loadCategories — a cached copy
+    // from the last successful fetch renders instantly (Home's category
+    // tiles, banner carousel matching, etc. all read from this) instead of
+    // every visit showing empty until a fresh round-trip completes, which
+    // is especially slow against a cold-started backend.
+    if (get().subcategories.length === 0) {
+      try {
+        const cached = await AsyncStorage.getItem('cached_subcategories');
+        if (cached) {
+          const parsedCache = JSON.parse(cached);
+          if (Array.isArray(parsedCache) && parsedCache.length > 0) {
+            set({ subcategories: parsedCache });
+          }
+        }
+      } catch (cacheErr) {
+        console.warn('Failed to read cached subcategories:', cacheErr);
+      }
+    }
     set({ isLoading: true, error: null });
     try {
       const res = await apiClient.get(`/categories/subcategories/all`);
@@ -704,33 +722,71 @@ export const useStore = create<AppState>((set, get) => ({
 
       const processed = processSubcategories(mapped);
       set({ subcategories: processed, isLoading: false });
+      AsyncStorage.setItem('cached_subcategories', JSON.stringify(processed)).catch((cacheErr) => {
+        console.warn('Failed to cache subcategories:', cacheErr);
+      });
     } catch (err: any) {
       console.warn('Backend all subcategories failed:', err.message);
-      set({ subcategories: [], isLoading: false, error: err.message });
+      // Keep whatever cached data is already in state instead of wiping it
+      // out on a failed/timed-out refresh — an empty array here is what
+      // made Home's sections go blank on a cold-start timeout.
+      set({ isLoading: false, error: err.message });
     }
   },
 
   loadTrendingServices: async () => {
+    if (get().trendingServices.length === 0) {
+      try {
+        const cached = await AsyncStorage.getItem('cached_trending_services');
+        if (cached) {
+          const parsedCache = JSON.parse(cached);
+          if (Array.isArray(parsedCache) && parsedCache.length > 0) {
+            set({ trendingServices: parsedCache });
+          }
+        }
+      } catch (cacheErr) {
+        console.warn('Failed to read cached trending services:', cacheErr);
+      }
+    }
     set({ isLoading: true, error: null });
     try {
       const res = await apiClient.get('/categories/subcategories/trending');
       const mapped = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
       set({ trendingServices: mapped, isLoading: false });
+      AsyncStorage.setItem('cached_trending_services', JSON.stringify(mapped)).catch((cacheErr) => {
+        console.warn('Failed to cache trending services:', cacheErr);
+      });
     } catch (err: any) {
       console.warn('Backend trending subcategories failed:', err.message);
-      set({ trendingServices: [], isLoading: false, error: err.message });
+      set({ isLoading: false, error: err.message });
     }
   },
 
   loadRecommendedServices: async () => {
+    if (get().recommendedServices.length === 0) {
+      try {
+        const cached = await AsyncStorage.getItem('cached_recommended_services');
+        if (cached) {
+          const parsedCache = JSON.parse(cached);
+          if (Array.isArray(parsedCache) && parsedCache.length > 0) {
+            set({ recommendedServices: parsedCache });
+          }
+        }
+      } catch (cacheErr) {
+        console.warn('Failed to read cached recommended services:', cacheErr);
+      }
+    }
     set({ isLoading: true, error: null });
     try {
       const res = await apiClient.get('/categories/subcategories/recommended');
       const mapped = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
       set({ recommendedServices: mapped, isLoading: false });
+      AsyncStorage.setItem('cached_recommended_services', JSON.stringify(mapped)).catch((cacheErr) => {
+        console.warn('Failed to cache recommended services:', cacheErr);
+      });
     } catch (err: any) {
       console.warn('Backend recommended subcategories failed:', err.message);
-      set({ recommendedServices: [], isLoading: false, error: err.message });
+      set({ isLoading: false, error: err.message });
     }
   },
   loadWorkers: async (subcategoryId?: string) => {
@@ -773,11 +829,28 @@ export const useStore = create<AppState>((set, get) => ({
   // Bookings initial state
   bookings: [],
   loadBookings: async () => {
+    if (get().bookings.length === 0) {
+      try {
+        const cached = await AsyncStorage.getItem('cached_bookings');
+        if (cached) {
+          const parsedCache = JSON.parse(cached);
+          if (Array.isArray(parsedCache) && parsedCache.length > 0) {
+            set({ bookings: parsedCache });
+          }
+        }
+      } catch (cacheErr) {
+        console.warn('Failed to read cached bookings:', cacheErr);
+      }
+    }
     set({ isLoading: true });
     try {
       const res = await apiClient.get('/bookings');
       const data = Array.isArray(res.data) ? res.data : [];
-      set({ bookings: data.map(mapBookingBackendToFrontend), isLoading: false });
+      const mapped = data.map(mapBookingBackendToFrontend);
+      set({ bookings: mapped, isLoading: false });
+      AsyncStorage.setItem('cached_bookings', JSON.stringify(mapped)).catch((cacheErr) => {
+        console.warn('Failed to cache bookings:', cacheErr);
+      });
     } catch (err: any) {
       set({ error: err.message, isLoading: false });
     }

@@ -51,6 +51,11 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
   // Delete account modal state
   const [deleteAccountModalVisible, setDeleteAccountModalVisible] = useState(false);
 
+  // My Tickets modal state — starts on the raise-ticket form; "View All Tickets"
+  // inside it switches to the tickets list without closing the modal.
+  const [ticketsModalVisible, setTicketsModalVisible] = useState(false);
+  const [ticketsModalView, setTicketsModalView] = useState<'form' | 'list'>('form');
+
   // Inline editing states
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState('');
@@ -153,7 +158,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
       Alert.alert(
         t('ticket_success_title'),
         `Your ticket has been submitted successfully.\n\nTicket ID: #${ticketId}`,
-        [{ text: t('ticket_success_btn'), onPress: () => { setSubject(''); setDescription(''); } }]
+        [{ text: t('ticket_success_btn'), onPress: () => { setSubject(''); setDescription(''); setTicketsModalView('list'); } }]
       );
       
       fetchMyTickets(); // Refresh tickets list
@@ -488,6 +493,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
             { title: 'Wallet', subtitle: 'Add & manage money', icon: 'Wallet', color: '#083281', bg: '#EFF6FF', action: () => navigation.navigate('Wallet') },
             { title: 'Saved Address', subtitle: 'Manage locations', icon: 'MapPin', color: '#06B6D4', bg: '#ECFEFF', action: () => navigation.navigate('Address') },
             { title: 'Bookings', subtitle: 'Active & past services', icon: 'History', color: '#6366F1', bg: '#EEF2FF', action: () => navigation.navigate('Bookings') },
+            { title: 'My Tickets', subtitle: 'Raise & track support tickets', icon: 'Ticket', color: '#0891B2', bg: '#ECFEFF', action: () => { setTicketsModalView('form'); setTicketsModalVisible(true); } },
             { title: 'Rewards & Tier', subtitle: 'View benefits', icon: 'Gift', color: '#D97706', bg: '#FFFBEB', action: () => navigation.navigate('Rewards') },
             { title: 'Coupons', subtitle: 'Discounts & offers', icon: 'Tag', color: '#EC4899', bg: '#FDF2F8', action: () => Alert.alert('Coupons', 'No active coupons available at the moment.') },
             { title: 'Support Help', subtitle: 'FAQs & support tickets', icon: 'HelpCircle', color: '#2CA01C', bg: '#ECFDF5', action: () => navigation.navigate('Help') }
@@ -558,171 +564,6 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
           {renderProfileCard('ShieldAlert', t('privacy_safety'), 'Privacy guidelines & account security policies', 'bg-slate-100/50', '#475569', () => navigation.navigate('PrivacySafety'))}
           {renderProfileCard('FileText', t('terms_service'), 'App terms & legal policies', 'bg-red-50/50', '#dc2626', () => navigation.navigate('TermsOfService'))}
           {renderProfileCard('HelpCircle', t('support_faqs'), 'FAQs, guides & support tickets', 'bg-amber-50/50', '#b45309', () => navigation.navigate('SupportFAQ'))}
-        </View>
-
-        {/* Ticket Raising Form */}
-        <View className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm mb-6">
-          <Text className="text-slate-800 font-extrabold text-base mb-1">{t('raise_ticket')}</Text>
-          <Text className="text-slate-400 text-xxs font-semibold mb-4">{t('raise_ticket_desc')}</Text>
-          
-          <View className="space-y-4">
-            {/* Category Selector */}
-            <View className="space-y-2">
-              <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Issue Type</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row">
-                {ISSUE_TYPES.map((type) => (
-                  <TouchableOpacity
-                    key={type}
-                    onPress={() => setIssueType(type)}
-                    className={`mr-2 px-4 py-2 rounded-full border ${
-                      issueType === type
-                        ? 'bg-primary-50 border-[#083281]'
-                        : 'bg-white border-slate-200'
-                    }`}
-                  >
-                    <Text className={`text-xs font-bold ${
-                      issueType === type ? 'text-[#083281]' : 'text-slate-600'
-                    }`}>
-                      {type}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </View>
-
-            {/* Subject input */}
-            <View className="space-y-2">
-              <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">{t('subject')}</Text>
-              <TextInput
-                placeholder={t('subject_placeholder')}
-                placeholderTextColor="#94a3b8"
-                value={subject}
-                onChangeText={setSubject}
-                className="border border-slate-200 rounded-xl px-4 py-3 text-slate-700 font-medium text-sm bg-slate-50"
-              />
-            </View>
-
-            {/* Description input */}
-            <View className="space-y-2">
-              <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">{t('description')}</Text>
-              <TextInput
-                placeholder={t('description_placeholder')}
-                placeholderTextColor="#94a3b8"
-                value={description}
-                onChangeText={setDescription}
-                multiline
-                numberOfLines={4}
-                textAlignVertical="top"
-                className="border border-slate-200 rounded-xl px-4 py-3 text-slate-700 font-medium text-sm bg-slate-50 text-left leading-5"
-                style={{ minHeight: 90 }}
-              />
-            </View>
-
-            <TouchableOpacity 
-              className={`py-4 rounded-2xl items-center shadow-lg flex-row justify-center space-x-2 ${
-                (!subject.trim() || !description.trim() || isSubmitting) ? 'bg-slate-300 shadow-slate-200' : 'bg-[#2CA01C] shadow-emerald-200'
-              }`}
-              onPress={handleRaiseTicket}
-              disabled={!subject.trim() || !description.trim() || isSubmitting}
-            >
-              {isSubmitting ? (
-                <ActivityIndicator color="#ffffff" />
-              ) : (
-                <View className="flex-row items-center justify-center">
-                  <LucideIcon name="Send" size={16} color="#ffffff" className="mr-2" />
-                  <Text className="text-white font-extrabold text-sm">{t('submit_ticket')}</Text>
-                </View>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* My Tickets Section */}
-        <View className="mb-6">
-          <View className="flex-row items-center justify-between mb-3.5">
-            <Text className="text-slate-800 font-extrabold text-base">My Tickets</Text>
-            {tickets.length > 0 && (
-              <Text className="text-slate-400 font-bold text-xs">{tickets.length} total</Text>
-            )}
-          </View>
-
-          {tickets.length > 0 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3.5 -mt-1">
-              {TICKET_STATUS_FILTERS.map((filter) => {
-                const isActive = ticketStatusFilter === filter;
-                const count = ticketCountForStatus(filter);
-                return (
-                  <TouchableOpacity
-                    key={filter}
-                    onPress={() => setTicketStatusFilter(filter)}
-                    className={`mr-2 px-3.5 py-1.5 rounded-full border flex-row items-center ${
-                      isActive ? 'bg-primary-50 border-[#083281]' : 'bg-white border-slate-200'
-                    }`}
-                  >
-                    <Text className={`text-xs font-bold ${isActive ? 'text-[#083281]' : 'text-slate-600'}`}>
-                      {filter} ({count})
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          )}
-
-          {ticketsLoading ? (
-            <View className="bg-white border border-slate-100/80 py-8 rounded-[22px] items-center justify-center">
-              <ActivityIndicator size="small" color="#083281" />
-            </View>
-          ) : tickets.length === 0 ? (
-            <View className="bg-white border border-slate-100/80 py-8 px-6 rounded-[22px] items-center justify-center shadow-inner">
-              <LucideIcon name="Inbox" size={28} color="#cbd5e1" />
-              <Text className="text-slate-500 font-bold text-sm mt-3 text-center">No tickets raised yet</Text>
-              <Text className="text-slate-400 font-medium text-xs mt-1 text-center">Tickets you raise below will show up here with their status.</Text>
-            </View>
-          ) : filteredTickets.length === 0 ? (
-            <View className="bg-white border border-slate-100/80 py-6 rounded-[22px] items-center justify-center">
-              <Text className="text-slate-400 font-semibold text-xs">No {ticketStatusFilter.toLowerCase()} tickets.</Text>
-            </View>
-          ) : (
-            <View className="space-y-3">
-              {filteredTickets.map((ticket: any) => {
-                const statusStyles = getTicketStatusStyles(ticket.status);
-                const wasUpdated = ticket.updatedAt && ticket.updatedAt !== ticket.createdAt;
-                return (
-                  <TouchableOpacity
-                    key={ticket.id}
-                    activeOpacity={0.85}
-                    onPress={() => setSelectedTicket(ticket)}
-                    className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm"
-                  >
-                    <View className="flex-row justify-between items-start mb-2">
-                      <View className="flex-1 mr-2">
-                        <Text className="text-slate-800 font-bold text-sm" numberOfLines={1}>{ticket.subject}</Text>
-                        <View className="flex-row items-center mt-0.5">
-                          <Text className="text-xs font-semibold text-[#083281]">{ticket.issueType}</Text>
-                          {ticket.priority ? (
-                            <View className="flex-row items-center ml-2">
-                              <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: getTicketPriorityColor(ticket.priority) }} />
-                              <Text className="text-[10px] font-bold text-slate-400 ml-1">{ticket.priority} priority</Text>
-                            </View>
-                          ) : null}
-                        </View>
-                      </View>
-                      <View className={`px-2 py-1 rounded-md ${statusStyles.bg}`}>
-                        <Text className={`text-xs font-bold ${statusStyles.text}`}>{ticket.status}</Text>
-                      </View>
-                    </View>
-                    <Text className="text-slate-500 text-xs mb-3" numberOfLines={2}>{ticket.description}</Text>
-                    <View className="flex-row justify-between items-center border-t border-slate-50 pt-3">
-                      <Text className="text-slate-400 text-xs font-mono">#{ticket.id.substring(0, 8).toUpperCase()}</Text>
-                      <Text className="text-slate-400 text-xs">
-                        {wasUpdated ? `Updated ${formatTicketDate(ticket.updatedAt)}` : formatTicketDate(ticket.createdAt)}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
         </View>
 
         {/* Log Out CTA */}
@@ -820,6 +661,205 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         </View>
       </Modal>
 
+      {/* My Tickets Modal — raise-ticket form, with a "View All Tickets" button
+          that switches to the tickets list in place, without closing the modal. */}
+      <Modal
+        animationType="slide"
+        transparent={true}
+        visible={ticketsModalVisible}
+        onRequestClose={() => setTicketsModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalContent, styles.ticketsModalContent]}>
+            <View className="flex-row items-center justify-between mb-4">
+              <Text className="text-slate-800 font-extrabold text-base">
+                {ticketsModalView === 'form' ? t('raise_ticket') : 'My Tickets'}
+              </Text>
+              <TouchableOpacity onPress={() => setTicketsModalVisible(false)} className="p-1 -mr-1">
+                <LucideIcon name="X" size={18} color="#94a3b8" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {ticketsModalView === 'form' ? (
+                <View>
+                  <Text className="text-slate-400 text-xxs font-semibold mb-4">{t('raise_ticket_desc')}</Text>
+
+                  <View className="space-y-4">
+                    {/* Category Selector */}
+                    <View className="space-y-2">
+                      <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Issue Type</Text>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row">
+                        {ISSUE_TYPES.map((type) => (
+                          <TouchableOpacity
+                            key={type}
+                            onPress={() => setIssueType(type)}
+                            className={`mr-2 px-4 py-2 rounded-full border ${
+                              issueType === type
+                                ? 'bg-primary-50 border-[#083281]'
+                                : 'bg-white border-slate-200'
+                            }`}
+                          >
+                            <Text className={`text-xs font-bold ${
+                              issueType === type ? 'text-[#083281]' : 'text-slate-600'
+                            }`}>
+                              {type}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </ScrollView>
+                    </View>
+
+                    {/* Subject input */}
+                    <View className="space-y-2">
+                      <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">{t('subject')}</Text>
+                      <TextInput
+                        placeholder={t('subject_placeholder')}
+                        placeholderTextColor="#94a3b8"
+                        value={subject}
+                        onChangeText={setSubject}
+                        className="border border-slate-200 rounded-xl px-4 py-3 text-slate-700 font-medium text-sm bg-slate-50"
+                      />
+                    </View>
+
+                    {/* Description input */}
+                    <View className="space-y-2">
+                      <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">{t('description')}</Text>
+                      <TextInput
+                        placeholder={t('description_placeholder')}
+                        placeholderTextColor="#94a3b8"
+                        value={description}
+                        onChangeText={setDescription}
+                        multiline
+                        numberOfLines={4}
+                        textAlignVertical="top"
+                        className="border border-slate-200 rounded-xl px-4 py-3 text-slate-700 font-medium text-sm bg-slate-50 text-left leading-5"
+                        style={{ minHeight: 90 }}
+                      />
+                    </View>
+
+                    <TouchableOpacity
+                      className={`py-4 rounded-2xl items-center shadow-lg flex-row justify-center space-x-2 ${
+                        (!subject.trim() || !description.trim() || isSubmitting) ? 'bg-slate-300 shadow-slate-200' : 'bg-[#2CA01C] shadow-emerald-200'
+                      }`}
+                      onPress={handleRaiseTicket}
+                      disabled={!subject.trim() || !description.trim() || isSubmitting}
+                    >
+                      {isSubmitting ? (
+                        <ActivityIndicator color="#ffffff" />
+                      ) : (
+                        <View className="flex-row items-center justify-center">
+                          <LucideIcon name="Send" size={16} color="#ffffff" className="mr-2" />
+                          <Text className="text-white font-extrabold text-sm">{t('submit_ticket')}</Text>
+                        </View>
+                      )}
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      className="py-3.5 rounded-2xl items-center border border-slate-200 flex-row justify-center"
+                      onPress={() => setTicketsModalView('list')}
+                    >
+                      <LucideIcon name="List" size={15} color="#083281" className="mr-2" />
+                      <Text className="text-[#083281] font-extrabold text-sm">
+                        View All Tickets{tickets.length > 0 ? ` (${tickets.length})` : ''}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <View>
+                  <TouchableOpacity
+                    onPress={() => setTicketsModalView('form')}
+                    className="flex-row items-center mb-4 self-start active:opacity-70"
+                  >
+                    <LucideIcon name="ChevronLeft" size={16} color="#083281" />
+                    <Text className="text-[#083281] font-bold text-xs ml-1">Raise New Ticket</Text>
+                  </TouchableOpacity>
+
+                  {tickets.length > 0 && (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3.5 -mt-1">
+                      {TICKET_STATUS_FILTERS.map((filter) => {
+                        const isActive = ticketStatusFilter === filter;
+                        const count = ticketCountForStatus(filter);
+                        return (
+                          <TouchableOpacity
+                            key={filter}
+                            onPress={() => setTicketStatusFilter(filter)}
+                            className={`mr-2 px-3.5 py-1.5 rounded-full border flex-row items-center ${
+                              isActive ? 'bg-primary-50 border-[#083281]' : 'bg-white border-slate-200'
+                            }`}
+                          >
+                            <Text className={`text-xs font-bold ${isActive ? 'text-[#083281]' : 'text-slate-600'}`}>
+                              {filter} ({count})
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  )}
+
+                  {ticketsLoading ? (
+                    <View className="bg-white border border-slate-100/80 py-8 rounded-[22px] items-center justify-center">
+                      <ActivityIndicator size="small" color="#083281" />
+                    </View>
+                  ) : tickets.length === 0 ? (
+                    <View className="bg-white border border-slate-100/80 py-8 px-6 rounded-[22px] items-center justify-center shadow-inner">
+                      <LucideIcon name="Inbox" size={28} color="#cbd5e1" />
+                      <Text className="text-slate-500 font-bold text-sm mt-3 text-center">No tickets raised yet</Text>
+                      <Text className="text-slate-400 font-medium text-xs mt-1 text-center">Tickets you raise will show up here with their status.</Text>
+                    </View>
+                  ) : filteredTickets.length === 0 ? (
+                    <View className="bg-white border border-slate-100/80 py-6 rounded-[22px] items-center justify-center">
+                      <Text className="text-slate-400 font-semibold text-xs">No {ticketStatusFilter.toLowerCase()} tickets.</Text>
+                    </View>
+                  ) : (
+                    <View className="space-y-3">
+                      {filteredTickets.map((ticket: any) => {
+                        const statusStyles = getTicketStatusStyles(ticket.status);
+                        const wasUpdated = ticket.updatedAt && ticket.updatedAt !== ticket.createdAt;
+                        return (
+                          <TouchableOpacity
+                            key={ticket.id}
+                            activeOpacity={0.85}
+                            onPress={() => setSelectedTicket(ticket)}
+                            className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm"
+                          >
+                            <View className="flex-row justify-between items-start mb-2">
+                              <View className="flex-1 mr-2">
+                                <Text className="text-slate-800 font-bold text-sm" numberOfLines={1}>{ticket.subject}</Text>
+                                <View className="flex-row items-center mt-0.5">
+                                  <Text className="text-xs font-semibold text-[#083281]">{ticket.issueType}</Text>
+                                  {ticket.priority ? (
+                                    <View className="flex-row items-center ml-2">
+                                      <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: getTicketPriorityColor(ticket.priority) }} />
+                                      <Text className="text-[10px] font-bold text-slate-400 ml-1">{ticket.priority} priority</Text>
+                                    </View>
+                                  ) : null}
+                                </View>
+                              </View>
+                              <View className={`px-2 py-1 rounded-md ${statusStyles.bg}`}>
+                                <Text className={`text-xs font-bold ${statusStyles.text}`}>{ticket.status}</Text>
+                              </View>
+                            </View>
+                            <Text className="text-slate-500 text-xs mb-3" numberOfLines={2}>{ticket.description}</Text>
+                            <View className="flex-row justify-between items-center border-t border-slate-50 pt-3">
+                              <Text className="text-slate-400 text-xs font-mono">#{ticket.id.substring(0, 8).toUpperCase()}</Text>
+                              <Text className="text-slate-400 text-xs">
+                                {wasUpdated ? `Updated ${formatTicketDate(ticket.updatedAt)}` : formatTicketDate(ticket.createdAt)}
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
       {/* Ticket Detail Modal */}
       <Modal
         animationType="fade"
@@ -913,6 +953,10 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.15,
     shadowRadius: 20,
     elevation: 10,
+  },
+  ticketsModalContent: {
+    maxWidth: 440,
+    maxHeight: '85%',
   },
 });
 

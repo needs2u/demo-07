@@ -47,19 +47,26 @@ export const AnimatedAppSplash: React.FC<AnimatedAppSplashProps> = ({ children }
     if (isAuthLoading || hasRevealedRef.current) return;
     hasRevealedRef.current = true;
 
+    // Was a fixed ~1300ms sequence (pulse 600ms + 150ms hold + 400ms fade,
+    // with the background/content cross-fade not even starting until
+    // 700ms in) added on top of whatever checkAuth/font loading already
+    // took — a flat tax on every single app open regardless of how fast
+    // the real work finished. Compressed proportionally to ~800ms total;
+    // still a deliberate, smooth pulse-and-fade (not an abrupt cut), just
+    // without padding the perceived load time for no reason.
     logoScale.value = withSequence(
-      withTiming(1.05, { duration: 300 }), // Gentle pulse up
-      withTiming(1.0, { duration: 300 }), // Pulse down
-      withDelay(150, withTiming(0, { duration: 400 })) // Zoom out to disappear
+      withTiming(1.05, { duration: 200 }), // Gentle pulse up
+      withTiming(1.0, { duration: 200 }), // Pulse down
+      withDelay(100, withTiming(0, { duration: 300 })) // Zoom out to disappear
     );
 
-    bgScale.value = withDelay(700, withTiming(10, { duration: 600 }));
-    bgOpacity.value = withDelay(700, withTiming(0, { duration: 600 }));
-    contentOpacity.value = withDelay(700, withTiming(1, { duration: 500 }));
+    bgScale.value = withDelay(400, withTiming(10, { duration: 400 }));
+    bgOpacity.value = withDelay(400, withTiming(0, { duration: 400 }));
+    contentOpacity.value = withDelay(400, withTiming(1, { duration: 350 }));
 
     const timer = setTimeout(() => {
       setIsAnimationComplete(true);
-    }, 1300);
+    }, 800);
     return () => clearTimeout(timer);
   }, [isAuthLoading]);
 

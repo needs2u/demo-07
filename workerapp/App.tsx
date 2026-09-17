@@ -15,7 +15,8 @@ import {
   BackHandler
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { useFonts, Montserrat_400Regular, Montserrat_500Medium, Montserrat_600SemiBold, Montserrat_700Bold, Montserrat_800ExtraBold } from '@expo-google-fonts/montserrat';
+import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold, Inter_900Black } from '@expo-google-fonts/inter';
+import * as ReactNative from 'react-native';
 import { COLORS } from './src/theme/colors';
 import { loginWorker, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs } from './src/lib/api';
 import { socket } from './src/lib/socket';
@@ -27,11 +28,41 @@ import * as Device from 'expo-device';
 import * as Location from 'expo-location';
 import Constants from 'expo-constants';
 
-// Apply Montserrat as the default font for every Text/TextInput in the app.
-(Text as any).defaultProps = (Text as any).defaultProps || {};
-(Text as any).defaultProps.style = [{ fontFamily: 'Montserrat_400Regular' }, (Text as any).defaultProps.style];
-(TextInput as any).defaultProps = (TextInput as any).defaultProps || {};
-(TextInput as any).defaultProps.style = [{ fontFamily: 'Montserrat_400Regular' }, (TextInput as any).defaultProps.style];
+// Apply Inter as the default font for every Text/TextInput in the app.
+//
+// `Text.defaultProps.style = [...]` (the previous approach here) is a
+// silent no-op: Text/TextInput are plain function components in modern
+// React Native, and React 19 (this app is on 19.1.0) removed defaultProps
+// support for function components entirely — so this was never actually
+// applying Montserrat anywhere, every bare <Text> was silently falling
+// back to the OS default font. Matches the working fix already in place
+// in customerapp: patch the *exported* Text/TextInput on the shared
+// `react-native` module object instead — every file's
+// `import { Text } from 'react-native'` compiles (via Babel's CJS interop)
+// to a live property read at render time, not a value captured at import
+// time, so overwriting the property here, before anything renders, is
+// what every screen's <Text> (including this file's own) resolves to.
+const OriginalText = ReactNative.Text;
+const OriginalTextInput = ReactNative.TextInput;
+
+const PatchedText = React.forwardRef<any, any>((props, ref) => (
+  <OriginalText ref={ref} {...props} style={[{ fontFamily: 'Inter_400Regular' }, props.style]} />
+));
+PatchedText.displayName = 'Text';
+
+const PatchedTextInput = React.forwardRef<any, any>((props, ref) => (
+  <OriginalTextInput ref={ref} {...props} style={[{ fontFamily: 'Inter_400Regular' }, props.style]} />
+));
+PatchedTextInput.displayName = 'TextInput';
+
+// react-native's own index.js exports these as `get Text() {...}` accessors
+// (for lazy module loading), not plain writable properties — a direct
+// assignment throws "Cannot assign to property 'Text' which has only a
+// getter". Object.defineProperty redefines the property outright instead
+// of writing through the existing accessor, which works because
+// object-literal getters default to configurable:true.
+Object.defineProperty(ReactNative, 'Text', { value: PatchedText, configurable: true, writable: true });
+Object.defineProperty(ReactNative, 'TextInput', { value: PatchedTextInput, configurable: true, writable: true });
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -151,7 +182,9 @@ function buildJobFromSnapshot(bookingId: string, snapshot: any): Job {
     status: 'Accepted',
     customerName: snapshot.user?.name || 'Customer',
     duration: '1 hr',
-    notes: 'Please head to the location.',
+    scheduledDate: snapshot.date || '',
+    scheduledTime: snapshot.time || '',
+    notes: snapshot.notes || '',
     checklist: ['Verify customer name', 'Confirm service details'],
     rawBooking: snapshot,
     priorityFee: snapshot.priorityFee || 0,
@@ -195,13 +228,46 @@ export default function App() {
   );
   const { t, tName } = useTranslation();
 
-  const [fontsLoaded] = useFonts({
-    Montserrat_400Regular,
-    Montserrat_500Medium,
-    Montserrat_600SemiBold,
-    Montserrat_700Bold,
-    Montserrat_800ExtraBold,
+  // ⚠️ BOOT-BLOCKING FONT LIST — KEEP THIS INTER-ONLY. ⚠️
+  // This useFonts call gates the ENTIRE app's first render (see the
+  // fontsLoaded check below) — it exists only because the global Text/
+  // TextInput patch above hardcodes 'Inter_400Regular'. customerapp hit a
+  // real incident from adding more fonts to this same call for a
+  // screen-specific feature: still not infinite (there's a timeout below),
+  // but it measurably slowed down every app boot for something only a
+  // couple of screens needed. Any font that isn't used EVERYWHERE via the
+  // global patch does NOT belong in this call — give it its own separate,
+  // non-blocking useFonts call instead if one's ever added here.
+  const [fontsLoaded, fontError] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    Inter_800ExtraBold,
+    Inter_900Black,
   });
+
+  // useFonts has no built-in timeout. On some devices/builds (reported: no
+  // consistent device pattern, happens in both Expo Go and production)
+  // font registration itself hangs and never resolves `loaded` OR `error`
+  // — with the old unconditional `if (!fontsLoaded) return <fallback>`,
+  // that left the ENTIRE app stuck on the pre-font logo screen forever,
+  // with no way to recover short of reinstalling. A missing custom font
+  // (silently falling back to the OS default, which is what RN does for
+  // any unregistered fontFamily name — not a crash) is a far better
+  // outcome than a permanently unusable app, so give up waiting after a
+  // short cap and render anyway. Cut from 6s to 2s to match customerapp —
+  // Inter alone is a single small, already-cached local asset, so it has
+  // no legitimate reason to ever need more than a couple seconds.
+  const [fontWaitTimedOut, setFontWaitTimedOut] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setFontWaitTimedOut(true), 2000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  if (fontError) {
+    console.error('[Font Load Error] Inter failed to load:', fontError);
+  }
 
   const [incomingJobData, setIncomingJobData] = useState<any>(null);
   // In-app calling disabled — Phone icons now open the native dialer instead.
@@ -1243,9 +1309,9 @@ export default function App() {
     </AppContainerComponent>
   );
 
-  if (!fontsLoaded) {
+  if (!fontsLoaded && !fontError && !fontWaitTimedOut) {
     // Was `return null` — a genuinely blank white flash between the native
-    // splash hiding (as soon as JS takes over) and Montserrat finishing
+    // splash hiding (as soon as JS takes over) and the custom font finishing
     // registration, on every cold start. Same background/logo the native
     // splash (app.json) and the SplashScreen component itself show next, so
     // there's no visible flash/mismatch once fonts resolve and take over.

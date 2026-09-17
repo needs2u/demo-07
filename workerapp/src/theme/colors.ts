@@ -42,7 +42,7 @@ export const COLORS = {
 };
 
 export const TYPOGRAPHY = {
-  fontFamily: 'Montserrat_400Regular',
+  fontFamily: 'Inter_400Regular',
   sizes: {
     xs: 12,
     sm: 14,

@@ -3,18 +3,33 @@ import 'react-native-gesture-handler';
 import React from 'react';
 import * as ReactNative from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { useFonts, Montserrat_400Regular, Montserrat_500Medium, Montserrat_600SemiBold, Montserrat_700Bold, Montserrat_800ExtraBold } from '@expo-google-fonts/montserrat';
+import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold, Inter_900Black } from '@expo-google-fonts/inter';
+// Services page hero carousel display fonts — one distinctive condensed
+// display face per category group, per the hero carousel's typography
+// spec. Not every family has a true 900/Black weight or an italic variant
+// (Chakra Petch tops out at 700 Bold, Teko at 700 Bold with no italic at
+// all, Bebas Neue only ships one weight since it's already an inherently
+// bold display face by design) — those categories use the closest real
+// weight/style available instead of one that doesn't exist.
+import { BarlowCondensed_900Black_Italic } from '@expo-google-fonts/barlow-condensed';
+import { ChakraPetch_700Bold_Italic } from '@expo-google-fonts/chakra-petch';
+import { BebasNeue_400Regular } from '@expo-google-fonts/bebas-neue';
+import { Teko_700Bold } from '@expo-google-fonts/teko';
+import { PlusJakartaSans_500Medium, PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sans';
 import AppNavigator from './src/navigation/AppNavigator';
 import AnimatedAppSplash from './src/components/AnimatedAppSplash';
 
-// Apply Montserrat as the default font for every Text/TextInput in the app.
+// Apply Inter as the default font for every Text/TextInput in the app,
+// per the typography spec (Inter is the primary UI/content font; System
+// is only the RN fallback until Inter registers). Was Montserrat — swapped
+// wholesale to match the spec's font family hierarchy.
 //
 // The previous approach here — `Text.defaultProps.style = [...]` — is a
 // silent no-op: `Text`/`TextInput` are plain function components in modern
 // React Native (confirmed by reading RN's own Text.js — it never reads
 // `.defaultProps`), and React 19 removed defaultProps support for function
 // components entirely. So no screen in the app has ever actually gotten
-// Montserrat by default; every bare <Text> has been falling back to
+// the intended default font that way; every bare <Text> falls back to
 // whichever font the OS/device renders for an unspecified fontFamily —
 // invisible on a stock device (defaults to a plain sans-serif that looks
 // "fine"), but very visible as a wrong decorative font on any device with
@@ -30,12 +45,12 @@ const OriginalText = ReactNative.Text;
 const OriginalTextInput = ReactNative.TextInput;
 
 const PatchedText = React.forwardRef<any, any>((props, ref) => (
-  <OriginalText ref={ref} {...props} style={[{ fontFamily: 'Montserrat_400Regular' }, props.style]} />
+  <OriginalText ref={ref} {...props} style={[{ fontFamily: 'Inter_400Regular' }, props.style]} />
 ));
 PatchedText.displayName = 'Text';
 
 const PatchedTextInput = React.forwardRef<any, any>((props, ref) => (
-  <OriginalTextInput ref={ref} {...props} style={[{ fontFamily: 'Montserrat_400Regular' }, props.style]} />
+  <OriginalTextInput ref={ref} {...props} style={[{ fontFamily: 'Inter_400Regular' }, props.style]} />
 ));
 PatchedTextInput.displayName = 'TextInput';
 
@@ -49,24 +64,78 @@ Object.defineProperty(ReactNative, 'Text', { value: PatchedText, configurable: t
 Object.defineProperty(ReactNative, 'TextInput', { value: PatchedTextInput, configurable: true, writable: true });
 
 export default function App() {
+  // ⚠️ BOOT-BLOCKING FONT LIST — KEEP THIS INTER-ONLY. ⚠️
+  // This useFonts call gates the ENTIRE app's first render (see the
+  // fontsLoaded check below) — it exists only because the global Text/
+  // TextInput patch above hardcodes 'Inter_400Regular'. This happened
+  // TWICE already: first Inter itself had no timeout and could hang the
+  // app forever (fixed below), then a *second* regression came from
+  // adding 7 more display fonts to this SAME call for the hero carousel
+  // feature — still not infinite thanks to the timeout, but it measurably
+  // slowed down every single app boot for a feature only two screens use.
+  // The fix both times was structural, not just "add a timeout": any font
+  // that isn't used EVERYWHERE via the global patch does NOT belong in
+  // this call, full stop — it goes in the separate non-blocking useFonts
+  // call further down instead, no matter how tempting it is to add it
+  // here "just this once".
+  //
   // useFonts actually returns [loaded, error] — the error was previously
   // discarded, so a real native font-registration failure would be
   // invisible: `loaded` can still end up true (or the app can render before
-  // we notice it's stuck false) with no signal anywhere that Montserrat
+  // we notice it's stuck false) with no signal anywhere that the font
   // never actually registered.
   const [fontsLoaded, fontError] = useFonts({
-    Montserrat_400Regular,
-    Montserrat_500Medium,
-    Montserrat_600SemiBold,
-    Montserrat_700Bold,
-    Montserrat_800ExtraBold,
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    Inter_800ExtraBold,
+    Inter_900Black,
   });
 
+  // Non-blocking — does NOT gate the app's render below. The Services/Home
+  // hero carousel display fonts are only used on two screens, so there's
+  // no reason the whole app should ever wait on them: this call still
+  // triggers them to load/register (Home/Services re-render automatically
+  // and pick up the real font once it's ready), it just never delays
+  // anything else. Add any future screen-specific font HERE, never above.
+  useFonts({
+    BarlowCondensed_900Black_Italic,
+    ChakraPetch_700Bold_Italic,
+    BebasNeue_400Regular,
+    Teko_700Bold,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+
+  // useFonts has no built-in timeout. On some devices/builds (reported: no
+  // consistent device pattern, happens in both Expo Go and production)
+  // font registration itself hangs and never resolves `loaded` OR `error`
+  // — with the old unconditional `if (!fontsLoaded) return <fallback>`,
+  // that left the ENTIRE app stuck on the pre-font logo screen forever,
+  // with no way to recover short of reinstalling. A missing custom font
+  // (silently falling back to the OS default, which is what RN does for
+  // any unregistered fontFamily name — not a crash) is a far better
+  // outcome than a permanently unusable app, so give up waiting after a
+  // short cap and render anyway. Cut from 6s to 2s after the second
+  // incident — Inter alone is a single small, already-cached local asset
+  // (this gate is Inter-only now, see above), so it has no legitimate
+  // reason to ever need more than a couple seconds; a shorter cap also
+  // means any *future* regression here is capped at a much smaller
+  // worst-case than before, by construction, rather than by remembering to
+  // keep the list short.
+  const [fontWaitTimedOut, setFontWaitTimedOut] = React.useState(false);
+  React.useEffect(() => {
+    const timer = setTimeout(() => setFontWaitTimedOut(true), 2000);
+    return () => clearTimeout(timer);
+  }, []);
+
   if (fontError) {
-    console.error('[Font Load Error] Montserrat failed to load:', fontError);
+    console.error('[Font Load Error] Inter failed to load:', fontError);
   }
 
-  if (!fontsLoaded) {
+  if (!fontsLoaded && !fontError && !fontWaitTimedOut) {
     // Was `return null` — a genuinely blank frame for however long font
     // registration takes, on every full reload (not just first install).
     // Same logo/background AnimatedAppSplash shows next, so there's no

@@ -48,7 +48,8 @@ import {
   UserIcon,
   WrenchIcon,
   MicIcon,
-  XCircleIcon
+  XCircleIcon,
+  ClockIcon
 } from '../components/CustomIcons';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { useWorkerStore, Booking } from '../store/workerStore';
@@ -73,6 +74,8 @@ export interface Job {
   customerName: string;
   customerPhone?: string;
   duration: string;
+  scheduledDate: string;
+  scheduledTime: string;
   notes: string;
   checklist: string[];
   rawBooking?: any;
@@ -415,11 +418,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       sendLocationUpdate();
     });
 
-    socket.on(`customer_location_${selectedJob.id}`, (data: { lat: number, lng: number }) => {
-      if (data.lat && data.lng) {
-        setCustomerLocation({ latitude: data.lat, longitude: data.lng });
-      }
-    });
+    // Deliberately NOT wired to setCustomerLocation. This event is the
+    // customer's own live GPS position (sent while they have Live Tracking
+    // open), which is not necessarily where the booked service is — for a
+    // home service, the worker needs to navigate to the booked address
+    // (seeded from rawBooking.lat/lng above), not wherever the customer
+    // happens to be standing right now. Kept as a no-op listener rather than
+    // removed entirely so a future delivery/meet-up flow that genuinely
+    // wants to follow the customer can hook back in here explicitly.
+    socket.on(`customer_location_${selectedJob.id}`, () => {});
 
     socket.on('receive_booking_message', (message: any) => {
       setChatMessages(prev => [...prev, message]);
@@ -500,7 +507,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       customerName: b.user?.name || 'Customer',
       customerPhone: b.user?.phone || b.user?.phoneNumber || '1234567890',
       duration: b.subcategory?.estimatedTime || '1 hr',
-      notes: 'Please call when you reach the gate.',
+      scheduledDate: b.date || '',
+      scheduledTime: b.time || '',
+      notes: b.notes || '',
       checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
       rawBooking: b,
       status: b.status,
@@ -854,6 +863,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
             <Text style={styles.detailTitle}>{selectedJob.serviceType}</Text>
             <Text style={styles.detailMetaText}>{t('jobs_est_duration_prefix')} {selectedJob.duration}  •  {t('jobs_distance_prefix')} {selectedJob.distance}</Text>
+            {!!(selectedJob.scheduledDate || selectedJob.scheduledTime) && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6 }}>
+                <ClockIcon color={COLORS.textSecondary} size={16} />
+                <Text style={[styles.detailMetaText, { marginLeft: 6 }]}>
+                  {[selectedJob.scheduledDate, selectedJob.scheduledTime].filter(Boolean).join(' • ')}
+                </Text>
+              </View>
+            )}
 
             <View style={styles.divider} />
 
@@ -933,10 +950,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               </>
             )}
 
-            <Text style={styles.detailSectionLabel}>{t('jobs_additional_notes')}</Text>
-            <View style={styles.notesBox}>
-              <Text style={styles.notesText}>"{selectedJob.notes}"</Text>
-            </View>
+            {!!selectedJob.notes && (
+              <>
+                <Text style={styles.detailSectionLabel}>{t('jobs_additional_notes')}</Text>
+                <View style={styles.notesBox}>
+                  <Text style={styles.notesText}>"{selectedJob.notes}"</Text>
+                </View>
+              </>
+            )}
 
             <View style={styles.detailsActionRow}>
               <Button

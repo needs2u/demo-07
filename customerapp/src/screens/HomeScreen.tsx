@@ -22,6 +22,7 @@ import { getServiceIcon } from '../constants/ServiceIcons';
 import { BENTO_CONFIG } from './ServicesScreen';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { HomeHeroSlider } from '../components/HomeHeroSlider';
+import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
 import { saveOrUpdateAddress, deduplicateAddresses, formatGeocodedAddress } from '../utils/addressManager';
 import { useAllSubServiceRows } from '../lib/subServiceCatalog';
 
@@ -92,6 +93,10 @@ const HELP_SLIDES = [
 // Each slide also carries the search bar's placeholder text for when it's
 // the active slide — the search bar itself doesn't move, but what it
 // suggests searching for follows whichever category is currently showing.
+// titleFontFamily matches the same per-category distinctive display font
+// used on the Services page hero carousel headlines (registered in
+// App.tsx) — Barlow Condensed for house/rentals-adjacent categories, Chakra
+// Petch for skilled/delivery, Bebas Neue for daily labor, Teko for rentals.
 const PHOTO_HERO_SLIDES = [
   {
     id: 'home',
@@ -99,6 +104,7 @@ const PHOTO_HERO_SLIDES = [
     subtitle: 'Maids, babysitters & deep-cleaning crews you can trust.',
     titleColor: '#166534',
     subtitleColor: '#166534',
+    titleFontFamily: 'BarlowCondensed_900Black_Italic',
     image: require('../../assets/home.png'),
     catId: 'house-workers',
     placeholder: 'Search maid, cleaning...',
@@ -109,6 +115,7 @@ const PHOTO_HERO_SLIDES = [
     subtitle: 'Book trusted professionals in under 2 minutes.',
     titleColor: '#334155',
     subtitleColor: '#475569',
+    titleFontFamily: 'BebasNeue_400Regular',
     image: require('../../assets/workers.png'),
     catId: 'daily-workers',
     placeholder: 'Search loaders, movers...',
@@ -119,6 +126,7 @@ const PHOTO_HERO_SLIDES = [
     subtitle: 'Get top-rated cleaning, painting & home repairs.',
     titleColor: '#6D28D9',
     subtitleColor: '#7C3AED',
+    titleFontFamily: 'ChakraPetch_700Bold_Italic',
     image: require('../../assets/skilled.png'),
     catId: 'skilled-professionals',
     placeholder: 'Search plumber, electrician...',
@@ -129,6 +137,7 @@ const PHOTO_HERO_SLIDES = [
     subtitle: 'Furnished flats, PG hostels, houses & commercial spaces.',
     titleColor: '#C2410C',
     subtitleColor: '#C2410C',
+    titleFontFamily: 'Teko_700Bold',
     image: require('../../assets/rentals.png'),
     catId: 'rentals',
     placeholder: 'Search flats, PG hostels...',
@@ -140,6 +149,7 @@ const PHOTO_HERO_SLIDES = [
     subtitle: 'Parcel delivery, mini-trucks & packers on-demand.',
     titleColor: '#7C2D12',
     subtitleColor: '#B45309',
+    titleFontFamily: 'ChakraPetch_700Bold_Italic',
     image: require('../../assets/delivery.png'),
     catId: 'delivery-logistics',
     placeholder: 'Search parcel delivery...',
@@ -150,12 +160,29 @@ const PHOTO_HERO_SLIDES = [
     subtitle: 'Connect with verified B2B suppliers and service partners.',
     titleColor: '#1D4ED8',
     subtitleColor: '#2563EB',
+    titleFontFamily: 'BarlowCondensed_900Black_Italic',
     image: require('../../assets/b2b.png'),
     catId: 'b2b',
     placeholder: 'Search B2B suppliers...',
   },
 ];
 
+// Static "Popular Services" banner images — each carries its own text
+// baked into the artwork (no title/subtitle overlay needed, unlike
+// PHOTO_HERO_SLIDES). `keywords` are tried in order against the live
+// subcategories list (case-insensitive substring match on `name`) so
+// tapping opens the real matching subcategory instead of a hardcoded id
+// that could drift from actual backend/admin-managed data.
+const SERVICE_BANNER_ITEMS: { id: string; image: any; keywords: string[] }[] = [
+  { id: 'brick-carrying', image: require('../../assets/brick carrying.png'), keywords: ['brick carrying', 'construction labor', 'construction labour', 'daily worker'] },
+  { id: 'baby-care', image: require('../../assets/baby care.png'), keywords: ['baby', 'babysitter', 'child care', 'elder care'] },
+  { id: 'bathroom', image: require('../../assets/bathroom.png'), keywords: ['bathroom'] },
+  { id: 'electritian', image: require('../../assets/electritian.png'), keywords: ['electrician'] },
+  { id: 'kitchen', image: require('../../assets/kitchen.png'), keywords: ['kitchen'] },
+  { id: 'lift-maintainance', image: require('../../assets/lift maintainance.png'), keywords: ['lift maintenance', 'lift maintainance', 'lift'] },
+  { id: 'painting', image: require('../../assets/painting.png'), keywords: ['painting'] },
+  { id: 'pest-control', image: require('../../assets/pest control.png'), keywords: ['pest control', 'pest'] },
+];
 
 const NEARBY_WORKERS = [
   { id: 'w1', name: 'Rohan Sharma', rating: '4.9', exp: '5+ years exp', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=150&auto=format&fit=crop', catId: 'skilled-professionals', subcatId: 'electrician' },
@@ -810,6 +837,25 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     }
   };
 
+  // Matches each static SERVICE_BANNER_ITEMS image to a real live subcategory
+  // (by name keyword) so tapping routes through the same category-aware
+  // logic as every other subcategory tile on this screen. Falls back to the
+  // Services tab if the backend doesn't have a matching subcategory yet,
+  // rather than guessing a hardcoded id that might not exist.
+  const serviceBannerSlides = useMemo(() => {
+    return SERVICE_BANNER_ITEMS.map((item) => {
+      const match = subcategories.find((s) =>
+        item.keywords.some((kw) => s.name.toLowerCase().includes(kw))
+      );
+      return {
+        id: item.id,
+        image: item.image,
+        onPress: () => (match ? handleTrendingPress(match) : navigation.navigate('ServicesTab')),
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subcategories]);
+
   const getTrendingImage = (subcat: any, width = 300, height = width) => {
     const raw = (subcat.images && subcat.images.length > 0) ? subcat.images[0] : subcat.imageKey;
     if (raw && raw.startsWith('http')) {
@@ -1043,6 +1089,18 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
               )})}
             </View>
           </View>
+
+          {/* 5b. Popular Services Banner Carousel */}
+          {serviceBannerSlides.length > 0 && (
+            <View className="mb-6" style={{ alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : screenWidth - 40 }}>
+              <Text style={{ fontSize: typography.title2 }} className="text-slate-900 font-extrabold mb-4 px-1">Popular Services</Text>
+              <ServiceImageCarousel
+                slides={serviceBannerSlides}
+                width={isTablet ? layout.maxContentWidth : screenWidth - 40}
+                height={Math.round((isTablet ? layout.maxContentWidth : screenWidth - 40) * 0.75)}
+              />
+            </View>
+          )}
 
           {/* 6. Recommended For You Horizontal Carousel */}
           {recommendedForYou.length > 0 && (

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity, Modal, KeyboardAvoidingView, Platform, Image, Alert, Linking } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { pickImages } from '../../lib/imagePicker';
@@ -12,7 +13,8 @@ import apiClient, { uploadImage } from '../../api/client';
 import { ActivityIndicator } from 'react-native';
 import { useBottomTabBarClearance } from '../../lib/tabBarShared';
 import useResponsive from '../../lib/useResponsive';
-import { formatGeocodedAddress } from '../../utils/addressManager';
+import { formatGeocodedAddress, parseGoogleMapsCoordinates } from '../../utils/addressManager';
+import B2BBusinessCard from '../../components/b2b/B2BBusinessCard';
 
 const mapIonIconToLucide = (name: string): string => {
   if (!name) return 'Grid';
@@ -121,12 +123,32 @@ export default function B2BHomeScreen({ navigation }: any) {
   const [customCategoryText, setCustomCategoryText] = useState('');
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [bizLocation, setBizLocation] = useState(location || '');
+  const [bizLocationLink, setBizLocationLink] = useState('');
   const [bizLat, setBizLat] = useState<number | null>(null);
   const [bizLng, setBizLng] = useState<number | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const [bizEmail, setBizEmail] = useState('');
   const [bizPhone, setBizPhone] = useState('');
   const [bizDescription, setBizDescription] = useState('');
+
+  const handlePasteLocationLink = async () => {
+    try {
+      const text = await Clipboard.getStringAsync();
+      if (text && text.trim()) {
+        const link = text.trim();
+        setBizLocationLink(link);
+        const coords = parseGoogleMapsCoordinates(link);
+        if (coords) {
+          setBizLat(coords.lat);
+          setBizLng(coords.lng);
+        }
+      } else {
+        Alert.alert('Clipboard Empty', 'No link found in clipboard to paste.');
+      }
+    } catch (e) {
+      console.warn('Failed to paste from clipboard:', e);
+    }
+  };
 
   const handleUseCurrentLocation = async () => {
     try {
@@ -245,6 +267,9 @@ export default function B2BHomeScreen({ navigation }: any) {
   // then custom ones appended as discovered) stays as-is.
   const sortedDropdownCategories = [...dynamicCategories].sort((a, b) => a.name.localeCompare(b.name));
 
+
+
+
   const handlePickImages = async () => {
     const uris = await pickImages({ multiple: true, quality: 0.8 });
     if (uris.length > 0) {
@@ -283,6 +308,7 @@ export default function B2BHomeScreen({ navigation }: any) {
     setCustomCategoryText('');
     setShowCategoryDropdown(false);
     setBizLocation(location || '');
+    setBizLocationLink('');
     setBizLat(null);
     setBizLng(null);
     setBizEmail('');
@@ -319,6 +345,7 @@ export default function B2BHomeScreen({ navigation }: any) {
         name: bizName,
         category: categoryToSend,
         location: bizLocation,
+        locationLink: bizLocationLink.trim() || null,
         lat: bizLat,
         lng: bizLng,
         email: bizEmail,
@@ -368,23 +395,21 @@ export default function B2BHomeScreen({ navigation }: any) {
 
         {/* Search Bar - IndiaMART/JustDial style */}
         <View style={styles.searchSection}>
-          <View style={styles.searchBox}>
-            <View style={{ marginLeft: 10, marginRight: 4 }}>
-              <LucideIcon name="Search" size={22} color={colors.textMuted} />
+          <TouchableOpacity 
+            style={styles.searchBox}
+            activeOpacity={0.9}
+            onPress={() => navigation.navigate('B2BSearch')}
+          >
+            <View style={{ marginLeft: 14, marginRight: 8 }}>
+              <LucideIcon name="Search" size={20} color={colors.textMuted} />
             </View>
-            <TextInput 
-              placeholder="Search products, businesses or services" 
-              style={styles.searchInput}
-              placeholderTextColor={colors.textMuted}
-              onTouchStart={() => navigation.navigate('B2BSearch')}
-            />
-            {/* Mic (voice search) button disabled — kept commented, not deleted.
-            <TouchableOpacity style={styles.micBtn}>
-              <LucideIcon name="Mic" size={20} color="#fff" />
-            </TouchableOpacity>
-            */}
-          </View>
+            <Text style={{ flex: 1, fontSize: 15, color: colors.textMuted }}>
+              Search products, businesses or services...
+            </Text>
+          </TouchableOpacity>
         </View>
+
+
 
         {loadError && (
           <TouchableOpacity style={styles.errorBanner} onPress={fetchBusinesses}>
@@ -585,6 +610,33 @@ export default function B2BHomeScreen({ navigation }: any) {
                 // otherwise leave the old GPS lat/lng attached to a now-
                 // different address.
                 onChangeText={(v) => { setBizLocation(v); setBizLat(null); setBizLng(null); }}
+              />
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={styles.label}>Google Maps Link (Optional)</Text>
+                <TouchableOpacity
+                  onPress={handlePasteLocationLink}
+                  activeOpacity={0.7}
+                  style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primaryLight, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 16 }}
+                >
+                  <LucideIcon name="Clipboard" size={13} color={colors.primary} />
+                  <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700', marginLeft: 5 }}>
+                    Paste Link
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <TextInput
+                style={styles.input}
+                placeholder="Paste Google Maps URL (e.g. https://maps.app.goo.gl/...)"
+                value={bizLocationLink}
+                onChangeText={(v) => {
+                  setBizLocationLink(v);
+                  const coords = parseGoogleMapsCoordinates(v);
+                  if (coords) {
+                    setBizLat(coords.lat);
+                    setBizLng(coords.lng);
+                  }
+                }}
               />
 
               <Text style={styles.label}>Business Email <Text style={{color:"red"}}>*</Text></Text>
@@ -970,4 +1022,132 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.textMain,
   },
+  homeFiltersBar: {
+    marginTop: 12,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  homeAreaSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 12,
+    height: 40,
+  },
+  homeAreaInput: {
+    flex: 1,
+    height: '100%',
+    marginLeft: 6,
+    fontSize: 13,
+    color: colors.textMain,
+  },
+  homeFilterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    gap: 4,
+  },
+  homeFilterChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  homeFilterChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMain,
+  },
+  homeFilterChipTextActive: {
+    color: '#FFFFFF',
+  },
+  homeEmptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 35,
+
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  homeEmptyTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: colors.textMain,
+    marginTop: 10,
+  },
+  homeEmptyText: {
+    fontSize: 13,
+    color: colors.textMuted,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  dropdownPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 4,
+    maxWidth: '48%',
+  },
+  dropdownPillActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  dropdownPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMain,
+    maxWidth: 90,
+  },
+  dropdownPillTextActive: {
+    color: '#FFFFFF',
+  },
+  dropdownMenuBox: {
+    marginTop: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingVertical: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  menuItemText: {
+    fontSize: 13,
+    color: colors.textMain,
+    fontWeight: '500',
+  },
+  menuItemTextActive: {
+    color: colors.primary,
+    fontWeight: '700',
+  },
 });
+
+

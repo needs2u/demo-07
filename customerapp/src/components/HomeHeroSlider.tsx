@@ -17,6 +17,10 @@ export interface HomeHeroSlide {
   backgroundColor?: string;
   titleColor: string;
   subtitleColor?: string;
+  // Distinctive per-category display font for the title — matches the
+  // Services page hero carousel's headline fonts. Falls back to the app's
+  // default (Inter, via the global Text patch) when not provided.
+  titleFontFamily?: string;
   catId?: string;
   placeholder?: string;
 }
@@ -113,7 +117,23 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
         {headerContent ? <View style={[styles.header, { paddingTop: 14 + topInset }]}>{headerContent(slide)}</View> : null}
 
         <View style={[styles.content, { top: (headerContent ? 84 : 24) + topInset }]}>
-          <Text style={[styles.title, { color: slide.titleColor }]}>
+          <Text
+            style={[
+              styles.title,
+              { color: slide.titleColor },
+              // Same italic + uppercase treatment as the Services page hero
+              // headlines, applied on top of the existing title text as-is
+              // (not rewording it — uppercase here is purely a display
+              // transform, the underlying `slide.title` string is untouched).
+              // fontWeight explicitly cleared here — styles.title's '800'
+              // was fighting each custom font file's own baked-in weight
+              // (900/700/400/700 depending on category), which is exactly
+              // what made the thickness not match Services' headlines
+              // (which never set a numeric fontWeight alongside their
+              // custom font, for the same reason).
+              slide.titleFontFamily ? { fontFamily: slide.titleFontFamily, fontStyle: 'italic', textTransform: 'uppercase', fontWeight: undefined } : null,
+            ]}
+          >
             {slide.title}
           </Text>
           <Text style={[styles.subtitle, { color: slide.subtitleColor || '#475569' }]} numberOfLines={2}>

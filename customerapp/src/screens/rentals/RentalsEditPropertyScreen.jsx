@@ -10,6 +10,7 @@ import {
   Alert,
   ActivityIndicator,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,6 +22,7 @@ import apiClient, { uploadImage, resolveImageUrl } from '../../api/client';
 import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../constants/translations';
+import { parseGoogleMapsCoordinates } from '../../utils/addressManager';
 
 // Used only if the admin-managed rentals subcategories haven't loaded yet —
 // mirrors the same load/fallback pattern RentalsHomeScreen.jsx uses.
@@ -62,6 +64,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
     purpose: property.purpose || 'Rent',
     price: property.price ? String(property.price) : '',
     address: property.location || property.address || '',
+    locationLink: property.locationLink || '',
     lat: property.lat ?? null,
     lng: property.lng ?? null,
     bedrooms: property.bedrooms ? String(property.bedrooms) : '2',
@@ -87,6 +90,24 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
   const [useMyDetails, setUseMyDetails] = useState(false);
 
   const updateForm = (key, value) => setForm({ ...form, [key]: value });
+
+  const handlePasteLocationLink = async () => {
+    try {
+      const text = await Clipboard.getStringAsync();
+      if (text && text.trim()) {
+        const link = text.trim();
+        updateForm('locationLink', link);
+        const coords = parseGoogleMapsCoordinates(link);
+        if (coords) {
+          setForm((prev) => ({ ...prev, lat: coords.lat, lng: coords.lng }));
+        }
+      } else {
+        Alert.alert('Clipboard Empty', 'No Google Maps link found in clipboard.');
+      }
+    } catch (e) {
+      console.warn('Failed to paste location link:', e);
+    }
+  };
 
   const toggleUseMyDetails = () => {
     const next = !useMyDetails;
@@ -147,6 +168,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
       const updatedData = {
         title: form.title,
         location: form.address,
+        locationLink: form.locationLink?.trim() || null,
         lat: form.lat ?? null,
         lng: form.lng ?? null,
         price: parseFloat(form.price) || 0,
@@ -327,6 +349,32 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
                 // pointing at the original spot after the text is edited.
                 onChangeText={(val) => setForm((prev) => ({ ...prev, address: val, lat: null, lng: null }))}
                 placeholder={t('rentalsedit_address_placeholder')}
+              />
+            </View>
+
+            <View className="mt-3 mb-1">
+              <View className="flex-row items-center justify-between mb-1">
+                <Text className="text-xs font-bold text-slate-600">Google Maps Location Link (Optional)</Text>
+                <TouchableOpacity
+                  onPress={handlePasteLocationLink}
+                  activeOpacity={0.7}
+                  className="flex-row items-center bg-blue-50 px-2.5 py-1 rounded-full"
+                >
+                  <Ionicons name="clipboard" size={12} color="#083281" />
+                  <Text className="text-[#083281] text-[11px] font-bold ml-1">Paste Link</Text>
+                </TouchableOpacity>
+              </View>
+              <TextInput
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 font-medium"
+                value={form.locationLink}
+                onChangeText={(val) => {
+                  updateForm('locationLink', val);
+                  const coords = parseGoogleMapsCoordinates(val);
+                  if (coords) {
+                    setForm((prev) => ({ ...prev, lat: coords.lat, lng: coords.lng }));
+                  }
+                }}
+                placeholder="Paste Google Maps link (e.g. https://maps.app.goo.gl/...)"
               />
             </View>
           </View>

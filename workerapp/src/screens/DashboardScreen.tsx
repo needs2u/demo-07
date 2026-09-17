@@ -329,7 +329,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               customerName: activeJob.user?.name || 'Customer',
               customerPhone: activeJob.user?.phone || activeJob.user?.phoneNumber || '1234567890',
               duration: activeJob.subcategory?.estimatedTime || '1 hr',
-              notes: 'Please call when you reach the gate.',
+              scheduledDate: activeJob.date || '',
+              scheduledTime: activeJob.time || '',
+              notes: activeJob.notes || '',
               checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
               rawBooking: activeJob,
               status: activeJob.status
@@ -433,7 +435,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   customerName: job.user?.name || 'Customer',
                   customerPhone: job.user?.phone || job.user?.phoneNumber || '1234567890',
                   duration: job.subcategory?.estimatedTime || '1 hr',
-                  notes: 'Please call when you reach the gate.',
+                  scheduledDate: job.date || '',
+                  scheduledTime: job.time || '',
+                  notes: job.notes || '',
                   checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
                   rawBooking: job,
                   status: job.status

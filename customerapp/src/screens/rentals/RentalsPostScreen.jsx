@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, Alert, ActivityIndicator, Linking } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -14,7 +15,7 @@ import { uploadImage } from '../../api/client';
 import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../constants/translations';
-import { formatGeocodedAddress } from '../../utils/addressManager';
+import { formatGeocodedAddress, parseGoogleMapsCoordinates } from '../../utils/addressManager';
 
 // Used only if the admin-managed rentals subcategories haven't loaded yet —
 // mirrors the same load/fallback pattern RentalsHomeScreen.jsx uses.
@@ -42,6 +43,7 @@ export default function PostPropertyScreen({ navigation }) {
     purpose: 'Rent',
     price: '',
     address: '',
+    locationLink: '',
     lat: null,
     lng: null,
     bedrooms: '2',
@@ -144,6 +146,24 @@ export default function PostPropertyScreen({ navigation }) {
     }
   };
 
+  const handlePasteLocationLink = async () => {
+    try {
+      const text = await Clipboard.getStringAsync();
+      if (text && text.trim()) {
+        const link = text.trim();
+        updateForm('locationLink', link);
+        const coords = parseGoogleMapsCoordinates(link);
+        if (coords) {
+          setForm((prev) => ({ ...prev, lat: coords.lat, lng: coords.lng }));
+        }
+      } else {
+        Alert.alert('Clipboard Empty', 'No Google Maps link found in clipboard.');
+      }
+    } catch (e) {
+      console.warn('Failed to paste location link:', e);
+    }
+  };
+
   const handleAddCustomAmenity = () => {
     const trimmed = newAmenityName.trim();
     if (!trimmed) {
@@ -224,6 +244,7 @@ export default function PostPropertyScreen({ navigation }) {
       const propertyData = {
         title: form.title,
         location: form.address,
+        locationLink: form.locationLink?.trim() || null,
         lat: form.lat ?? null,
         lng: form.lng ?? null,
         price: parseFloat(form.price) || 0,
@@ -471,6 +492,34 @@ export default function PostPropertyScreen({ navigation }) {
               numberOfLines={3}
               className="bg-gray-50 rounded-xl px-4 py-3.5 text-base text-text-primary border border-gray-100"
               style={{ minHeight: 80, textAlignVertical: 'top' }}
+            />
+          </View>
+
+          {/* Google Maps Location Link (Paste Option) */}
+          <View className="mb-5">
+            <View className="flex-row items-center justify-between mb-2">
+              <Text className="text-sm font-bold text-text-primary">Google Maps Location Link (Optional)</Text>
+              <TouchableOpacity
+                onPress={handlePasteLocationLink}
+                activeOpacity={0.7}
+                className="flex-row items-center bg-primary-light px-3 py-1.5 rounded-full"
+              >
+                <Ionicons name="clipboard" size={13} color="#083281" />
+                <Text className="text-primary text-xs font-bold ml-1.5">Paste Link</Text>
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              value={form.locationLink}
+              onChangeText={(v) => {
+                updateForm('locationLink', v);
+                const coords = parseGoogleMapsCoordinates(v);
+                if (coords) {
+                  setForm((prev) => ({ ...prev, lat: coords.lat, lng: coords.lng }));
+                }
+              }}
+              placeholder="Paste Google Maps link (e.g. https://maps.app.goo.gl/...)"
+              placeholderTextColor="#9CA3AF"
+              className="bg-gray-50 rounded-xl px-4 py-3.5 text-base text-text-primary border border-gray-100"
             />
           </View>
 

@@ -270,6 +270,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [paymentStep, setPaymentStep] = useState<'init' | 'processing' | 'success'>('init');
   
+  const [notes, setNotes] = useState('');
   const [selectedSlots, setSelectedSlots] = useState<Record<string, { date: string; time: string; formattedDate: string }>>({});
   const [tempSelectedDate, setTempSelectedDate] = useState<Record<string, any>>({});
   const [expandedServiceId, setExpandedServiceId] = useState<string | null>(null);
@@ -340,8 +341,9 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     const convenience = resolveFeeAmount(pricing?.convenienceRate ?? 10, pricing?.convenienceType ?? 'percent', itemBase);
     const platform = resolveFeeAmount(pricing?.platformFee ?? 0, pricing?.platformFeeType ?? 'flat', itemBase);
     const insurance = resolveFeeAmount(pricing?.insuranceFee ?? 0, pricing?.insuranceType ?? 'flat', itemBase);
+    const chargesType = pricing?.chargesType ?? 'Inclusive';
 
-    return { resolvedSubcategoryId, resolvedSubcat, optionName, itemBase, gst, convenience, platform, insurance };
+    return { resolvedSubcategoryId, resolvedSubcat, optionName, itemBase, gst, convenience, platform, insurance, chargesType };
   };
 
   const itemPricings = cart.map(resolveItemPricing);
@@ -393,6 +395,30 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
   const handlePlaceOrder = () => {
     if (cart.length === 0) return;
+    // Re-check here too, not just at the earlier "Continue" step transition —
+    // a slot picked before backgrounding the app or leaving the sheet open
+    // could have gone stale, or (in principle) cart state could change
+    // between steps, so this is the actual point of no return and the last
+    // chance to catch either.
+    if (!allSlotsSelected) {
+      Alert.alert('Select a Time Slot', 'Please select a time slot for every service before placing the order.');
+      return;
+    }
+    const staleKey = Object.keys(selectedSlots).find((key) => {
+      const slot = selectedSlots[key];
+      if (slot.date !== 'Today') return false;
+      const startTime = slot.time.split(' - ')[0].trim();
+      return isTimeInPast(startTime);
+    });
+    if (staleKey) {
+      Alert.alert('Time Slot Expired', 'One of your selected time slots has passed. Please choose another slot.');
+      setSelectedSlots((prev) => {
+        const next = { ...prev };
+        delete next[staleKey];
+        return next;
+      });
+      return;
+    }
     // Open the payment modal instead of directly booking
     setIsPaymentModalOpen(true);
   };
@@ -511,6 +537,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
         // the slot-picker UI above (see getSlotKey), not per individual item.
         const firstItem = items[0];
         const slot = selectedSlots[resolvedSubcategoryId];
+        const groupChargesType = resolveItemPricing(firstItem).chargesType;
 
         const bookingData = {
           subcategoryId: resolvedSubcategoryId,
@@ -518,6 +545,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           date: slot?.formattedDate || slot?.date || 'Tomorrow',
           time: slot?.time || '9:00 AM - 11:00 AM',
           address: location || 'Current Location',
+          notes: notes.trim() || undefined,
           lat: userCoordinates?.latitude,
           lng: userCoordinates?.longitude,
           duration: resolvedSubcat?.estimatedTime || firstItem.estimatedTime || '1 - 2 Hours',
@@ -529,6 +557,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           convenienceFee: groupConvenienceFee,
           platformFee: groupPlatformFee,
           insuranceFee: groupInsuranceFee,
+          chargesType: groupChargesType,
           priorityFee: 0,
           quantity: groupQuantity,
           couponCode: appliedCoupon?.code,
@@ -912,43 +941,57 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
                             {/* 2. Available Slots */}
                             <Text className="text-slate-600 text-s font-bold tracking-wider mb-3">Choose Time</Text>
-                            <View className="flex-row flex-wrap">
-                              {ALL_SLOTS.map((timeChip, index) => {
-                                const isChipSelected = slot?.time.startsWith(timeChip);
-                                const isLastInRow = index % timeSlotColumns === timeSlotColumns - 1;
-                                const activeDate = tempSelectedDate[slotKey] || next7Days[0];
-                                const isToday = activeDate.id === next7Days[0].id;
-                                const isDisabled = isToday && isTimeInPast(timeChip);
+                            {(() => {
+                              const activeDate = tempSelectedDate[slotKey] || next7Days[0];
+                              const isToday = activeDate.id === next7Days[0].id;
+                              const allSlotsPastToday = isToday && ALL_SLOTS.every(isTimeInPast);
+                              if (allSlotsPastToday) {
                                 return (
-                                  <TouchableOpacity
-                                    key={timeChip}
-                                    disabled={isDisabled}
-                                    onPress={() => selectSlotChip(slotKey, timeChip)}
-                                    activeOpacity={0.7}
-                                    style={[
-                                      timeSlotStyles.chip,
-                                      { width: `${timeSlotChipWidthPercent}%`, marginRight: isLastInRow ? 0 : '3.5%' },
-                                      isDisabled
-                                        ? timeSlotStyles.chipDisabled
-                                        : isChipSelected
-                                          ? timeSlotStyles.chipSelected
-                                          : timeSlotStyles.chipDefault
-                                    ]}
-                                  >
-                                    <Text style={[
-                                      timeSlotStyles.chipText,
-                                      isDisabled
-                                        ? timeSlotStyles.chipTextDisabled
-                                        : isChipSelected
-                                          ? timeSlotStyles.chipTextSelected
-                                          : timeSlotStyles.chipTextDefault
-                                    ]}>
-                                      {timeChip}
-                                    </Text>
-                                  </TouchableOpacity>
+                                  <View className="py-6 items-center justify-center bg-slate-50 rounded-2xl border border-slate-100">
+                                    <LucideIcon name="Clock" size={22} color="#94a3b8" />
+                                    <Text className="text-slate-500 font-bold text-sm mt-2">There is no slots for today</Text>
+                                    <Text className="text-slate-400 text-[11px] mt-1 text-center px-6">Please pick a different date to see available time slots.</Text>
+                                  </View>
                                 );
-                              })}
-                            </View>
+                              }
+                              return (
+                                <View className="flex-row flex-wrap">
+                                  {ALL_SLOTS.map((timeChip, index) => {
+                                    const isChipSelected = slot?.time.startsWith(timeChip);
+                                    const isLastInRow = index % timeSlotColumns === timeSlotColumns - 1;
+                                    const isDisabled = isToday && isTimeInPast(timeChip);
+                                    return (
+                                      <TouchableOpacity
+                                        key={timeChip}
+                                        disabled={isDisabled}
+                                        onPress={() => selectSlotChip(slotKey, timeChip)}
+                                        activeOpacity={0.7}
+                                        style={[
+                                          timeSlotStyles.chip,
+                                          { width: `${timeSlotChipWidthPercent}%`, marginRight: isLastInRow ? 0 : '3.5%' },
+                                          isDisabled
+                                            ? timeSlotStyles.chipDisabled
+                                            : isChipSelected
+                                              ? timeSlotStyles.chipSelected
+                                              : timeSlotStyles.chipDefault
+                                        ]}
+                                      >
+                                        <Text style={[
+                                          timeSlotStyles.chipText,
+                                          isDisabled
+                                            ? timeSlotStyles.chipTextDisabled
+                                            : isChipSelected
+                                              ? timeSlotStyles.chipTextSelected
+                                              : timeSlotStyles.chipTextDefault
+                                        ]}>
+                                          {timeChip}
+                                        </Text>
+                                      </TouchableOpacity>
+                                    );
+                                  })}
+                                </View>
+                              );
+                            })()}
                           </View>
                         )}
                       </View>
@@ -983,6 +1026,23 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
                     {/* Section spacing and border */}
                     <View className="h-[1px] bg-slate-200/60 my-4" />
+
+                    {/* Special Instructions */}
+                    <View className="mb-4">
+                      <Text className="text-slate-800 font-bold text-sm mb-2">Special Instructions</Text>
+                      <View className="bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-3">
+                        <TextInput
+                          value={notes}
+                          onChangeText={setNotes}
+                          placeholder="E.g. gate code, landmark, which floor..."
+                          placeholderTextColor="#94A3B8"
+                          multiline
+                          numberOfLines={2}
+                          maxLength={500}
+                          className="text-slate-700 font-semibold text-sm p-0 leading-5"
+                        />
+                      </View>
+                    </View>
 
                     {/* Coupon Input Section */}
                     <View className="mb-4">

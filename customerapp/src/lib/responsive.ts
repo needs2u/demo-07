@@ -127,11 +127,16 @@ export const getResponsiveLayout = (width: number, height: number, fontScale: nu
       '2xl': getSpacing('2xl'),
       '3xl': getSpacing('3xl'),
     },
+    // Sizes aligned to the typography spec's scale matrix (Hero Display
+    // 32-36, Page Header H1 24-28, Section Title H2 18-20, Card Title H3
+    // 15-16, Body-Small 13, Caption/Tiny 10-11) — adjusted the handful that
+    // sat outside their matching range (titleLarge, title1, title3); the
+    // rest already landed inside their bracket so were left as-is.
     typography: {
-      titleLarge: getFontSize(28),
-      title1: getFontSize(24),
+      titleLarge: getFontSize(34),
+      title1: getFontSize(26),
       title2: getFontSize(20),
-      title3: getFontSize(18),
+      title3: getFontSize(16),
       headline: getFontSize(16),
       subheadline: getFontSize(14),
       body: getFontSize(15),

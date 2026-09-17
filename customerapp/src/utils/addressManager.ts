@@ -189,3 +189,43 @@ export const setDefaultAddressInStorage = async (
   }
   return cleaned;
 };
+
+/**
+ * Extracts latitude and longitude from a Google Maps URL or raw coordinate string.
+ * Supports:
+ * - https://www.google.com/maps/@17.4401,78.3489,15z
+ * - https://maps.google.com/?q=17.4401,78.3489
+ * - https://www.google.com/maps/place/.../@17.4401,78.3489...
+ * - Raw "17.4401, 78.3489"
+ */
+export const parseGoogleMapsCoordinates = (url: string): { lat: number; lng: number } | null => {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+
+  // 1. Check for @lat,lng format
+  const atMatch = trimmed.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+  if (atMatch) {
+    const lat = parseFloat(atMatch[1]);
+    const lng = parseFloat(atMatch[2]);
+    if (!isNaN(lat) && !isNaN(lng)) return { lat, lng };
+  }
+
+  // 2. Check for query parameters q=lat,lng or ll=lat,lng or daddr=lat,lng
+  const qMatch = trimmed.match(/[?&](?:q|ll|daddr|destination)=(-?\d+\.\d+),(-?\d+\.\d+)/);
+  if (qMatch) {
+    const lat = parseFloat(qMatch[1]);
+    const lng = parseFloat(qMatch[2]);
+    if (!isNaN(lat) && !isNaN(lng)) return { lat, lng };
+  }
+
+  // 3. Check for raw "lat, lng" pattern
+  const rawMatch = trimmed.match(/^(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)$/);
+  if (rawMatch) {
+    const lat = parseFloat(rawMatch[1]);
+    const lng = parseFloat(rawMatch[2]);
+    if (!isNaN(lat) && !isNaN(lng)) return { lat, lng };
+  }
+
+  return null;
+};
+

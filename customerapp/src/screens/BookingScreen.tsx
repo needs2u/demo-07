@@ -185,7 +185,15 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     }
     return getInitialTimeStr();
   });
+  // `time` always has a value (an auto-computed "next hour" default, or a
+  // passed-in param) even if the user never actually touched the slot
+  // picker — this tracks whether it was a real, explicit choice, so
+  // handleConfirmBooking can require one instead of silently proceeding on
+  // the default. A slot passed in via params (e.g. re-editing an existing
+  // booking) counts as already selected.
+  const [hasSelectedTime, setHasSelectedTime] = useState(() => !!params.time);
   const [address, setAddress] = useState(location || '');
+  const [notes, setNotes] = useState('');
   const [showAddressPicker, setShowAddressPicker] = useState(false);
   const [savedAddressesList, setSavedAddressesList] = useState<AddressItem[]>([]);
   const [isLocatingAddress, setIsLocatingAddress] = useState(false);
@@ -228,6 +236,14 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       }
     }
   }, [date]);
+
+  // Shared by both the slot grid (show a "no slots today" message instead
+  // of a grid of all-disabled chips) and handleConfirmBooking (block
+  // proceeding rather than letting the auto-correct effect above leave a
+  // stale past `time` in place when there's genuinely nothing left to
+  // auto-correct to).
+  const isSelectedDateToday = date.replace(/,/g, '').trim() === getInitialDateStr().replace(/,/g, '').trim();
+  const allTodaySlotsPast = isSelectedDateToday && BOOKING_TIME_SLOTS.every(isTimeInPast);
 
   useEffect(() => {
     if (coupons.length === 0) {
@@ -274,12 +290,23 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   // get a marker at the customer's last unrelated GPS fix while the text says
   // a completely different area (e.g. address reads "Kukatpally" but the pin
   // sits wherever userCoordinates was last set, such as a stale/default fix).
+  // Tracks whether userCoordinates is actually known to correspond to the
+  // CURRENT address text — was previously implicit (silently left stale on
+  // any geocode failure/empty result, with nothing on screen showing it).
+  // Starts false only once the user actually edits the field by hand; a
+  // pre-filled/selected address is trusted until they touch it.
+  const [addressCoordsUnresolved, setAddressCoordsUnresolved] = useState(false);
+
   const resolveCoordsForAddress = async (addr: string) => {
     try {
       const results = await Location.geocodeAsync(addr);
       if (results && results.length > 0) {
         setUserCoordinates({ latitude: results[0].latitude, longitude: results[0].longitude });
+        setAddressCoordsUnresolved(false);
       }
+      // Empty result — genuinely couldn't resolve it, leave the unresolved
+      // flag as-is (already true from handleAddressChange) instead of
+      // pretending the old coordinates still match this new text.
     } catch (e) {
       console.log('Error geocoding selected address in BookingScreen: ', e);
     }
@@ -291,6 +318,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     if (addressEditTimeoutRef.current) clearTimeout(addressEditTimeoutRef.current);
     // Skip tiny/partial input — avoid geocoding on every keystroke of a short edit.
     if (!text || text.trim().length < 8) return;
+    setAddressCoordsUnresolved(true);
     addressEditTimeoutRef.current = setTimeout(() => resolveCoordsForAddress(text), 800);
   };
 
@@ -517,10 +545,27 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const handleSelectDay = (day: number) => {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     setDate(`${day} ${months[month]}, ${year}`);
+    setHasSelectedTime(false);
     setIsDatePickerOpen(false);
   };
 
   const handleConfirmBooking = () => {
+    if (allTodaySlotsPast) {
+      Alert.alert('No Slots Available', 'There is no slots for today. Please choose a different date.');
+      return;
+    }
+    if (!hasSelectedTime) {
+      Alert.alert('Select a Time Slot', 'Please select a time slot to continue.');
+      return;
+    }
+    // Re-check the SPECIFIC selected slot, not just "something was picked" —
+    // hasSelectedTime only proves a tap happened at some point; the user can
+    // dawdle on this screen past that slot's actual time before confirming.
+    if (isSelectedDateToday && isTimeInPast(time)) {
+      Alert.alert('Time Slot Expired', 'The time slot you selected has passed. Please choose another slot.');
+      setHasSelectedTime(false);
+      return;
+    }
     // Open the payment modal instead of directly booking
     setIsPaymentModalOpen(true);
   };
@@ -534,6 +579,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       date: date,
       time: time,
       address: address,
+      notes: notes.trim() || undefined,
       totalAmount: finalAmount,
       couponCode: appliedCoupon?.code,
       discountAmount: appliedCoupon?.discountAmount,
@@ -819,7 +865,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   return (
                     <TouchableOpacity
                       key={item.formattedDate}
-                      onPress={() => setDate(`${item.dayNum} ${item.month}, ${new Date().getFullYear()}`)}
+                      onPress={() => { setDate(item.formattedDate); setHasSelectedTime(false); }}
                       style={{ width: 70, height: 92 }}
                       className={`rounded-2xl items-center justify-center mr-3 border active:scale-95 ${
                         isSelected 
@@ -845,42 +891,49 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
             {/* Select Time Slot Section */}
             <View className="border-t border-slate-100 pt-4">
               <Text className="text-slate-600 text-s font-bold tracking-wider mb-3">{t('Choose Time') || 'Select Time Slot'}</Text>
-              <View className="flex-row flex-wrap">
-                {BOOKING_TIME_SLOTS.map((slot, index) => {
-                  const isSelected = time.replace(/^0/, '').trim() === slot.replace(/^0/, '').trim();
-                  const isLastInRow = index % 3 === 2;
-                  const isToday = date.replace(/,/g, '').trim() === getInitialDateStr().replace(/,/g, '').trim();
-                  const isDisabled = isToday && isTimeInPast(slot);
+              {allTodaySlotsPast ? (
+                <View className="py-6 items-center justify-center bg-slate-50 rounded-2xl border border-slate-100">
+                  <LucideIcon name="Clock" size={22} color="#94a3b8" />
+                  <Text className="text-slate-500 font-bold text-sm mt-2">There is no slots for today</Text>
+                  <Text className="text-slate-400 text-[11px] mt-1 text-center px-6">Please pick a different date to see available time slots.</Text>
+                </View>
+              ) : (
+                <View className="flex-row flex-wrap">
+                  {BOOKING_TIME_SLOTS.map((slot, index) => {
+                    const isSelected = hasSelectedTime && time.replace(/^0/, '').trim() === slot.replace(/^0/, '').trim();
+                    const isLastInRow = index % 3 === 2;
+                    const isDisabled = isSelectedDateToday && isTimeInPast(slot);
 
-                  return (
-                    <TouchableOpacity
-                      key={slot}
-                      disabled={isDisabled}
-                      onPress={() => setTime(slot)}
-                      style={{ 
-                        width: '31%', 
-                        marginRight: isLastInRow ? 0 : '3.5%', 
-                        marginBottom: 10 
-                      }}
-                      className={`py-3 rounded-2xl items-center justify-center border ${
-                        isDisabled
-                          ? 'bg-slate-100 border-slate-200 opacity-40'
-                          : isSelected
-                            ? 'bg-[#083281] border-[#083281] shadow-sm shadow-blue-200 active:scale-95'
-                            : 'bg-white border-slate-150 active:scale-95'
-                      }`}
-                    >
-                      <Text className={`text-xs font-bold ${
-                        isDisabled
-                          ? 'text-slate-400'
-                          : isSelected ? 'text-white' : 'text-slate-700'
-                      }`}>
-                        {slot}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
+                    return (
+                      <TouchableOpacity
+                        key={slot}
+                        disabled={isDisabled}
+                        onPress={() => { setTime(slot); setHasSelectedTime(true); }}
+                        style={{
+                          width: '31%',
+                          marginRight: isLastInRow ? 0 : '3.5%',
+                          marginBottom: 10
+                        }}
+                        className={`py-3 rounded-2xl items-center justify-center border ${
+                          isDisabled
+                            ? 'bg-slate-100 border-slate-200 opacity-40'
+                            : isSelected
+                              ? 'bg-[#083281] border-[#083281] shadow-sm shadow-blue-200 active:scale-95'
+                              : 'bg-white border-slate-150 active:scale-95'
+                        }`}
+                      >
+                        <Text className={`text-xs font-bold ${
+                          isDisabled
+                            ? 'text-slate-400'
+                            : isSelected ? 'text-white' : 'text-slate-700'
+                        }`}>
+                          {slot}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
             </View>
 
             {/* Address input */}
@@ -903,6 +956,31 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   multiline
                   numberOfLines={2}
                   className="flex-1 text-slate-700 font-bold text-sm p-0 leading-5"
+                />
+              </View>
+              {addressCoordsUnresolved && (
+                <View className="flex-row items-center px-4 pb-1">
+                  <LucideIcon name="AlertTriangle" size={12} color="#d97706" />
+                  <Text className="text-amber-600 text-[11px] font-semibold ml-1.5 flex-1">
+                    Couldn't pinpoint this address on the map. Use "Add Address" to confirm it via GPS or pin drop.
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {/* Special Instructions */}
+            <View className="border-t border-slate-100 pt-4">
+              <Text className="text-slate-600 text-s font-bold tracking-wide mb-2">{t('Special Instructions') || 'Special Instructions'}</Text>
+              <View className="bg-slate-50 rounded-2xl px-4 py-3.5 border border-slate-100">
+                <TextInput
+                  value={notes}
+                  onChangeText={setNotes}
+                  placeholder="E.g. gate code, landmark, which floor..."
+                  placeholderTextColor="#94a3b8"
+                  multiline
+                  numberOfLines={2}
+                  maxLength={500}
+                  className="text-slate-700 font-semibold text-sm p-0 leading-5"
                 />
               </View>
             </View>

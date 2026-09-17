@@ -82,6 +82,15 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
   });
   const [mapAddress, setMapAddress] = useState(location || '');
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
+  // Whether mapRegion actually reflects a real, user-confirmed point (a GPS
+  // fix, a manual pin drag, or a successful search geocode) rather than the
+  // fallback India-center default (or a stale leftover from a previous
+  // screen visit). "Add New Address" used to skip the map screen entirely
+  // and still silently save whatever mapRegion happened to be — this gates
+  // that: no confirmed real point means handleSaveAddress falls back to a
+  // best-effort geocode of the typed address, or saves with no coordinates
+  // at all rather than a wrong one.
+  const [hasConfirmedRealPin, setHasConfirmedRealPin] = useState(!!userCoordinates);
 
   // Search autocomplete state
   const [searchQuery, setSearchQuery] = useState('');
@@ -201,6 +210,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
       };
       isProgrammaticMoveRef.current = true;
       setMapRegion(newRegion);
+      setHasConfirmedRealPin(true);
 
       let geocode = await Location.reverseGeocodeAsync({
         latitude: loc.coords.latitude,
@@ -232,6 +242,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     }
     setIsReverseGeocoding(true);
     setMapRegion(newReg);
+    setHasConfirmedRealPin(true);
     try {
       let geocode = await Location.reverseGeocodeAsync({
         latitude: newReg.latitude,
@@ -263,6 +274,19 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     setAddressType((item.type as any) || 'home');
     setCustomLabel(item.type === 'other' ? (item.title || '') : '');
     setShowCustomLabelInput(item.type === 'other');
+    // Re-editing skips the map screen too, same as "Add New Address" — but
+    // unlike a brand new entry, this item may already carry a real saved
+    // pin from when it was first created. Seed mapRegion from that instead
+    // of discarding it, so saving again (without visiting the map) keeps
+    // the original real coordinates rather than falling through to the
+    // fallback-geocode-or-drop-coordinates path meant for entries that
+    // never had one.
+    if ((item as any).lat != null && (item as any).lng != null) {
+      setMapRegion((prev) => ({ ...prev, latitude: (item as any).lat, longitude: (item as any).lng }));
+      setHasConfirmedRealPin(true);
+    } else {
+      setHasConfirmedRealPin(false);
+    }
     setCurrentView('form');
   };
 
@@ -306,7 +330,31 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
 
     const fullFormattedLocation = `${locality.split(',')[0].trim()}, ${cityName}`;
     setLocation(fullFormattedLocation);
-    setUserCoordinates({ latitude: mapRegion.latitude, longitude: mapRegion.longitude });
+
+    // "Add New Address" can reach this form without ever visiting the map
+    // (see the Plus-card shortcut), in which case mapRegion is still
+    // whatever it defaulted to — the last real fix if there was one, or the
+    // wide India-center fallback otherwise — and saving it as-is would claim
+    // a precise pin that's actually just a coincidence or a placeholder.
+    // One last best-effort geocode of the typed address text stands in for
+    // the map interaction the user skipped; if that also fails, the address
+    // is still saved (pincode/city/locality are enough to be usable) but
+    // genuinely without coordinates, rather than a wrong one.
+    let savedLat: number | undefined = hasConfirmedRealPin ? mapRegion.latitude : undefined;
+    let savedLng: number | undefined = hasConfirmedRealPin ? mapRegion.longitude : undefined;
+    if (!hasConfirmedRealPin) {
+      try {
+        const addressForGeocode = `${flatNo}, ${locality}, ${cityName}, ${stateName} ${pinCode}`.trim();
+        const results = await Location.geocodeAsync(addressForGeocode);
+        if (results.length > 0) {
+          savedLat = results[0].latitude;
+          savedLng = results[0].longitude;
+        }
+      } catch (e) {
+        console.log('Fallback geocode on manual save failed:', e);
+      }
+    }
+    setUserCoordinates(savedLat != null && savedLng != null ? { latitude: savedLat, longitude: savedLng } : null);
 
     const labelTitle = addressType === 'home' ? 'Home'
       : addressType === 'work' ? 'Office'
@@ -329,8 +377,8 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
       cityName,
       stateName,
       pinCode,
-      lat: mapRegion.latitude,
-      lng: mapRegion.longitude
+      lat: savedLat,
+      lng: savedLng
     };
 
     const updatedAddresses = await saveOrUpdateAddress(newAddr, addresses as any);
@@ -360,10 +408,41 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     setSearchResults(text.trim() ? [text] : []);
   };
 
-  const selectSearchResult = (item: string) => {
+  const selectSearchResult = async (item: string) => {
     setLocality(item.split(',')[0].trim());
     setMapAddress(item);
     setCurrentView('map');
+
+    // Previously this only updated the displayed text (locality/mapAddress)
+    // and never touched mapRegion/coordinates at all — the pin (and
+    // whatever got saved as lat/lng) stayed wherever it was before, so a
+    // freshly-typed place and the saved coordinates could point to two
+    // different locations with nothing on screen indicating the mismatch.
+    // Best-effort forward-geocode of the typed text closes that gap; on
+    // failure the map still opens on the previous region and the user is
+    // told to drag the pin themselves rather than silently keeping a
+    // mismatched point.
+    try {
+      const results = await Location.geocodeAsync(item);
+      if (results.length > 0) {
+        const { latitude, longitude } = results[0];
+        isProgrammaticMoveRef.current = true;
+        setMapRegion({ latitude, longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 });
+        setHasConfirmedRealPin(true);
+        setIsReverseGeocoding(true);
+        try {
+          const geocode = await Location.reverseGeocodeAsync({ latitude, longitude });
+          if (geocode.length > 0) applyGeocodedAddress(geocode[0]);
+        } finally {
+          setIsReverseGeocoding(false);
+        }
+      } else {
+        Alert.alert('Location Not Found', 'We couldn\'t pinpoint that place automatically. Please drag the pin on the map to your exact location.');
+      }
+    } catch (e) {
+      console.log('Forward geocode error:', e);
+      Alert.alert('Location Not Found', 'We couldn\'t pinpoint that place automatically. Please drag the pin on the map to your exact location.');
+    }
   };
 
   const selectSavedAddress = async (item: AddressItem) => {
@@ -445,7 +524,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                   Save your Home or Office address for faster booking and checkout.
                 </Text>
                 <TouchableOpacity
-                  onPress={() => setCurrentView('form')}
+                  onPress={() => { setHasConfirmedRealPin(false); setCurrentView('form'); }}
                   className="bg-[#2CA01C] px-5 py-2.5 rounded-full mt-5 active:scale-95 shadow-sm"
                 >
                   <Text className="text-white text-xs font-bold">+ Add Address</Text>
@@ -518,7 +597,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                 { title: 'Use Current Location', subtitle: 'Detect instantly', icon: 'Navigation', color: '#2CA01C', bg: '#ECFDF5', action: handleGPSLocate },
                 // "Search Address" quick action disabled — kept commented, not deleted.
                 // { title: 'Search Address', subtitle: 'Search area, landmark or pincode', icon: 'Search', color: '#083281', bg: '#EFF6FF', action: () => setCurrentView('search') },
-                { title: 'Add New Address', subtitle: 'Enter manually', icon: 'Plus', color: '#F59E0B', bg: '#FFFBEB', action: () => setCurrentView('form') }
+                { title: 'Add New Address', subtitle: 'Enter manually', icon: 'Plus', color: '#F59E0B', bg: '#FFFBEB', action: () => { setHasConfirmedRealPin(false); setCurrentView('form'); } }
               ].map((action, idx) => (
                 <TouchableOpacity
                   key={idx}

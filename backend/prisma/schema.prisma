@@ -292,6 +292,7 @@ model Booking {
   finalAmount    Float?
   priorityFee    Float?   @default(0)
   subServicePreference String?
+  notes          String?
   lat            Float?
   lng            Float?
   rating         Int?
@@ -444,6 +445,7 @@ model Property {
   id          String   @id @default(uuid())
   title       String
   location    String
+  locationLink String?
   // Was nothing here at all — "View on Map" had to text-search the free-
   // form `location` string, which fails or lands on the wrong spot for
   // anything but a clean, well-formatted address. Captured from the same
@@ -540,6 +542,7 @@ model B2BBusiness {
   name        String
   category    String
   location    String
+  locationLink String?
   lat         Float?
   lng         Float?
   email       String

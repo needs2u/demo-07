@@ -30,6 +30,7 @@ import { useResponsive } from '../lib/useResponsive';
 import { useBottomTabBarClearance } from '../lib/tabBarShared';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { resolveThumbnailUrl } from '../api/client';
+import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
 
 // contentFit="cover" only avoids both cropping AND letterbox gaps when the
 // container's own aspect ratio exactly matches the image's real aspect
@@ -185,39 +186,111 @@ export const BENTO_CONFIG: Record<string, {
   }
 };
 
-const HERO_BANNERS: Array<{
+// Hero carousel slide content — one per top-level category, in this fixed
+// order. `headlineFontFamily` is a distinctive condensed display face per
+// category group (registered in App.tsx): not every family has a true
+// 900/Black weight or an italic variant available (Chakra Petch tops out
+// at 700 Bold, Teko at 700 Bold with no italic, Bebas Neue only ships one
+// weight since it's already an inherently bold display face) — each uses
+// the closest real weight/style that actually exists instead of one that
+// doesn't.
+const HERO_CATEGORY_SLIDES: Array<{
   id: string;
-  title: string;
-  subtitle: string;
-  badge: string;
+  categoryId: string;
   image: any;
-  color: string;
+  eyebrow: string;
+  headline: string;
+  description: string;
+  ctaText: string;
+  headlineFontFamily: string;
+  headlineColor: string;
+  buttonBgColor: string;
 }> = [
-    {
-      id: '1',
-      title: 'Book Trusted Home Services',
-      subtitle: 'Verified professionals at your doorstep.',
-      badge: 'Popular',
-      image: require('../../assets/n2pics/householdhelper.png'),
-      color: '#059669', // Emerald Green
-    },
-    {
-      id: '2',
-      title: 'Get 20% Off On Deep Cleaning',
-      subtitle: 'Make your home sparkle today.',
-      badge: 'Limited Offer',
-      image: require('../../assets/n2pics/homecleaning.png'),
-      color: '#0284c7', // Sky Blue
-    },
-    {
-      id: '3',
-      title: 'Plumbing & Electrical Repairs',
-      subtitle: 'Fast troubleshooting within 45 mins.',
-      badge: 'Emergency',
-      image: require('../../assets/n2pics/plumber.png'),
-      color: '#1d4ed8', // Royal Blue
-    }
-  ];
+  {
+    id: 'house',
+    categoryId: 'house-workers',
+    image: require('../../assets/house1.jpeg'),
+    eyebrow: 'Domestic Help & Home Cooks',
+    headline: 'Spotless Home Care',
+    description: 'Verified maids, expert home cooks & caring babysitters for reliable daily assistance.',
+    ctaText: 'Book House Help',
+    headlineFontFamily: 'BarlowCondensed_900Black_Italic',
+    headlineColor: '#064e3b',
+    buttonBgColor: '#064e3b',
+  },
+  {
+    id: 'skilled',
+    categoryId: 'skilled-professionals',
+    image: require('../../assets/skilled1.jpeg'),
+    eyebrow: 'Certified Skilled Technicians',
+    headline: 'Repairs on Demand',
+    description: 'Licensed electricians, master plumbers & appliance technicians ready in minutes.',
+    ctaText: 'Find Technicians',
+    headlineFontFamily: 'ChakraPetch_700Bold_Italic',
+    headlineColor: '#0f172a',
+    buttonBgColor: '#0f172a',
+  },
+  {
+    id: 'daily',
+    categoryId: 'daily-workers',
+    image: require('../../assets/daily1.jpeg'),
+    eyebrow: 'On-Demand Daily Manpower',
+    headline: 'On-Demand Daily Labor',
+    description: 'Verified daily labor for shifting, loading, construction assistance & heavy manual work.',
+    ctaText: 'Hire Daily Workers',
+    headlineFontFamily: 'BebasNeue_400Regular',
+    headlineColor: '#451a03',
+    buttonBgColor: '#78350f',
+  },
+  {
+    id: 'apartments',
+    categoryId: 'apartment-community',
+    image: require('../../assets/apartments1.jpeg'),
+    eyebrow: 'Society & Community Care',
+    headline: 'Society Community Care',
+    description: 'Full residential society upkeep, clubhouse care, elevator maintenance & on-call staff.',
+    ctaText: 'Explore Society Care',
+    headlineFontFamily: 'BarlowCondensed_900Black_Italic',
+    headlineColor: '#042f2e',
+    buttonBgColor: '#042f2e',
+  },
+  {
+    id: 'rentals',
+    categoryId: 'rentals',
+    image: require('../../assets/rentals1.jpeg'),
+    eyebrow: 'Zero Brokerage Rentals',
+    headline: 'Zero Brokerage Rentals',
+    description: 'Explore verified rental flats, shared co-living PGs, villas & commercial properties.',
+    ctaText: 'Browse Properties',
+    headlineFontFamily: 'Teko_700Bold',
+    headlineColor: '#451a03',
+    buttonBgColor: '#9a3412',
+  },
+  {
+    id: 'delivery',
+    categoryId: 'delivery-logistics',
+    image: require('../../assets/delivery1.jpeg'),
+    eyebrow: 'Intra-City Express Logistics',
+    headline: 'Swift Parcel Delivery',
+    description: 'Doorstep courier dispatch, vehicle freight moving & local mini-truck transport.',
+    ctaText: 'Send Delivery Now',
+    headlineFontFamily: 'ChakraPetch_700Bold_Italic',
+    headlineColor: '#0f172a',
+    buttonBgColor: '#1e3a8a',
+  },
+  {
+    id: 'b2b',
+    categoryId: 'b2b',
+    image: require('../../assets/b2b1.jpeg'),
+    eyebrow: 'Corporate & Wholesale Sourcing',
+    headline: 'Corporate Bulk Sourcing',
+    description: 'Wholesale material procurement, corporate contracts, bulk staffing & business supplies.',
+    headlineColor: '#064e3b',
+    buttonBgColor: '#064e3b',
+    ctaText: 'Get B2B Quotes',
+    headlineFontFamily: 'BarlowCondensed_900Black_Italic',
+  },
+];
 
 const TRENDING_SERVICES: any[] = []; // Removed mock data
 ;
@@ -438,24 +511,6 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     return unsubscribe;
   }, [navigation]);
 
-  // Auto-sliding Carousel State
-  const scrollRef = useRef<ScrollView>(null);
-  const [activeBanner, setActiveBanner] = useState(0);
-
-  useEffect(() => {
-    if (searchQuery.trim().length > 0) return;
-    const timer = setInterval(() => {
-      const nextIndex = (activeBanner + 1) % HERO_BANNERS.length;
-      setActiveBanner(nextIndex);
-      scrollRef.current?.scrollTo({
-        x: nextIndex * (screenWidth - 40),
-        animated: true,
-      });
-    }, 5000);
-
-    return () => clearInterval(timer);
-  }, [activeBanner, searchQuery]);
-
   const handleCategoryNavigation = (category: any) => {
     if (category.id === 'rentals') {
       navigation.navigate('RentalsHome');
@@ -468,6 +523,85 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       setSelectedCategory(category);
       navigation.navigate('Subcategory', { categoryId: category.id });
     }
+  };
+
+  // Maps each static hero image to its live category via id — falls back
+  // to just opening the image's slide silently (no-op) if that category
+  // hasn't loaded yet, rather than navigating with an incomplete category
+  // object.
+  const heroCarouselSlides = HERO_CATEGORY_SLIDES.map((slide) => {
+    const category = categories.find((c) => c.id === slide.categoryId);
+    return {
+      id: slide.id,
+      image: slide.image,
+      onPress: () => { if (category) handleCategoryNavigation(category); },
+    };
+  });
+
+  // Renders just the headline + CTA button directly on top of a slide's
+  // image (no dark scrim behind it — each category's headline uses its own
+  // deep, saturated brand color instead of relying on a black gradient for
+  // contrast), looked up by id from HERO_CATEGORY_SLIDES (the carousel
+  // component itself only knows about id/image/onPress, not this content).
+  const isSmallMobile = screenWidth < 420;
+  const renderHeroOverlay = (slide: { id: string }) => {
+    const data = HERO_CATEGORY_SLIDES.find((s) => s.id === slide.id);
+    if (!data) return null;
+    return (
+      // paddingBottom on the centered wrapper shifts the whole headline+
+      // button block up within the card (flex 'center' otherwise balances
+      // it exactly in the middle).
+      <View style={{ flex: 1, justifyContent: 'center', paddingBottom: isTablet ? 22 : 16 }}>
+        <View style={{ paddingHorizontal: isTablet ? spacing.xl : 18, maxWidth: '72%' }}>
+          <Text
+            style={{
+              fontFamily: data.headlineFontFamily,
+              fontStyle: 'italic',
+              textTransform: 'uppercase',
+              fontSize: isTablet ? 18 : isSmallMobile ? 14 : 15.5,
+              lineHeight: 18.5,
+              color: data.headlineColor,
+              marginBottom: 10,
+            }}
+            numberOfLines={2}
+          >
+            {data.headline}
+          </Text>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              alignSelf: 'flex-start',
+              backgroundColor: data.buttonBgColor,
+              borderRadius: 999,
+              paddingHorizontal: 14,
+              paddingVertical: 7,
+              gap: 6,
+            }}
+          >
+            <Text
+              // includeFontPadding (Android-only) adds extra padding above/
+              // below the glyphs based on the font's own metrics — with a
+              // custom font that's what made the text look vertically
+              // off-center inside the pill despite the row itself being
+              // centered correctly.
+              style={{
+                fontFamily: 'PlusJakartaSans_800ExtraBold',
+                fontSize: isTablet ? 12 : isSmallMobile ? 9.5 : 10.5,
+                lineHeight: isTablet ? 14 : isSmallMobile ? 11 : 12,
+                color: '#ffffff',
+                includeFontPadding: false,
+                textAlignVertical: 'center',
+              }}
+            >
+              {data.ctaText}
+            </Text>
+            <LucideIcon name="ArrowRight" size={12} color="#ffffff" />
+          </View>
+        </View>
+      </View>
+    );
   };
 
   const handleSubcategoryBook = (subcat: any) => {
@@ -650,7 +784,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       <StatusBar style="dark" />
 
       {/* HEADER SECTION */}
-      <View className="px-5 py-3 bg-white border-b border-slate-100 shadow-sm shadow-slate-100/10">
+      <View className="px-5 py-3 bg-white shadow-sm shadow-slate-100/10">
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center">
             <TouchableOpacity
@@ -758,111 +892,31 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
         ) : (
           /* Default Premium Mode */
           <View>
-            {/* HERO BANNER CAROUSEL */}
-            <View className="mt-4">
-              <ScrollView
-                ref={scrollRef}
-                horizontal
-                pagingEnabled
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ paddingHorizontal: 20 }}
-                onMomentumScrollEnd={(e) => {
-                  const slide = Math.round(e.nativeEvent.contentOffset.x / (screenWidth - 40));
-                  setActiveBanner(slide);
-                }}
-              >
-                {HERO_BANNERS.map((banner) => (
-                  <ScaleButton
-                    key={banner.id}
-                    onPress={() => {
-                      if (banner.id === '1' || banner.id === '2') {
-                        const cat = categories.find(c => c.id === 'house-workers');
-                        if (cat) handleCategoryNavigation(cat);
-                      } else if (banner.id === '3') {
-                        const cat = categories.find(c => c.id === 'skilled-professionals');
-                        if (cat) handleCategoryNavigation(cat);
-                      }
-                    }}
-                    style={{
-                      width: screenWidth - 40,
-                      marginRight: banner.id !== '3' ? 10 : 0,
-                      borderWidth: 1.5,
-                      borderColor: `${banner.color}1A`,
-                    }}
-                    className="rounded-[32px] overflow-hidden shadow-sm shadow-slate-200/40 bg-white"
-                  >
-                    <View style={{ height: 160 }} className="bg-white">
-                      <ExpoImage
-                        source={banner.image}
-                        style={{ width: '100%', height: '100%' }}
-                        contentFit="cover"
-                        contentPosition="top"
-                      />
-                    </View>
-
-                    {/* Text content below the image on a white background
-                    instead of overlaid on top of the photo. No top padding
-                    so the badge sits flush against the image instead of
-                    leaving a visible gap. */}
-                    <View
-                      style={{
-                        paddingHorizontal: spacing.lg,
-                        paddingBottom: spacing.lg,
-                        flexDirection: 'row',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                      }}
-                    >
-                      {/* Left Content */}
-                      <View className="flex-1 mr-4">
-                        {/* Status Badge */}
-                        <View style={{ backgroundColor: `${banner.color}1A` }} className="px-3 py-1 rounded-full self-start mb-2">
-                          <Text style={{ color: banner.color }} className="font-extrabold uppercase tracking-widest text-[9px]">
-                            {banner.badge}
-                          </Text>
-                        </View>
-
-                        {/* Banner Title */}
-                        <Text
-                          style={{ fontSize: typography.subheadline }}
-                          className="text-slate-800 font-extrabold mb-1"
-                          numberOfLines={1}
-                        >
-                          {banner.title}
-                        </Text>
-
-                        {/* Subtitle */}
-                        <Text
-                          style={{ fontSize: typography.small }}
-                          className="text-slate-500 font-medium"
-                          numberOfLines={1}
-                        >
-                          {banner.subtitle}
-                        </Text>
-                      </View>
-
-                      {/* Right Content: Pill Button with "Book Now" and Arrow */}
-                      <View style={{ backgroundColor: `${banner.color}1A`, gap: 6 }} className="flex-row items-center px-3.5 py-2.5 rounded-full">
-                        <Text style={{ fontSize: 10, fontWeight: '800', color: banner.color }} className="uppercase tracking-wider">
-                          Book Now
-                        </Text>
-                        <LucideIcon name="ArrowRight" size={layout.iconSize(14)} color={banner.color} />
-                      </View>
-                    </View>
-                  </ScaleButton>
-                ))}
-              </ScrollView>
-
-              {/* Carousel Indicators */}
-              <View className="flex-row justify-center space-x-1.5 mt-2.5">
-                {HERO_BANNERS.map((_, index) => (
-                  <View
-                    key={index}
-                    className={`h-1.5 rounded-full transition-all duration-300 ${activeBanner === index ? 'w-4 bg-[#10B981]' : 'w-1.5 bg-slate-200'
-                      }`}
-                  />
-                ))}
-              </View>
+            {/* HERO IMAGE CAROUSEL — plain slides (each image already carries
+                its own branding/text), auto-advancing with a smooth eased
+                transition and tap-to-open-category, same component used on
+                the Home screen's "Popular Services" banner.
+                These images are ~4.14:1 wide banner strips natively
+                (apartments1/b2b1/delivery1/house1.jpeg are all ~1600x380).
+                Fitting the box exactly to that ratio (contentFit="contain",
+                no crop) made it only ~94px tall on a typical phone — too
+                short a swipe target for the horizontal gesture to reliably
+                win over the page's own vertical scroll, which is what read
+                as "not scrolling properly". Sized taller now (~2.5:1) with
+                contentFit="cover" instead, so there's no letterbox gap at
+                the bigger size — trades a moderate crop off the left/right
+                edges (the plain background portion of each image, based on
+                where the actual artwork sits) for a properly-sized, more
+                reliably swipeable carousel. */}
+            <View className="mt-3">
+              <ServiceImageCarousel
+                slides={heroCarouselSlides}
+                width={screenWidth}
+                height={Math.round(screenWidth / 2.5)}
+                contentFit="cover"
+                showDots={false}
+                renderOverlay={renderHeroOverlay}
+              />
             </View>
 
             {/* TOP CATEGORIES - GRADIENT BANNER CARDS */}
@@ -873,11 +927,12 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                   const bento = BENTO_CONFIG[category.id] || BENTO_CONFIG['house-workers'];
                   const cardWidth = (screenWidth - spacing.lg * 2 - spacing.md) / 2;
                   // Admin-uploaded category photo (Category.image) takes priority over the
-                  // bundled illustration. Fetched in the card's actual wide-banner
-                  // aspect ratio (not a square) so `cover` below doesn't have to
-                  // crop an already-square thumbnail down into this shape.
+                  // bundled illustration. 'contain' (not the resolveThumbnailUrl default
+                  // of 'cover') so the server-side resize doesn't pre-crop the photo to
+                  // 800x450 before it even reaches the client — same fix, and same reason,
+                  // as Home's Top Services tiles below.
                   const adminImage = typeof category.image === 'string' && category.image.startsWith('http')
-                    ? { uri: resolveThumbnailUrl(category.image, 800, 450) }
+                    ? { uri: resolveThumbnailUrl(category.image, 800, 450, 'contain') }
                     : null;
 
                   return (
@@ -892,19 +947,19 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       }}
                       className="rounded-[32px] overflow-hidden shadow-sm shadow-slate-200/40 bg-white"
                     >
-                      {/* A fixed height + cover always either crops or gaps
-                      unless it happens to match the photo's real shape.
-                      Shaping the container to the image's own aspect ratio
-                      means cover has nothing left to crop — the whole photo
-                      fits exactly, edge to edge, no gap either. The admin
-                      photo is always fetched at a fixed 800x450 (see
-                      resolveThumbnailUrl above), so its ratio is known
-                      without needing to measure it. */}
+                      {/* contentFit="contain" on a white background — same
+                      approach as Home's Top Services tiles — so an admin
+                      photo whose real shape doesn't match this box's fixed
+                      800x450 ratio (most of them) shows its FULL image,
+                      letterboxed on white, instead of 'cover' cropping
+                      whatever doesn't fit. The bundled illustration still
+                      uses its own real ratio + cover, since that's a known,
+                      pre-designed asset with nothing to crop unexpectedly. */}
                       <View style={{ width: '100%', aspectRatio: adminImage ? 800 / 450 : getImageAspectRatio(bento.image) }} className="bg-white">
                         <ExpoImage
                           source={adminImage || bento.image}
                           style={{ width: '100%', height: '100%' }}
-                          contentFit="cover"
+                          contentFit={adminImage ? 'contain' : 'cover'}
                         />
                       </View>
 
