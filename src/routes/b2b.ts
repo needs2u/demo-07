@@ -159,8 +159,13 @@ router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, r
         description,
         images: images || [],
         brochure,
-        rating: rating !== undefined ? rating : (4.5 + Math.random() * 0.5),
-        reviews: reviews !== undefined ? reviews : (Math.floor(Math.random() * 200) + 1),
+        // Was a random 4.5-5.0 rating with 1-200 fake reviews on every new
+        // listing — no real review system exists anywhere in the B2B flow
+        // to have actually produced those numbers, so they were plausible-
+        // looking fabricated data shown to buyers as if genuine. A brand
+        // new listing genuinely has zero reviews.
+        rating: rating !== undefined ? rating : 0,
+        reviews: reviews !== undefined ? reviews : 0,
         isSponsored: isSponsored !== undefined ? isSponsored : false,
         // Regular users' own listings still default unverified until admin
         // approves; admin's own "New Business" form can submit isVerified
