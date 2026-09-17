@@ -14,13 +14,19 @@ export default function MyB2BBusinessesScreen() {
   const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const [businesses, setBusinesses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  // A failed load previously looked identical to "you genuinely have zero
+  // businesses" — same fix as B2BHomeScreen's loadError banner, so a
+  // network blip doesn't read as "all your listings vanished."
+  const [loadError, setLoadError] = useState(false);
 
   const fetchMyBusinesses = async () => {
     try {
       const response = await apiClient.get('/b2b/my-businesses');
       setBusinesses(response.data);
+      setLoadError(false);
     } catch (error) {
       console.error('Error fetching my businesses', error);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -49,6 +55,16 @@ export default function MyB2BBusinessesScreen() {
         </TouchableOpacity>
         <Text style={globalStyles.heading}>My B2B Businesses</Text>
       </View>
+
+      {loadError && (
+        <TouchableOpacity
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginBottom: 10, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA' }}
+          onPress={fetchMyBusinesses}
+        >
+          <LucideIcon name="AlertTriangle" size={18} color={colors.danger} />
+          <Text style={{ color: colors.danger, fontSize: 13, fontWeight: '600', flex: 1 }}>Couldn't load your businesses. Tap to retry.</Text>
+        </TouchableOpacity>
+      )}
 
       <FlatList
         data={businesses}
@@ -98,16 +114,18 @@ export default function MyB2BBusinessesScreen() {
           </View>
         )}
         ListEmptyComponent={
-          <View style={{ alignItems: 'center', marginTop: 50 }}>
-            <LucideIcon name="Briefcase" size={60} color={colors.textLight} />
-            <Text style={[globalStyles.textMuted, { marginTop: 15 }]}>You haven't added any businesses yet.</Text>
-            <TouchableOpacity 
-              style={[globalStyles.btnPrimary, { marginTop: 20, paddingHorizontal: 20 }]}
-              onPress={() => navigation.navigate('B2BMain')}
-            >
-              <Text style={globalStyles.btnPrimaryText}>Add New Business</Text>
-            </TouchableOpacity>
-          </View>
+          loadError ? null : (
+            <View style={{ alignItems: 'center', marginTop: 50 }}>
+              <LucideIcon name="Briefcase" size={60} color={colors.textLight} />
+              <Text style={[globalStyles.textMuted, { marginTop: 15 }]}>You haven't added any businesses yet.</Text>
+              <TouchableOpacity
+                style={[globalStyles.btnPrimary, { marginTop: 20, paddingHorizontal: 20 }]}
+                onPress={() => navigation.navigate('B2BMain')}
+              >
+                <Text style={globalStyles.btnPrimaryText}>Add New Business</Text>
+              </TouchableOpacity>
+            </View>
+          )
         }
       />
     </SafeAreaView>

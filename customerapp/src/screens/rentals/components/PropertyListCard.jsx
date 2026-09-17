@@ -76,10 +76,14 @@ export default function PropertyListCard({ property, onPress, onFavorite, isFavo
 
         <View className="flex-row mt-2 gap-2">
           {property.noBrokerage && <Badge label="No Brokerage" variant="info" small />}
-          <View className="flex-row items-center bg-warning/10 px-1.5 py-0.5 rounded">
-            <Ionicons name="star" size={10} color="#F59E0B" />
-            <Text className="text-[10px] font-bold text-warning ml-0.5">{property.rating}</Text>
-          </View>
+          {/* Hidden until there's a real rating — see PropertyCard.jsx for
+              why (no real review system, 0 is the honest default now). */}
+          {property.rating > 0 && (
+            <View className="flex-row items-center bg-warning/10 px-1.5 py-0.5 rounded">
+              <Ionicons name="star" size={10} color="#F59E0B" />
+              <Text className="text-[10px] font-bold text-warning ml-0.5">{property.rating}</Text>
+            </View>
+          )}
         </View>
       </View>
     </TouchableOpacity>

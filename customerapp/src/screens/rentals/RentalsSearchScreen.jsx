@@ -39,7 +39,7 @@ export default function SearchScreen({ navigation, route }) {
   const [selectedFurnishing, setSelectedFurnishing] = useState('Any');
   const [selectedAvailability, setSelectedAvailability] = useState(null);
   const [selectedParking, setSelectedParking] = useState(null);
-  
+
   // PG/Hostel Specific Filters (multiple options enabled)
   const [selectedSharing, setSelectedSharing] = useState([]);
   const [selectedBathroom, setSelectedBathroom] = useState(null);
@@ -252,11 +252,16 @@ export default function SearchScreen({ navigation, route }) {
 
   // Filter properties logic.
   const filteredProperties = properties.filter((property) => {
+    // Was two branches that both ended up excluding an unverified listing
+    // unconditionally (the second one didn't actually check !verifiedOnly
+    // meaningfully — it excluded on `!property.verified` alone either way),
+    // so the "Verified Properties Only" toggle changed nothing: an
+    // unverified listing (which, per the store's own fetch, can only be the
+    // CURRENT user's own pending submission folded into their results —
+    // see properties.ts's includeUnverified handling) never showed up in
+    // search regardless of the checkbox. Now it correctly only gets
+    // filtered out when the toggle is explicitly on.
     if (verifiedOnly && !property.verified) return false;
-    if (!property.verified && !verifiedOnly) {
-      // General browsing defaults to verified listings
-      if (!property.verified) return false;
-    }
 
     // 0. Purpose (Rent vs Buy/Sale) Filter
     if (selectedPurpose && selectedPurpose !== 'All') {
@@ -334,6 +339,16 @@ export default function SearchScreen({ navigation, route }) {
           if (!propFurn.includes('unfurnished')) return false;
         }
       }
+
+      // Tenants Type — property.tenantPreference is a real field now (see
+      // RentalsPostScreen/RentalsEditPropertyScreen), so this only matches
+      // listings that actually specify the selected preference. A listing
+      // that predates this field (tenantPreference === null) won't match
+      // any specific selection, which is the honest outcome — the poster
+      // never said, so it's not this filter's place to assume "Family".
+      if (selectedTenant) {
+        if (property.tenantPreference !== selectedTenant) return false;
+      }
     } else if (isPGHostel) {
       if (selectedSharing.length > 0) {
         const hasMatchingSharing = selectedSharing.some(sharingValStr => {
@@ -382,19 +397,30 @@ export default function SearchScreen({ navigation, route }) {
       }
     }
 
-    // 6. Parking Availability
+    // 6. Parking Availability — backed by the specific '2 Wheeler Parking'
+    // / '4 Wheeler Parking' amenity tags (see mockData.js), not the
+    // generic 'Parking' tag, since that can't tell the two apart.
     if (selectedParking) {
-      if (!property.amenities || !property.amenities.includes('Parking')) {
+      const requiredTag = selectedParking === '2 Wheeler' ? '2 Wheeler Parking' : '4 Wheeler Parking';
+      if (!property.amenities || !property.amenities.includes(requiredTag)) {
         return false;
       }
     }
 
     // 7. Amenities Filter (Multi-select)
     if (selectedAmenities.length > 0) {
-      const hasAllAmenities = selectedAmenities.every(amenity => 
+      const hasAllAmenities = selectedAmenities.every(amenity =>
         property.amenities && property.amenities.includes(amenity)
       );
       if (!hasAllAmenities) return false;
+    }
+
+    // 10. Availability — property.availability is a real field now (see
+    // RentalsPostScreen/RentalsEditPropertyScreen). Same honest-match
+    // reasoning as Tenants Type above: a listing that predates this field
+    // won't match any specific selection.
+    if (selectedAvailability) {
+      if (property.availability !== selectedAvailability) return false;
     }
 
     return true;
@@ -781,7 +807,10 @@ export default function SearchScreen({ navigation, route }) {
               </View>
             )}
 
-            {/* Parking Availability */}
+            {/* Parking Availability — matches the specific '2 Wheeler
+                Parking' / '4 Wheeler Parking' amenity tags (see
+                mockData.js), which a poster now actually sets via the
+                Amenities section on the Post/Edit forms. */}
             <View className="px-5 mb-6">
               <Text className="text-base font-bold text-text-primary mb-3">{t('rentalssearch_parking_availability')}</Text>
               <View className="flex-row flex-wrap">
@@ -837,7 +866,8 @@ export default function SearchScreen({ navigation, route }) {
               </View>
             </View>
 
-            {/* Availability */}
+            {/* Availability — matches property.availability, a real field
+                now set via the Post/Edit forms. */}
             <View className="px-5 mb-6">
               <Text className="text-base font-bold text-text-primary mb-3">{t('rentalssearch_availability')}</Text>
               <View className="flex-row flex-wrap">

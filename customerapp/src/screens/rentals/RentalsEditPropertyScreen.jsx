@@ -16,7 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import FilterChip from './components/FilterChip';
 import PrimaryButton from './components/PrimaryButton';
-import { amenitiesList } from './data/mockData';
+import { amenitiesList, filterOptions } from './data/mockData';
 import { pickImages } from '../../lib/imagePicker';
 import apiClient, { uploadImage, resolveImageUrl } from '../../api/client';
 import { useStore } from '../../store/useStore';
@@ -77,6 +77,13 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
     isRented: !!property.isRented,
     ownerName: property.ownerName || '',
     ownerPhone: property.ownerPhone || '',
+    // Was never included in updatedData below at all — a listing's
+    // noBrokerage value (hardcoded true at creation, see RentalsPostScreen)
+    // could never actually be changed via edit.
+    noBrokerage: property.noBrokerage !== undefined ? !!property.noBrokerage : true,
+    // Same gap as noBrokerage above — never editable here at all.
+    tenantPreference: property.tenantPreference || 'Family',
+    availability: property.availability || 'Immediate',
   });
 
   // Existing photos can be stored as relative paths — resolve to absolute URLs
@@ -135,6 +142,10 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
       Alert.alert(t('error'), t('rentalspost_fill_required'));
       return;
     }
+    if (!(parseFloat(form.price) > 0)) {
+      Alert.alert(t('error'), t('rentalspost_invalid_price') || 'Please enter a valid price greater than 0.');
+      return;
+    }
     setIsUpdating(true);
     try {
       // Upload new local photos if any. A local device uri (file://...) that
@@ -183,6 +194,9 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
         // back here — editing a listing silently reverted its purpose to
         // whatever the backend's default was, discarding the actual value.
         purpose: form.purpose,
+        noBrokerage: form.noBrokerage,
+        tenantPreference: (!isSaleMode && !isPGHostel && !isCommercial) ? form.tenantPreference : null,
+        availability: form.availability,
         images: uploadedUrls,
         description: form.description,
         amenities: selectedAmenities,
@@ -215,6 +229,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
   const sharingOptions = ['1', '2', '3', '4', '5'];
   const isPGHostel = form.type === 'PG/Hostel';
   const isCommercial = form.type === 'Commercial Space' || form.type === 'Coworking' || form.type === 'Warehouse';
+  const isSaleMode = form.purpose === 'Sale';
 
   useEffect(() => {
     if (!form.type && propertyTypes.length > 0) {
@@ -471,6 +486,58 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
               )}
             </View>
           )}
+
+          {/* No Brokerage — was never editable here at all, so a listing's
+              value (hardcoded true at creation) could never be changed. */}
+          <View className="bg-white p-4 rounded-2xl border border-slate-100 mb-4 shadow-sm flex-row items-center justify-between">
+            <View style={{ flex: 1, marginRight: 12 }}>
+              <Text className="text-sm font-black text-slate-900">{t('rentalspost_no_brokerage_label') || 'No Brokerage'}</Text>
+              <Text className="text-xs text-text-secondary mt-0.5">{t('rentalspost_no_brokerage_hint') || "Turn off if a broker's fee applies to this listing."}</Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => updateForm('noBrokerage', !form.noBrokerage)}
+              activeOpacity={0.8}
+              className={`w-12 h-7 rounded-full justify-center px-0.5 ${form.noBrokerage ? 'bg-primary' : 'bg-gray-300'}`}
+            >
+              <View
+                className="w-6 h-6 rounded-full bg-white"
+                style={{ alignSelf: form.noBrokerage ? 'flex-end' : 'flex-start', elevation: 1, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } }}
+              />
+            </TouchableOpacity>
+          </View>
+
+          {/* Tenants Type — same gating as RentalsSearchScreen's filter and
+              RentalsPostScreen's own copy of this section. */}
+          {!isSaleMode && !isPGHostel && !isCommercial && (
+            <View className="bg-white p-4 rounded-2xl border border-slate-100 mb-4 shadow-sm">
+              <Text className="text-sm font-black text-slate-900 mb-2.5">{t('rentalssearch_tenants_type')}</Text>
+              <View className="flex-row flex-wrap">
+                {filterOptions.tenantOptions.map((opt) => (
+                  <FilterChip
+                    key={opt}
+                    label={opt}
+                    isActive={form.tenantPreference === opt}
+                    onPress={() => updateForm('tenantPreference', opt)}
+                  />
+                ))}
+              </View>
+            </View>
+          )}
+
+          {/* Availability */}
+          <View className="bg-white p-4 rounded-2xl border border-slate-100 mb-4 shadow-sm">
+            <Text className="text-sm font-black text-slate-900 mb-2.5">{t('rentalssearch_availability')}</Text>
+            <View className="flex-row flex-wrap">
+              {filterOptions.availabilityOptions.map((opt) => (
+                <FilterChip
+                  key={opt}
+                  label={opt}
+                  isActive={form.availability === opt}
+                  onPress={() => updateForm('availability', opt)}
+                />
+              ))}
+            </View>
+          </View>
 
           {/* Amenities */}
           <View className="bg-white p-4 rounded-2xl border border-slate-100 mb-4 shadow-sm">

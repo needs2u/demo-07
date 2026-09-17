@@ -16,8 +16,24 @@ import { ChakraPetch_700Bold_Italic } from '@expo-google-fonts/chakra-petch';
 import { BebasNeue_400Regular } from '@expo-google-fonts/bebas-neue';
 import { Teko_700Bold } from '@expo-google-fonts/teko';
 import { PlusJakartaSans_500Medium, PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sans';
+import * as SplashScreen from 'expo-splash-screen';
 import AppNavigator from './src/navigation/AppNavigator';
 import AnimatedAppSplash from './src/components/AnimatedAppSplash';
+
+// The native splash (app.json's expo-splash-screen plugin config) auto-hides
+// the instant the native view is ready — which, in a release/APK build, can
+// be well BEFORE the JS bundle has actually started rendering anything
+// (Hermes bytecode load + first render takes noticeably longer than in a
+// dev client where the bundle is often already warm). Nothing in this file
+// ever called this before, so that gap showed as a jarring flash: native
+// splash → blank/white flash → this file's own preFontSplash view (visually
+// identical, but a separate paint) → real content. preventAutoHideAsync()
+// keeps the native splash up through that whole gap instead, so hideAsync()
+// below can hand off directly to real content with nothing in between.
+// Must be called at module load, before the app itself get a chance to
+// render — calling it later (e.g. inside App()) is too late on some devices,
+// since the native splash may have already started auto-hiding by then.
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 // Apply Inter as the default font for every Text/TextInput in the app,
 // per the typography spec (Inter is the primary UI/content font; System
@@ -134,6 +150,19 @@ export default function App() {
   if (fontError) {
     console.error('[Font Load Error] Inter failed to load:', fontError);
   }
+
+  const isReadyToShowContent = fontsLoaded || fontError || fontWaitTimedOut;
+
+  // Hands off from the native splash (kept up by preventAutoHideAsync above)
+  // to this file's own content in one step, right when we're actually about
+  // to render it below — not any earlier. hideAsync() is safe to call even
+  // if the native splash was already hidden (e.g. preventAutoHideAsync
+  // failed silently on some device); it just no-ops.
+  React.useEffect(() => {
+    if (isReadyToShowContent) {
+      SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [isReadyToShowContent]);
 
   if (!fontsLoaded && !fontError && !fontWaitTimedOut) {
     // Was `return null` — a genuinely blank frame for however long font

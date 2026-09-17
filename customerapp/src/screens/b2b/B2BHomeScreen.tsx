@@ -131,6 +131,19 @@ export default function B2BHomeScreen({ navigation }: any) {
   const [bizPhone, setBizPhone] = useState('');
   const [bizDescription, setBizDescription] = useState('');
 
+  // Same normalization EditB2BBusinessScreen already applies — without
+  // this, a phone entered here could contain spaces/parens/+ signs that
+  // later break the WhatsApp deep link on B2BProfileScreen/MyB2BQuotesScreen
+  // (both do `phone.replace(/\+/g, '')` and pass the rest through as-is),
+  // and a business edited afterward would silently end up in a different
+  // stored shape than one only ever created here.
+  const handleBizPhoneChange = (text: string) => {
+    const cleaned = text.replace(/[^0-9]/g, '');
+    if (cleaned.length <= 10) {
+      setBizPhone(cleaned);
+    }
+  };
+
   const handlePasteLocationLink = async () => {
     try {
       const text = await Clipboard.getStringAsync();
@@ -322,6 +335,14 @@ export default function B2BHomeScreen({ navigation }: any) {
       alert('Please fill out all required fields marked with *');
       return;
     }
+    // Was only checked for non-empty — "asdf" passed straight through as a
+    // business's contact email, with no way to actually reach them (this
+    // address is also what the admin verification email goes to, and what
+    // buyers see as a contact channel).
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bizEmail.trim())) {
+      alert('Please enter a valid business email address.');
+      return;
+    }
 
     setIsUploading(true);
     // Split into two try/catches — previously a genuine image-upload
@@ -383,9 +404,6 @@ export default function B2BHomeScreen({ navigation }: any) {
         <View style={{ flexDirection: 'row', gap: 15, alignItems: 'center' }}>
           <TouchableOpacity onPress={() => navigation.navigate('B2BDashboard')}>
             <LucideIcon name="Briefcase" size={24} color={colors.textMain} />
-          </TouchableOpacity>
-          <TouchableOpacity>
-            <LucideIcon name="Bell" size={26} color={colors.textMain} />
           </TouchableOpacity>
         </View>
       </View>
@@ -649,12 +667,13 @@ export default function B2BHomeScreen({ navigation }: any) {
               />
 
               <Text style={styles.label}>Mobile Number</Text>
-              <TextInput 
-                style={styles.input} 
-                placeholder="+91 9876543210" 
-                keyboardType="phone-pad" 
+              <TextInput
+                style={styles.input}
+                placeholder="9876543210"
+                keyboardType="number-pad"
+                maxLength={10}
                 value={bizPhone}
-                onChangeText={setBizPhone}
+                onChangeText={handleBizPhoneChange}
               />
               
               <Text style={styles.label}>Brief Description</Text>

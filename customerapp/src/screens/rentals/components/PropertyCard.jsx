@@ -67,10 +67,16 @@ export default function PropertyCard({ property, onPress, onFavorite, isFavorite
               <Text className="text-xs font-normal text-text-secondary">/mo</Text>
             </Text>
           </View>
-          <View className="flex-row items-center bg-warning/10 px-2 py-1 rounded-lg">
-            <Ionicons name="star" size={14} color="#F59E0B" />
-            <Text className="text-xs font-bold text-warning ml-1">{property.rating}</Text>
-          </View>
+          {/* No real review system exists for properties — a 0 (the honest
+              default, no fabricated fallback) used to still render here as
+              if it were a real rating, showing every listing as "★ 0"
+              instead of simply having no badge until a real rating exists. */}
+          {property.rating > 0 && (
+            <View className="flex-row items-center bg-warning/10 px-2 py-1 rounded-lg">
+              <Ionicons name="star" size={14} color="#F59E0B" />
+              <Text className="text-xs font-bold text-warning ml-1">{property.rating}</Text>
+            </View>
+          )}
         </View>
 
         <View className="flex-row mt-3 gap-3">

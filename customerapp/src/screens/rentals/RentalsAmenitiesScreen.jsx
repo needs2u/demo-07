@@ -21,8 +21,26 @@ export default function AmenitiesScreen({ navigation, route }) {
   const amenityItemWidth = `${100 / amenityColumns - 3}%`;
   const [startingChat, setStartingChat] = useState(false);
 
-  // Find property by ID, or fallback to first
-  const property = properties.find((p) => p.id === id) || properties[0];
+  // Was `properties.find(...) || properties[0]` — a stale/unmatched id (or
+  // empty properties array) silently fell through to a DIFFERENT property,
+  // showing its amenities/contact/schedule actions as if for the one the
+  // user actually opened. Same not-found guard RentalsPropertyDetailScreen
+  // already has. All hooks above are called unconditionally regardless.
+  const property = properties.find((p) => p.id === id || p._id === id) || null;
+
+  if (!property) {
+    return (
+      <View style={{ flex: 1 }} className="bg-bg items-center justify-center p-5">
+        <Text className="text-base font-bold text-text-primary mb-4">{t('rentalsdetail_unavailable')}</Text>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          className="px-5 py-2.5 bg-primary rounded-xl"
+        >
+          <Text className="text-white font-bold">{t('rentalsdetail_go_back')}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   // Check if an amenity is available in this property
   const hasAmenity = (name) => {

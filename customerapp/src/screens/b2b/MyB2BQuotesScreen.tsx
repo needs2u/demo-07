@@ -13,13 +13,18 @@ export default function MyB2BQuotesScreen() {
   const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const [quotes, setQuotes] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  // Same fix as B2BHomeScreen's loadError banner — a failed load previously
+  // looked identical to "you genuinely have zero leads."
+  const [loadError, setLoadError] = useState(false);
 
   const fetchMyQuotes = async () => {
     try {
       const response = await apiClient.get('/b2b/my-quotes');
       setQuotes(response.data);
+      setLoadError(false);
     } catch (error) {
       console.error('Error fetching quotes', error);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -68,6 +73,16 @@ export default function MyB2BQuotesScreen() {
         </TouchableOpacity>
         <Text style={globalStyles.heading}>My Quotes & Leads</Text>
       </View>
+
+      {loadError && (
+        <TouchableOpacity
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginBottom: 10, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA' }}
+          onPress={fetchMyQuotes}
+        >
+          <LucideIcon name="AlertTriangle" size={18} color={colors.danger} />
+          <Text style={{ color: colors.danger, fontSize: 13, fontWeight: '600', flex: 1 }}>Couldn't load your leads. Tap to retry.</Text>
+        </TouchableOpacity>
+      )}
 
       <FlatList
         data={quotes}
@@ -119,10 +134,12 @@ export default function MyB2BQuotesScreen() {
           </View>
         )}
         ListEmptyComponent={
-          <View style={{ alignItems: 'center', marginTop: 50 }}>
-            <LucideIcon name="MessageSquare" size={60} color={colors.textLight} />
-            <Text style={[globalStyles.textMuted, { marginTop: 15 }]}>You don't have any leads or quotes yet.</Text>
-          </View>
+          loadError ? null : (
+            <View style={{ alignItems: 'center', marginTop: 50 }}>
+              <LucideIcon name="MessageSquare" size={60} color={colors.textLight} />
+              <Text style={[globalStyles.textMuted, { marginTop: 15 }]}>You don't have any leads or quotes yet.</Text>
+            </View>
+          )
         }
       />
     </SafeAreaView>

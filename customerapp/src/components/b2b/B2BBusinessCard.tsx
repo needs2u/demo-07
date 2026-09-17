@@ -41,11 +41,20 @@ export default function B2BBusinessCard({ business, onPress }: B2BBusinessCardPr
         <Text style={styles.category}>{category}</Text>
         
         <View style={styles.statsRow}>
-          <View style={styles.stat}>
-            <Ionicons name="star" size={16} color={colors.warning} />
-            <Text style={styles.rating}>{rating}</Text>
-            <Text style={styles.reviews}>({reviews})</Text>
-          </View>
+          {/* No real review system exists yet — a business with zero
+              reviews used to still show a fabricated 4.5-5.0 star rating
+              (see backend/src/routes/b2b.ts). Now that new listings
+              genuinely default to 0/0, showing "0 ★ (0)" would look like a
+              broken/bad business rather than simply "not rated yet" — so
+              the stat is hidden entirely until there's a real review to
+              show, same as B2BProfileScreen. */}
+          {reviews > 0 && (
+            <View style={styles.stat}>
+              <Ionicons name="star" size={16} color={colors.warning} />
+              <Text style={styles.rating}>{rating}</Text>
+              <Text style={styles.reviews}>({reviews})</Text>
+            </View>
+          )}
           <View style={styles.stat}>
             <Ionicons name="location" size={16} color={colors.textMuted} />
             <Text style={styles.location} numberOfLines={1}>{location}</Text>

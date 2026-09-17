@@ -17,7 +17,12 @@ export default function ApplyInterestScreen({ navigation, route }) {
   );
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const property = properties.find((p) => p.id === id || p._id === id) || properties[0];
+  // Was `|| properties[0]` — a stale/unmatched id silently fell through to
+  // a DIFFERENT property, letting a user submit a rental interest
+  // application against the wrong listing with no indication anything was
+  // wrong. All hooks below are called unconditionally; the actual
+  // not-found guard is after them (Rules of Hooks).
+  const property = properties.find((p) => p.id === id || p._id === id) || null;
 
   const [moveInDate, setMoveInDate] = useState(
     new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })
@@ -28,6 +33,20 @@ export default function ApplyInterestScreen({ navigation, route }) {
   const [incomeRange, setIncomeRange] = useState('₹1,00,000+');
   const [message, setMessage] = useState('I am interested in this property. Please contact me.');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  if (!property) {
+    return (
+      <View style={{ flex: 1 }} className="bg-bg items-center justify-center p-5">
+        <Text className="text-base font-bold text-text-primary mb-4">{t('rentalsdetail_unavailable')}</Text>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          className="px-5 py-2.5 bg-primary rounded-xl"
+        >
+          <Text className="text-white font-bold">{t('rentalsdetail_go_back')}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   // No separate "application" backend exists — this lands the interest
   // directly in the owner's existing property chat inbox (the same one
@@ -56,6 +75,15 @@ export default function ApplyInterestScreen({ navigation, route }) {
     const myId = user.id || user._id;
     if (!ownerId) {
       Alert.alert(t('rentalsapply_unavailable_title'), t('rentalsapply_unavailable_body'));
+      return;
+    }
+    // Every sibling screen that starts this same property chat
+    // (RentalsPropertyDetailScreen, RentalsAmenitiesScreen) already blocks
+    // contacting yourself — this was the one path that didn't, and would
+    // otherwise only fail with a generic error from the backend after the
+    // whole form was filled in.
+    if (myId === ownerId) {
+      Alert.alert(t('rentalsamenities_invalid_action_title'), t('rentalsamenities_invalid_action_body'));
       return;
     }
 
@@ -92,7 +120,13 @@ export default function ApplyInterestScreen({ navigation, route }) {
       );
     } catch (error) {
       console.error('[Apply] Failed to submit interest:', error?.response?.data || error?.message);
-      Alert.alert(t('error'), t('rentalsapply_submit_failed'));
+      // Was always the generic "submit failed" string — every other
+      // handler in this vertical (RentalsPropertyDetailScreen,
+      // RentalsScheduleScreen, RentalsChatRoomScreen) surfaces the real
+      // backend message when one exists (e.g. the booking-gate error
+      // "Schedule and pay for a visit before contacting the owner"), which
+      // never reached the user here.
+      Alert.alert(t('error'), error?.response?.data?.message || t('rentalsapply_submit_failed'));
     } finally {
       setIsSubmitting(false);
     }

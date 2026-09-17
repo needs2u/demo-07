@@ -465,6 +465,11 @@ model Property {
   // indistinguishable as "Rent" regardless of what the poster picked.
   seats       Int?
   purpose     String?  @default("Rent") // Rent, Sale
+  // Backs RentalsSearchScreen's Tenants Type / Availability filters — both
+  // used to be filter-only UI with no field here to actually store what a
+  // poster picked, so selecting either changed zero search results.
+  tenantPreference String? // Family, Bachelor Boys, Bachelor Girls
+  availability     String? // Immediate, Within 7 Days, Within 30 Days
   verified    Boolean  @default(false)
   // Admin explicitly declined this listing (distinct from just not-yet-
   // reviewed) — still excluded from public browsing same as unverified, but
@@ -550,8 +555,8 @@ model B2BBusiness {
   description String?
   images      String[]
   brochure    String?
-  rating      Float    @default(4.5)
-  reviews     Int      @default(1)
+  rating      Float    @default(0)
+  reviews     Int      @default(0)
   views       Int      @default(0)
   isSponsored Boolean  @default(false)
   isVerified  Boolean  @default(false)

@@ -21,6 +21,10 @@ export default function B2BProfileScreen({ route, navigation }: any) {
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [loadingChat, setLoadingChat] = useState(false);
+  // A failed fetch here previously looked identical to "genuinely no
+  // messages yet" — the empty-state below showed a fake canned "Hi! How can
+  // we help you today?" bubble even when the request itself had errored.
+  const [chatLoadError, setChatLoadError] = useState(false);
 
   useEffect(() => {
     if (showChat && b?.id) {
@@ -54,8 +58,10 @@ export default function B2BProfileScreen({ route, navigation }: any) {
     try {
       const res = await apiClient.get(`/b2b/${b.id}/chat`);
       setChatMessages(res.data);
+      setChatLoadError(false);
     } catch (error) {
       console.error('Error fetching chat:', error);
+      setChatLoadError(true);
     }
   };
 
@@ -76,14 +82,14 @@ export default function B2BProfileScreen({ route, navigation }: any) {
       Alert.alert('Error', 'Cannot request quote for dummy business.');
       return;
     }
-    if (!quoteMessage) {
+    if (!quoteMessage.trim()) {
       Alert.alert('Error', 'Please enter your requirements.');
       return;
     }
 
     setLoadingQuote(true);
     try {
-      await apiClient.post(`/b2b/${b.id}/quote`, { message: quoteMessage });
+      await apiClient.post(`/b2b/${b.id}/quote`, { message: quoteMessage.trim() });
       Alert.alert('Success', 'Your quote request has been sent to the business owner.');
       setShowQuote(false);
       setQuoteMessage('');
@@ -145,10 +151,16 @@ export default function B2BProfileScreen({ route, navigation }: any) {
           </View>
 
           <View style={styles.statsGrid}>
-            <View style={styles.statItem}>
-              <LucideIcon name="Star" size={20} color={colors.warning} fill={colors.warning} />
-              <Text style={styles.statValue}>{b.rating} <Text style={{fontSize: 12, fontWeight: 'normal'}}>({b.reviews})</Text></Text>
-            </View>
+            {/* Hidden until there's a real review to show — see
+                B2BBusinessCard.tsx for why (no real review system exists,
+                so a fresh listing genuinely has 0 rating / 0 reviews now,
+                not a fabricated 4.5+ default). */}
+            {b.reviews > 0 && (
+              <View style={styles.statItem}>
+                <LucideIcon name="Star" size={20} color={colors.warning} fill={colors.warning} />
+                <Text style={styles.statValue}>{b.rating} <Text style={{fontSize: 12, fontWeight: 'normal'}}>({b.reviews})</Text></Text>
+              </View>
+            )}
             <TouchableOpacity
               style={styles.statItem}
               disabled={!b.location}
@@ -165,10 +177,6 @@ export default function B2BProfileScreen({ route, navigation }: any) {
               <LucideIcon name="MapPin" size={20} color={colors.primary} />
               <Text style={styles.statValue}>{b.location}</Text>
             </TouchableOpacity>
-            <View style={styles.statItem}>
-              <LucideIcon name="Clock" size={20} color={colors.primary} />
-              <Text style={styles.statValue}>Open Now</Text>
-            </View>
           </View>
 
           <View style={styles.actionRow}>
@@ -278,9 +286,19 @@ export default function B2BProfileScreen({ route, navigation }: any) {
                 );
               }}
               ListEmptyComponent={
-                <View style={[styles.chatBubble, styles.theirChatBubble, { alignSelf: 'center' }]}>
-                  <Text style={[globalStyles.text, { color: colors.textMain }]}>Hi! How can we help you today?</Text>
-                </View>
+                chatLoadError ? (
+                  <TouchableOpacity
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'center', padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA' }}
+                    onPress={fetchChatMessages}
+                  >
+                    <LucideIcon name="AlertTriangle" size={16} color={colors.danger} />
+                    <Text style={{ color: colors.danger, fontSize: 13, fontWeight: '600' }}>Couldn't load messages. Tap to retry.</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <View style={[styles.chatBubble, styles.theirChatBubble, { alignSelf: 'center' }]}>
+                    <Text style={[globalStyles.text, { color: colors.textMain }]}>Hi! How can we help you today?</Text>
+                  </View>
+                )
               }
             />
 

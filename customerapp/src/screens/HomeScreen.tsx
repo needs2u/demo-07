@@ -93,10 +93,15 @@ const HELP_SLIDES = [
 // Each slide also carries the search bar's placeholder text for when it's
 // the active slide — the search bar itself doesn't move, but what it
 // suggests searching for follows whichever category is currently showing.
-// titleFontFamily matches the same per-category distinctive display font
-// used on the Services page hero carousel headlines (registered in
-// App.tsx) — Barlow Condensed for house/rentals-adjacent categories, Chakra
-// Petch for skilled/delivery, Bebas Neue for daily labor, Teko for rentals.
+// titleFontFamily uses the same per-category distinctive display font
+// FAMILIES as the Services page hero carousel headlines (registered in
+// App.tsx) — Barlow Condensed for house/b2b, Chakra Petch for skilled/
+// delivery, Bebas Neue for daily labor, Teko for rentals — but the upright
+// same _Italic cut Services uses (the upright cut of these fonts has
+// noticeably different letterforms/spacing, not just a rotation — swapping
+// to it made the heading look different rather than just unslanted). The
+// visual slant itself is cancelled with a counter-skew transform in
+// HomeHeroSlider.tsx instead, keeping the exact same glyphs/spacing.
 const PHOTO_HERO_SLIDES = [
   {
     id: 'home',
@@ -145,7 +150,7 @@ const PHOTO_HERO_SLIDES = [
   {
     id: 'delivery',
     // Exact copy from the provided reference screenshot.
-    title: 'Fast City Delivery &\nLogistics Support',
+    title: 'Fast Delivery &\nLogistics Support',
     subtitle: 'Parcel delivery, mini-trucks & packers on-demand.',
     titleColor: '#7C2D12',
     subtitleColor: '#B45309',
@@ -193,8 +198,13 @@ const NEARBY_WORKERS = [
 export const TOP_CATEGORIES_DATA = [
   {
     id: 'house-workers',
-    title: 'House Services',
-    bgColor: '#EFF6FF', // light blue
+    // Explicit line break — numberOfLines={2} on the tile label already
+    // allowed 2 lines, but "House Services" is short enough to fit on one
+    // line in a wide-enough column, leaving the second line blank and
+    // looking inconsistent next to genuinely 2-line titles like "Apartment
+    // & Community". Forcing the break keeps it visually consistent.
+    title: 'House\nServices',
+    bgColor: '#F0FDF4', // light green
     iconColor: '#2563EB', // blue
     iconType: 'house',
     image: require('../../assets/picsn/hou.png'),
@@ -211,8 +221,8 @@ export const TOP_CATEGORIES_DATA = [
   },
   {
     id: 'daily-workers',
-    title: 'Daily Services',
-    bgColor: '#ECFDF5', // light green
+    title: 'Daily\nServices',
+    bgColor: '#FFF7ED', // light orange
     iconColor: '#10B981', // green
     iconType: 'daily',
     image: require('../../assets/n2pics/dailymain.png'),
@@ -221,7 +231,7 @@ export const TOP_CATEGORIES_DATA = [
   {
     id: 'apartment-community',
     title: 'Apartment & Community',
-    bgColor: '#FFF7ED', // light orange
+    bgColor: '#F0FDFA', // light teal
     iconColor: '#F97316', // orange
     iconType: 'apartment',
     image: require('../../assets/picsn/aprt.png'),
@@ -229,8 +239,8 @@ export const TOP_CATEGORIES_DATA = [
   },
   {
     id: 'rentals',
-    title: 'Rentals',
-    bgColor: '#F5F3FF', // light purple
+    title: 'Rentals\n& Lease',
+    bgColor: '#FAF5FF', // light purple
     iconColor: '#7C3AED', // purple
     iconType: 'rentals',
     image: require('../../assets/n2pics/welcome1.png'),
@@ -239,7 +249,7 @@ export const TOP_CATEGORIES_DATA = [
   {
     id: 'delivery-logistics',
     title: 'Delivery & Logistics',
-    bgColor: '#FFFBEB', // light yellow/orange
+    bgColor: '#FFF1F2', // light rose
     iconColor: '#D97706', // orange/yellow
     iconType: 'delivery',
     image: require('../../assets/picsn/del.png'),
@@ -248,7 +258,7 @@ export const TOP_CATEGORIES_DATA = [
   {
     id: 'b2b',
     title: 'B2B',
-    bgColor: '#F0F9FF', // light sky
+    bgColor: '#EEF2FF', // light indigo
     iconColor: '#0369A1', // sky/blue
     iconType: 'briefcase',
     image: require('../../assets/n2pics/b2b.jpeg'),
@@ -856,7 +866,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subcategories]);
 
-  const getTrendingImage = (subcat: any, width = 300, height = width) => {
+  const getTrendingImage = (subcat: any, width = 300, height = width, fit: 'cover' | 'contain' = 'contain') => {
     const raw = (subcat.images && subcat.images.length > 0) ? subcat.images[0] : subcat.imageKey;
     if (raw && raw.startsWith('http')) {
       // width/height are passed in as CSS/layout dp — requesting the
@@ -866,7 +876,14 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
       // blurry. Scale by the device pixel ratio so the fetched image
       // matches the screen's actual pixel density.
       const scale = PixelRatio.get();
-      return { uri: resolveThumbnailUrl(raw, Math.round(width * scale), Math.round(height * scale)) };
+      // Was always the server default (fit='cover') — the server cropped
+      // to exactly this card's fixed box shape BEFORE the image ever
+      // reached the phone, so switching the client's own contentFit alone
+      // couldn't undo it. Default is 'contain' now: nothing gets cropped
+      // server-side regardless of how a photo's real aspect ratio compares
+      // to the card's box, at the cost of a possible letterbox gap on a
+      // badly-mismatched photo instead of losing part of the image.
+      return { uri: resolveThumbnailUrl(raw, Math.round(width * scale), Math.round(height * scale), fit) };
     }
     return SERVICE_IMAGES[raw || ''] || { uri: 'https://images.unsplash.com/photo-1621905252507-b354bc25edac?q=80&w=300' };
   };
@@ -1024,14 +1041,9 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
 
           {/* Top Categories Section (Premium Horizontal Carousel) */}
-          <View className="mb-6">
-            <View className="flex-row justify-between items-center mb-4 px-1">
-              <Text className="text-slate-900 text-xl font-extrabold flex-1 mr-4">{t.top_services || 'Top Services'}</Text>
-              <TouchableOpacity onPress={() => navigation.navigate('Categories')} className="active:opacity-75 flex-shrink-0">
-                <Text className="text-[#2563EB] text-xs font-bold uppercase tracking-wider" numberOfLines={1}>
-                  VIEW ALL &gt;
-                </Text>
-              </TouchableOpacity>
+          <View className="mb-3">
+            <View className="mb-4 px-1">
+              <Text className="text-slate-900 text-xl font-extrabold">{t.top_services || 'Top Services'}</Text>
             </View>
 
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
@@ -1064,15 +1076,21 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                 <TouchableOpacity
                   key={cat.id}
                   activeOpacity={1}
-                  className="active:scale-[0.98] items-center justify-start p-1 mb-6"
+                  className="active:scale-[0.98] items-center justify-start p-1 mb-2"
                   style={{ width: `${100 / topCatColumns}%` }}
                   onPress={() => handleTopCategoryPress(cat.id)}
                 >
                   <View
-                    className="items-center bg-white rounded-2xl overflow-hidden"
+                    className="items-center rounded-2xl overflow-hidden"
                     style={{
                       width: topCatCellWidth,
                       height: topCatTileHeight,
+                      // Was hardcoded bg-white regardless of category —
+                      // cat.bgColor already existed on TOP_CATEGORIES_DATA
+                      // but was never actually read here. Covers both the
+                      // image area and the text label below it, since
+                      // they're both inside this same tile.
+                      backgroundColor: cat.bgColor,
                     }}
                   >
                     <Image
@@ -1081,23 +1099,59 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                       contentFit="contain"
                       transition={200}
                     />
-                    <Text style={{ fontSize: 10, height: 30 }} className="text-slate-900 font-extrabold text-center leading-3 mt-1 px-1" numberOfLines={2}>
+                    <Text style={{ fontSize: 10, height: 30, backgroundColor: cat.bgColor }} className="text-slate-900 font-extrabold text-center leading-3 mt-1 px-1" numberOfLines={2}>
                       {language === 'en' ? cat.title : (t[cat.id] || cat.title)}
                     </Text>
                   </View>
                 </TouchableOpacity>
               )})}
+
+              {/* "View All" tile — replaces the old header VIEW ALL link,
+                  same destination/functionality (navigation.navigate('Categories')),
+                  now presented as an extra grid card right after B2B instead
+                  of a separate text link above the grid. */}
+              {(() => {
+                const topCatColumns = Math.max(3, gridColumns);
+                const topCatCellWidth = Math.floor(screenWidth / topCatColumns) - 24;
+                const topCatImageHeight = topCatCellWidth;
+                const topCatTileHeight = Math.round(topCatCellWidth * (108 / 76));
+                return (
+                  <TouchableOpacity
+                    key="view-all"
+                    activeOpacity={1}
+                    className="active:scale-[0.98] items-center justify-start p-1 mb-2"
+                    style={{ width: `${100 / topCatColumns}%` }}
+                    onPress={() => navigation.navigate('Categories')}
+                  >
+                    <View
+                      className="items-center justify-center rounded-2xl overflow-hidden"
+                      style={{ width: topCatCellWidth, height: topCatTileHeight, backgroundColor: '#F1F5F9' }}
+                    >
+                      <View
+                        className="items-center justify-center rounded-full"
+                        style={{ width: Math.round(topCatImageHeight * 0.4), height: Math.round(topCatImageHeight * 0.4), backgroundColor: '#E2E8F0' }}
+                      >
+                        <LucideIcon name="LayoutGrid" size={Math.round(topCatImageHeight * 0.2)} color="#475569" />
+                      </View>
+                      <Text style={{ fontSize: 10, height: 30, backgroundColor: '#F1F5F9' }} className="text-slate-700 font-extrabold text-center leading-3 mt-1 px-1" numberOfLines={2}>
+                        {t.view_all || 'View All'}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })()}
             </View>
           </View>
 
           {/* 5b. Popular Services Banner Carousel */}
           {serviceBannerSlides.length > 0 && (
             <View className="mb-6" style={{ alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : screenWidth - 40 }}>
-              <Text style={{ fontSize: typography.title2 }} className="text-slate-900 font-extrabold mb-4 px-1">Popular Services</Text>
+              <Text style={{ fontSize: typography.title2 }} className="text-slate-900 font-extrabold mb-2 px-1">Popular Services</Text>
               <ServiceImageCarousel
                 slides={serviceBannerSlides}
                 width={isTablet ? layout.maxContentWidth : screenWidth - 40}
                 height={Math.round((isTablet ? layout.maxContentWidth : screenWidth - 40) * 0.75)}
+                showDots={false}
               />
             </View>
           )}
@@ -1112,15 +1166,22 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                   key={item.id}
                   activeOpacity={0.9}
                   className="bg-white overflow-hidden border border-slate-100 shadow-md shadow-slate-200/20 mr-4 active:scale-[0.98]"
-                  style={{ width: isTablet ? 240 : 208, borderRadius: layout.borderRadius(24) }}
+                  style={{ width: isTablet ? 265 : 230, borderRadius: layout.borderRadius(24) }}
                   onPress={() => handleTrendingPress(item)}
                 >
                   {/* Top Image with Floating Rating */}
-                  <View className="relative w-full overflow-hidden bg-slate-100" style={{ height: isTablet ? 180 : 155, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}>
+                  <View className="relative w-full overflow-hidden bg-slate-100" style={{ height: isTablet ? 205 : 175, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}>
                     <Image
-                      source={getTrendingImage(item, isTablet ? 240 : 208, isTablet ? 180 : 155)}
+                      source={getTrendingImage(item, isTablet ? 265 : 230, isTablet ? 205 : 175)}
                       style={{ width: '100%', height: '100%' }}
-                      contentFit="cover"
+                      // Was "cover" (+ a top-anchor to protect heads) — but
+                      // cover still always zooms the source to fill this
+                      // fixed box and crops whatever overflows, which is
+                      // exactly what was cutting photos off. "contain" shows
+                      // the whole photo unmodified — see getTrendingImage's
+                      // own comment for the matching server-side half of
+                      // this fix.
+                      contentFit="contain"
                     />
 
                     {/* Rating Badge (Top Right) */}
@@ -1163,14 +1224,22 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                   key={item.id}
                   activeOpacity={0.9}
                   className="bg-white border border-slate-100 shadow-sm shadow-slate-200/10 overflow-hidden mr-3 active:scale-[0.98]"
-                  style={{ width: isTablet ? 220 : 195, borderRadius: layout.borderRadius(24) }}
+                  style={{ width: isTablet ? 245 : 218, borderRadius: layout.borderRadius(24) }}
                   onPress={() => handleTrendingPress(item)}
                 >
                   <View className="bg-slate-100">
                     <Image
-                      source={getTrendingImage(item, isTablet ? 440 : 390, isTablet ? 290 : 250)}
-                      style={{ width: '100%', height: isTablet ? 145 : 125, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}
-                      contentFit="cover"
+                      source={getTrendingImage(item, isTablet ? 245 : 218, isTablet ? 165 : 143)}
+                      style={{ width: '100%', height: isTablet ? 165 : 143, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}
+                      // Same fix as Recommended For You above — "cover" was
+                      // zooming/cropping every photo to force it into this
+                      // fixed box; "contain" shows the whole photo. Also
+                      // corrected the width/height passed to
+                      // getTrendingImage, which were requesting exactly 2x
+                      // this card's real box size for no reason (unrelated
+                      // to this fix, just a stray inconsistency found while
+                      // touching this call).
+                      contentFit="contain"
                     />
                     {!!item.discount && (
                       <View className="absolute top-3 left-3 bg-red-500 px-2 py-1 rounded">

@@ -9,7 +9,7 @@ import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import FilterChip from './components/FilterChip';
 import PrimaryButton from './components/PrimaryButton';
-import { amenitiesList } from './data/mockData';
+import { amenitiesList, filterOptions } from './data/mockData';
 import { pickImages } from '../../lib/imagePicker';
 import { uploadImage } from '../../api/client';
 import { useStore } from '../../store/useStore';
@@ -56,6 +56,16 @@ export default function PostPropertyScreen({ navigation }) {
     description: '',
     ownerName: '',
     ownerMobile: '',
+    // Was hardcoded `true` in the submit payload with no way for the poster
+    // to ever set it otherwise (see handleSubmit below) — made every single
+    // listing's "No Brokerage" badge, and the search screen's "No
+    // Brokerage Only" filter, meaningless since 100% of listings matched.
+    noBrokerage: true,
+    // Backs RentalsSearchScreen's Tenants Type / Availability filters —
+    // previously nothing on the post form ever collected these, so the
+    // filters had no real data to match against.
+    tenantPreference: 'Family',
+    availability: 'Immediate',
   });
   const [useMyDetails, setUseMyDetails] = useState(false);
   const [photos, setPhotos] = useState([]);
@@ -206,6 +216,13 @@ export default function PostPropertyScreen({ navigation }) {
       Alert.alert(t('error'), t('rentalspost_fill_required'));
       return;
     }
+    // "0" is truthy, so the check above alone let a ₹0 (or negative, via
+    // parseFloat) listing through — nothing on the server rejected it
+    // either (see properties.ts createProperty).
+    if (!(parseFloat(form.price) > 0)) {
+      Alert.alert(t('error'), t('rentalspost_invalid_price') || 'Please enter a valid price greater than 0.');
+      return;
+    }
     setIsUploading(true);
     try {
       // Upload photos if any
@@ -253,7 +270,11 @@ export default function PostPropertyScreen({ navigation }) {
         // present fabricated data as if the poster actually entered it.
         area: form.area ? `${form.area} sqft` : null,
         furnishing: isPGHostel ? 'Furnished' : form.furnishing,
-        rating: 5.0,
+        // No real review system exists for properties (no reviews field on
+        // the model at all) — was sending a fabricated 5.0 here, which the
+        // backend's createProperty doesn't even accept/store (dead field),
+        // while every listing then rendered a broken-looking "★ 0" badge
+        // from the real (honest) default. Just don't claim a rating.
         bedrooms: parseInt(form.bedrooms) || 1,
         bathrooms: parseInt(form.bathrooms) || 1,
         type: form.type,
@@ -263,9 +284,9 @@ export default function PostPropertyScreen({ navigation }) {
         // the poster picked on the Purpose toggle.
         seats: form.type === 'Coworking' ? (parseInt(form.seats) || null) : null,
         purpose: form.purpose || 'Rent',
-        // The backend forces this false for a regular customer regardless
-        // of what's sent — a listing only goes live once admin verifies it.
-        noBrokerage: true,
+        noBrokerage: form.noBrokerage,
+        tenantPreference: (!isSaleMode && !isPGHostel && !isCommercial) ? form.tenantPreference : null,
+        availability: form.availability,
         images: finalImages,
         description: form.description || 'Modern and spacious property with high connectivity and essential amenities.',
         amenities: selectedAmenities.length > 0 ? selectedAmenities : ['Parking', 'Water Supply', 'Security'],
@@ -319,6 +340,7 @@ export default function PostPropertyScreen({ navigation }) {
 
   const isPGHostel = form.type === 'PG/Hostel';
   const isCommercial = form.type === 'Commercial Space' || form.type === 'Coworking' || form.type === 'Warehouse';
+  const isSaleMode = form.purpose === 'Sale';
 
   // Default to the first admin-managed rentals type once the list is
   // available (form starts with type: '' so we never submit a type that
@@ -762,6 +784,60 @@ export default function PostPropertyScreen({ navigation }) {
               </View>
             </View>
           )}
+
+          {/* No Brokerage — was hardcoded true for every listing with no
+              way to ever set it otherwise; now a real, poster-controlled
+              toggle. */}
+          <View className="mb-5 flex-row items-center justify-between bg-gray-50 rounded-xl px-4 py-3.5 border border-gray-100">
+            <View style={{ flex: 1, marginRight: 12 }}>
+              <Text className="text-sm font-bold text-text-primary">{t('rentalspost_no_brokerage_label') || 'No Brokerage'}</Text>
+              <Text className="text-xs text-text-secondary mt-0.5">{t('rentalspost_no_brokerage_hint') || "Turn off if a broker's fee applies to this listing."}</Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => updateForm('noBrokerage', !form.noBrokerage)}
+              activeOpacity={0.8}
+              className={`w-12 h-7 rounded-full justify-center px-0.5 ${form.noBrokerage ? 'bg-primary' : 'bg-gray-300'}`}
+            >
+              <View
+                className="w-6 h-6 rounded-full bg-white"
+                style={{ alignSelf: form.noBrokerage ? 'flex-end' : 'flex-start', elevation: 1, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } }}
+              />
+            </TouchableOpacity>
+          </View>
+
+          {/* Tenants Type — hidden for Sale/PG-Hostel/Commercial listings,
+              same gating RentalsSearchScreen's filter already uses. Backs
+              that filter, which previously had nothing to match against. */}
+          {!isSaleMode && !isPGHostel && !isCommercial && (
+            <View className="mb-5">
+              <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalssearch_tenants_type')}</Text>
+              <View className="flex-row flex-wrap">
+                {filterOptions.tenantOptions.map((opt) => (
+                  <FilterChip
+                    key={opt}
+                    label={opt}
+                    isActive={form.tenantPreference === opt}
+                    onPress={() => updateForm('tenantPreference', opt)}
+                  />
+                ))}
+              </View>
+            </View>
+          )}
+
+          {/* Availability — backs RentalsSearchScreen's Availability filter. */}
+          <View className="mb-5">
+            <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalssearch_availability')}</Text>
+            <View className="flex-row flex-wrap">
+              {filterOptions.availabilityOptions.map((opt) => (
+                <FilterChip
+                  key={opt}
+                  label={opt}
+                  isActive={form.availability === opt}
+                  onPress={() => updateForm('availability', opt)}
+                />
+              ))}
+            </View>
+          </View>
 
           {/* Description */}
           <View className="mb-5">

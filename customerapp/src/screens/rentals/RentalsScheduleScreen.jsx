@@ -64,31 +64,17 @@ export default function ScheduleVisitScreen({ navigation, route }) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
 
-  // Find property by ID, or fallback to first
-  const property = properties.find((p) => p.id === id) || properties[0];
-
-  const subcategory = subcategories.find(s => s.name === property.type && s.categoryId === 'rentals') || {};
-  
-  // Free visits calculation
-  const pastVisits = bookings.filter(b => 
-    b.subcategoryId && 
-    (typeof b.subcategoryId === 'string' ? b.subcategoryId : b.subcategoryId.id) === subcategory.id && 
-    b.status !== 'Cancelled'
-  ).length;
-  
-  const freeVisitsAllowed = subcategory.freeVisitsPerUser || 0;
-  const isFree = pastVisits < freeVisitsAllowed;
-  
-  // Matches exactly how the backend independently recomputes this for
-  // property visits (see the propertyId + subcategoryId branch in
-  // bookings.ts) — that recalculation is authoritative regardless of what's
-  // sent here, so this is purely to make the pre-payment estimate the user
-  // sees match what they'll actually be charged.
-  const baseAmount = isFree ? 0 : (subcategory.price || 0);
-  const gstAmount = isFree ? 0 : resolveFeeAmount(subcategory.gstRate, subcategory.gstType, baseAmount);
-  const convenienceFee = isFree ? 0 : resolveFeeAmount(subcategory.convenienceRate, subcategory.convenienceType, baseAmount);
-  const platformFee = isFree ? 0 : resolveFeeAmount(subcategory.platformFee, subcategory.platformFeeType, baseAmount);
-  const totalAmount = baseAmount + gstAmount + convenienceFee + platformFee;
+  // Was `properties.find(...) || properties[0]` — a stale/unmatched id (or
+  // an empty properties array on cold start) silently fell through to
+  // whatever the FIRST property in the store happened to be, letting a user
+  // pay to schedule a visit against a completely different listing with no
+  // indication anything was wrong. Same not-found guard
+  // RentalsPropertyDetailScreen already has for this exact situation — the
+  // actual early return is below, after every hook in this component has
+  // been called unconditionally (Rules of Hooks: this can't return early
+  // before them, since `property` becoming non-null on a later render must
+  // not change how many hooks this component calls).
+  const property = properties.find((p) => p.id === id || p._id === id) || null;
 
   const [selectedDate, setSelectedDate] = useState(() => {
     const tomorrow = new Date();
@@ -115,6 +101,43 @@ export default function ScheduleVisitScreen({ navigation, route }) {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('UPI');
+
+  if (!property) {
+    return (
+      <View style={{ flex: 1 }} className="bg-bg items-center justify-center p-5">
+        <Text className="text-base font-bold text-text-primary mb-4">{t('rentalsdetail_unavailable')}</Text>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          className="px-5 py-2.5 bg-primary rounded-xl"
+        >
+          <Text className="text-white font-bold">{t('rentalsdetail_go_back')}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const subcategory = subcategories.find(s => s.name === property.type && s.categoryId === 'rentals') || {};
+
+  // Free visits calculation
+  const pastVisits = bookings.filter(b =>
+    b.subcategoryId &&
+    (typeof b.subcategoryId === 'string' ? b.subcategoryId : b.subcategoryId.id) === subcategory.id &&
+    b.status !== 'Cancelled'
+  ).length;
+
+  const freeVisitsAllowed = subcategory.freeVisitsPerUser || 0;
+  const isFree = pastVisits < freeVisitsAllowed;
+
+  // Matches exactly how the backend independently recomputes this for
+  // property visits (see the propertyId + subcategoryId branch in
+  // bookings.ts) — that recalculation is authoritative regardless of what's
+  // sent here, so this is purely to make the pre-payment estimate the user
+  // sees match what they'll actually be charged.
+  const baseAmount = isFree ? 0 : (subcategory.price || 0);
+  const gstAmount = isFree ? 0 : resolveFeeAmount(subcategory.gstRate, subcategory.gstType, baseAmount);
+  const convenienceFee = isFree ? 0 : resolveFeeAmount(subcategory.convenienceRate, subcategory.convenienceType, baseAmount);
+  const platformFee = isFree ? 0 : resolveFeeAmount(subcategory.platformFee, subcategory.platformFeeType, baseAmount);
+  const totalAmount = baseAmount + gstAmount + convenienceFee + platformFee;
 
   const buildVisitBookingData = (paymentMethod, razorpayProof) => {
     const dayVal = selectedDate.getDate();

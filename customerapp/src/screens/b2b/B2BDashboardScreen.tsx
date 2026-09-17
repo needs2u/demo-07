@@ -15,6 +15,10 @@ export default function B2BDashboardScreen({ navigation }: any) {
   const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
   const [stats, setStats] = useState({ totalViews: 0, newLeads: 0, ownerName: 'Loading...', recentLeads: [] as any[] });
   const [loading, setLoading] = useState(true);
+  // A failed fetch previously left ownerName stuck at its initial
+  // "Loading..." value forever, with nothing else on screen indicating the
+  // load had actually failed.
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     fetchStats();
@@ -30,8 +34,11 @@ export default function B2BDashboardScreen({ navigation }: any) {
     try {
       const res = await apiClient.get('/b2b/dashboard-stats');
       setStats(res.data);
+      setLoadError(false);
     } catch (error) {
       console.error('Error fetching dashboard stats', error);
+      setStats((prev) => ({ ...prev, ownerName: 'Owner Panel' }));
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -49,11 +56,17 @@ export default function B2BDashboardScreen({ navigation }: any) {
               <Text style={globalStyles.textMuted}>{stats.ownerName}</Text>
             </View>
           </View>
-          <TouchableOpacity style={styles.bellBtn}>
-            <LucideIcon name="Bell" size={24} color={colors.textMain} />
-            <View style={styles.notificationBadge} />
-          </TouchableOpacity>
         </View>
+
+        {loadError && (
+          <TouchableOpacity
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginBottom: 15, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA' }}
+            onPress={fetchStats}
+          >
+            <LucideIcon name="AlertTriangle" size={18} color={colors.danger} />
+            <Text style={{ color: colors.danger, fontSize: 13, fontWeight: '600', flex: 1 }}>Couldn't load your dashboard. Tap to retry.</Text>
+          </TouchableOpacity>
+        )}
 
         <View style={[styles.statsContainer, centerOnTablet]}>
           <View style={styles.statCard}>
@@ -149,25 +162,6 @@ const styles = StyleSheet.create({
   },
   backBtn: {
     padding: 5,
-  },
-  bellBtn: {
-    width: 45,
-    height: 45,
-    borderRadius: 25,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  notificationBadge: {
-    position: 'absolute',
-    top: 10,
-    right: 12,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.danger,
   },
   statsContainer: {
     flexDirection: 'row',

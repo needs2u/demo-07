@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -630,15 +631,62 @@ const overlayStyles = StyleSheet.create({
 */
 
 // Root Stack Navigator Setup
+const NAV_STATE_PERSISTENCE_KEY = 'n2u_nav_state_v1';
+
 export const AppNavigator = () => {
   const navigationRef = useNavigationContainerRef<RootStackParamList>();
-  const { user, pushNotifications, updateUserPushToken } = useStore(
+  const { user, pushNotifications, updateUserPushToken, checkAuth } = useStore(
     useShallow((state) => ({
       user: state.user,
       pushNotifications: state.pushNotifications,
-      updateUserPushToken: state.updateUserPushToken
+      updateUserPushToken: state.updateUserPushToken,
+      checkAuth: state.checkAuth,
     }))
   );
+
+  // Restores whatever screen the user was actually on, instead of always
+  // cold-booting to Splash (which then auto-redirects a logged-in user
+  // straight to Home). Android can reclaim this app's whole process while
+  // the camera/gallery picker activity is in the foreground — capturing or
+  // choosing a photo is one of the most memory-heavy things an Android app
+  // can trigger, so on a lower-RAM device the OS kills the backgrounded app
+  // to free memory. When the picker returns and Android recreates
+  // MainActivity, the JS runtime restarts from scratch with no memory of
+  // where the user was — this was showing up as "picking a photo kicks me
+  // back to Home" on Rentals/B2B's photo upload screens, but it's not
+  // actually specific to those screens; it can happen from anywhere the OS
+  // decides to reclaim memory. Persisting nav state (React Navigation's own
+  // documented pattern for exactly this) restores the real screen instead.
+  const [isNavStateReady, setIsNavStateReady] = useState(false);
+  const [initialNavState, setInitialNavState] = useState<any>(undefined);
+
+  useEffect(() => {
+    const restoreNavState = async () => {
+      try {
+        const saved = await AsyncStorage.getItem(NAV_STATE_PERSISTENCE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          setInitialNavState(parsed);
+          // checkAuth() rehydrates isAuthenticated/user/token into the
+          // in-memory store from AsyncStorage — normally that only ever
+          // happens from SplashScreen's own mount effect, but restoring
+          // straight to a deep screen means Splash never mounts at all.
+          // Without this, a restored screen would render as if logged out
+          // (fresh store state defaults to isAuthenticated: false) even
+          // though the real session is still valid in storage. Skipped
+          // when there's nothing to restore — Splash mounting normally
+          // handles that path exactly as before.
+          checkAuth();
+        }
+      } catch (e) {
+        console.warn('Failed to restore navigation state:', e);
+      } finally {
+        setIsNavStateReady(true);
+      }
+    };
+    restoreNavState();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     // Setup push notifications if logged in and the user hasn't opted out
@@ -684,9 +732,25 @@ export const AppNavigator = () => {
   //   });
   // };
 
+  // Nothing renders until the persisted state read above finishes — but
+  // that's a single fast local AsyncStorage read (milliseconds), and
+  // whatever's above this in the tree (AnimatedAppSplash) already has its
+  // own logo overlay covering the screen at this point regardless, so this
+  // is not a repeat of the earlier blank-white-screen font-loading issue —
+  // there's always something visible while this resolves.
+  if (!isNavStateReady) {
+    return null;
+  }
+
   return (
     <>
-    <NavigationContainer ref={navigationRef}>
+    <NavigationContainer
+      ref={navigationRef}
+      initialState={initialNavState}
+      onStateChange={(state) => {
+        AsyncStorage.setItem(NAV_STATE_PERSISTENCE_KEY, JSON.stringify(state)).catch(() => {});
+      }}
+    >
       <Stack.Navigator
         initialRouteName="Splash"
         screenOptions={{
