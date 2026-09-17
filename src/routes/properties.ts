@@ -177,6 +177,11 @@ router.get('/:id', async (req, res) => {
 // something admin just authored themselves.
 const createProperty: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    if (!req.user?.id) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+
     // role in req.user comes from the JWT, which is minted at login and
     // can live for 30 days — if admin promotes an already-logged-in user
     // to 'agent' (or changes any role), their current session's token
@@ -184,18 +189,68 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
     // fresh DB read here means a promotion takes effect on the very next
     // listing they post, not on their next login.
     const currentUser = await prisma.user.findUnique({
-      where: { id: req.user!.id },
+      where: { id: req.user.id },
       select: { role: true }
     });
-    const isAdmin = currentUser?.role === 'admin';
-    // Derived from the poster's own (freshly-read) role, never from the
-    // client — same reasoning as ownerId below. `...req.body` is spread
-    // first so a client-sent `postedByAgent` is always overwritten by the
-    // real value.
-    const isAgent = currentUser?.role === 'agent';
-    const propertyData = isAdmin
-      ? { ...req.body, ownerId: req.user!.id, postedByAgent: isAgent }
-      : { ...req.body, ownerId: req.user!.id, verified: false, rejected: false, postedByAgent: isAgent };
+
+    if (!currentUser) {
+      res.status(401).json({ error: 'User account not found in database. Please re-login.' });
+      return;
+    }
+
+    const isAdmin = currentUser.role === 'admin';
+    const isAgent = currentUser.role === 'agent';
+
+    const {
+      title,
+      location,
+      locationLink,
+      lat,
+      lng,
+      price,
+      area,
+      furnishing,
+      bedrooms,
+      bathrooms,
+      type,
+      seats,
+      purpose,
+      noBrokerage,
+      images,
+      description,
+      amenities,
+      hostelType,
+      ownerName,
+      ownerPhone
+    } = req.body || {};
+
+    const propertyData: any = {
+      title: String(title || ''),
+      location: String(location || ''),
+      locationLink: locationLink ? String(locationLink).trim() : null,
+      lat: typeof lat === 'number' ? lat : (lat ? parseFloat(lat) : null),
+      lng: typeof lng === 'number' ? lng : (lng ? parseFloat(lng) : null),
+      price: typeof price === 'number' ? price : (parseFloat(price) || 0),
+      area: area ? String(area) : null,
+      furnishing: furnishing ? String(furnishing) : null,
+      bedrooms: typeof bedrooms === 'number' ? bedrooms : (parseInt(bedrooms) || 1),
+      bathrooms: typeof bathrooms === 'number' ? bathrooms : (parseInt(bathrooms) || 1),
+      type: String(type || 'Apartments'),
+      seats: typeof seats === 'number' ? seats : (seats ? parseInt(seats) : null),
+      purpose: purpose ? String(purpose) : 'Rent',
+      noBrokerage: typeof noBrokerage === 'boolean' ? noBrokerage : true,
+      verified: isAdmin ? true : false,
+      rejected: false,
+      postedByAgent: isAgent,
+      images: Array.isArray(images) ? images : [],
+      description: description ? String(description) : '',
+      amenities: Array.isArray(amenities) ? amenities : [],
+      hostelType: hostelType ? String(hostelType) : null,
+      ownerName: ownerName ? String(ownerName) : null,
+      ownerPhone: ownerPhone ? String(ownerPhone) : null,
+      ownerId: req.user.id,
+    };
+
     const property = await prisma.property.create({
       data: propertyData
     });
@@ -212,9 +267,9 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
     }
 
     res.status(201).json(property);
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error creating property:', error);
-    res.status(500).json({ error: 'Internal Server Error' });
+    res.status(500).json({ error: error?.message || 'Internal Server Error' });
   }
 };
 

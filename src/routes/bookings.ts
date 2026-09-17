@@ -131,11 +131,23 @@ const DELIVERY_VEHICLE_RATE_KEYS: Record<string, { baseKey: string; perKmKey: st
 
 const createBooking: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
+    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, notes, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
 
     // Ensure user exists before connecting
     if (!req.user?.id) {
       res.status(401).json({ message: 'Unauthorized' });
+      return;
+    }
+
+    // address is a required column, but was previously trusted blind — an
+    // empty/whitespace string (or one that's missing entirely) used to slip
+    // straight into prisma.booking.create and only fail with an opaque
+    // Prisma validation error, or worse, succeed with junk. lat/lng are
+    // legitimately optional on the schema (not every flow geocodes), so
+    // they're intentionally not required here — this only guards the one
+    // field the DB itself treats as mandatory.
+    if (!propertyId && (!address || !String(address).trim())) {
+      res.status(400).json({ message: 'A service address is required.' });
       return;
     }
 
@@ -371,6 +383,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         date,
         time,
         address,
+        notes: notes ? String(notes).trim().slice(0, 1000) : undefined,
         totalAmount: finalTotalAmount,
         baseAmount: finalBaseAmount,
         gstAmount: finalGstAmount,
