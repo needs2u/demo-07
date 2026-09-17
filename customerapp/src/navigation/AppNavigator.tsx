@@ -747,9 +747,6 @@ export const AppNavigator = () => {
     <NavigationContainer
       ref={navigationRef}
       initialState={initialNavState}
-      onStateChange={(state) => {
-        AsyncStorage.setItem(NAV_STATE_PERSISTENCE_KEY, JSON.stringify(state)).catch(() => {});
-      }}
     >
       <Stack.Navigator
         initialRouteName="Splash"

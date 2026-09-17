@@ -573,12 +573,13 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const buildNewBookingData = (method: 'UPI' | 'Wallet', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }) => {
     const resolvedSubcategoryId = worker?.subcategories?.[0]?.id || selectedSubcategory?.id;
     if (!resolvedSubcategoryId) return null;
+    const finalAddress = address?.trim() || location || (user as any)?.address || 'Service Location';
     return {
       subcategoryId: resolvedSubcategoryId,
       workerId: worker?.id || null,
       date: date,
       time: time,
-      address: address,
+      address: finalAddress,
       notes: notes.trim() || undefined,
       totalAmount: finalAmount,
       couponCode: appliedCoupon?.code,
@@ -650,6 +651,8 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       setIsProcessingPayment(false);
     });
 
+    setIsProcessingPayment(false);
+
     navigation.navigate('RazorpayCheckout', {
       amount: finalAmount * 100,
       bookingId: orderId,
@@ -671,8 +674,10 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       } else {
         Alert.alert('Error', 'Failed to create booking. Please try again.');
       }
-    } catch (err) {
-      Alert.alert('Error', 'Server error creating booking. Please try again.');
+    } catch (err: any) {
+      console.error('Booking creation error:', err);
+      const serverMsg = err?.response?.data?.message || err?.message || 'Server error creating booking. Please try again.';
+      Alert.alert('Booking Error', serverMsg);
     } finally {
       setIsProcessingPayment(false);
     }

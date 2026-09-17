@@ -20,6 +20,7 @@
       }
     },
     "android": {
+      "largeHeap": true,
       "versionCode": 5,
       "adaptiveIcon": {
         "foregroundImage": "./assets/n2pics/logo-full-color.png",
