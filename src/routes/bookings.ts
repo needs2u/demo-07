@@ -263,7 +263,8 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       const expectedGst = resolveFeeAmount(effectivePricing.gstRate, effectivePricing.gstType, expectedBase);
       const expectedConvenience = resolveFeeAmount(effectivePricing.convenienceRate, effectivePricing.convenienceType, expectedBase);
       const expectedPlatformFee = resolveFeeAmount(effectivePricing.platformFee, effectivePricing.platformFeeType, expectedBase);
-      const expectedFloor = expectedBase + expectedGst + expectedConvenience + expectedPlatformFee;
+      const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0);
+      const expectedFloor = Math.max(0, expectedBase + expectedGst + expectedConvenience + expectedPlatformFee - totalDiscounts);
 
       if (finalTotalAmount > 0 && finalTotalAmount < expectedFloor - 5) {
         res.status(400).json({ message: 'The submitted price does not match this service\'s configured rate. Please try booking again.' });
@@ -302,7 +303,8 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
 
         const extraKm = Math.max(0, distanceKm - baseKmAllowance);
         const distanceCharge = Math.round(extraKm * perKmRate);
-        const expectedBaseFare = basePrice + distanceCharge;
+        const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0);
+        const expectedBaseFare = Math.max(0, basePrice + distanceCharge - totalDiscounts);
 
         if (finalTotalAmount > 0 && finalTotalAmount < expectedBaseFare - 5) {
           res.status(400).json({ message: 'The submitted price does not match the expected fare for this trip. Please try booking again.' });
