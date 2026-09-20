@@ -346,9 +346,20 @@ const adminLogin: RequestHandler = async (req, res): Promise<void> => {
       return;
     }
     
+    // Was just { id, role: 'admin' } — the role/permission editor in
+    // admin/src/routes/roles.tsx had no effect on anything, since the token
+    // never carried what it configured. Every admin could do anything any
+    // other admin could, regardless of assigned permissions or category
+    // scope.
+    // A null roleId is the established "super-admin, no role assigned"
+    // convention (see AdminUser.roleId/categoryId nullability) — leaving
+    // permissions undefined for that case (rather than []) is what makes
+    // requirePermission's legacy-token fallback treat them as unrestricted,
+    // instead of baking in an empty array that would lock them out of
+    // every permission-gated route including role/admin management itself.
     const token = jwt.sign(
-      { id: admin.id, role: 'admin' }, 
-      process.env.JWT_SECRET || 'fallback_secret', 
+      { id: admin.id, role: 'admin', permissions: admin.roleId ? (admin.role?.permissions || []) : undefined, categoryId: admin.categoryId || null },
+      process.env.JWT_SECRET || 'fallback_secret',
       { expiresIn: '30d' }
     );
     

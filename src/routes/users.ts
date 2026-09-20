@@ -1,6 +1,6 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
-import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
 
 const router = express.Router();
 
@@ -70,7 +70,9 @@ const getUsers: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
-router.get('/', getUsers);
-router.patch('/:id/role', authenticateToken, requireAdmin, updateUserRole);
+// Previously had no auth — every user's name, email, phone, and wallet
+// balance was readable by anyone.
+router.get('/', authenticateToken, requireAdmin, requirePermission('users.read'), getUsers);
+router.patch('/:id/role', authenticateToken, requireAdmin, requirePermission('users.write'), updateUserRole);
 
 export default router;

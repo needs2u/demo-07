@@ -44,16 +44,19 @@ const requestUserDeletion: RequestHandler = async (req: AuthRequest, res: Respon
   }
 };
 
-// A worker requests deletion of their own account. The worker app has no
-// JWT/auth layer at all (see workers.ts — every route there is
-// unauthenticated, identified purely by workerId in the request), so this
-// mirrors that same pattern rather than requiring a token this app can't
-// produce.
-const requestWorkerDeletion: RequestHandler = async (req, res): Promise<void> => {
+// A worker requests deletion of their own account. workerapp's routes are
+// now JWT-authenticated (see workers.ts) — this previously had no auth at
+// all, meaning any caller could file a deletion request against any
+// worker's account just by knowing/guessing their id.
+const requestWorkerDeletion: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { workerId, reason } = req.body;
     if (!workerId) {
       res.status(400).json({ message: 'workerId is required' });
+      return;
+    }
+    if (req.user?.role !== 'admin' && req.user?.id !== workerId) {
+      res.status(403).json({ message: 'Forbidden: not your account.' });
       return;
     }
     const worker = await prisma.worker.findUnique({ where: { id: workerId } });
@@ -263,7 +266,7 @@ const rejectDeletionRequest: RequestHandler = async (req: AuthRequest, res: Resp
 };
 
 router.post('/user-request', authenticateToken as RequestHandler, requestUserDeletion as RequestHandler);
-router.post('/worker-request', requestWorkerDeletion as RequestHandler);
+router.post('/worker-request', authenticateToken as RequestHandler, requestWorkerDeletion as RequestHandler);
 router.get('/requests', authenticateToken as RequestHandler, requireAdmin as RequestHandler, listDeletionRequests as RequestHandler);
 router.post('/requests/:id/approve', authenticateToken as RequestHandler, requireAdmin as RequestHandler, approveDeletionRequest as RequestHandler);
 router.post('/requests/:id/reject', authenticateToken as RequestHandler, requireAdmin as RequestHandler, rejectDeletionRequest as RequestHandler);

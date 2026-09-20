@@ -1,7 +1,12 @@
-import express, { RequestHandler } from 'express';
+import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
+import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
 
 const router = express.Router();
+
+function requireAdminAuth(req: Request, res: Response, next: () => void) {
+  authenticateToken(req as AuthRequest, res, () => requireAdmin(req as AuthRequest, res, next));
+}
 
 
 // Get all notifications for a user
@@ -152,8 +157,11 @@ const getCampaigns: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
-router.post('/', createCampaign);
-router.get('/campaigns', getCampaigns);
+// POST / previously had no auth at all — anyone who found the API base URL
+// could push arbitrary notification content to every registered user with
+// a single request.
+router.post('/', requireAdminAuth, createCampaign);
+router.get('/campaigns', requireAdminAuth, getCampaigns);
 router.get('/user/:userId', getUserNotifications);
 router.get('/worker/:workerId', getWorkerNotifications);
 router.patch('/:id/read', markAsRead);

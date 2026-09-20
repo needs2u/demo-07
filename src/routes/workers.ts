@@ -7,7 +7,7 @@ import { sendInvoiceToCustomer, sendEarningStatementToWorker } from '../utils/em
 import { sendKycEmail } from '../utils/email';
 import { sanitizeWorker, sanitizeBookingWorker } from '../utils/sanitizeWorker';
 import { sendExpoPushNotification } from '../utils/push';
-import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
 
 const router = express.Router();
 
@@ -76,6 +76,14 @@ function requireSelfOrAdmin(req: Request, res: Response, next: () => void) {
 
 function requireAdminAuth(req: Request, res: Response, next: () => void) {
   authenticateToken(req, res, () => requireAdmin(req as AuthRequest, res, next));
+}
+
+// Approving/rejecting KYC is its own permission key ('workers.kyc') in
+// admin/src/routes/roles.tsx's PERMISSION_GROUPS — narrower than generic
+// admin auth, so an admin scoped to e.g. only bookings can't flip a
+// worker's verification status.
+function requireKycPermission(req: Request, res: Response, next: () => void) {
+  authenticateToken(req, res, () => requirePermission('workers.kyc')(req as AuthRequest, res, next));
 }
 
 const fetchWorkerList = (subcategoryId: unknown) => {
@@ -413,70 +421,12 @@ router.post('/register', async (req, res): Promise<void> => {
 
 
 // Login via phone
-router.post('/login', async (req, res): Promise<void> => {
-  try {
-    const { phone } = req.body;
-    if (!phone) {
-      res.status(400).json({ message: 'Phone or Email is required' });
-      return;
-    }
-    
-    const isEmail = phone.includes('@');
-    let identifier = phone;
-    if (!isEmail) {
-      identifier = phone.replace(/\D/g, '').slice(-10);
-    }
-    
-    const worker = await prisma.worker.findFirst({
-      where: isEmail 
-        ? { email: identifier } 
-        : {
-            OR: [
-              { phone: identifier },
-              { phone: `+91${identifier}` },
-              { phone: `+91 ${identifier.substring(0, 5)} ${identifier.substring(5)}` },
-              { phone: { endsWith: identifier } }
-            ]
-          },
-      include: { subcategories: true }
-    });
-    
-    if (!worker) {
-      res.status(404).json({ message: 'Worker not found' });
-      return;
-    }
-    if (worker.isDeleted) {
-      res.status(403).json({ message: 'This account has been deleted.' });
-      return;
-    }
-    // A filed-but-not-yet-approved deletion request shouldn't let the
-    // worker keep logging in normally in the meantime (same gap the
-    // customer login had — see auth.ts's isBlockedByDeletion).
-    const pendingDeletion = await prisma.accountDeletionRequest.findFirst({
-      where: { accountType: 'worker', accountId: worker.id, status: 'Pending' },
-      select: { id: true }
-    });
-    if (pendingDeletion) {
-      res.status(403).json({ message: 'This account has been deleted.' });
-      return;
-    }
-
-    // Update online status
-    await prisma.worker.update({
-      where: { id: worker.id },
-      data: { onlineStatus: true, isAvailable: true }
-    });
-
-    // Dynamically calculate actual completed jobs count
-    const completedCount = await prisma.booking.count({
-      where: { workerId: worker.id, status: 'Completed' }
-    });
-
-    res.json({ ...sanitizeWorker(worker), _id: worker.id, completedJobs: completedCount, onlineStatus: true, isAvailable: true, token: signWorkerToken(worker.id) });
-  } catch (error) {
-    res.status(500).json({ message: 'Server error' });
-  }
-});
+// POST /login (bare phone/email, no password or OTP check) was removed —
+// it accepted just a known phone or email and handed back a valid signed
+// session for that worker with no identity verification at all. The real,
+// verified login path is send-otp + verify-otp below; nothing in the app
+// calls the old route anymore (workerapp's onboarding-finale re-fetch now
+// uses the token already issued by /register instead).
 
 // Get assigned bookings
 router.get('/:id/bookings', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
@@ -495,7 +445,7 @@ router.get('/:id/bookings', requireSelfOrAdmin, async (req: AuthRequest, res: Re
 // Update booking status
 router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { status, otp, startedAt, beforeImage, afterImage, customerRating, cancelReason } = req.body;
+    const { status, otp, startedAt, beforeImage, afterImage, customerRating, cancelReason, additionalCharges, additionalChargesNote } = req.body;
 
     const bookingRecord = await prisma.booking.findUnique({ where: { id: (req.params.bookingId as string) } });
     if (!bookingRecord) {
@@ -510,6 +460,16 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
 
     if (bookingRecord.status === 'Cancelled') {
       res.status(400).json({ message: 'Cannot update a cancelled booking' });
+      return;
+    }
+
+    // A retried/duplicate "Completed" PATCH (network retry racing the
+    // client's own isCompletingJob disable) previously had nothing stopping
+    // it from running through this whole block a second time — re-crediting
+    // the worker's wallet, re-incrementing completedJobs, and re-sending the
+    // invoice/earnings-statement emails.
+    if (status === 'Completed' && bookingRecord.status === 'Completed') {
+      res.status(400).json({ message: 'This job is already marked completed.' });
       return;
     }
 
@@ -530,6 +490,14 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
       return;
     }
 
+    // Entered by the worker on the Complete-Job screen ("Additional Material
+    // Charges") — previously computed into the invoice shown to the worker
+    // but never actually sent to the backend, so it never affected the real
+    // totalAmount, the customer's recorded invoice, or the worker's payout.
+    const parsedAdditionalCharges = status === 'Completed'
+      ? Math.max(0, Number(additionalCharges) || 0)
+      : 0;
+
     const booking = await prisma.booking.update({
       where: { id: (req.params.bookingId as string) },
       data: {
@@ -540,6 +508,15 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
         ...(afterImage && { afterImage }),
         ...(customerRating !== undefined && { customerRating }),
         ...(status === 'Cancelled' && { cancelReason: cancelReason || null }),
+        ...(status === 'Completed' && parsedAdditionalCharges > 0 && {
+          additionalCharges: parsedAdditionalCharges,
+          additionalChargesNote: additionalChargesNote ? String(additionalChargesNote).trim().slice(0, 500) : null,
+          // Material charges are real money owed on top of the original
+          // fare — reflect that in the booking's own recorded total instead
+          // of only ever showing up in the worker's own in-app math.
+          totalAmount: { increment: parsedAdditionalCharges },
+          finalAmount: bookingRecord.finalAmount != null ? { increment: parsedAdditionalCharges } : undefined,
+        }),
       },
       include: { worker: true, user: true, subcategory: true }
     });
@@ -548,12 +525,40 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
       sendInvoiceToCustomer(booking).catch(console.error);
       sendEarningStatementToWorker(booking).catch(console.error);
 
-      // Increment completedJobs
       if (booking.workerId) {
+        // Mirrors workerapp's getNetWorkerPayout formula exactly (see
+        // src/lib/api.ts) — gst/convenienceFee/insuranceFee/platformFee are
+        // already-resolved stored amounts on the booking, not rates, so no
+        // re-derivation needed. This was the missing other half of that
+        // function: nothing anywhere credited the worker's actual
+        // walletBalance on completion, so the Earnings screen's numbers
+        // were a client-side-only estimate with no real ledger behind them.
+        const gross = booking.totalAmount || 0;
+        const gst = booking.gstAmount || 0;
+        const conv = booking.convenienceFee || 0;
+        const ins = booking.insuranceFee || 0;
+        const platform = booking.platformFee || 0;
+        const netPayout = Math.max(0, Math.round((gross - gst - conv - ins - platform) * 100) / 100);
+
         await prisma.worker.update({
           where: { id: booking.workerId },
-          data: { completedJobs: { increment: 1 } }
+          data: {
+            completedJobs: { increment: 1 },
+            walletBalance: { increment: netPayout },
+          }
         });
+
+        if (netPayout > 0) {
+          await prisma.transaction.create({
+            data: {
+              workerId: booking.workerId,
+              amount: netPayout,
+              title: `Job earnings — ${booking.subcategory?.name || 'Service'} (Booking #${booking.id.slice(-6)})`,
+              type: 'earning',
+              status: 'Completed',
+            }
+          }).catch((e) => console.error('Failed to log earning transaction:', e));
+        }
       }
     }
 
@@ -752,9 +757,17 @@ router.get('/:id/jobs/available', requireSelfOrAdmin, async (req: AuthRequest, r
       res.status(404).json({ message: 'Worker not found' });
       return;
     }
-    
+
+    // Matches the same gate accept-job enforces — an unverified worker
+    // couldn't act on any of these anyway, so don't show them a list of
+    // jobs they'd just get a 403 trying to take.
+    if (!worker.isVerified) {
+      res.json([]);
+      return;
+    }
+
     const subcategoryIds = worker.subcategories.map(s => s.id);
-    
+
     // Find pending bookings matching worker's subcategories, or all pending if worker has explicitly been assigned.
     // Property-visit bookings (propertyId set) always route to the property owner, not a worker — see bookings.ts.
     let whereClause: any = {
@@ -799,6 +812,15 @@ router.post('/:id/jobs/:bookingId/accept', requireSelfOrAdmin, async (req: AuthR
       where: { id: workerId },
       include: { subcategories: { select: { id: true } } }
     });
+
+    // Admin's KYC approval was previously decorative for this exact
+    // action — a worker who'd only just finished onboarding (isVerified
+    // still false, documents still Pending) could accept a real, paying
+    // job before anyone reviewed them.
+    if (!worker?.isVerified) {
+      res.status(403).json({ message: 'Your account is still pending verification. You can accept jobs once your documents are approved.' });
+      return;
+    }
 
     // The real-time job feed and push notifications are both scoped to a
     // worker's registered subcategories, but accepting itself never
@@ -1013,7 +1035,7 @@ router.post('/:id/bank', requireSelfOrAdmin, async (req: AuthRequest, res: Respo
 });
 
 // Update KYC Status (Admin)
-router.patch('/:id/kyc/status', requireAdminAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+router.patch('/:id/kyc/status', requireKycPermission, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { status, reason } = req.body;
     const workerId = (req.params.id as string);

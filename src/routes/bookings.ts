@@ -1,5 +1,6 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import crypto from 'crypto';
+import fetch from 'node-fetch';
 import prisma from '../prismaClient';
 import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
 import { getDistanceFromLatLonInKm } from '../utils/geo';
@@ -139,6 +140,23 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       return;
     }
 
+    // admin/src/routes/settings.tsx's Maintenance mode switch previously did
+    // nothing but flip local state and show a toast — "Suspend new bookings
+    // across all apps" wasn't backed by anything anywhere. This is the one
+    // enforcement point that makes it real.
+    const maintenanceSetting = await prisma.setting.findUnique({ where: { key: 'MAINTENANCE_MODE' } });
+    if (maintenanceSetting?.value === 'true') {
+      res.status(503).json({ message: 'New bookings are temporarily paused for maintenance. Please try again shortly.' });
+      return;
+    }
+
+    // Captured into a local so the $transaction callback below can use it
+    // — TS narrowing on `req.user?.id` doesn't survive into a nested
+    // closure (req.user could theoretically be reassigned before the
+    // callback runs), so `req.user.id` inside it is typed as possibly
+    // undefined even though it's already guaranteed safe here.
+    const userId = req.user.id;
+
     // address is a required column, but was previously trusted blind — an
     // empty/whitespace string (or one that's missing entirely) used to slip
     // straight into prisma.booking.create and only fail with an opaque
@@ -241,10 +259,31 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // correspond to a real sub-service, or none was selected) just falls
     // back to the subcategory's own rates via resolveEffectivePricing.
     let matchedSubService: any = null;
+    // CartScreen bundles several sub-service picks under one subcategory
+    // into ONE combined booking, joined into subServicePreference as a
+    // comma-separated list (e.g. "Tap Repair, Flush Tank Repair") — that
+    // never exact-matches any single subService row below, so this used to
+    // silently fall through to the subcategory's flat price as the price
+    // floor regardless of what the bundle's real (often cheaper, per-item)
+    // rates add up to. Same bug class as the coupon/discount floor bug
+    // already fixed — a legitimately-priced bundle could get rejected as
+    // "price doesn't match". Summing each matched item's own price gives an
+    // honest floor for the bundle instead.
+    let combinedSubServicesFloor: number | null = null;
     if (subcategory && subServicePreference) {
-      matchedSubService = await prisma.subService.findFirst({
-        where: { subcategoryId: subcategory.id, name: { equals: String(subServicePreference), mode: 'insensitive' } }
-      });
+      const prefNames = String(subServicePreference).split(',').map((s) => s.trim()).filter(Boolean);
+      if (prefNames.length > 1) {
+        const matches = await prisma.subService.findMany({
+          where: { subcategoryId: subcategory.id, name: { in: prefNames, mode: 'insensitive' } }
+        });
+        if (matches.length > 0) {
+          combinedSubServicesFloor = matches.reduce((sum, s) => sum + (s.price || 0), 0);
+        }
+      } else if (prefNames.length === 1) {
+        matchedSubService = await prisma.subService.findFirst({
+          where: { subcategoryId: subcategory.id, name: { equals: prefNames[0], mode: 'insensitive' } }
+        });
+      }
     }
     const effectivePricing = resolveEffectivePricing(matchedSubService, subcategory);
 
@@ -258,12 +297,18 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // the selected sub-service's (or, absent one, the subcategory's) own
     // configured price/rates produce, rather than requiring an exact match,
     // since legitimate extras (priorityFee, quantity) can push it higher.
-    if (!propertyId && !isDeliveryVehicle && effectivePricing && effectivePricing.price != null) {
-      const expectedBase = (effectivePricing.price || 0) * (quantity || 1);
+    if (!propertyId && !isDeliveryVehicle && (combinedSubServicesFloor != null || (effectivePricing && effectivePricing.price != null))) {
+      // A bundled multi-item group's own summed price stands in for
+      // effectivePricing.price × quantity — quantity there means "this one
+      // sub-service repeated N times", which doesn't apply to a bundle of
+      // DIFFERENT items; combinedSubServicesFloor already reflects the sum
+      // of what was actually requested.
+      const expectedBase = combinedSubServicesFloor != null ? combinedSubServicesFloor : (effectivePricing.price || 0) * (quantity || 1);
       const expectedGst = resolveFeeAmount(effectivePricing.gstRate, effectivePricing.gstType, expectedBase);
       const expectedConvenience = resolveFeeAmount(effectivePricing.convenienceRate, effectivePricing.convenienceType, expectedBase);
       const expectedPlatformFee = resolveFeeAmount(effectivePricing.platformFee, effectivePricing.platformFeeType, expectedBase);
-      const expectedFloor = expectedBase + expectedGst + expectedConvenience + expectedPlatformFee;
+      const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0);
+      const expectedFloor = Math.max(0, expectedBase + expectedGst + expectedConvenience + expectedPlatformFee - totalDiscounts);
 
       if (finalTotalAmount > 0 && finalTotalAmount < expectedFloor - 5) {
         res.status(400).json({ message: 'The submitted price does not match this service\'s configured rate. Please try booking again.' });
@@ -302,7 +347,8 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
 
         const extraKm = Math.max(0, distanceKm - baseKmAllowance);
         const distanceCharge = Math.round(extraKm * perKmRate);
-        const expectedBaseFare = basePrice + distanceCharge;
+        const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0);
+        const expectedBaseFare = Math.max(0, basePrice + distanceCharge - totalDiscounts);
 
         if (finalTotalAmount > 0 && finalTotalAmount < expectedBaseFare - 5) {
           res.status(400).json({ message: 'The submitted price does not match the expected fare for this trip. Please try booking again.' });
@@ -319,8 +365,13 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // payment rather than trusting whatever the client claims — the same
     // HMAC check /api/razorpay/verify-payment does. If the amount is 0
     // (a free visit) there's nothing to have paid for, so this is skipped.
+    // DeliveryFlowScreen also offers a Card option, uppercased to 'CARD'
+    // before it reaches here — same Razorpay checkout, same proof shape,
+    // so it needs the exact same verification UPI gets. Previously only
+    // 'UPI' was checked, so a genuinely-paid Card booking was created but
+    // left at paymentStatus 'Pending' forever with no razorpay ids stored.
     let upiPaymentVerified = false;
-    if (paymentMethod === 'UPI' && finalTotalAmount > 0) {
+    if ((paymentMethod === 'UPI' || paymentMethod === 'CARD') && finalTotalAmount > 0) {
       if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
         res.status(400).json({ message: 'Missing payment verification details.' });
         return;
@@ -333,49 +384,103 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         res.status(400).json({ message: 'Payment verification failed.' });
         return;
       }
+
+      // The signature only proves this orderId/paymentId pair is genuinely
+      // from Razorpay — it says nothing about the AMOUNT actually paid, and
+      // CartScreen's multi-group checkout pays for the whole cart ONCE via
+      // Razorpay but then forwards that same proof to N separate booking-
+      // creation calls (one per subcategory group). Without this check,
+      // every group independently passes verification and gets marked
+      // Paid, with nothing stopping the sum of their totals from exceeding
+      // what was actually charged once. Fetching the order directly from
+      // Razorpay (not trusting anything client-supplied) gives the real
+      // amount_paid; summing this order's already-created bookings against
+      // it catches an over-claim regardless of how many calls split it.
+      const keyId = process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY;
+      const keySecret = process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET;
+      if (keyId && keySecret) {
+        try {
+          const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
+          const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpayOrderId}`, {
+            headers: { Authorization: authHeader }
+          });
+          const orderData: any = await orderRes.json();
+          if (orderRes.ok && typeof orderData?.amount_paid === 'number') {
+            const amountPaidRupees = orderData.amount_paid / 100;
+            const alreadyBookedAgg = await prisma.booking.aggregate({
+              where: { razorpayOrderId, paymentStatus: 'Paid' },
+              _sum: { totalAmount: true }
+            });
+            const alreadyBooked = alreadyBookedAgg._sum.totalAmount || 0;
+            if (alreadyBooked + finalTotalAmount > amountPaidRupees + 5) {
+              res.status(400).json({ message: 'This payment has already been fully applied to a booking.' });
+              return;
+            }
+          }
+        } catch (rzpLookupErr) {
+          // Can't reach Razorpay to double-check the amount — the HMAC
+          // signature above is still a genuine cryptographic guarantee this
+          // payment is real, so proceed rather than block a legitimate
+          // booking over a network hiccup on this secondary check.
+          console.error('Razorpay order amount verification failed (proceeding on signature alone):', rzpLookupErr);
+        }
+      }
+
       upiPaymentVerified = true;
     }
 
-    // Deduct from wallet if using wallet
-    if (paymentMethod === 'Wallet' && finalTotalAmount > 0) {
-      if (user.walletBalance < finalTotalAmount) {
-        res.status(400).json({ message: 'Insufficient wallet balance. Please recharge.' });
-        return;
-      }
-      // Deduct the balance
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { walletBalance: { decrement: finalTotalAmount } }
-      });
-      // Create transaction
-      await prisma.transaction.create({
-        data: {
-          userId: user.id,
-          title: propertyId ? 'Property Visit Payment' : 'Service Booking Payment',
-          amount: finalTotalAmount,
-          type: 'debit',
-          status: 'Success'
-        }
-      });
+    // Wallet balance check up front — the actual decrement now happens
+    // inside the same transaction as the booking create below (was two
+    // separate awaits: decrement, then create. If create() threw for ANY
+    // reason — a bad subcategory/worker connect, a DB hiccup — the
+    // customer's wallet balance was already gone with no booking and no
+    // automatic refund, since nothing tied the two writes together).
+    if (paymentMethod === 'Wallet' && finalTotalAmount > 0 && user.walletBalance < finalTotalAmount) {
+      res.status(400).json({ message: 'Insufficient wallet balance. Please recharge.' });
+      return;
     }
-
-    // Deduct Reward Coins if used
-    if (coinsUsed && coinsUsed > 0) {
-      if (user.rewardCoins < coinsUsed) {
-        res.status(400).json({ message: 'Insufficient reward coins.' });
-        return;
-      }
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { rewardCoins: { decrement: coinsUsed } }
-      });
+    if (coinsUsed && coinsUsed > 0 && user.rewardCoins < coinsUsed) {
+      res.status(400).json({ message: 'Insufficient reward coins.' });
+      return;
+    }
+    // CartScreen caps redemption at 10% of the total client-side, but
+    // nothing here enforced that — a modified client could send any
+    // coinsUsed value up to the user's full balance and effectively get
+    // bookings far cheaper than intended.
+    if (coinsUsed && coinsUsed > 0 && coinsUsed > finalTotalAmount * 0.1 + 0.5) {
+      res.status(400).json({ message: 'Reward coins can only cover up to 10% of the booking total.' });
+      return;
     }
 
     const startOtp = Math.floor(1000 + Math.random() * 9000).toString();
 
-    const booking = await prisma.booking.create({
+    const booking = await prisma.$transaction(async (tx) => {
+      if (paymentMethod === 'Wallet' && finalTotalAmount > 0) {
+        await tx.user.update({
+          where: { id: user.id },
+          data: { walletBalance: { decrement: finalTotalAmount } }
+        });
+        await tx.transaction.create({
+          data: {
+            userId: user.id,
+            title: propertyId ? 'Property Visit Payment' : 'Service Booking Payment',
+            amount: finalTotalAmount,
+            type: 'debit',
+            status: 'Success'
+          }
+        });
+      }
+
+      if (coinsUsed && coinsUsed > 0) {
+        await tx.user.update({
+          where: { id: user.id },
+          data: { rewardCoins: { decrement: coinsUsed } }
+        });
+      }
+
+      return tx.booking.create({
       data: {
-        user: { connect: { id: req.user.id } },
+        user: { connect: { id: userId } },
         subcategory: subcategoryId ? { connect: { id: subcategoryId } } : undefined,
         worker: workerId ? { connect: { id: workerId } } : undefined,
         property: propertyId ? { connect: { id: propertyId } } : undefined,
@@ -405,20 +510,21 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         coinsUsed: coinsUsed || 0,
         finalAmount: finalAmount !== undefined ? finalAmount : finalTotalAmount,
         status: 'Pending',
-        // Wallet is deducted synchronously above, so it's genuinely paid the
-        // moment the row is created. UPI is marked Paid here only once its
-        // Razorpay signature has been independently re-verified above
-        // (upiPaymentVerified) — Cash, and any unverified UPI amount > 0,
-        // stays Pending.
+        // Wallet is deducted in the same transaction just above, so it's
+        // genuinely paid the moment the row is created. UPI is marked Paid
+        // here only once its Razorpay signature has been independently
+        // re-verified above (upiPaymentVerified) — Cash, and any unverified
+        // UPI amount > 0, stays Pending.
         paymentStatus: (paymentMethod === 'Wallet' || upiPaymentVerified) ? 'Paid' : 'Pending',
         razorpayOrderId: upiPaymentVerified ? razorpayOrderId : undefined,
         razorpayPaymentId: upiPaymentVerified ? razorpayPaymentId : undefined,
         startOtp
       },
-      include: {
-        worker: true,
-        subcategory: true
-      }
+        include: {
+          worker: true,
+          subcategory: true
+        }
+      });
     });
     res.status(201).json({
       ...booking,
@@ -447,6 +553,11 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
           const eligibleWorkers = await prisma.worker.findMany({
             where: {
               onlineStatus: true,
+              // A worker who's finished onboarding but hasn't had their
+              // KYC reviewed yet was receiving real job offers same as any
+              // approved worker — admin approval had no effect on this
+              // query at all.
+              isVerified: true,
               subcategories: {
                 some: { id: booking.subcategoryId }
               }
@@ -630,9 +741,18 @@ const updateBookingStatus: RequestHandler = async (req: AuthRequest, res: Respon
       return;
     }
 
+    // 'Verified'/'Quality Issue' are admin's post-completion QA outcome, not
+    // a real lifecycle transition — writing them into `status` used to
+    // silently pull a Completed booking out of every "Completed" count
+    // (worker payout history, customer's Completed tab, this same admin
+    // page's own KPI tile) the moment it got QA-approved. Store them on the
+    // separate qualityStatus field instead and leave the real status alone.
+    const isQualityReview = status === 'Verified' || status === 'Quality Issue';
     const booking = await prisma.booking.update({
       where: { id: req.params.id as string },
-      data: { status, rating, review, cancelReason },
+      data: isQualityReview
+        ? { qualityStatus: status }
+        : { status, rating, review, cancelReason },
       include: { worker: true, subcategory: true }
     });
 
@@ -870,23 +990,32 @@ const addTip: RequestHandler = async (req: AuthRequest, res: Response): Promise<
   try {
     const id = req.params.id as string;
     const { amount } = req.body;
-    
+
+    // Was never validated — a negative or non-numeric amount silently
+    // corrupted priorityFee/totalAmount (a negative "tip" would reduce the
+    // booking's own recorded total).
+    const tipAmount = Number(amount);
+    if (!Number.isFinite(tipAmount) || tipAmount <= 0) {
+      res.status(400).json({ message: 'Tip amount must be a positive number.' });
+      return;
+    }
+
     const existing = await prisma.booking.findUnique({ where: { id } });
     if (!existing) {
       res.status(404).json({ message: 'Booking not found' });
       return;
     }
-    
+
     if (existing.userId !== req.user?.id) {
       res.status(403).json({ message: 'Forbidden' });
       return;
     }
-    
+
     const updated = await prisma.booking.update({
       where: { id },
       data: {
-        priorityFee: (existing.priorityFee || 0) + amount,
-        totalAmount: existing.totalAmount + amount
+        priorityFee: (existing.priorityFee || 0) + tipAmount,
+        totalAmount: existing.totalAmount + tipAmount
       }
     });
     
