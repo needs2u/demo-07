@@ -134,15 +134,18 @@ const deleteSubService: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
+// Reads stay public (customer app fetches these); writes are admin-only —
+// these had zero auth, meaning any client could create/edit/delete
+// categories and subcategories, pricing fields included.
 router.get('/', getCategories);
-router.post('/', createCategory);
-router.put('/:id', updateCategory);
-router.delete('/:id', deleteCategory);
+router.post('/', authenticateToken as RequestHandler, requireAdmin as RequestHandler, createCategory);
+router.put('/:id', authenticateToken as RequestHandler, requireAdmin as RequestHandler, updateCategory);
+router.delete('/:id', authenticateToken as RequestHandler, requireAdmin as RequestHandler, deleteCategory);
 
 router.get('/:categoryId/subcategories', getSubcategories);
-router.post('/:categoryId/subcategories', createSubcategory);
-router.put('/:categoryId/subcategories/:subId', updateSubcategory);
-router.delete('/:categoryId/subcategories/:subId', deleteSubcategory);
+router.post('/:categoryId/subcategories', authenticateToken as RequestHandler, requireAdmin as RequestHandler, createSubcategory);
+router.put('/:categoryId/subcategories/:subId', authenticateToken as RequestHandler, requireAdmin as RequestHandler, updateSubcategory);
+router.delete('/:categoryId/subcategories/:subId', authenticateToken as RequestHandler, requireAdmin as RequestHandler, deleteSubcategory);
 
 // Reads stay public (customer app fetches these); writes are admin-only —
 // this had zero auth, meaning any client could create/edit/delete sub-services.

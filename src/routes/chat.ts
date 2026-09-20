@@ -1,8 +1,12 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
-import { authenticateToken, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
 
 const router = express.Router();
+
+function requireAdminAuth(req: Request, res: Response, next: () => void) {
+  authenticateToken(req as AuthRequest, res, () => requireAdmin(req as AuthRequest, res, next));
+}
 
 
 // Get chat history for a specific user
@@ -260,9 +264,14 @@ const sendPropertyMessage: RequestHandler = async (req: AuthRequest, res: Respon
   }
 };
 
-router.get('/history/:userId', getChatHistory);
-router.get('/booking/:bookingId', getBookingChatHistory);
-router.get('/users', getChatUsers);
+// /history/:userId and /users back the admin support-chat page and
+// previously had no auth at all — anyone could read any customer's full
+// message history, or every customer's name/email/latest message. /booking
+// chat now at least requires a logged-in caller instead of being fully
+// public.
+router.get('/history/:userId', requireAdminAuth, getChatHistory);
+router.get('/booking/:bookingId', authenticateToken as RequestHandler, getBookingChatHistory);
+router.get('/users', requireAdminAuth, getChatUsers);
 
 router.get('/property/user/:userId', authenticateToken as RequestHandler, getPropertyChats);
 router.get('/property/messages/:chatId', authenticateToken as RequestHandler, getPropertyChatMessages);

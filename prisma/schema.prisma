@@ -82,6 +82,7 @@ model Category {
   subtitle    String?
   icon        String
   image       String?
+  active      Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   subcategories Subcategory[]
@@ -98,6 +99,7 @@ model Subcategory {
   images        String[] @default([])
   features      String[] @default([])
   estimatedTime String?  @default("1 hr")
+  active        Boolean  @default(true)
   categoryId    String
   category      Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   discount      Float?   @default(0)
@@ -263,6 +265,13 @@ model Booking {
   subcategoryId  String?
   subcategory    Subcategory? @relation(fields: [subcategoryId], references: [id])
   status         String   @default("Pending")
+  // Admin's post-completion QA outcome ("Verified" / "Quality Issue") — kept
+  // separate from `status` on purpose. The admin panel used to write these
+  // values straight into `status` itself, which silently moved a Completed
+  // booking out of every "Completed" count (worker's completedJobs/earnings
+  // history, customer's Completed tab, admin's own Completed KPI tile) the
+  // moment a QA reviewer approved it.
+  qualityStatus  String?
   date           String
   time           String
   address        String
@@ -291,6 +300,13 @@ model Booking {
   coinsUsed      Float?   @default(0)
   finalAmount    Float?
   priorityFee    Float?   @default(0)
+  // Entered by the worker on the Complete-Job screen ("Additional Material
+  // Charges") — was computed into the invoice shown to the worker but never
+  // actually sent to the backend at all, so it never affected the real
+  // totalAmount, what the customer's invoice recorded, or the worker's
+  // payout. Added on completion, not booking creation.
+  additionalCharges Float? @default(0)
+  additionalChargesNote String?
   subServicePreference String?
   notes          String?
   lat            Float?
@@ -334,6 +350,11 @@ model Transaction {
   amount    Float
   type      String
   status    String
+  // Set only for wallet recharges credited off a real Razorpay payment.
+  // razorpayPaymentId is unique so the same payment can never credit the
+  // wallet twice (a retried/replayed verify-recharge call is a no-op).
+  razorpayOrderId   String?
+  razorpayPaymentId String?  @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

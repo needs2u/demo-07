@@ -1,8 +1,17 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import bcrypt from 'bcryptjs';
+import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
 
 const router = express.Router();
+
+// Had NO auth at all — anyone could list every admin account, create new
+// ones (choosing their own roleId), or delete existing admins. Gated
+// behind the same 'roles.manage' permission as roles.ts, since creating/
+// deleting admin accounts is effectively role assignment.
+const requireRolesManage = (req: Request, res: Response, next: () => void) => {
+  authenticateToken(req as AuthRequest, res, () => requirePermission('roles.manage')(req as AuthRequest, res, next));
+};
 
 
 const getAdminUsers: RequestHandler = async (req, res): Promise<void> => {
@@ -64,8 +73,8 @@ const deleteAdminUser: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
-router.get('/', getAdminUsers);
-router.post('/', createAdminUser);
-router.delete('/:id', deleteAdminUser);
+router.get('/', requireRolesManage as RequestHandler, getAdminUsers);
+router.post('/', requireRolesManage as RequestHandler, createAdminUser);
+router.delete('/:id', requireRolesManage as RequestHandler, deleteAdminUser);
 
 export default router;
