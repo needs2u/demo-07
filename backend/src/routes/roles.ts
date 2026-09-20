@@ -1,7 +1,15 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
+import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
 
 const router = express.Router();
+
+// These routes had NO auth at all — anyone could create/update/delete
+// roles, including granting arbitrary permissions via PUT /roles/:id,
+// which would have defeated the whole permission-matrix fix in auth.ts.
+const requireRolesManage = (req: Request, res: Response, next: () => void) => {
+  authenticateToken(req as AuthRequest, res, () => requirePermission('roles.manage')(req as AuthRequest, res, next));
+};
 
 
 const getRoles: RequestHandler = async (req, res): Promise<void> => {
@@ -63,9 +71,9 @@ const deleteRole: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
-router.get('/', getRoles);
-router.post('/', createRole);
-router.put('/:id', updateRole);
-router.delete('/:id', deleteRole);
+router.get('/', requireRolesManage as RequestHandler, getRoles);
+router.post('/', requireRolesManage as RequestHandler, createRole);
+router.put('/:id', requireRolesManage as RequestHandler, updateRole);
+router.delete('/:id', requireRolesManage as RequestHandler, deleteRole);
 
 export default router;
