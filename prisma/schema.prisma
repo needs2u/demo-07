@@ -228,6 +228,8 @@ model Worker {
   kyc            WorkerKYC?
   bankInfo       WorkerBankInfo?
   messages       Message[]
+  loanApplications       LoanApplication[]
+  insuranceApplications  InsuranceApplication[]
 }
 
 model Vehicle {
@@ -389,8 +391,64 @@ model WorkerKYC {
   // Was only ever emailed to the worker, never actually saved — no way to
   // see it again in-app after the email arrived (or if it never did).
   rejectionReason String?
+  // Set the first time status becomes 'Verified' — the reference point for
+  // the Loan/Insurance facilitation "6 months active tenure" eligibility
+  // rule (see LoanApplication/InsuranceApplication below). Not touched on
+  // later re-verifications, so a worker's tenure clock doesn't reset just
+  // because an admin re-approves an already-verified KYC.
+  verifiedAt     DateTime?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+}
+
+// A Partner's submission of the Loan Facilitation Service form (see the
+// Partner Loan & Insurance Facilitation Privacy Policy / T&C shown in-app).
+// Needs2U is a lead-generation bridge only here — this record is the lead
+// data handed to a Lending Partner, not a loan itself.
+model LoanApplication {
+  id                String   @id @default(uuid())
+  workerId          String
+  worker            Worker   @relation(fields: [workerId], references: [id])
+  loanType          String   // e.g. Personal, Vehicle, Business
+  desiredAmount     Float
+  tenurePreferenceMonths Int?
+  monthlyIncome     Float?
+  existingLoansEmi  Float?   @default(0)
+  bankAccountHolderName String?
+  bankName          String?
+  accountNumber     String?
+  ifscCode          String?
+  // Free-text, since the eligibility rule/lender needs may change without a
+  // schema change — status is a lightweight lead-tracking field for admin,
+  // not a workflow the app enforces.
+  status            String   @default("Submitted") // Submitted, Shared with Lender, Closed
+  consentAcceptedAt DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+// A Partner's submission of the Insurance Facilitation Service form. Per
+// the policy's Section 2.2(c): no Insurance Partner is onboarded yet, so
+// this is intent-registration only — no per-booking deduction or data
+// sharing happens until Needs2U activates the feature and the Partner
+// gives fresh consent at that time.
+model InsuranceApplication {
+  id                String   @id @default(uuid())
+  workerId          String
+  worker            Worker   @relation(fields: [workerId], references: [id])
+  insuranceType     String   // e.g. Personal Accident/Health, Vehicle
+  nomineeName       String?
+  nomineeRelation   String?
+  nomineePhone      String?
+  // Loosely-typed on purpose — the actual proposal form fields depend on
+  // which insurer/policy type is eventually tied up, which doesn't exist
+  // yet (see policy Section 2.2(c)). This captures whatever the Partner
+  // declared at intent-registration time.
+  declarationNotes  String?
+  status            String   @default("Submitted") // Submitted, Shared with Insurer, Closed
+  consentAcceptedAt DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 }
 
 model WorkerBankInfo {
@@ -571,7 +629,12 @@ model B2BBusiness {
   locationLink String?
   lat         Float?
   lng         Float?
-  email       String
+  // Was non-nullable, forcing every listing to have an email — relaxed so
+  // an 'agent' account (see Property.postedByAgent's same pattern) can post
+  // on the platform's behalf without needing a dedicated contact email per
+  // listing. Still required for a regular customer's own listing (enforced
+  // in the route, not the schema, since that's role-dependent).
+  email       String?
   phone       String?
   description String?
   images      String[]
