@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import prisma from '../prismaClient';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { sendTwilioOTP, verifyTwilioOTP } from '../lib/twilioVerify';
+import { verifySupabaseAccessToken } from '../lib/verifySupabaseUser';
 
 
 const router = express.Router();
@@ -227,6 +228,53 @@ const verifyOtpHandler: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
+// Google Sign-In — mirrors verifyOtpHandler's "exists / doesn't exist"
+// contract. Not auto-registering on a fresh Google email, consistent with
+// how OTP login already behaves here (an unmatched identifier goes to
+// registration, it doesn't silently create an account).
+const googleLoginHandler: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const { accessToken } = req.body;
+    if (!accessToken) {
+      res.status(400).json({ message: 'accessToken is required' });
+      return;
+    }
+
+    const googleUser = await verifySupabaseAccessToken(accessToken);
+    const user = await prisma.user.findFirst({ where: { email: googleUser.email } });
+
+    if (user && (user.isDeleted || await isBlockedByDeletion(user.id))) {
+      res.status(403).json({ message: 'This account has been deleted.' });
+      return;
+    }
+
+    if (user) {
+      const token = jwt.sign(
+        { id: user.id, role: user.role },
+        process.env.JWT_SECRET || 'fallback_secret',
+        { expiresIn: '30d' }
+      );
+      res.status(200).json({
+        success: true,
+        exists: true,
+        token,
+        user: { id: user.id, _id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role, walletBalance: user.walletBalance }
+      });
+    } else {
+      res.status(200).json({
+        success: true,
+        exists: false,
+        email: googleUser.email,
+        name: googleUser.name,
+        message: 'No account found for this Google email. Please register.'
+      });
+    }
+  } catch (error: any) {
+    console.error('Error in google-login:', error?.response?.data || error.message);
+    res.status(401).json({ message: 'Google sign-in verification failed' });
+  }
+};
+
 const resetPasswordHandler: RequestHandler = async (req, res): Promise<void> => {
   try {
     const { email, phone, otp, newPassword } = req.body;
@@ -277,6 +325,7 @@ router.post('/register', register);
 router.post('/login', login);
 router.post('/send-otp', sendOtpHandler);
 router.post('/verify-otp', verifyOtpHandler);
+router.post('/google-login', googleLoginHandler);
 router.post('/reset-password', resetPasswordHandler);
 router.get('/me', authenticateToken, getMe as RequestHandler);
 
