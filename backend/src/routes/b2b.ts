@@ -136,8 +136,21 @@ router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, r
   try {
     const { name, category, location, locationLink, lat, lng, email, phone, description, images, brochure, rating, reviews, isSponsored, isVerified } = req.body;
 
-    if (!name || !category || !location || !email) {
-      res.status(400).json({ message: 'Name, Category, Location, and Email are required fields' });
+    // A fresh DB read, not the JWT's role (which can be stale for up to 30
+    // days after an admin promotion) — same reasoning as properties.ts's
+    // createProperty for its own isAgent check.
+    const currentUser = req.user?.id
+      ? await prisma.user.findUnique({ where: { id: req.user.id }, select: { role: true } })
+      : null;
+    const isAdmin = currentUser?.role === 'admin';
+    const isAgent = currentUser?.role === 'agent';
+
+    // Email is only mandatory for a regular customer's own listing. An
+    // 'agent' account posts businesses on the platform's behalf and may not
+    // have a dedicated contact email per listing — same relaxation Property
+    // listings already give agent-posted rentals for owner contact details.
+    if (!name || !category || !location || (!isAgent && !email)) {
+      res.status(400).json({ message: 'Name, Category, and Location are required fields' + (isAgent ? '' : ', along with Email') });
       return;
     }
 
@@ -147,14 +160,14 @@ router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, r
         // specific owner) must not have it silently attributed to their own
         // admin account — only attach the creator's own id for a regular
         // user's own "list my business" flow.
-        userId: req.user?.role === 'admin' ? (req.body.userId || null) : req.user?.id,
+        userId: isAdmin ? (req.body.userId || null) : req.user?.id,
         name,
         category,
         location,
         locationLink: locationLink || null,
         lat: lat !== undefined ? lat : null,
         lng: lng !== undefined ? lng : null,
-        email,
+        email: email || null,
         phone,
         description,
         images: images || [],

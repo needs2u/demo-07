@@ -8,6 +8,7 @@ import { sendKycEmail } from '../utils/email';
 import { sanitizeWorker, sanitizeBookingWorker } from '../utils/sanitizeWorker';
 import { sendExpoPushNotification } from '../utils/push';
 import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
+import { verifySupabaseAccessToken } from '../lib/verifySupabaseUser';
 
 const router = express.Router();
 
@@ -231,6 +232,33 @@ router.get('/', getWorkers);
 // otherwise swallow /admin/all as if "admin" were a worker id.
 router.get('/admin/all', requireAdminAuth, getWorkersForAdmin);
 
+// Admin-wide lead listings for the Loan/Insurance Facilitation forms (see
+// the per-worker GET/POST routes further down). Registered here, before
+// `/:id`, for the same route-ordering reason as `/admin/all` above.
+router.get('/admin/loan-applications', requireAdminAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const applications = await prisma.loanApplication.findMany({
+      include: { worker: { select: { name: true, phone: true, email: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(applications);
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+router.get('/admin/insurance-applications', requireAdminAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const applications = await prisma.insuranceApplication.findMany({
+      include: { worker: { select: { name: true, phone: true, email: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(applications);
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
 // Pre-registration duplicate check — the app has always called this
 // (workerapp/src/lib/api.ts's checkWorkerExists), but the route never
 // existed on this backend, so every call 404'd silently. Registered
@@ -363,6 +391,53 @@ router.post('/verify-otp', async (req, res): Promise<void> => {
   } catch (error) {
     console.error('Error in verify-otp:', error);
     res.status(500).json({ message: 'Server error verifying OTP' });
+  }
+});
+
+// Google Sign-In — the client authenticates with Google via Supabase Auth
+// directly (see workerapp/WA-copy's lib/supabase.ts) and sends us the
+// resulting Supabase access token, which we verify against Supabase itself.
+// Same "exists / doesn't exist" contract as verify-otp above, deliberately
+// not auto-registering — a Google email alone isn't enough to create a
+// Partner account (still needs KYC/onboarding), so an unmatched email is
+// sent to onboarding instead, same as an unmatched OTP identifier.
+router.post('/google-login', async (req, res): Promise<void> => {
+  try {
+    const { accessToken } = req.body;
+    if (!accessToken) {
+      res.status(400).json({ message: 'accessToken is required' });
+      return;
+    }
+
+    const googleUser = await verifySupabaseAccessToken(accessToken);
+    const worker = await prisma.worker.findFirst({
+      where: { email: googleUser.email },
+      include: { subcategories: true }
+    });
+
+    if (worker) {
+      await prisma.worker.update({
+        where: { id: worker.id },
+        data: { onlineStatus: true, isAvailable: true }
+      });
+      res.json({
+        success: true,
+        exists: true,
+        token: signWorkerToken(worker.id),
+        worker: { ...sanitizeWorker(worker), _id: worker.id, onlineStatus: true, isAvailable: true }
+      });
+    } else {
+      res.json({
+        success: true,
+        exists: false,
+        email: googleUser.email,
+        name: googleUser.name,
+        message: 'No partner account found for this Google email. Please register.'
+      });
+    }
+  } catch (error: any) {
+    console.error('Error in worker google-login:', error?.response?.data || error.message);
+    res.status(401).json({ message: 'Google sign-in verification failed' });
   }
 });
 
@@ -1040,12 +1115,19 @@ router.patch('/:id/kyc/status', requireKycPermission, async (req: AuthRequest, r
     const { status, reason } = req.body;
     const workerId = (req.params.id as string);
 
+    const existingKyc = await prisma.workerKYC.findUnique({ where: { workerId }, select: { verifiedAt: true } });
     const kyc = await prisma.workerKYC.update({
       where: { workerId },
       // Was only ever emailed, never persisted — cleared on approval so a
       // stale reason from a previous rejection doesn't linger after the
       // worker fixes and resubmits.
-      data: { status, rejectionReason: status === 'Rejected' ? (reason || null) : null }
+      data: {
+        status,
+        rejectionReason: status === 'Rejected' ? (reason || null) : null,
+        // Only set on the first-ever verification — see the field comment
+        // on WorkerKYC.verifiedAt in schema.prisma.
+        verifiedAt: status === 'Verified' && !existingKyc?.verifiedAt ? new Date() : undefined,
+      }
     });
 
     if (status === 'Verified') {
@@ -1131,6 +1213,101 @@ router.patch('/:id/bank/status', requireAdminAuth, async (req: AuthRequest, res:
     }
 
     res.json(bank);
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// ── Loan Facilitation ────────────────────────────────────────────────────
+// Needs2U is a lead-generation bridge only (see the Partner Loan & Insurance
+// Facilitation Privacy Policy / T&C shown in-app before submission) — this
+// just records the lead data, it does not process or guarantee any loan.
+
+router.get('/:id/loan-application', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const workerId = req.params.id as string;
+    const application = await prisma.loanApplication.findFirst({
+      where: { workerId },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(application);
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+router.post('/:id/loan-application', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const workerId = req.params.id as string;
+    const {
+      loanType, desiredAmount, tenurePreferenceMonths, monthlyIncome, existingLoansEmi,
+      bankAccountHolderName, bankName, accountNumber, ifscCode,
+    } = req.body;
+
+    if (!loanType || !desiredAmount) {
+      res.status(400).json({ message: 'Loan type and desired amount are required' });
+      return;
+    }
+
+    const application = await prisma.loanApplication.create({
+      data: {
+        workerId,
+        loanType,
+        desiredAmount: Number(desiredAmount),
+        tenurePreferenceMonths: tenurePreferenceMonths ? Number(tenurePreferenceMonths) : null,
+        monthlyIncome: monthlyIncome ? Number(monthlyIncome) : null,
+        existingLoansEmi: existingLoansEmi ? Number(existingLoansEmi) : 0,
+        bankAccountHolderName: bankAccountHolderName || null,
+        bankName: bankName || null,
+        accountNumber: accountNumber || null,
+        ifscCode: ifscCode || null,
+      }
+    });
+    res.json(application);
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// ── Insurance Facilitation ───────────────────────────────────────────────
+// No Insurance Partner is onboarded yet (see policy Section 2.2(c)) — this
+// is intent-registration only. No per-booking deduction or data sharing
+// happens from this submission alone.
+
+router.get('/:id/insurance-application', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const workerId = req.params.id as string;
+    const application = await prisma.insuranceApplication.findFirst({
+      where: { workerId },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(application);
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+router.post('/:id/insurance-application', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const workerId = req.params.id as string;
+    const { insuranceType, nomineeName, nomineeRelation, nomineePhone, declarationNotes } = req.body;
+
+    if (!insuranceType) {
+      res.status(400).json({ message: 'Insurance type is required' });
+      return;
+    }
+
+    const application = await prisma.insuranceApplication.create({
+      data: {
+        workerId,
+        insuranceType,
+        nomineeName: nomineeName || null,
+        nomineeRelation: nomineeRelation || null,
+        nomineePhone: nomineePhone || null,
+        declarationNotes: declarationNotes || null,
+      }
+    });
+    res.json(application);
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
