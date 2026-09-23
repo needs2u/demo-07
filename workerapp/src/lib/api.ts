@@ -4,8 +4,11 @@ import Constants from 'expo-constants';
 import { File } from 'expo-file-system';
 import { supabase } from './supabase';
 
+// Local dev (`expo start`) reads .env; swap it for .env.testing/.env.production
+// (or set EXPO_PUBLIC_API_URL directly) to point at a different backend.
+// Production builds are pinned via eas.json's build-profile env either way.
 const getBaseURL = () => {
-  return 'https://backend-production-e4c3.up.railway.app';
+  return process.env.EXPO_PUBLIC_API_URL || 'https://backend-production-e4c3.up.railway.app';
 };
 
 export const BASE_URL = getBaseURL();
@@ -91,6 +94,11 @@ export const verifyOtp = async (phone: string, otp: string) => {
   return response.data;
 };
 
+export const googleLogin = async (accessToken: string) => {
+  const response = await api.post('/api/workers/google-login', { accessToken });
+  return response.data;
+};
+
 
 export const registerWorker = async (data: any) => {
   const response = await api.post('/api/workers/register', data);
@@ -102,8 +110,8 @@ export const checkWorkerExists = async (email: string, phone: string): Promise<{
   return response.data;
 };
 
-export const loginWorker = async (phone: string) => {
-  const response = await api.post('/api/workers/login', { phone });
+export const getWorkerById = async (id: string) => {
+  const response = await api.get(`/api/workers/${id}`);
   return response.data;
 };
 
@@ -112,8 +120,8 @@ export const getWorkerBookings = async (workerId: string) => {
   return response.data;
 };
 
-export const updateBookingStatus = async (workerId: string, bookingId: string, status: string, otp?: string, startedAt?: string, beforeImage?: string, afterImage?: string, customerRating?: number) => {
-  const response = await api.patch(`/api/workers/${workerId}/bookings/${bookingId}/status`, { status, otp, startedAt, beforeImage, afterImage, customerRating });
+export const updateBookingStatus = async (workerId: string, bookingId: string, status: string, otp?: string, startedAt?: string, beforeImage?: string, afterImage?: string, customerRating?: number, additionalCharges?: number, additionalChargesNote?: string) => {
+  const response = await api.patch(`/api/workers/${workerId}/bookings/${bookingId}/status`, { status, otp, startedAt, beforeImage, afterImage, customerRating, additionalCharges, additionalChargesNote });
   return response.data;
 };
 
@@ -152,6 +160,20 @@ export const getWorkerEarnings = async (workerId: string) => {
   return { ...data, transactions };
 };
 
+export const getRazorpayKeyId = async (): Promise<string> => {
+  const response = await api.get('/api/razorpay/key');
+  return response.data?.keyId || '';
+};
+
+export const addWorkerWalletFunds = async (workerId: string, proof: { orderId: string; paymentId: string; signature: string }) => {
+  const response = await api.post(`/api/workers/${workerId}/wallet/add-funds`, {
+    razorpay_order_id: proof.orderId,
+    razorpay_payment_id: proof.paymentId,
+    razorpay_signature: proof.signature,
+  });
+  return response.data;
+};
+
 export const requestWorkerWithdrawal = async (data: { workerId: string; amount: number; payoutMethod: 'bank' | 'upi'; destination?: string }) => {
   // Previously persisted a "disbursed payouts" record to localStorage on
   // both success AND failure (even the catch block reported success back
@@ -159,7 +181,11 @@ export const requestWorkerWithdrawal = async (data: { workerId: string; amount: 
   // of localStorage not existing in React Native at all, this meant a
   // real payout failure was always reported to the UI as a success. Let
   // the real API response (and any real error) speak for itself.
-  const response = await api.post('/api/payouts/disburse', { workerId: data.workerId, amount: data.amount });
+  const response = await api.post('/api/payouts/disburse', {
+    workerId: data.workerId,
+    amount: data.amount,
+    payoutMethod: data.payoutMethod,
+  });
   const resData = response.data || {};
   const utr = resData.utr || resData.payoutId || `RZP${Date.now()}`;
   return { success: true, utr, amount: data.amount };
@@ -227,6 +253,32 @@ export const updateWorkerBankInfo = async (workerId: string, bankData: any) => {
   return response.data;
 };
 
+// Loan Facilitation APIs — Needs2U is a lead-generation bridge only, see
+// constants/loanInsurancePolicy.ts for the full Privacy Policy & T&C shown
+// to the Partner before they can submit.
+export const getLoanApplication = async (workerId: string) => {
+  const response = await api.get(`/api/workers/${workerId}/loan-application`);
+  return response.data;
+};
+
+export const submitLoanApplication = async (workerId: string, data: any) => {
+  const response = await api.post(`/api/workers/${workerId}/loan-application`, data);
+  return response.data;
+};
+
+// Insurance Facilitation APIs — intent-registration only until an Insurance
+// Partner is onboarded (no per-booking deduction or data sharing happens
+// from this submission alone; see the policy Section 2.2(c)).
+export const getInsuranceApplication = async (workerId: string) => {
+  const response = await api.get(`/api/workers/${workerId}/insurance-application`);
+  return response.data;
+};
+
+export const submitInsuranceApplication = async (workerId: string, data: any) => {
+  const response = await api.post(`/api/workers/${workerId}/insurance-application`, data);
+  return response.data;
+};
+
 // New workers are seeded with this emoji as a placeholder "no photo yet" avatar
 // (see backend workers.ts register route) — it's display text, not a file path.
 const DEFAULT_WORKER_AVATAR = '👨‍🔧';
@@ -282,8 +334,19 @@ export const getNetWorkerPayout = (b: any): number => {
   const conv = toFiniteNumber(b.convenienceFee !== undefined ? b.convenienceFee : gross * (convenienceRate / 100), 0);
   const ins = toFiniteNumber(b.insuranceFee, 0);
   const platform = toFiniteNumber(b.platformFee !== undefined ? b.platformFee : gross * (platformFeeRate / 100), 0);
+  // priorityFee is deliberately NOT added here — verified against
+  // customerapp/src/screens/BookingScreen.tsx's own totals math
+  // (`finalAmount = baseAmount + ... + priorityFee`), which is exactly what
+  // gets sent as `totalAmount` and stored as-is for a regular booking (see
+  // backend/src/routes/bookings.ts — `finalTotalAmount` only gets
+  // recalculated, dropping priorityFee, for the much narrower property-
+  // visit path). So `gross` here already includes the tip for the common
+  // case; adding it again would double-count it and overpay the worker.
+  // additionalCharges (material costs entered at job completion) is
+  // genuinely new — nothing includes it anywhere else, so it's safe to add.
+  const additionalCharges = toFiniteNumber(b.additionalCharges, 0);
 
-  const net = gross - gst - conv - ins - platform;
+  const net = gross - gst - conv - ins - platform + additionalCharges;
   const safeNet = Number.isFinite(net) ? net : gross;
   return Math.max(0, Number(safeNet.toFixed(2)));
 };

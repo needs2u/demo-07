@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, TextInput, StyleSheet, Alert, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, StyleSheet, Alert, Platform, DeviceEventEmitter } from 'react-native';
 import { KeyboardAwareFlatList } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
@@ -28,13 +28,40 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
     fetchTransactions();
   }, [fetchTransactions]);
 
+  // Opens a real Razorpay checkout for the amount and only credits the
+  // wallet after that payment is verified server-side — this used to credit
+  // the wallet directly with no payment collected at all.
   const handleAddFunds = (amount: number) => {
-    addWalletFunds(amount);
-    Alert.alert(
-      t('recharge_success_title'),
-      t('recharge_success_msg').replace('{amount}', amount.toFixed(0)) + ` New Balance: ₹${(walletBalance + amount).toFixed(0)}.`,
-      [{ text: t('recharge_success_btn') }]
-    );
+    if (!amount || amount <= 0) return;
+    const rechargeRef = `wallet_${Date.now()}`;
+    const cleanup = () => {
+      successSub.remove();
+      failSub.remove();
+      cancelSub.remove();
+    };
+    const successSub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${rechargeRef}`, async (proof: any) => {
+      cleanup();
+      const ok = await addWalletFunds({ orderId: proof.orderId, paymentId: proof.paymentId, signature: proof.signature });
+      if (ok) {
+        Alert.alert(
+          t('recharge_success_title'),
+          t('recharge_success_msg').replace('{amount}', amount.toFixed(0)),
+          [{ text: t('recharge_success_btn') }]
+        );
+      } else {
+        Alert.alert(t('error'), 'Payment succeeded but we could not update your wallet. Please contact support with your payment ID.');
+      }
+    });
+    const failSub = DeviceEventEmitter.addListener(`PAYMENT_FAILED_${rechargeRef}`, () => {
+      cleanup();
+    });
+    const cancelSub = DeviceEventEmitter.addListener(`PAYMENT_CANCELLED_${rechargeRef}`, () => {
+      cleanup();
+    });
+    navigation.navigate('RazorpayCheckout', {
+      amount: amount * 100,
+      bookingId: rechargeRef,
+    });
   };
 
   const handleCustomAddFunds = () => {
@@ -67,9 +94,10 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
 
         <TouchableOpacity 
           onPress={() => navigation.navigate('Cart')}
-          className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95 ml-2"
+          className="p-2.5 rounded-full relative active:scale-95 ml-2"
+          style={{ backgroundColor: '#1D4ED8' }}
         >
-          <LucideIcon name="ShoppingCart" size={18} color="#334155" />
+          <LucideIcon name="ShoppingCart" size={18} color="#FFFFFF" />
           {cart.length > 0 && (
             <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
               <Text className="text-white text-[9px] font-bold">{cart.length}</Text>

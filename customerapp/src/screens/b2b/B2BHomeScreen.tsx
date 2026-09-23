@@ -102,13 +102,21 @@ export default function B2BHomeScreen({ navigation }: any) {
   const { isTablet, gridColumns } = useResponsive();
   const categoryColumns = isTablet ? gridColumns : 3;
   const categoryItemWidthPercent = 100 / categoryColumns - 2;
-  const { subcategories, loadSubcategories, location } = useStore(
+  const { subcategories, loadSubcategories, location, user } = useStore(
     useShallow((state) => ({
       subcategories: state.subcategories,
       loadSubcategories: state.loadSubcategories,
       location: state.location,
+      user: state.user,
     }))
   );
+  // Agent accounts post businesses on the platform's behalf and may not
+  // have a dedicated contact email per listing — same relaxation Property
+  // listings already give agent-posted rentals for owner contact details
+  // (see backend/src/routes/properties.ts's isAgent). Backend enforces the
+  // same rule server-side; this only controls the UI's required-field
+  // treatment.
+  const isAgent = user?.role === 'agent';
   const [showAddBusiness, setShowAddBusiness] = useState(false);
   const [images, setImages] = useState<string[]>([]);
   const [brochure, setBrochure] = useState<string | null>(null);
@@ -331,15 +339,16 @@ export default function B2BHomeScreen({ navigation }: any) {
   const handleSubmit = async () => {
     const categoryToSend = selectedDropdownCategory === 'Other' ? customCategoryText.trim() : selectedDropdownCategory;
 
-    if (!bizName.trim() || !categoryToSend || !bizLocation.trim() || !bizEmail.trim()) {
+    if (!bizName.trim() || !categoryToSend || !bizLocation.trim() || (!isAgent && !bizEmail.trim())) {
       alert('Please fill out all required fields marked with *');
       return;
     }
     // Was only checked for non-empty — "asdf" passed straight through as a
     // business's contact email, with no way to actually reach them (this
     // address is also what the admin verification email goes to, and what
-    // buyers see as a contact channel).
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bizEmail.trim())) {
+    // buyers see as a contact channel). Only enforced when an email was
+    // actually given — an agent-posted listing may legitimately have none.
+    if (bizEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bizEmail.trim())) {
       alert('Please enter a valid business email address.');
       return;
     }
@@ -657,7 +666,7 @@ export default function B2BHomeScreen({ navigation }: any) {
                 }}
               />
 
-              <Text style={styles.label}>Business Email <Text style={{color:"red"}}>*</Text></Text>
+              <Text style={styles.label}>Business Email {!isAgent && <Text style={{color:"red"}}>*</Text>}</Text>
               <TextInput 
                 style={styles.input} 
                 placeholder="contact@company.com" 

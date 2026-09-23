@@ -79,7 +79,7 @@ export default function N2UHomeScreen({ navigation }: MainTabScreenProps<'N2UTab
           onPress={() => navigation.navigate('Cart')}
           style={styles.cartButton}
         >
-          <LucideIcon name="ShoppingCart" size={20} color="#0f172a" />
+          <LucideIcon name="ShoppingCart" size={20} color="#FFFFFF" />
           {cart && cart.length > 0 && (
             <View style={styles.cartBadge}>
               <Text style={styles.cartBadgeText}>{cart.length}</Text>
@@ -169,7 +169,7 @@ const styles = StyleSheet.create({
   },
   cartButton: {
     padding: 8,
-    backgroundColor: '#f1f5f9',
+    backgroundColor: '#1D4ED8',
     borderRadius: 20,
     position: 'relative',
   },

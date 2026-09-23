@@ -183,14 +183,16 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const catCellWidthPercent = 100 / catGridColumns;
   const catCardWidth = Math.floor(screenWidth / catGridColumns) - 24;
   const catCardImageHeight = catCardWidth;
-  const catCardHeight = Math.round(catCardWidth * (148 / 104));
+  // +38 over the image+name height accommodates the price/strikeout row
+  // and the Book Now pill added below the name.
+  const catCardHeight = Math.round(catCardWidth * (148 / 104)) + 38;
 
   // ==========================================
   // --- MANUAL COLOR CONFIGURATION ---
   // Change these hex codes to adjust text/background colors
-  const headerBgColor = '#3e86ebff';       // Header background color
+  const headerBgColor = '#D9FBEA';       // Header background color
   const activeTextColor = '#083281';     // Text color of the active chip (on white background)
-  const inactiveTextColor = '#ffffff';   // Text color of inactive chips
+  const inactiveTextColor = '#334155';   // Text color of inactive chips
   const micIconColor = '#083281';        // Color of the search Mic icon
   const exploreTextColor = '#083281';    // Color of the "Explore" link text
   // ==========================================
@@ -401,7 +403,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
 
   return (
     <SafeAreaView className="flex-1 bg-white" edges={['left', 'right']}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
 
       {/* HEADER SECTION - Solid Green Theme */}
       <View style={{ backgroundColor: headerBgColor, paddingTop: insets.top + 8 }} className="px-5 pb-4 z-10">
@@ -446,7 +448,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
             <TouchableOpacity
               key={chip.id}
               onPress={() => handleSelectFilter(chip.id)}
-              className={`mr-3 px-5 py-2 rounded-full border ${visibleFilter === chip.id ? 'bg-white border-white' : 'bg-transparent border-white/40'}`}
+              className={`mr-3 px-5 py-2 rounded-full border ${visibleFilter === chip.id ? 'bg-white border-white' : 'bg-transparent border-slate-400/50'}`}
             >
               <Text className="text-[11px] font-bold" style={visibleFilter === chip.id ? { color: activeTextColor } : { color: inactiveTextColor }}>
                 {chip.title}
@@ -504,6 +506,17 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                 {catSubcats.map((subcat, index) => {
                   const nameResolved = resolveSubcatName(subcat);
 
+                  // Same base/discount/strikeout convention as ServicesScreen's
+                  // renderSubcatCard and BookingScreen's actual charge calc —
+                  // subcat.price is the base price, discount applied on top.
+                  const cardBasePrice = subcat.price || 299;
+                  const cardDiscountAmount = subcat.discount
+                    ? (subcat.discountType === 'flat' ? subcat.discount : (cardBasePrice * subcat.discount) / 100)
+                    : 0;
+                  const cardCurrentPrice = Math.max(0, cardBasePrice - cardDiscountAmount);
+                  const cardOriginalPrice = (subcat.strikeoutPrice && subcat.strikeoutPrice > cardCurrentPrice) ? subcat.strikeoutPrice : cardBasePrice;
+                  const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
+
                   return (
                     <TouchableOpacity
                       key={subcat.id}
@@ -519,12 +532,14 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                           height: catCardHeight,
                           borderRadius: 18,
                           overflow: 'hidden',
+                          borderWidth: 1,
+                          borderColor: '#94a3b8',
                         }}
                       >
                         <View style={{ width: '100%', height: catCardImageHeight, overflow: 'hidden', padding: 0 }}>
                           <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%' }} contentFit="cover" />
                         </View>
-                        <View className="flex-1 justify-center items-center px-1.5 w-full">
+                        <View className="flex-1 justify-start items-center px-1.5 w-full pt-1">
                           <Text
                             style={{ fontSize: 9.5, lineHeight: 11 }}
                             className="text-slate-800 font-extrabold text-center uppercase tracking-wide"
@@ -533,6 +548,28 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                           >
                             {nameResolved}
                           </Text>
+
+                          <View className="flex-row items-baseline justify-center mt-1">
+                            <Text style={{ fontSize: 8.5 }} className="text-slate-400 font-semibold mr-0.5">
+                              {t('starts_at') || 'Starts'}
+                            </Text>
+                            <Text style={{ fontSize: 10.5 }} className="text-primary-600 font-extrabold">
+                              ₹{cardCurrentPrice.toFixed(0)}
+                            </Text>
+                            {cardHasDiscount && (
+                              <Text style={{ fontSize: 8.5 }} className="font-medium text-neutral-400 line-through ml-1">
+                                ₹{cardOriginalPrice.toFixed(0)}
+                              </Text>
+                            )}
+                          </View>
+
+                          <View className="w-full px-1 pb-1 mt-1">
+                            <View className="bg-[#5BAF93] rounded-full py-1 items-center justify-center">
+                              <Text style={{ fontSize: 8.5 }} className="text-white font-extrabold uppercase tracking-wide">
+                                Book Now
+                              </Text>
+                            </View>
+                          </View>
                         </View>
                       </View>
                     </TouchableOpacity>

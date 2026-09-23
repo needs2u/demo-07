@@ -261,7 +261,7 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
                 <View style={styles.ratingBox}>
                   <View style={styles.ratingStars}>
                     <StarIcon color={COLORS.warning} size={14} />
-                    <Text style={styles.ratingScore}>{job.rating}.0 Rating</Text>
+                    <Text style={styles.ratingScore}>{Number(job.rating || 0).toFixed(1)} Rating</Text>
                   </View>
                   {job.review && (
                     <Text style={styles.ratingReview} numberOfLines={2}>"{job.review}"</Text>
@@ -298,7 +298,7 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   scroll: {
     flex: 1,

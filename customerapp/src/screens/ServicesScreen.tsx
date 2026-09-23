@@ -295,39 +295,6 @@ const HERO_CATEGORY_SLIDES: Array<{
 const TRENDING_SERVICES: any[] = []; // Removed mock data
 ;
 
-const POPULAR_PROFESSIONALS = [
-  {
-    id: 'p1',
-    name: 'Rahul Sharma',
-    role: 'Certified Electrician',
-    rating: '4.9',
-    experience: '8 Yrs Exp',
-    verified: true,
-    available: 'Available Now',
-    avatar: 'https://randomuser.me/api/portraits/men/32.jpg'
-  },
-  {
-    id: 'p2',
-    name: 'Sneha Reddy',
-    role: 'Premium Home Cook',
-    rating: '4.8',
-    experience: '5 Yrs Exp',
-    verified: true,
-    available: 'Available from 2 PM',
-    avatar: 'https://randomuser.me/api/portraits/women/44.jpg'
-  },
-  {
-    id: 'p3',
-    name: 'Amit Verma',
-    role: 'Express Plumber',
-    rating: '4.8',
-    experience: '6 Yrs Exp',
-    verified: true,
-    available: 'Available Now',
-    avatar: 'https://randomuser.me/api/portraits/men/46.jpg'
-  }
-];
-
 const COUPON_GRADIENTS = [
   ['#10B981', '#059669'],
   ['#3B82F6', '#2563EB'],
@@ -693,14 +660,14 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
         key={subcat.id}
         onPress={() => handleSubcategoryBook(subcat)}
         style={{ width: cardWidth }}
-        className="bg-white rounded-[24px] border border-slate-100/80 mb-3 flex-row items-stretch shadow-sm shadow-slate-100/10 overflow-hidden"
+        className="bg-white rounded-[24px] border border-slate-400 mb-3 flex-row items-stretch shadow-sm shadow-slate-100/10 overflow-hidden"
       >
         <Image
           source={fallbackImage}
           style={{ width: imageWidth, height: '100%' }}
           resizeMode="cover"
         />
-        <View className="flex-1 justify-between p-3.5 pr-4">
+        <View className="flex-1 justify-between pl-2 pr-4 py-3.5">
           <View>
             <Text className="text-slate-800 font-extrabold leading-5" style={{ fontSize: typography.headline + 1 }} numberOfLines={1}>
               {t(subcat.id) === subcat.id ? subcat.name : t(subcat.id)}
@@ -807,9 +774,10 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
 
           <TouchableOpacity
             onPress={() => navigation.navigate('Cart')}
-            className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95"
+            className="p-2.5 rounded-full relative active:scale-95"
+            style={{ backgroundColor: '#1D4ED8' }}
           >
-            <LucideIcon name="ShoppingCart" size={18} color="#1E293B" />
+            <LucideIcon name="ShoppingCart" size={18} color="#FFFFFF" />
             {cart.length > 0 && (
               <View className="absolute -top-1 -right-1 bg-blue-600 w-5 h-5 rounded-full items-center justify-center border-2 border-white">
                 <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
@@ -1073,7 +1041,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                   // the value really is a real URL.
                   const rawTrendingImg = (item.images && item.images.length > 0) ? item.images[0] : item.imageKey;
                   const trendingImg = rawTrendingImg && rawTrendingImg.startsWith('http')
-                    ? { uri: resolveThumbnailUrl(rawTrendingImg, 390, 250) }
+                    ? { uri: resolveThumbnailUrl(rawTrendingImg, 390, 250, 'contain') }
                     : SERVICE_IMAGES[rawTrendingImg || '']
                       || { uri: 'https://images.unsplash.com/photo-1621905252507-b354bc25edac?q=80&w=300' };
                   return (
@@ -1081,9 +1049,12 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                     key={item.id}
                     onPress={() => handleSubcategoryBook(item)}
                     style={{ width: 195, marginRight: 12 }}
-                    className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 overflow-hidden"
+                    className="bg-white rounded-[24px] border border-slate-400 shadow-sm shadow-slate-200/10 overflow-hidden"
                   >
-                    <Image source={trendingImg} style={{ width: '100%', height: 125, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F1F5F9' }} resizeMode="cover" />
+                    {/* contentFit="contain" (not "cover") so the full admin
+                        photo shows instead of being cropped to fill this
+                        fixed-height box — same fix as Home's cards. */}
+                    <ExpoImage source={trendingImg} style={{ width: '100%', height: 125, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F1F5F9' }} contentFit="contain" />
 
                     {!!item.discount && (
                       <View className="absolute top-3 left-3 bg-red-500 px-2 py-1 rounded">
@@ -1091,7 +1062,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       </View>
                     )}
 
-                    <View className="pt-2.5 px-3.5 pb-3.5">
+                    <View className="pt-1 px-3.5 pb-3.5">
                       <Text className="text-slate-800 font-extrabold text-[14px]" numberOfLines={1}>{item.name}</Text>
 
                       <View className="flex-row items-center mt-1.5">
@@ -1110,51 +1081,6 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                   </ScaleButton>
                   );
                 })}
-              </ScrollView>
-            </View>
-
-            {/* POPULAR PROFESSIONALS */}
-            <View className="mt-7">
-              <Text className="text-slate-800 text-[16px] font-bold mb-3.5 px-6">Popular Professionals</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ paddingHorizontal: 20 }}
-              >
-                {POPULAR_PROFESSIONALS.map((prof) => (
-                  <ScaleButton
-                    key={prof.id}
-                    onPress={() => Alert.alert('Booking Partner', `Requesting assignment for ${prof.name}`)}
-                    style={{ width: 180, marginRight: 10 }}
-                    className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 p-3.5"
-                  >
-                    <View className="flex-row items-center">
-                      <Image source={{ uri: prof.avatar }} style={{ width: 44, height: 44, borderRadius: 22 }} />
-                      <View className="ml-2.5 flex-1">
-                        <View className="flex-row items-center">
-                          <Text className="text-slate-900 font-bold text-[11px]" numberOfLines={1}>{prof.name}</Text>
-                          <LucideIcon name="ShieldCheck" size={10} color="#10B981" className="ml-0.5 fill-[#10B981]/10" />
-                        </View>
-                        <Text className="text-slate-400 font-bold text-[8.5px]" numberOfLines={1}>{prof.role}</Text>
-                      </View>
-                    </View>
-
-                    <View className="flex-row items-center justify-between mt-3 space-x-2">
-                      <View className="flex-row items-center">
-                        <LucideIcon name="Star" size={10} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
-                        <Text className="text-slate-800 font-bold text-[9px]">{prof.rating}</Text>
-                      </View>
-                      <Text className="text-slate-400 font-extrabold text-[8px]">{prof.experience}</Text>
-                    </View>
-
-                    <View className="mt-3.5 pt-2.5 border-t border-slate-50 flex-row items-center justify-between">
-                      <Text className="text-[#10B981] font-bold text-[8px]">{prof.available}</Text>
-                      <View className="bg-emerald-50 border border-emerald-100/50 px-2 py-1 rounded-md">
-                        <Text className="text-[#10B981] text-[8.5px] font-bold">Hire</Text>
-                      </View>
-                    </View>
-                  </ScaleButton>
-                ))}
               </ScrollView>
             </View>
 
@@ -1257,7 +1183,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                   {recommendedServices.map((item) => {
                     const rawRecommendedImg = (item.images && item.images.length > 0) ? item.images[0] : item.imageKey;
                     const recommendedImg = rawRecommendedImg && rawRecommendedImg.startsWith('http')
-                      ? { uri: resolveThumbnailUrl(rawRecommendedImg, 390, 250) }
+                      ? { uri: resolveThumbnailUrl(rawRecommendedImg, 390, 250, 'contain') }
                       : SERVICE_IMAGES[rawRecommendedImg || '']
                         || { uri: 'https://images.unsplash.com/photo-1621905252507-b354bc25edac?q=80&w=300' };
                     return (
@@ -1265,9 +1191,12 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       key={item.id}
                       onPress={() => handleSubcategoryBook(item)}
                       style={{ width: 195, marginRight: 12 }}
-                      className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 overflow-hidden"
+                      className="bg-white rounded-[24px] border border-slate-400 shadow-sm shadow-slate-200/10 overflow-hidden"
                     >
-                      <ExpoImage source={recommendedImg} style={{ width: '100%', height: 145, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F1F5F9' }} contentFit="cover" contentPosition="top" />
+                      {/* contentFit="contain" (not "cover") so the full admin
+                          photo shows instead of being cropped to fill this
+                          fixed-height box — same fix as Home's cards. */}
+                      <ExpoImage source={recommendedImg} style={{ width: '100%', height: 145, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F1F5F9' }} contentFit="contain" />
 
                       {!!item.discount && (
                         <View className="absolute top-3 left-3 bg-red-500 px-2 py-1 rounded">
@@ -1275,7 +1204,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                         </View>
                       )}
 
-                      <View className="pt-2.5 px-3.5 pb-3.5">
+                      <View className="pt-1 px-3.5 pb-3.5">
                         <Text className="text-slate-800 font-extrabold text-[14px]" numberOfLines={1}>{item.name}</Text>
 
                         <View className="flex-row items-center mt-1.5">

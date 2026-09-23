@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image, Modal } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
@@ -11,6 +11,7 @@ import { useResponsive } from '../lib/useResponsive';
 
 export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const insets = useSafeAreaInsets();
   const { language, setLanguage, isLanguageSelected, setIsLanguageSelected, checkAuth, isAuthenticated, isAuthLoading } = useStore(
     useShallow((state) => ({
       language: state.language,
@@ -107,8 +108,10 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
         />
       </View>
 
-      {/* Action Buttons Section */}
-      <View className="w-full mb-4" style={{ minHeight: 120, justifyContent: 'flex-end' }}>
+      {/* Action Buttons Section — explicit insets.bottom on top of the
+          SafeAreaView's own bottom inset, since the Login/Signup button
+          here was still rendering under the gesture bar on some devices. */}
+      <View className="w-full" style={{ minHeight: 120, justifyContent: 'flex-end', marginBottom: 16 + insets.bottom }}>
         {!(isAuthLoading || isAuthenticated) && (
           <View className="w-full space-y-4">
             {/* Get Started Button */}

@@ -39,9 +39,11 @@ export default function EditB2BBusinessScreen({ route }: any) {
   const navigation = useNavigation<any>();
   const { isTablet, layout } = useResponsive();
   const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
-  const { subcategories } = useStore(
-    useShallow((state) => ({ subcategories: state.subcategories }))
+  const { subcategories, user } = useStore(
+    useShallow((state) => ({ subcategories: state.subcategories, user: state.user }))
   );
+  // Same relaxation as the "Add Business" form — see B2BHomeScreen.tsx.
+  const isAgent = user?.role === 'agent';
   
   const b2bSubcategories = subcategories.filter(s => s.categoryId === 'b2b');
   const activeB2bSubcats = b2bSubcategories.length > 0 ? b2bSubcategories : fallbackB2bSubcategories;
@@ -176,7 +178,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
   const handleUpdate = async () => {
     const categoryToSend = selectedDropdownCategory === 'Other' ? customCategoryText.trim() : selectedDropdownCategory;
 
-    if (!name || !categoryToSend || !location || !email) {
+    if (!name || !categoryToSend || !location || (!isAgent && !email)) {
       Alert.alert('Error', 'Please fill all required fields');
       return;
     }
@@ -323,7 +325,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
             onChangeText={(v) => { setLocation(v); setLat(null); setLng(null); }}
           />
 
-          <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Email <Text style={{color:"red"}}>*</Text></Text>
+          <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Email {!isAgent && <Text style={{color:"red"}}>*</Text>}</Text>
           <TextInput
             style={globalStyles.input}
             placeholder="e.g. hello@acme.com"

@@ -26,7 +26,7 @@ import { useResponsive } from '../lib/useResponsive';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { SOCKET_URL } from '../api/client';
-import Reanimated, { useAnimatedStyle, useSharedValue, interpolate, withTiming, Easing as ReanimatedEasing } from 'react-native-reanimated';
+import Reanimated, { useAnimatedStyle, useSharedValue, interpolate, withTiming, withSpring, Easing as ReanimatedEasing } from 'react-native-reanimated';
 import { getTabBarSharedValue, getTabBarHeight } from '../lib/tabBarShared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -195,7 +195,7 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
     if (routeName === 'HomeTab') return 'Home';
     if (routeName === 'N2UTab') return 'Package';
     if (routeName === 'HelpTab') return 'MessageSquare';
-    if (routeName === 'ServicesTab') return 'Grid';
+    if (routeName === 'ServicesTab') return 'LayoutGrid';
     if (routeName === 'ProfileTab') return 'User';
     return 'HelpCircle';
   };
@@ -226,10 +226,14 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
       const target = activeMainTabIndex * tabWidth;
       const widthJustSettled = lastTabWidthRef.current !== tabWidth;
       if (wasMainTabActiveRef.current && !widthJustSettled) {
-        // Main tab to main tab, same measured width — animate, as before.
-        notchX.value = withTiming(target, {
-          duration: 180,
-          easing: ReanimatedEasing.out(ReanimatedEasing.cubic),
+        // Main tab to main tab, same measured width — spring-based slide
+        // (matches the reference's Animated.spring feel) instead of a fixed
+        // timing curve, so the pill glides smoothly rather than snapping
+        // through a rigid duration.
+        notchX.value = withSpring(target, {
+          damping: 18,
+          stiffness: 180,
+          mass: 0.5,
         });
       } else {
         // Becoming visible again after a hidden tab, OR the bar's width
@@ -243,15 +247,17 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
     lastTabWidthRef.current = tabWidth;
   }, [state.index, tabWidth, isMainTabActive, activeMainTabIndex]);
 
-  // Was a pure constant while everything else in this bar (icon size, tab
-  // button height, font size, padding) already scaled with isTablet —
-  // made the floating circle look proportionally thin next to the larger
-  // icons/wider bar on a tablet.
-  const circleSize = isTablet ? 68 : 58;
-  const fabTopOffset = 26;
+  // Sliding pill indicator (matches the reference design exactly: a wide
+  // rounded-rect sitting within the bar itself, not a floating circle above
+  // it) — sized/positioned the same way as that reference's slidingPill.
+  const pillMargin = isTablet ? 24 : 14;
+  const pillWidth = tabWidth - pillMargin;
+  const pillHeight = isTablet ? 58 : 50;
+  const pillBorderRadius = isTablet ? 29 : 25;
+  const pillTop = isTablet ? 9 : 7;
 
   const animatedCircleStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: notchX.value + tabWidth / 2 - circleSize / 2 }],
+    transform: [{ translateX: notchX.value + pillMargin / 2 }],
   }));
 
   useEffect(() => {
@@ -329,28 +335,27 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
         ]}
       />
 
-      {/* Floating active button — flat fill (existing activeTabColor), no
-          border, no shadow, centered on the bar's own top edge. */}
+      {/* Sliding active pill — white rounded-rect background sitting within
+          the bar behind the active tab's own icon/label (which render in
+          activeTabColor directly, not overlaid separately), matching the
+          reference design's slidingPill exactly (shape, white background,
+          light-blue border, blue-glow shadow). */}
       <Reanimated.View
         pointerEvents="none"
         style={[
           styles.floatingButton,
           {
-            width: circleSize,
-            height: circleSize,
-            borderRadius: circleSize / 2,
-            top: -fabTopOffset,
-            backgroundColor: activeTabColor,
+            width: pillWidth,
+            height: pillHeight,
+            borderRadius: pillBorderRadius,
+            top: pillTop,
+            backgroundColor: '#FFFFFF',
             opacity: isMainTabActive ? 1 : 0,
-            zIndex: 3,
+            zIndex: 1,
           },
           animatedCircleStyle,
         ]}
-      >
-        {isMainTabActive && (
-          <LucideIcon name={getIconNameForRoute(activeRouteName)} size={isTablet ? 28 : 24} color="#FFFFFF" />
-        )}
-      </Reanimated.View>
+      />
 
       <View style={{ flexDirection: 'row', paddingTop: isTablet ? 14 : 10, paddingBottom: insets.bottom, flex: 1, zIndex: 2 }}>
         {state.routes.map((route: any, index: number) => {
@@ -365,7 +370,12 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
               ? options.title
               : route.name;
 
-          const isFocused = state.index === index;
+          // Derived from the same activeMainTabIndex the pill's position
+          // uses (not a separate state.index === index check against the
+          // full route list, which includes hidden tabs like Rentals/B2B) —
+          // so the pill and the active tab's own color can never drift out
+          // of sync with each other again.
+          const isFocused = isMainTabActive && mainTabRoutes[activeMainTabIndex] === route.name;
 
           const onPress = () => {
             const event = navigation.emit({
@@ -401,22 +411,16 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
               activeOpacity={0.75}
             >
               <View style={{ alignItems: 'center', justifyContent: 'center' }}>
-                {/* Active tab's icon is shown in the floating circle above
-                    instead — flat inactive tabs keep their own icon,
-                    exactly as before (same glyph, same size, same color). */}
-                {!isFocused && (
-                  <LucideIcon
-                    name={iconName}
-                    size={isTablet ? 24 : 18}
-                    color={inactiveTabColor}
-                  />
-                )}
-                {/* Label always renders, active or not — the active tab's
-                    own slot sits directly under the floating button, so
-                    its label naturally appears right below it without
-                    needing a separate floating element. Active label gets
-                    extra top margin — the icon disappears for that tab, so
-                    it needs to sit further down to clear the button. */}
+                {/* Icon renders inline for both states now — the sliding
+                    pill behind it is just a background indicator, not a
+                    separate floating icon layer (matches the reference
+                    design, where the active tab's own icon/label render
+                    directly in activeColor over the pill). */}
+                <LucideIcon
+                  name={iconName}
+                  size={isTablet ? 24 : 18}
+                  color={isFocused ? activeTabColor : inactiveTabColor}
+                />
                 <Text
                   style={{
                     color: isFocused ? activeTabColor : inactiveTabColor,
@@ -424,7 +428,7 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
                     fontWeight: '900',
                     textTransform: 'uppercase',
                     letterSpacing: 0.5,
-                    marginTop: isFocused ? (isTablet ? 23 : 20) : (isTablet ? 17 : 14),
+                    marginTop: isTablet ? 3 : 2,
                   }}
                 >
                   {label}
@@ -463,6 +467,15 @@ const styles = StyleSheet.create({
     left: 0,
     alignItems: 'center',
     justifyContent: 'center',
+    // Matches the reference slidingPill exactly: white pill background,
+    // light blue border, low-opacity blue glow shadow.
+    borderWidth: 1.2,
+    borderColor: '#BFDBFE',
+    shadowColor: '#2563EB',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    elevation: 4,
   },
 });
 
@@ -631,7 +644,14 @@ const overlayStyles = StyleSheet.create({
 */
 
 // Root Stack Navigator Setup
-const NAV_STATE_PERSISTENCE_KEY = 'n2u_nav_state_v1';
+// Bumped to v2 — the write side (onStateChange) was removed to fix an OOM
+// crash, so this has been read-only since. Devices that saved a state
+// before that removal were still restoring it against the app's *current*
+// (since-changed) navigator structure, crashing on mount before anything
+// could render — a blank white screen on exactly those devices, and no
+// others. Renaming the key makes every device start fresh with nothing to
+// restore, since nothing writes to either key anymore anyway.
+const NAV_STATE_PERSISTENCE_KEY = 'n2u_nav_state_v2';
 
 export const AppNavigator = () => {
   const navigationRef = useNavigationContainerRef<RootStackParamList>();

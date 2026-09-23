@@ -137,24 +137,26 @@ export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation
       >
         {/* Support CTA Cards */}
         <View className="flex-row space-x-3 mb-6">
-          {/* Chat Card */}
-          <TouchableOpacity 
-            className="bg-white border border-slate-100 p-4 rounded-3xl items-center flex-1 shadow-sm active:bg-slate-50"
+          {/* Chat Card — card itself now takes the icon's former background
+              color; the icon has no separate pill behind it anymore. */}
+          <TouchableOpacity
+            className="bg-primary-50 border border-slate-100 p-4 rounded-3xl items-center flex-1 shadow-sm active:bg-primary-100"
             onPress={() => navigation.navigate('LiveChat')}
           >
-            <View className="bg-primary-50 p-3 rounded-full mb-3">
+            <View className="bg-white p-3 rounded-full mb-3">
               <LucideIcon name="MessageSquare" size={24} color="#063970" />
             </View>
             <Text className="text-slate-800 font-extrabold text-sm text-center">{t('live_chat')}</Text>
             <Text className="text-slate-400 text-xxs font-semibold mt-0.5 text-center">{t('live_chat_desc')}</Text>
           </TouchableOpacity>
 
-          {/* Call Card */}
-          <TouchableOpacity 
-            className="bg-white border border-slate-100 p-4 rounded-3xl items-center flex-1 shadow-sm active:bg-slate-50"
+          {/* Call Card — same treatment. */}
+          <TouchableOpacity
+            className="border border-slate-100 p-4 rounded-3xl items-center flex-1 shadow-sm"
+            style={{ backgroundColor: '#eaf5e8' }}
             onPress={() => navigation.navigate('CallSupport')}
           >
-            <View className="bg-[#eaf5e8] p-3 rounded-full mb-3">
+            <View className="bg-white p-3 rounded-full mb-3">
               <LucideIcon name="PhoneCall" size={24} color="#2CA01C" />
             </View>
             <Text className="text-slate-800 font-extrabold text-sm text-center">{t('call_us')}</Text>

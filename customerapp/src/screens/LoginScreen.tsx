@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Platform, Alert, Image } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
@@ -9,10 +9,12 @@ import { useTranslation } from '../constants/translations';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../lib/useResponsive';
-import apiClient from '../api/client';
+import apiClient, { googleLogin } from '../api/client';
+import { signInWithGoogle } from '../lib/googleAuth';
 
 export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const insets = useSafeAreaInsets();
   const [emailAddress, setEmailAddress] = useState('');
   const [loginMode, setLoginMode] = useState<'password' | 'otp'>('password');
   const [password, setPassword] = useState('');
@@ -23,11 +25,39 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
   const [confirmation, setConfirmation] = useState<any>(null);
 
   const { t } = useTranslation();
-  const { login } = useStore(
-    useShallow((state) => ({ login: state.login }))
+  const { login, hydrateSession } = useStore(
+    useShallow((state) => ({ login: state.login, hydrateSession: state.hydrateSession }))
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  // Opens Google's consent screen via Supabase Auth (see lib/googleAuth.ts),
+  // then exchanges the resulting Supabase session for our own app JWT via
+  // /auth/google-login — same "exists / doesn't exist" contract as the
+  // email/OTP flow above.
+  const handleGoogleSignIn = async () => {
+    setGoogleLoading(true);
+    try {
+      const accessToken = await signInWithGoogle();
+      const response = await googleLogin(accessToken);
+      if (response.exists === false) {
+        Alert.alert('Account Not Found', 'No account found for this Google email. Please register first.');
+        navigation.navigate('Register');
+      } else if (response.token && response.user) {
+        await hydrateSession(response.token, response.user);
+        // reset (not navigate) so Login/Splash are removed from the stack —
+        // otherwise a swipe-back gesture pops back to the login screen.
+        navigation.reset({ index: 0, routes: [{ name: 'Main', params: { screen: 'HomeTab' } }] });
+      }
+    } catch (err: any) {
+      if (err?.message !== 'Google Sign-In was cancelled') {
+        Alert.alert('Google Sign-In Failed', err?.response?.data?.message || err?.message || 'Please try again.');
+      }
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   const handleSendOTP = async () => {
     if (!emailAddress) {
@@ -97,36 +127,16 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
     }
   };
 
-  const handleGoogleSignIn = async () => {
-    setIsLoading(true);
-    try {
-      console.log('[Google Auth] Simulating Google Sign-in...');
-      const testEmail = emailAddress || 'test@example.com';
-      const res: any = await login({ email: testEmail, password: 'password' });
-      
-      if (res && res.exists === false) {
-        Alert.alert("Account Not Found", "Please register your account first.");
-        navigation.navigate('Register');
-        return;
-      }
-      
-      // reset (not navigate) so Login/Splash are removed from the stack —
-      // otherwise a swipe-back gesture pops back to the login screen.
-      navigation.reset({ index: 0, routes: [{ name: 'Main', params: { screen: 'HomeTab' } }] });
-    } catch (error: any) {
-      Alert.alert('Google Sign-In Failed', error.message || 'Error authenticating');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   return (
     <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
       <KeyboardAwareScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingBottom: 40,
+          // Was a flat 40 — not enough clearance above the system gesture
+          // bar on devices with a taller one, so the login button rendered
+          // partially behind/under it instead of clear above it.
+          paddingBottom: 40 + insets.bottom,
           alignSelf: isTablet ? 'center' : 'stretch',
           width: isTablet ? layout.maxContentWidth : '100%',
         }}
@@ -283,8 +293,7 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
               </Text>
             </TouchableOpacity>
 
-            {/* Separator and Google Sign-in commented out */}
-            {/* <View className="flex-row items-center my-4">
+            <View className="flex-row items-center my-4">
               <View className="flex-grow h-px bg-slate-200/60" />
               <Text className="text-slate-400 text-[10px] font-extrabold mx-3 uppercase tracking-wider">Or Sign In With</Text>
               <View className="flex-grow h-px bg-slate-200/60" />
@@ -292,11 +301,13 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
 
             <TouchableOpacity
               onPress={handleGoogleSignIn}
-              disabled={isLoading}
+              disabled={isLoading || googleLoading}
               className="flex-row items-center justify-center border border-slate-200/80 rounded-2xl py-4 bg-white shadow-sm shadow-slate-100 active:scale-[0.98] active:bg-slate-50"
             >
-              <Text className="text-slate-600 font-bold text-sm">Sign in with Google</Text>
-            </TouchableOpacity> */}
+              <Text className="text-slate-600 font-bold text-sm">
+                {googleLoading ? 'Signing in…' : 'Sign in with Google'}
+              </Text>
+            </TouchableOpacity>
 
             <View className="flex-row items-center justify-center mt-4">
               <Text className="text-slate-400 text-xs font-semibold">{t('dont_have_account')}</Text>

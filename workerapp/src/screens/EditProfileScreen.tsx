@@ -34,23 +34,25 @@ import { useTranslation } from '../constants/translations';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { useResponsive } from '../lib/useResponsive';
 
+// Was rerouting several ids that are actually real, backend-seeded
+// subcategories (apt-babysitter/apt-adult-care/apt-car-wash/
+// apt-housekeeping/apt-maid/maid/pest_control_house/pest_control_skilled/
+// pest_control_daily/lift_maintenance) onto wrong or entirely nonexistent
+// ids ('utensils', 'construction_labor', 'security_guard', 'adult_care',
+// 'sweeping_mopping', 'car_cleaning' — none of these exist). Prisma's
+// subcategories `set` throws if any id doesn't exist, and since this same
+// call also saves name/email/dob/gender/languages/address in one request,
+// a worker picking one of the mis-mapped categories lost their entire
+// profile save, not just the subcategory — same bug already found and
+// fixed in App.tsx's registration path; this is that same fix carried over
+// to the edit-profile path, which still had the broken mapping. Only the
+// ids below genuinely still need remapping.
 const SUBCAT_MAPPING: Record<string, string> = {
-  'apt-babysitter': 'babysitter',
-  'apt-adult-care': 'adult_care',
-  'apt-car-wash': 'car_cleaning',
   'apt-pest-control': 'pest_control_house',
-  'apt-housekeeping': 'sweeping_mopping',
-  'apt-maid': 'maid',
-  'maid': 'utensils',
-  'pest_control_house': 'utensils',
-  'pest_control_skilled': 'electrician',
-  'pest_control_daily': 'construction_labor',
-  'lift_maintenance': 'electrician',
   'apt-electrician': 'electrician',
   'apt-plumbing': 'plumber',
   'apt-ac': 'ac-cooling',
   'apt-laundry': 'laundry',
-  'apt-security': 'security_guard',
   'apt-lift': 'lift_maintenance'
 };
 
@@ -159,7 +161,11 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
       try {
         const cats = await getCategories();
         const subs = await getSubcategories();
-        const filteredCats = (cats || []).filter((cat: any) => cat.id !== 'b2b' && !cat.id.startsWith('b2b-'));
+        // Matches OnboardingScreen.tsx Step 2's exact exclusion — B2B, Rentals,
+        // and Apartment & Community are temporarily hidden from registration,
+        // so this editable services section shouldn't let a worker add them
+        // here either.
+        const filteredCats = (cats || []).filter((cat: any) => cat.id !== 'b2b' && !cat.id.startsWith('b2b-') && cat.id !== 'rentals' && cat.id !== 'apartment-community');
         setCategories(filteredCats);
         
         const subList = subs || [];
@@ -692,7 +698,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   header: {
     flexDirection: 'row',

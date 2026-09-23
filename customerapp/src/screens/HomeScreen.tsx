@@ -55,9 +55,9 @@ const HELP_SLIDES = [
     subtitle: 'Book trusted professionals in under 2 minutes.',
     bgColor: '#2563EB', // Solid blue button
     btnText: 'Book Now',
-    image: require('../../assets/n2pics/hel.png'),
+    // Full-bleed background photo — no color overlay on top of it.
+    image: require('../../assets/inhome.png'),
     catId: 'daily-workers',
-    gradient: ['#1E1B4B', '#312E81', '#0F172A'], // Navy/indigo backdrop
   },
   {
     id: 2,
@@ -66,9 +66,8 @@ const HELP_SLIDES = [
     subtitle: 'Get top-rated cleaning, painting & home repairs.',
     bgColor: '#7C3AED', // Solid purple button
     btnText: 'Explore',
-    image: require('../../assets/n2pics/skilledmain.png'),
+    image: require('../../assets/inskill.jpeg'),
     catId: 'skilled-professionals',
-    gradient: ['#3B0764', '#6D28D9', '#1E1B4B'], // Purple backdrop
   },
   {
     id: 3,
@@ -77,9 +76,8 @@ const HELP_SLIDES = [
     subtitle: 'Send goods, cargo and packages locally in minutes.',
     bgColor: '#10B981', // Solid green button
     btnText: 'Send Now',
-    image: require('../../assets/n2pics/delivery1_small.png'),
+    image: require('../../assets/indel.jpeg'),
     catId: 'delivery-logistics',
-    gradient: ['#064E3B', '#047857', '#022C22'], // Emerald backdrop
   }
 ];
 
@@ -93,15 +91,12 @@ const HELP_SLIDES = [
 // Each slide also carries the search bar's placeholder text for when it's
 // the active slide — the search bar itself doesn't move, but what it
 // suggests searching for follows whichever category is currently showing.
-// titleFontFamily uses the same per-category distinctive display font
-// FAMILIES as the Services page hero carousel headlines (registered in
-// App.tsx) — Barlow Condensed for house/b2b, Chakra Petch for skilled/
-// delivery, Bebas Neue for daily labor, Teko for rentals — but the upright
-// same _Italic cut Services uses (the upright cut of these fonts has
-// noticeably different letterforms/spacing, not just a rotation — swapping
-// to it made the heading look different rather than just unslanted). The
-// visual slant itself is cancelled with a counter-skew transform in
-// HomeHeroSlider.tsx instead, keeping the exact same glyphs/spacing.
+// titleFontFamily was previously a different distinctive font per category;
+// now every slide uses the same font (the delivery slide's Chakra Petch Bold
+// Italic) so the hero carousel reads consistently instead of each slide
+// looking like a different size/weight. The visual slant is cancelled with a
+// counter-skew transform in HomeHeroSlider.tsx (see slide.titleFontFamily's
+// '_Italic' check there), keeping the exact same glyphs/spacing.
 const PHOTO_HERO_SLIDES = [
   {
     id: 'home',
@@ -109,7 +104,7 @@ const PHOTO_HERO_SLIDES = [
     subtitle: 'Maids, babysitters & deep-cleaning crews you can trust.',
     titleColor: '#166534',
     subtitleColor: '#166534',
-    titleFontFamily: 'BarlowCondensed_900Black_Italic',
+    titleFontFamily: 'ChakraPetch_700Bold_Italic',
     image: require('../../assets/home.png'),
     catId: 'house-workers',
     placeholder: 'Search maid, cleaning...',
@@ -120,7 +115,7 @@ const PHOTO_HERO_SLIDES = [
     subtitle: 'Book trusted professionals in under 2 minutes.',
     titleColor: '#334155',
     subtitleColor: '#475569',
-    titleFontFamily: 'BebasNeue_400Regular',
+    titleFontFamily: 'ChakraPetch_700Bold_Italic',
     image: require('../../assets/workers.png'),
     catId: 'daily-workers',
     placeholder: 'Search loaders, movers...',
@@ -142,7 +137,7 @@ const PHOTO_HERO_SLIDES = [
     subtitle: 'Furnished flats, PG hostels, houses & commercial spaces.',
     titleColor: '#C2410C',
     subtitleColor: '#C2410C',
-    titleFontFamily: 'Teko_700Bold',
+    titleFontFamily: 'ChakraPetch_700Bold_Italic',
     image: require('../../assets/rentals.png'),
     catId: 'rentals',
     placeholder: 'Search flats, PG hostels...',
@@ -165,7 +160,7 @@ const PHOTO_HERO_SLIDES = [
     subtitle: 'Connect with verified B2B suppliers and service partners.',
     titleColor: '#1D4ED8',
     subtitleColor: '#2563EB',
-    titleFontFamily: 'BarlowCondensed_900Black_Italic',
+    titleFontFamily: 'ChakraPetch_700Bold_Italic',
     image: require('../../assets/b2b.png'),
     catId: 'b2b',
     placeholder: 'Search B2B suppliers...',
@@ -954,9 +949,10 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
                   <TouchableOpacity
                     onPress={() => navigation.navigate('Cart')}
-                    className="relative active:scale-95 bg-white rounded-full w-10 h-10 items-center justify-center"
+                    className="relative active:scale-95 rounded-full w-10 h-10 items-center justify-center"
+                    style={{ backgroundColor: '#1D4ED8' }}
                   >
-                    <LucideIcon name="ShoppingCart" size={20} color="#1D4ED8" />
+                    <LucideIcon name="ShoppingCart" size={20} color="#FFFFFF" />
                     {cart.length > 0 && (
                       <View className="absolute -top-0.5 -right-0.5 bg-blue-600 w-5 h-5 rounded-full items-center justify-center border-2 border-white">
                         <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
@@ -979,12 +975,12 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
             }}
             style={{ zIndex: 100, position: 'relative', alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : '100%', marginTop: -70 }}
           >
-            <View className="bg-white flex-row items-center px-5 py-3.5 rounded-[28px] border border-slate-100 shadow-lg shadow-slate-900/12">
-              <LucideIcon name="Search" size={18} color="#475569" className="mr-3" />
+            <View className="bg-white flex-row items-center px-5 py-3.5 rounded-[28px] border border-[#083281]/25 shadow-md shadow-slate-900/8">
+              <LucideIcon name="Search" size={18} color="#94a3b8" className="mr-3" />
               <TextInput
                 ref={searchInputRef}
                 placeholder={heroSlides[0].placeholder}
-                placeholderTextColor="#64748b"
+                placeholderTextColor="#94a3b8"
                 className="flex-1 text-slate-800 font-bold text-sm p-0"
                 numberOfLines={1}
                 value={searchQuery}
@@ -1276,10 +1272,14 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
           {/* Sliding Help Hero Banner Carousel (Moved from top) */}
           <View className="mb-6">
             <View style={{ width: '100%', minHeight: isTablet ? 200 : 160, borderRadius: layout.borderRadius(24), overflow: 'hidden' }} className="shadow-sm shadow-slate-100">
-              <LinearGradient
-                colors={translatedSlides[currentHelpSlideIndex].gradient as any}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
+              {/* Full-bleed background photo, one per slide — no color
+                  tint on top anymore, just the plain photo. */}
+              <Image
+                source={translatedSlides[currentHelpSlideIndex].image}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+              />
+              <View
                 style={{
                   paddingLeft: isTablet ? spacing.xl : 28,
                   paddingRight: isTablet ? spacing.lg : 20,
@@ -1292,10 +1292,10 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
               >
                 <View className="flex-1 justify-between pr-2 z-10">
                   <View>
-                    <Text style={{ fontSize: isTablet ? typography.title1 : 24 }} className="text-white font-bold leading-7">
+                    <Text style={{ fontSize: isTablet ? typography.title1 : 24 }} className="text-slate-800 font-bold leading-7">
                       {translatedSlides[currentHelpSlideIndex].title}
                     </Text>
-                    <Text style={{ fontSize: isTablet ? typography.subheadline : 14 }} className="text-slate-100 font-semibold mt-1 leading-5" numberOfLines={2}>
+                    <Text style={{ fontSize: isTablet ? typography.subheadline : 14 }} className="text-slate-700 font-semibold mt-1 leading-5" numberOfLines={2}>
                       {translatedSlides[currentHelpSlideIndex].subtitle}
                     </Text>
                   </View>
@@ -1313,19 +1313,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     </Text>
                   </TouchableOpacity>
                 </View>
-
-                <Image
-                  source={translatedSlides[currentHelpSlideIndex].image}
-                  style={{
-                    width: isTablet ? 220 : 175,
-                    height: isTablet ? 200 : 175,
-                    position: 'absolute',
-                    bottom: isTablet ? -25 : -20,
-                    right: isTablet ? -20 : -20
-                  }}
-                  contentFit="contain"
-                />
-              </LinearGradient>
+              </View>
             </View>
 
             {/* Indicator dots for sliding carousel */}

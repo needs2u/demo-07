@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, Animated, Easing, useWindowDimensions } from 'react-native';
-import { Audio } from 'expo-av';
+import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import { COLORS } from '../theme/colors';
 import { MapPinIcon, CalendarIcon, WalletIcon, ZapIcon, CompassIcon } from './CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
@@ -22,7 +22,7 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
   const { width: screenWidth } = useWindowDimensions();
   const cardWidth = Math.min(screenWidth * 0.9, 420);
   const pulseAnim = useRef(new Animated.Value(1)).current;
-  const sound = useRef<Audio.Sound | null>(null);
+  const sound = useRef<AudioPlayer | null>(null);
   const { preferences, worker } = useWorkerStore(
     useShallow((state) => ({
       preferences: state.preferences,
@@ -63,12 +63,10 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
     const playSound = async () => {
       if (!preferences.alarmSound) return;
       try {
-        await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
-        const { sound: audioSound } = await Audio.Sound.createAsync(
-          require('../../assets/ringtone.mp3'),
-          { shouldPlay: true, isLooping: false }
-        );
-        sound.current = audioSound;
+        await setAudioModeAsync({ playsInSilentMode: true });
+        const player = createAudioPlayer(require('../../assets/ringtone.mp3'));
+        sound.current = player;
+        player.play();
       } catch (error) {
         // Sound failed – silently ignore; don't block the job flow
       }
@@ -76,24 +74,22 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
     playSound();
 
     return () => {
-      (async () => {
-        try {
-          if (sound.current) {
-            await sound.current.stopAsync();
-            await sound.current.unloadAsync();
-            sound.current = null;
-          }
-        } catch {
-          // Ignore cleanup errors
+      try {
+        if (sound.current) {
+          sound.current.pause();
+          sound.current.remove();
+          sound.current = null;
         }
-      })();
+      } catch {
+        // Ignore cleanup errors
+      }
     };
   }, [jobData]);
 
   if (!jobData) return null;
 
   return (
-    <View style={StyleSheet.absoluteFillObject} pointerEvents="auto">
+    <View style={StyleSheet.absoluteFill} pointerEvents="auto">
       <View style={styles.container}>
         <View style={styles.overlay} />
 
@@ -159,7 +155,7 @@ const styles = StyleSheet.create({
     elevation: 99999,
   },
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.85)',
   },
   content: {

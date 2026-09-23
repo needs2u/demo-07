@@ -227,7 +227,6 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     setSelectedCategory,
     setSelectedSubcategory,
     addBooking,
-    clearCart,
     location,
     userCoordinates,
     rewardCoins,
@@ -235,6 +234,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     user,
     walletBalance,
     deductWalletFunds,
+    revertWalletDeduction,
     coupons,
     loadCoupons
   } = useStore(
@@ -247,7 +247,6 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       setSelectedCategory: state.setSelectedCategory,
       setSelectedSubcategory: state.setSelectedSubcategory,
       addBooking: state.addBooking,
-      clearCart: state.clearCart,
       location: state.location,
       userCoordinates: state.userCoordinates,
       rewardCoins: state.rewardCoins,
@@ -255,6 +254,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       user: state.user,
       walletBalance: state.walletBalance,
       deductWalletFunds: state.deductWalletFunds,
+      revertWalletDeduction: state.revertWalletDeduction,
       coupons: state.coupons,
       loadCoupons: state.loadCoupons,
     }))
@@ -427,8 +427,8 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     setIsPaymentModalOpen(false);
 
     if (selectedPaymentMethod === 'Wallet') {
-      const success = deductWalletFunds(grandTotal);
-      if (!success) {
+      const walletTxId = deductWalletFunds(grandTotal);
+      if (!walletTxId) {
         Alert.alert(
           'Insufficient Funds',
           `Your wallet balance (₹${Number(walletBalance || 0).toFixed(0)}) is lower than the service fee (₹${Number(grandTotal || 0).toFixed(0)}). Please recharge your wallet or choose a different payment method.`,
@@ -436,7 +436,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
         );
         return;
       }
-      await executeFinalBooking(selectedPaymentMethod);
+      await executeFinalBooking(selectedPaymentMethod, undefined, walletTxId);
     } else if (selectedPaymentMethod === 'UPI') {
       // The booking(s) are only ever created AFTER Razorpay reports a real
       // success (see executeFinalBooking below) — cancelling or failing the
@@ -466,11 +466,20 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     }
   };
 
-  const executeFinalBooking = async (method: 'UPI' | 'Wallet', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }) => {
+  const executeFinalBooking = async (method: 'UPI' | 'Wallet', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }, walletTxId?: string) => {
     setIsPlaceOrderLoading(true);
+    // Was one big try/catch around the entire per-group loop — group 2
+    // throwing meant the catch block's generic "Failed to place booking"
+    // fired even when group 1 had already succeeded (and, for Wallet/UPI,
+    // already been charged), with the cart never cleared and nothing
+    // telling the user group 1 was actually booked. A retry from that state
+    // could then double-book/double-charge the group that already
+    // succeeded. Now each group is tried independently, and only what
+    // actually failed stays in the cart.
+    let firstBookingId: string | null = null;
+    const succeededItemIds: string[] = [];
+    const failedGroupNames: string[] = [];
     try {
-      let firstBookingId: string | null = null;
-
       // Cart items that resolve to the same subcategory (e.g. "Tap Repair",
       // "Flush Tank Repair", "Pipe Leakage Repair" all under Plumber) become
       // ONE combined booking/job for that visit instead of one job per pick
@@ -580,22 +589,60 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
         };
 
         console.log("Placing booking payload:", JSON.stringify(bookingData, null, 2));
-        const created = await addBooking(bookingData);
-        if (created && !firstBookingId) {
-          firstBookingId = created.id;
+        try {
+          const created = await addBooking(bookingData);
+          if (created) {
+            if (!firstBookingId) firstBookingId = created.id;
+            succeededItemIds.push(...items.map((it) => it.id));
+          } else {
+            failedGroupNames.push(resolvedSubcat?.name || firstItem.name || 'a service');
+          }
+        } catch (groupErr: any) {
+          console.error('Error placing booking for group', resolvedSubcategoryId, groupErr?.response?.data || groupErr?.message || groupErr);
+          failedGroupNames.push(resolvedSubcat?.name || firstItem.name || 'a service');
         }
       }
 
-      clearCart();
+      // Only remove what actually got booked — a failed group's items stay
+      // in the cart so the user can see exactly what didn't go through and
+      // retry just that, instead of everything vanishing on a partial
+      // failure (or nothing being clearable on a total one).
+      for (const itemId of succeededItemIds) {
+        await removeFromCart(itemId);
+      }
       setIsBottomSheetOpen(false);
+
+      if (failedGroupNames.length > 0) {
+        if (succeededItemIds.length > 0) {
+          Alert.alert(
+            'Some Items Failed',
+            `Booked successfully, but ${failedGroupNames.join(', ')} could not be booked and ${failedGroupNames.length > 1 ? "are" : "is"} still in your cart. Please try again for ${failedGroupNames.length > 1 ? 'those' : 'that'}.`
+          );
+        } else {
+          // Nothing succeeded — the wallet balance shown locally was
+          // already optimistically decremented when "Pay with Wallet" was
+          // chosen, but the real deduction only happens server-side inside
+          // each booking's own creation transaction, so nothing was
+          // actually charged here. Undo the local-only change.
+          if (walletTxId) revertWalletDeduction(grandTotal, walletTxId);
+          Alert.alert('Error', 'Failed to place booking. Please try again.');
+        }
+      }
 
       if (firstBookingId) {
         navigation.navigate('LiveTracking', { bookingId: firstBookingId });
-      } else {
+      } else if (succeededItemIds.length === 0 && failedGroupNames.length === 0) {
+        // Nothing in the cart resolved to a bookable group at all (e.g. an
+        // empty cart reached this somehow) — same fallback as before.
         navigation.navigate('Bookings');
       }
     } catch (err: any) {
-      console.error('Error placing checkout bookings:', err?.response?.data || err?.message || err);
+      // Safety net for a genuinely unexpected failure in the setup code
+      // above (building groups/pricing) rather than in an individual
+      // booking call — those are already caught per-group above and never
+      // reach here.
+      console.error('Unexpected error placing checkout bookings:', err?.response?.data || err?.message || err);
+      if (succeededItemIds.length === 0 && walletTxId) revertWalletDeduction(grandTotal, walletTxId);
       Alert.alert('Error', 'Failed to place booking. Please try again.');
     } finally {
       setIsPlaceOrderLoading(false);

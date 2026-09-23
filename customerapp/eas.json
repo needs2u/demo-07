@@ -12,12 +12,33 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://hwqesmnpetbynylsjeeo.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_KEY": "sb_publishable_ng3I4IlyBBFZSVG5GndCFA_cc4XfzL9",
+        "EXPO_PUBLIC_API_URL": "https://backend-production-e4c3.up.railway.app"
+      }
+    },
+    "testing": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://ksomaditvehwjoecfzbd.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_KEY": "sb_publishable_fVl7Vd6pzKS7pERvKGxP0A_e7aLZBpK",
+        "EXPO_PUBLIC_API_URL": "https://testingbackend-production-a81d.up.railway.app"
       }
     },
     "production": {
       "autoIncrement": true,
       "android": {
         "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://hwqesmnpetbynylsjeeo.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_KEY": "sb_publishable_ng3I4IlyBBFZSVG5GndCFA_cc4XfzL9",
+        "EXPO_PUBLIC_API_URL": "https://backend-production-e4c3.up.railway.app"
       }
     }
   },

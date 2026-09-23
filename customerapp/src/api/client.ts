@@ -5,8 +5,11 @@ import Constants from 'expo-constants';
 import { File } from 'expo-file-system';
 import { supabase } from '../lib/supabase';
 
+// Local dev (`expo start`) reads .env; swap it for .env.testing/.env.production
+// (or set EXPO_PUBLIC_API_URL directly) to point at a different backend.
+// Production builds are pinned via eas.json's build-profile env either way.
 const getBaseURL = () => {
-  return 'https://backend-production-e4c3.up.railway.app';
+  return process.env.EXPO_PUBLIC_API_URL || 'https://backend-production-e4c3.up.railway.app';
 };
 
 export const SOCKET_URL = getBaseURL();
@@ -77,6 +80,11 @@ const apiClient = axios.create({
     'Content-Type': 'application/json',
   },
 });
+
+export const googleLogin = async (accessToken: string) => {
+  const response = await apiClient.post('/auth/google-login', { accessToken });
+  return response.data;
+};
 
 export const setAuthToken = (token: string | null) => {
   if (token) {

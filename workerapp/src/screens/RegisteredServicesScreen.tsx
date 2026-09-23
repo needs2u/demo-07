@@ -103,7 +103,12 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
           getSubcategories()
         ]);
         if (cats) {
-          const filteredCats = cats.filter((cat: any) => cat.id !== 'b2b' && !cat.id.startsWith('b2b-'));
+          // Matches OnboardingScreen.tsx Step 2's exact exclusion — B2B, Rentals,
+          // and Apartment & Community are temporarily hidden from registration,
+          // so the profile's editable services picker shouldn't let a worker
+          // add them here either (this used to still show Apartment & Community
+          // as a full selectable tab, including synthetic subcategories below).
+          const filteredCats = cats.filter((cat: any) => cat.id !== 'b2b' && !cat.id.startsWith('b2b-') && cat.id !== 'rentals' && cat.id !== 'apartment-community');
           setAllCategories(filteredCats);
           if (filteredCats.length > 0) {
             setSelectedCatTab(filteredCats[0].id || filteredCats[0]._id);
@@ -447,7 +452,7 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   header: {
     flexDirection: 'row',

@@ -7,7 +7,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
-import { LinearGradient } from 'expo-linear-gradient';
 import apiClient, { resolveImageUrl } from '../api/client';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
@@ -291,9 +290,10 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         <Text className="text-slate-800 font-extrabold text-2xl tracking-tight">{t('my_profile')}</Text>
         <TouchableOpacity
           onPress={() => navigation.navigate('Cart')}
-          className="p-2 relative active:scale-95"
+          className="p-2 rounded-full relative active:scale-95"
+          style={{ backgroundColor: '#1D4ED8' }}
         >
-          <LucideIcon name="ShoppingCart" size={20} color="#0F172A" />
+          <LucideIcon name="ShoppingCart" size={20} color="#FFFFFF" />
           {cart.length > 0 && (
             <View className="absolute -top-0.5 -right-0.5 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
               <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
@@ -312,82 +312,76 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         onScroll={handleScroll}
         scrollEventThrottle={16}
       >
-        {/* User Gradient Card */}
-        <LinearGradient
-          colors={['#083281', '#2563EB']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.heroCard, { padding: 20, borderRadius: 28, marginBottom: 24 }]}
+        {/* User Profile Card */}
+        <View
+          style={[styles.heroCard, { padding: 20, borderRadius: 28, marginBottom: 24, backgroundColor: '#D9FBEA' }]}
         >
           {/* Edit Profile floating button (hidden while editing — Cancel/Save below take over) */}
           {!isEditing && (
             <TouchableOpacity
               onPress={handleEditStart}
-              className="absolute top-4 right-4 bg-white/15 border border-white/20 p-2.5 rounded-full active:scale-90 z-20"
+              className="absolute top-4 right-4 bg-white border border-slate-200 p-2.5 rounded-full active:scale-90 z-20"
             >
-              <LucideIcon name="Edit3" size={14} color="#ffffff" />
+              <LucideIcon name="Edit3" size={14} color="#0F172A" />
             </TouchableOpacity>
           )}
 
           {isEditing ? (
             <View>
               <View className="items-center mb-5">
-                <LinearGradient
-                  colors={['#ffffff', 'rgba(255, 255, 255, 0.4)']}
-                  style={{ padding: 3, borderRadius: 36 }}
-                >
-                  <View className="w-16 h-16 rounded-full bg-slate-300 items-center justify-center overflow-hidden">
+                <View style={{ padding: 3, borderRadius: 36, backgroundColor: '#5BAF93' }}>
+                  <View className="w-16 h-16 rounded-full bg-white items-center justify-center overflow-hidden">
                     {user?.avatar ? (
                       <Image source={{ uri: resolveImageUrl(user.avatar) || undefined }} className="w-16 h-16" resizeMode="cover" />
                     ) : (
-                      <LucideIcon name="User" size={38} color="#ffffff" />
+                      <LucideIcon name="User" size={38} color="#5BAF93" />
                     )}
                   </View>
-                </LinearGradient>
+                </View>
               </View>
 
               <View style={{ gap: 12 }}>
                 <View>
-                  <Text className="text-white/70 font-bold text-[10px] uppercase tracking-wider mb-1.5 ml-1">Full Name</Text>
-                  <View className="flex-row items-center bg-white/15 border border-white/20 rounded-2xl px-4 py-3">
-                    <LucideIcon name="User" size={16} color="rgba(255,255,255,0.7)" />
+                  <Text className="text-slate-500 font-bold text-[10px] uppercase tracking-wider mb-1.5 ml-1">Full Name</Text>
+                  <View className="flex-row items-center bg-white border border-slate-200 rounded-2xl px-4 py-3">
+                    <LucideIcon name="User" size={16} color="#5BAF93" />
                     <TextInput
                       value={editName}
                       onChangeText={setEditName}
                       placeholder="Full Name"
-                      placeholderTextColor="rgba(255, 255, 255, 0.5)"
-                      className="flex-1 text-white font-bold text-sm ml-3 p-0"
+                      placeholderTextColor="#94a3b8"
+                      className="flex-1 text-slate-900 font-bold text-sm ml-3 p-0"
                     />
                   </View>
                 </View>
 
                 <View>
-                  <Text className="text-white/70 font-bold text-[10px] uppercase tracking-wider mb-1.5 ml-1">Email Address</Text>
-                  <View className="flex-row items-center bg-white/15 border border-white/20 rounded-2xl px-4 py-3">
-                    <LucideIcon name="Mail" size={16} color="rgba(255,255,255,0.7)" />
+                  <Text className="text-slate-500 font-bold text-[10px] uppercase tracking-wider mb-1.5 ml-1">Email Address</Text>
+                  <View className="flex-row items-center bg-white border border-slate-200 rounded-2xl px-4 py-3">
+                    <LucideIcon name="Mail" size={16} color="#5BAF93" />
                     <TextInput
                       value={editEmail}
                       onChangeText={setEditEmail}
                       placeholder="Email Address"
-                      placeholderTextColor="rgba(255, 255, 255, 0.5)"
+                      placeholderTextColor="#94a3b8"
                       keyboardType="email-address"
                       autoCapitalize="none"
-                      className="flex-1 text-white font-bold text-sm ml-3 p-0"
+                      className="flex-1 text-slate-900 font-bold text-sm ml-3 p-0"
                     />
                   </View>
                 </View>
 
                 <View>
-                  <Text className="text-white/70 font-bold text-[10px] uppercase tracking-wider mb-1.5 ml-1">Phone Number</Text>
-                  <View className="flex-row items-center bg-white/15 border border-white/20 rounded-2xl px-4 py-3">
-                    <LucideIcon name="Phone" size={16} color="rgba(255,255,255,0.7)" />
+                  <Text className="text-slate-500 font-bold text-[10px] uppercase tracking-wider mb-1.5 ml-1">Phone Number</Text>
+                  <View className="flex-row items-center bg-white border border-slate-200 rounded-2xl px-4 py-3">
+                    <LucideIcon name="Phone" size={16} color="#5BAF93" />
                     <TextInput
                       value={editPhone}
                       onChangeText={setEditPhone}
                       placeholder="Phone Number"
-                      placeholderTextColor="rgba(255, 255, 255, 0.5)"
+                      placeholderTextColor="#94a3b8"
                       keyboardType="phone-pad"
-                      className="flex-1 text-white font-bold text-sm ml-3 p-0"
+                      className="flex-1 text-slate-900 font-bold text-sm ml-3 p-0"
                     />
                   </View>
                 </View>
@@ -397,21 +391,21 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                 <TouchableOpacity
                   onPress={handleCancelEdit}
                   disabled={isSaveLoading}
-                  className="flex-1 bg-white/10 border border-white/20 py-3 rounded-2xl items-center active:scale-[0.98]"
+                  className="flex-1 bg-white border border-slate-200 py-3 rounded-2xl items-center active:scale-[0.98]"
                 >
-                  <Text className="text-white font-bold text-sm">Cancel</Text>
+                  <Text className="text-slate-700 font-bold text-sm">Cancel</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={handleSaveInline}
                   disabled={isSaveLoading}
-                  className="flex-1 bg-white py-3 rounded-2xl items-center justify-center flex-row active:scale-[0.98]"
+                  className="flex-1 bg-[#5BAF93] py-3 rounded-2xl items-center justify-center flex-row active:scale-[0.98]"
                 >
                   {isSaveLoading ? (
-                    <ActivityIndicator size="small" color="#083281" />
+                    <ActivityIndicator size="small" color="#ffffff" />
                   ) : (
                     <>
-                      <LucideIcon name="Check" size={16} color="#083281" />
-                      <Text className="text-[#083281] font-extrabold text-sm ml-1.5">Save Changes</Text>
+                      <LucideIcon name="Check" size={16} color="#ffffff" />
+                      <Text className="text-white font-extrabold text-sm ml-1.5">Save Changes</Text>
                     </>
                   )}
                 </TouchableOpacity>
@@ -419,20 +413,17 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
             </View>
           ) : (
             <View className="flex-row items-center">
-              {/* Circular Profile Photo with Gradient Border */}
+              {/* Circular Profile Photo — solid border in the app's accent green */}
               <View className="relative">
-                <LinearGradient
-                  colors={['#ffffff', 'rgba(255, 255, 255, 0.4)']}
-                  style={{ padding: 3, borderRadius: 36 }}
-                >
-                  <View className="w-16 h-16 rounded-full bg-slate-300 items-center justify-center overflow-hidden">
+                <View style={{ padding: 3, borderRadius: 36, backgroundColor: '#5BAF93' }}>
+                  <View className="w-16 h-16 rounded-full bg-white items-center justify-center overflow-hidden">
                     {user?.avatar ? (
                       <Image source={{ uri: resolveImageUrl(user.avatar) || undefined }} className="w-16 h-16" resizeMode="cover" />
                     ) : (
-                      <LucideIcon name="User" size={38} color="#ffffff" />
+                      <LucideIcon name="User" size={38} color="#5BAF93" />
                     )}
                   </View>
-                </LinearGradient>
+                </View>
                 {/* Verified badge absolute on photo */}
                 <View className="absolute bottom-0 right-0 bg-[#059669] border-2 border-white rounded-full p-0.5 items-center justify-center">
                   <LucideIcon name="Check" size={8} color="#ffffff" />
@@ -441,32 +432,32 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
 
               {/* User Details */}
               <View className="ml-4 flex-1">
-                <Text className="text-white font-extrabold text-lg tracking-tight">
+                <Text className="text-slate-900 font-extrabold text-lg tracking-tight">
                   {user?.name ? `Hi, ${user.name.split(' ')[0]} 👋` : ''}
                 </Text>
 
-                <Text className="text-white/80 font-bold text-xs mt-1.5" numberOfLines={1}>{user?.email || 'N/A'}</Text>
-                <Text className="text-white/80 font-bold text-xs mt-0.5">{user?.phone || 'No phone number'}</Text>
+                <Text className="text-slate-600 font-bold text-xs mt-1.5" numberOfLines={1}>{user?.email || 'N/A'}</Text>
+                <Text className="text-slate-600 font-bold text-xs mt-0.5">{user?.phone || 'No phone number'}</Text>
               </View>
             </View>
           )}
 
-          {/* Glassmorphism Balance Chips */}
-          <View className="flex-row justify-between items-center mt-5 pt-4 border-t border-white/10 w-full">
-            <View className="bg-white/15 border border-white/20 rounded-2xl p-2.5 items-center flex-1 mr-2.5">
-              <Text className="text-[#ffffff] font-bold text-[9px] uppercase tracking-wider">Wallet</Text>
-              <Text className="text-white font-bold text-sm mt-0.5">₹{Number(walletBalance || 0).toFixed(0)}</Text>
+          {/* Balance Chips */}
+          <View className="flex-row justify-between items-center mt-5 pt-4 border-t border-black/10 w-full">
+            <View className="bg-white border border-slate-200 rounded-2xl p-2.5 items-center flex-1 mr-2.5">
+              <Text className="text-slate-500 font-bold text-[9px] uppercase tracking-wider">Wallet</Text>
+              <Text className="text-slate-900 font-bold text-sm mt-0.5">₹{Number(walletBalance || 0).toFixed(0)}</Text>
             </View>
-            <View className="bg-white/15 border border-white/20 rounded-2xl p-2.5 items-center flex-1 mr-2.5">
-              <Text className="text-[#ffffff] font-bold text-[9px] uppercase tracking-wider">Rewards</Text>
-              <Text className="text-white font-bold text-sm mt-0.5">{rewardCoins} pts</Text>
+            <View className="bg-white border border-slate-200 rounded-2xl p-2.5 items-center flex-1 mr-2.5">
+              <Text className="text-slate-500 font-bold text-[9px] uppercase tracking-wider">Rewards</Text>
+              <Text className="text-slate-900 font-bold text-sm mt-0.5">{rewardCoins} pts</Text>
             </View>
-            <View className="bg-white/15 border border-white/20 rounded-2xl p-2.5 items-center flex-1">
-              <Text className="text-[#ffffff] font-bold text-[9px] uppercase tracking-wider">Tier</Text>
-              <Text className="text-white font-bold text-[12px] mt-0.5">Gold Member</Text>
+            <View className="bg-white border border-slate-200 rounded-2xl p-2.5 items-center flex-1">
+              <Text className="text-slate-500 font-bold text-[9px] uppercase tracking-wider">Tier</Text>
+              <Text className="text-slate-900 font-bold text-[12px] mt-0.5">Gold Member</Text>
             </View>
           </View>
-        </LinearGradient>
+        </View>
 
         {/* 4-Column Statistics Section */}
         {/* <View className="flex-row justify-between mb-6 px-1">

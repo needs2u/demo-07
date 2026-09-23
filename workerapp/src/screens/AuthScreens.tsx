@@ -14,7 +14,8 @@ import {
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { COLORS } from '../theme/colors';
-import { sendOtp, verifyOtp, loginWorker } from '../lib/api';
+import { sendOtp, verifyOtp, googleLogin } from '../lib/api';
+import { signInWithGoogle } from '../lib/googleAuth';
 import { Button, Input, Card } from '../components/UI';
 import { 
   ShieldIcon, 
@@ -31,7 +32,6 @@ import {
   ZapIcon,
   LockIcon
 } from '../components/CustomIcons';
-import { useResponsive } from '../lib/useResponsive';
 
 // ==========================================
 // 1. SPLASH SCREEN
@@ -104,7 +104,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onRegister, onLogi
   ];
 
   return (
-    <ScrollView contentContainerStyle={styles.welcomeScroll} style={{ backgroundColor: COLORS.background }}>
+    <ScrollView contentContainerStyle={styles.welcomeScroll} style={{ backgroundColor: '#FFFFFF' }}>
       <View style={styles.welcomeHeader}>
         <View style={styles.miniLogo}>
           <Text style={styles.miniLogoText}>N2U</Text>
@@ -151,23 +151,19 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onRegister, onLogi
 // ==========================================
 interface LoginScreenProps {
   onLoginSuccess: (mobile: string, isSimulation: boolean, confirmation?: any) => void;
-  onDirectLoginSuccess: (worker: any) => void;
-  onDirectRegisterRedirect: (phone: string, token: string) => void;
+  onGoogleLoginSuccess: (result: { exists: boolean; worker?: any; token?: string; email?: string; name?: string }) => void;
   onBack: () => void;
 }
 
-export const LoginScreen: React.FC<LoginScreenProps> = ({ 
-  onLoginSuccess, 
-  onDirectLoginSuccess, 
-  onDirectRegisterRedirect, 
-  onBack 
+export const LoginScreen: React.FC<LoginScreenProps> = ({
+  onLoginSuccess,
+  onGoogleLoginSuccess,
+  onBack
 }) => {
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { isTablet, gridColumns } = useResponsive();
-  const socialColumns = isTablet ? gridColumns : 2;
-  const socialBtnWidthPercent = 100 / socialColumns - 2;
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   const handleLogin = async () => {
     if (!email.includes('@') || email.trim().length < 5) {
@@ -192,37 +188,33 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
   };
 
+  // Opens Google's consent screen via Supabase Auth (see lib/googleAuth.ts),
+  // then exchanges the resulting Supabase session for our own app JWT via
+  // /workers/google-login — same "exists / doesn't exist" contract as the
+  // OTP flow above.
   const handleGoogleSignIn = async () => {
-    setError('');
-    setLoading(true);
+    setGoogleLoading(true);
     try {
-      // Simulation Google Auth flow for both mobile and web sandboxes
-      console.log('[Google Auth] Running in simulation mode...');
-      setTimeout(async () => {
-        try {
-          const testEmail = email.includes('@') ? email : 'testworker@needs2u.com';
-          const response = await loginWorker(testEmail);
-          setLoading(false);
-          if (response) {
-            onDirectLoginSuccess(response);
-          } else {
-            onDirectRegisterRedirect(testEmail, 'mockToken');
-          }
-        } catch (e: any) {
-          setLoading(false);
-          setError(e.message || 'Google Login failed');
-        }
-      }, 1000);
+      const accessToken = await signInWithGoogle();
+      const response = await googleLogin(accessToken);
+      if (response.exists && response.worker) {
+        onGoogleLoginSuccess({ exists: true, worker: response.worker, token: response.token });
+      } else {
+        onGoogleLoginSuccess({ exists: false, email: response.email, name: response.name });
+      }
     } catch (err: any) {
-      setLoading(false);
-      setError(err.message || 'Google Sign-In failed');
+      if (err?.message !== 'Google Sign-In was cancelled') {
+        alert(err?.response?.data?.message || err?.message || 'Google Sign-In failed. Please try again.');
+      }
+    } finally {
+      setGoogleLoading(false);
     }
   };
 
   return (
     <KeyboardAwareScrollView
       contentContainerStyle={styles.authScroll}
-      style={{ backgroundColor: COLORS.background }}
+      style={{ backgroundColor: '#FFFFFF' }}
       enableOnAndroid
       keyboardShouldPersistTaps="handled"
       extraScrollHeight={20}
@@ -267,13 +259,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       </View>
 
       <View style={styles.socialRow}>
-        <TouchableOpacity style={[styles.socialBtn, { width: `${socialBtnWidthPercent}%` }]} onPress={handleGoogleSignIn}>
-          <Text style={styles.socialTextGoogle}>G</Text>
-          <Text style={styles.socialLabel}>Google</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={[styles.socialBtn, { width: `${socialBtnWidthPercent}%` }]} onPress={() => alert("Facebook Login requires production build credentials.")}>
-          <Text style={styles.socialTextFB}>f</Text>
-          <Text style={styles.socialLabel}>Facebook</Text>
+        <TouchableOpacity
+          style={[styles.socialBtn, { width: '100%' }]}
+          onPress={handleGoogleSignIn}
+          disabled={googleLoading}
+        >
+          {googleLoading ? (
+            <ActivityIndicator color={COLORS.primary} size="small" />
+          ) : (
+            <>
+              <Text style={styles.socialTextGoogle}>G</Text>
+              <Text style={styles.socialLabel}>Continue with Google</Text>
+            </>
+          )}
         </TouchableOpacity>
       </View>
     </KeyboardAwareScrollView>
@@ -445,7 +443,7 @@ export const OTPScreen: React.FC<OTPScreenProps> = ({
 const styles = StyleSheet.create({
   // Splash Screen (Animated to match customerapp)
   splashOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: '#063970', // Brand Navy Blue to match customerapp
     justifyContent: 'center',
     alignItems: 'center',
@@ -671,7 +669,7 @@ const styles = StyleSheet.create({
   // OTP Screen
   otpContainer: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
     padding: 20,
     paddingTop: 30,
   },

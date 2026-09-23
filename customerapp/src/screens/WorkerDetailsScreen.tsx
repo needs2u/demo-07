@@ -64,9 +64,10 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
           </TouchableOpacity>
           <TouchableOpacity 
             onPress={() => navigation.navigate('Cart')}
-            className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95"
+            className="p-2.5 rounded-full relative active:scale-95"
+            style={{ backgroundColor: '#1D4ED8' }}
           >
-            <LucideIcon name="ShoppingCart" size={18} color="#334155" />
+            <LucideIcon name="ShoppingCart" size={18} color="#FFFFFF" />
             {cart.length > 0 && (
               <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
                 <Text className="text-white text-[9px] font-bold">{cart.length}</Text>

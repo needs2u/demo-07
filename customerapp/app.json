@@ -3,6 +3,7 @@
     "name": "Needs2U",
     "slug": "customerapp",
     "version": "1.0.0",
+    "scheme": "needs2ucustomer",
     "orientation": "default",
     "icon": "./assets/n2pics/logo-full-color.png",
     "userInterfaceStyle": "light",
@@ -82,7 +83,8 @@
       "expo-image",
       "expo-sharing",
       "expo-status-bar",
-      "expo-video"
+      "expo-video",
+      "expo-web-browser"
     ],
     "extra": {
       "eas": {

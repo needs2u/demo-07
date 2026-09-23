@@ -34,7 +34,9 @@ import {
   ClockIcon,
   ArrowLeftIcon,
   SendIcon,
-  XCircleIcon
+  XCircleIcon,
+  WalletIcon,
+  ShieldIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -187,9 +189,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
   const menuItems: Array<{ id: string; label: string; sub: string; icon: React.ReactNode; iconBg: string; screen?: string; action?: () => void }> = [
     { id: 'history',      label: t('menu_service_history'),  sub: t('menu_service_history_sub'),                    icon: <FileTextIcon color="#2E63E7" size={19} />,      iconBg: '#EEF3FE', screen: 'JobHistory' },
     { id: 'editProfile',  label: t('menu_edit_profile'),      sub: t('menu_edit_profile_sub'),                       icon: <UserIcon color="#7C3AED" size={19} />,          iconBg: '#F3EEFF', screen: 'EditProfile' },
-    { id: 'kyc',          label: t('menu_kyc'),               sub: worker?.isVerified ? t('menu_kyc_verified') : t('menu_kyc_pending'), icon: <FileTextIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'Kyc' },
+    { id: 'kyc',          label: t('menu_kyc'),               sub: worker?.isVerified ? t('menu_kyc_verified') : (worker?.kyc?.status === 'Rejected' ? t('menu_kyc_rejected') : t('menu_kyc_pending')), icon: <FileTextIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'Kyc' },
     { id: 'bank',         label: t('menu_bank'),              sub: t('menu_bank_sub'),                               icon: <BuildingIcon color={COLORS.primary} size={19} />, iconBg: '#DCE5F4', screen: 'BankInfo' },
     { id: 'services',     label: t('menu_services'),          sub: servicesSub,                                      icon: <WrenchIcon color="#D97706" size={19} />,        iconBg: '#FFFBEB', screen: 'RegisteredServices' },
+    { id: 'loan',         label: 'Loan Application',          sub: 'Apply for a loan through our lending partners',  icon: <WalletIcon color="#2563EB" size={19} />,        iconBg: '#EFF6FF', screen: 'LoanApplication' },
+    { id: 'insurance',    label: 'Insurance Application',     sub: 'Register your interest for partner insurance',   icon: <ShieldIcon color="#059669" size={19} />,        iconBg: '#ECFDF5', screen: 'InsuranceApplication' },
     { id: 'myTickets',    label: 'My Tickets',                sub: 'Raise & track support tickets',                  icon: <TicketIcon color="#0891B2" size={19} />,        iconBg: '#ECFEFF', action: () => { setTicketsModalView('form'); setTicketsModalVisible(true); } },
     { id: 'settings',     label: t('settings_title'),         sub: languageDisplayName + (preferences.pushNotifications ? t('menu_settings_sub_on') : t('menu_settings_sub_off')), icon: <SettingsIcon color="#475569" size={19} />, iconBg: '#F1F5F9', screen: 'Settings' },
     // Was 'SupportChat' — no such screen exists in App.tsx's routing (the
@@ -711,7 +715,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
                         )
                       ))}
                     </View>
-                    <Text style={styles.reviewRatingNum}>{b.rating}.0 / 5.0</Text>
+                    <Text style={styles.reviewRatingNum}>{Number(b.rating || 0).toFixed(1)} / 5.0</Text>
                   </View>
                 </View>
 
@@ -807,7 +811,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F0F4FB',
+    backgroundColor: '#FFFFFF',
   },
   scroll: {
     flex: 1,
@@ -858,7 +862,7 @@ const styles = StyleSheet.create({
 
   // ── Hero Profile Card ──
   profileHeroCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#D9FBEA',
     borderRadius: 22,
     overflow: 'hidden',
     marginBottom: 14,

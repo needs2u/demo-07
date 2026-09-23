@@ -3,7 +3,8 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, Modal, Te
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { COLORS } from '../theme/colors';
 import { Card, Button } from '../components/UI';
-import { ChevronLeftIcon, SettingsIcon, GlobeIcon, BellIcon, LockIcon, ShieldIcon, AlertTriangleIcon } from '../components/CustomIcons';
+import { ChevronLeftIcon, SettingsIcon, GlobeIcon, BellIcon, LockIcon, ShieldIcon } from '../components/CustomIcons';
+import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
@@ -56,23 +57,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
     { value: 'Malayalam', labelKey: 'language_malayalam' },
   ];
 
+  // Sign-in for this app is OTP-only (send-otp + verify-otp) — no password
+  // is ever used to log in, and the backend has no password-change route.
+  // This used to accept any two non-empty fields and claim success, telling
+  // the worker their password changed when nothing happened anywhere.
   const handlePasswordSubmit = () => {
-    if (!oldPassword || !newPassword) {
-      Alert.alert(t('error'), t('settings_fill_password_fields'));
-      return;
-    }
-    Alert.alert(t('success'), t('settings_password_updated'));
+    Alert.alert(
+      t('settings_change_password'),
+      'This app signs you in with a one-time code sent to your email — there\'s no password to change. If you\'re having trouble signing in, use "Send Verification Code" on the login screen.',
+    );
     setShowPasswordModal(false);
     setOldPassword('');
     setNewPassword('');
-  };
-
-  const handleDeleteAccount = () => {
-    setShowDeleteModal(false);
-    logout();
-    if (onNavigateTo) {
-      onNavigateTo('Welcome');
-    }
   };
 
   return (
@@ -246,21 +242,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
         </View>
       </Modal>
 
-      {/* Delete Account Modal */}
-      <Modal visible={showDeleteModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={[styles.modalIconCircle, { backgroundColor: COLORS.danger + '20', borderColor: COLORS.danger }]}>
-              <AlertTriangleIcon color={COLORS.danger} size={32} />
-            </View>
-            <Text style={styles.modalTitle}>{t('settings_delete_title')}</Text>
-            <Text style={styles.modalSub}>{t('settings_delete_body')}</Text>
-
-            <Button title={t('settings_delete_confirm')} variant="danger" onPress={handleDeleteAccount} style={{ width: '100%', marginBottom: 12, marginTop: 16 }} />
-            <Button title={t('cancel')} variant="outline" onPress={() => setShowDeleteModal(false)} style={{ width: '100%' }} />
-          </View>
-        </View>
-      </Modal>
+      {/* Delete Account Modal — was a local fake confirm that just logged
+          out (leaving the full worker record — profile, KYC, bank info,
+          bookings — untouched in the database, reappearing on next login).
+          Uses the same real deletion-request flow (admin approval, 30-day
+          window) that ProfileScreen already wires up correctly. */}
+      <DeleteAccountModal visible={showDeleteModal} onClose={() => setShowDeleteModal(false)} />
 
     </View>
   );
@@ -269,7 +256,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   header: {
     flexDirection: 'row',

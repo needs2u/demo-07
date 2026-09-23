@@ -92,8 +92,8 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
       setCancelModalVisible(false);
       setBookingToCancel(null);
       Alert.alert('Success', 'Booking cancelled successfully.');
-    } catch (err) {
-      Alert.alert('Error', 'Failed to cancel booking.');
+    } catch (err: any) {
+      Alert.alert('Error', err?.response?.data?.message || 'Failed to cancel booking.');
     } finally {
       setIsCancelling(false);
     }
@@ -105,8 +105,8 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
       Alert.alert('Success', `Added ₹${amount.toFixed(0)} tip to the booking!`);
       setTippingBookingId(null);
       setCustomTip('');
-    } catch (err) {
-      Alert.alert('Error', 'Failed to add tip.');
+    } catch (err: any) {
+      Alert.alert('Error', err?.response?.data?.message || 'Failed to add tip.');
     }
   };
 
@@ -266,7 +266,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
     if (status === 'Completed') {
       bg = 'bg-[#eaf5e8] border-[#2CA01C]';
       text = 'text-[#2CA01C]';
-    } else if (status === 'Ongoing' || status === 'InProgress') {
+    } else if (['Accepted', 'Enroute', 'Arrived', 'InProgress'].includes(status)) {
       bg = 'bg-amber-50 border-amber-100';
       text = 'text-amber-700';
     } else if (status === 'Cancelled' || status === 'Expired') {
@@ -365,7 +365,11 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
 
       {/* Bottom Actions based on status */}
       <View className="flex-row space-x-2">
-        {item.status === 'Ongoing' && (
+        {/* 'Ongoing' is never actually a real booking status — the backend
+            only ever sets Accepted/Enroute/Arrived/InProgress once a worker
+            is assigned and the job is underway, so this button was never
+            showing for any real active job. */}
+        {['Accepted', 'Enroute', 'Arrived', 'InProgress'].includes(item.status) && (
           <TouchableOpacity
             className="bg-[#083281] py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-[#083281] active:scale-95"
             style={styles.actionBtn}

@@ -81,6 +81,7 @@ export interface Job {
   rawBooking?: any;
   status?: string;
   distanceKm?: number | null;
+  user?: any;
 }
 
 const { width, height } = Dimensions.get('window');
@@ -176,9 +177,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           setAfterPhoto(url);
         }
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error('Camera error', e);
-      alert(t('jobs_photo_capture_upload_error'));
+      // Was always this one fixed string — since Start/End-Service hard-
+      // block progress without a photo, a Supabase Storage quota/billing
+      // outage (which this project has hit before) would silently stop
+      // every worker from starting or completing any job platform-wide,
+      // with nothing in the message to tell support or the worker why.
+      const serverMsg = e?.response?.data?.message || e?.message;
+      alert(serverMsg ? `${t('jobs_photo_capture_upload_error')} (${serverMsg})` : t('jobs_photo_capture_upload_error'));
     } finally {
       setIsUploadingPhoto(false);
     }
@@ -332,7 +339,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     socketRef.current = io(API_URL, { transports: ['polling', 'websocket'] });
     const socket = socketRef.current;
 
-    let pollInterval: NodeJS.Timeout | null = null;
+    let pollInterval: ReturnType<typeof setInterval> | null = null;
     
     const sendLocationUpdate = async () => {
       try {
@@ -1047,7 +1054,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         <View style={styles.navigationFullContainer}>
           {workerLocation ? (
             <MapView
-              style={StyleSheet.absoluteFillObject}
+              style={StyleSheet.absoluteFill}
               initialRegion={{
                 latitude: workerLocation.latitude,
                 longitude: workerLocation.longitude,
@@ -1549,28 +1556,33 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           <Card style={styles.flowCard}>
             <Text style={styles.invoiceTitle}>{t('complete_invoice_title')}</Text>
 
-            <View style={styles.invoiceRow}>
-              <Text style={styles.invoiceLabel}>{t('invoice_total_payment')}</Text>
-              <Text style={styles.invoiceVal}>₹{Number(selectedJob.amount || 0).toFixed(2)}</Text>
-            </View>
-
             {(() => {
+              // selectedJob.amount is already the NET payout (computed by
+              // getNetWorkerPayout when the job list was built — gross minus
+              // GST/convenience/insurance/platform fee, see lib/api.ts). This
+              // card used to treat it as the GROSS amount and subtract those
+              // same fees a second time, showing the worker a "Total
+              // Earnings" figure 20-40% lower than what they're actually
+              // paid, right at the moment they confirm completion. Now shows
+              // the real gross (bookingObj.totalAmount) at top, the real
+              // stored fee amounts as line items, and the net total as
+              // selectedJob.amount + additionalCharges with no re-subtraction.
               const bookingObj = selectedJob?.rawBooking || {};
-              const subcatObj = bookingObj.subcategory || {};
 
-              const gstRate = toFiniteNumber(subcatObj.gstRate !== undefined ? subcatObj.gstRate : bookingObj.gstRate, 0);
-              const convenienceRate = toFiniteNumber(subcatObj.convenienceRate !== undefined ? subcatObj.convenienceRate : bookingObj.convenienceRate, 0);
-              const platformFeeRate = toFiniteNumber(subcatObj.platformFee !== undefined ? subcatObj.platformFee : bookingObj.platformFee, 0);
-
-              const baseAmt = toFiniteNumber(selectedJob?.amount, 0) + (parseInt(addCharges) || 0);
-
-              const gstAmount = toFiniteNumber(bookingObj.gstAmount !== undefined ? bookingObj.gstAmount : baseAmt * (gstRate / 100), 0);
-              const convenienceAmount = toFiniteNumber(bookingObj.convenienceFee !== undefined ? bookingObj.convenienceFee : baseAmt * (convenienceRate / 100), 0);
+              const grossAmt = toFiniteNumber(bookingObj.totalAmount !== undefined ? bookingObj.totalAmount : selectedJob?.amount, 0);
+              const gstAmount = toFiniteNumber(bookingObj.gstAmount, 0);
+              const convenienceAmount = toFiniteNumber(bookingObj.convenienceFee, 0);
               const insuranceAmount = toFiniteNumber(bookingObj.insuranceFee, 0);
-              const platformFeeAmount = toFiniteNumber(bookingObj.platformFee !== undefined ? bookingObj.platformFee : baseAmt * (platformFeeRate / 100), 0);
+              const platformFeeAmount = toFiniteNumber(bookingObj.platformFee, 0);
+              const gstRate = toFiniteNumber(bookingObj.subcategory?.gstRate, 0);
+              const convenienceRate = toFiniteNumber(bookingObj.subcategory?.convenienceRate, 0);
 
               return (
                 <>
+                  <View style={styles.invoiceRow}>
+                    <Text style={styles.invoiceLabel}>{t('invoice_total_payment')}</Text>
+                    <Text style={styles.invoiceVal}>₹{grossAmt.toFixed(2)}</Text>
+                  </View>
                   {gstAmount > 0 && (
                     <View style={styles.invoiceRow}>
                       <Text style={styles.invoiceLabel}>GST ({gstRate}%)</Text>
@@ -1618,24 +1630,11 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             <View style={styles.invoiceTotalRow}>
               <Text style={styles.invoiceTotalLabel}>{t('invoice_total_earnings')}</Text>
               <Text style={styles.invoiceTotalVal}>
-                ₹{(() => {
-                  const bookingObj = selectedJob?.rawBooking || {};
-                  const subcatObj = bookingObj.subcategory || {};
-
-                  const gstRate = toFiniteNumber(subcatObj.gstRate !== undefined ? subcatObj.gstRate : bookingObj.gstRate, 0);
-                  const convenienceRate = toFiniteNumber(subcatObj.convenienceRate !== undefined ? subcatObj.convenienceRate : bookingObj.convenienceRate, 0);
-                  const platformFeeRate = toFiniteNumber(subcatObj.platformFee !== undefined ? subcatObj.platformFee : bookingObj.platformFee, 0);
-
-                  const baseAmt = toFiniteNumber(selectedJob?.amount, 0) + (parseInt(addCharges) || 0);
-
-                  const gst = toFiniteNumber(bookingObj.gstAmount !== undefined ? bookingObj.gstAmount : baseAmt * (gstRate / 100), 0);
-                  const conv = toFiniteNumber(bookingObj.convenienceFee !== undefined ? bookingObj.convenienceFee : baseAmt * (convenienceRate / 100), 0);
-                  const ins = toFiniteNumber(bookingObj.insuranceFee, 0);
-                  const platform = toFiniteNumber(bookingObj.platformFee !== undefined ? bookingObj.platformFee : baseAmt * (platformFeeRate / 100), 0);
-
-                  const net = baseAmt - gst - conv - ins - platform;
-                  return Math.max(0, Number.isFinite(net) ? net : baseAmt).toFixed(2);
-                })()}
+                {/* selectedJob.amount is already net (fees already
+                    subtracted) — the only genuinely new adjustment here is
+                    additionalCharges, which getNetWorkerPayout can't have
+                    included yet since it's still being typed. */}
+                ₹{Math.max(0, toFiniteNumber(selectedJob?.amount, 0) + (parseInt(addCharges, 10) || 0)).toFixed(2)}
               </Text>
             </View>
 
@@ -1712,8 +1711,11 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 if (worker && selectedJob) {
                   setIsCompletingJob(true);
                   try {
-                    // Pass customerRating to updateBookingStatus
-                    await updateBookingStatus(worker._id, selectedJob.id, 'Completed', undefined, undefined, undefined, undefined, customerRating);
+                    // addCharges/addNotes were being computed into the
+                    // invoice shown here but never actually sent — the
+                    // worker saw a bigger "Total Earnings" number on this
+                    // screen than what the backend ever recorded.
+                    await updateBookingStatus(worker._id, selectedJob.id, 'Completed', undefined, undefined, undefined, undefined, customerRating, parseInt(addCharges, 10) || 0, addNotes.trim() || undefined);
                     if (socketRef.current) {
                       socketRef.current.emit('update_booking_status', { bookingId: selectedJob.id, status: 'Completed', customerRating });
                     }
@@ -1754,24 +1756,12 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             <View style={styles.summaryStatsRow}>
               <View style={styles.summaryStatItem}>
                 <Text style={styles.summaryStatLabel}>{t('success_total_earned')}</Text>
-                <Text style={styles.summaryStatVal}>₹{(() => {
-                  const amt = toFiniteNumber(selectedJob.amount, 0) + (parseInt(addCharges) || 0);
-                  const gst = toFiniteNumber(
-                    selectedJob.rawBooking?.gstAmount !== undefined ? selectedJob.rawBooking.gstAmount : amt * (toFiniteNumber(selectedJob.rawBooking?.subcategory?.gstRate, 18) / 100),
-                    0
-                  );
-                  const conv = toFiniteNumber(
-                    selectedJob.rawBooking?.convenienceFee !== undefined ? selectedJob.rawBooking.convenienceFee : amt * (toFiniteNumber(selectedJob.rawBooking?.subcategory?.convenienceRate, 10) / 100),
-                    0
-                  );
-                  const ins = toFiniteNumber(selectedJob.rawBooking?.insuranceFee, 0);
-                  const platform = toFiniteNumber(
-                    selectedJob.rawBooking?.platformFee !== undefined ? selectedJob.rawBooking.platformFee : amt * (toFiniteNumber(selectedJob.rawBooking?.subcategory?.platformFee, 0) / 100),
-                    0
-                  );
-                  const net = amt - gst - conv - ins - platform;
-                  return (Number.isFinite(net) ? net : amt).toFixed(2);
-                })()}</Text>
+                {/* selectedJob.amount is already the net payout (see
+                    getNetWorkerPayout in lib/api.ts) — this used to
+                    subtract GST/convenience/insurance/platform fee AGAIN
+                    from it, showing a "Total Earned" figure well below
+                    what the worker actually gets credited. */}
+                <Text style={styles.summaryStatVal}>₹{Math.max(0, toFiniteNumber(selectedJob.amount, 0) + (parseInt(addCharges, 10) || 0)).toFixed(2)}</Text>
                 <Text style={styles.summaryStatSub}>{t('success_credited')}</Text>
               </View>
               <View style={styles.summaryStatItem}>
@@ -1985,7 +1975,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   scroll: {
     flex: 1,

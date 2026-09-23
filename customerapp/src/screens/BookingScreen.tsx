@@ -97,12 +97,13 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const { isTablet, layout } = useResponsive();
   const params = (route.params || {}) as any;
   const { workerId, formRequirements } = params;
-  const { user, selectedWorker, addBooking, deductWalletFunds, walletBalance, rewardCoins, location, userCoordinates, setUserCoordinates, selectedSubcategory, cart, coupons, loadCoupons, validateCoupon } = useStore(
+  const { user, selectedWorker, addBooking, deductWalletFunds, revertWalletDeduction, walletBalance, rewardCoins, location, userCoordinates, setUserCoordinates, selectedSubcategory, cart, coupons, loadCoupons, validateCoupon } = useStore(
     useShallow((state) => ({
       user: state.user,
       selectedWorker: state.selectedWorker,
       addBooking: state.addBooking,
       deductWalletFunds: state.deductWalletFunds,
+      revertWalletDeduction: state.revertWalletDeduction,
       walletBalance: state.walletBalance,
       rewardCoins: state.rewardCoins,
       location: state.location,
@@ -609,8 +610,8 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     setPaymentMethod(selectedPaymentMethod);
 
     if (selectedPaymentMethod === 'Wallet') {
-      const success = deductWalletFunds(finalAmount);
-      if (!success) {
+      const walletTxId = deductWalletFunds(finalAmount);
+      if (!walletTxId) {
         setIsProcessingPayment(false);
         Alert.alert(
           t('insufficient_funds'),
@@ -622,7 +623,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
         return;
       }
       setIsPaymentModalOpen(false);
-      await executeFinalBooking('Wallet');
+      await executeFinalBooking('Wallet', undefined, walletTxId);
       return;
     }
 
@@ -659,10 +660,11 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     });
   };
 
-  const executeFinalBooking = async (method: 'UPI' | 'Wallet', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }) => {
+  const executeFinalBooking = async (method: 'UPI' | 'Wallet', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }, walletTxId?: string) => {
     const newBooking = buildNewBookingData(method, razorpayProof);
     if (!newBooking) {
       setIsProcessingPayment(false);
+      if (walletTxId) revertWalletDeduction(finalAmount, walletTxId);
       Alert.alert('Error', 'Could not determine the service for this booking. Please go back and select a service again.');
       return;
     }
@@ -672,10 +674,18 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       if (createdBooking) {
         navigation.navigate('LiveTracking', { bookingId: createdBooking.id });
       } else {
+        // Server never actually created the booking, but the wallet balance
+        // shown locally was already optimistically decremented when the
+        // user chose "Pay with Wallet" — the real deduction only happens
+        // server-side inside the booking-creation transaction, so nothing
+        // was actually charged here. Undo the local-only change or the
+        // shown balance stays wrong until the next full refresh.
+        if (walletTxId) revertWalletDeduction(finalAmount, walletTxId);
         Alert.alert('Error', 'Failed to create booking. Please try again.');
       }
     } catch (err: any) {
       console.error('Booking creation error:', err);
+      if (walletTxId) revertWalletDeduction(finalAmount, walletTxId);
       const serverMsg = err?.response?.data?.message || err?.message || 'Server error creating booking. Please try again.';
       Alert.alert('Booking Error', serverMsg);
     } finally {
@@ -701,9 +711,10 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
         <TouchableOpacity
           onPress={() => navigation.navigate('Cart')}
-          className="p-2.5 bg-white border border-slate-100 rounded-full relative active:scale-95 ml-2"
+          className="p-2.5 rounded-full relative active:scale-95 ml-2"
+          style={{ backgroundColor: '#1D4ED8' }}
         >
-          <LucideIcon name="ShoppingCart" size={18} color="#334155" />
+          <LucideIcon name="ShoppingCart" size={18} color="#FFFFFF" />
           {cart.length > 0 && (
             <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
               <Text className="text-white text-[9px] font-bold">{cart.length}</Text>

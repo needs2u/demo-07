@@ -3,6 +3,7 @@
     "name": "Needs2U Partner",
     "slug": "needs2u",
     "version": "1.0.0",
+    "scheme": "needs2upartner",
     "orientation": "portrait",
     "icon": "./assets/n2pics/logowithlagel.png",
     "userInterfaceStyle": "light",
@@ -39,6 +40,7 @@
         "android.permission.CAMERA",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.VIBRATE",
         "android.permission.WAKE_LOCK"
@@ -71,7 +73,11 @@
           "icon": "./assets/android-icon-monochrome.png",
           "color": "#14336B"
         }
-      ]
+      ],
+      "expo-sharing",
+      "expo-status-bar",
+      "expo-audio",
+      "expo-web-browser"
     ],
     "extra": {
       "eas": {

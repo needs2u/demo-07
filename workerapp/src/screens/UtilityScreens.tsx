@@ -404,7 +404,7 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   scroll: {
     flex: 1,

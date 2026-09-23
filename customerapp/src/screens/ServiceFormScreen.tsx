@@ -1071,9 +1071,10 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
 
           <TouchableOpacity
             onPress={() => navigation.navigate('Cart')}
-            className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95 ml-2"
+            className="p-2.5 rounded-full relative active:scale-95 ml-2"
+            style={{ backgroundColor: '#1D4ED8' }}
           >
-            <LucideIcon name="ShoppingCart" size={18} color="#334155" />
+            <LucideIcon name="ShoppingCart" size={18} color="#FFFFFF" />
             {cart.length > 0 && (
               <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
                 <Text className="text-white text-[9px] font-black">{cart.length}</Text>
@@ -1470,7 +1471,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                           }
                         }}
                         style={{ width: cardWidth === '100__pct__' ? '100%' : (cardWidth as any), marginBottom: spacing.md }}
-                        className="bg-white rounded-[24px] border border-slate-100/80 flex-row items-stretch shadow-sm shadow-slate-100/20 overflow-hidden"
+                        className="bg-white rounded-[24px] border border-slate-400 flex-row items-stretch shadow-sm shadow-slate-100/20 overflow-hidden"
                       >
                         {/* Left side Service Cover Image (Stretched dynamically with NO padding) */}
                         <Image
@@ -1480,7 +1481,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                         />
 
                         {/* Right side Details layout with Arrow */}
-                        <View className="flex-1 flex-row items-center p-3.5 pr-4">
+                        <View className="flex-1 flex-row items-center pl-2 pr-4 py-3.5">
                           <View className="flex-1 justify-between pr-2">
                             <View>
                               {/* Title */}

@@ -18,7 +18,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold, Inter_900Black } from '@expo-google-fonts/inter';
 import * as ReactNative from 'react-native';
 import { COLORS } from './src/theme/colors';
-import { loginWorker, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs } from './src/lib/api';
+import { getWorkerById, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs, getNetWorkerPayout } from './src/lib/api';
 import { socket } from './src/lib/socket';
 import { useWorkerStore } from './src/store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -95,6 +95,7 @@ import { ProfileScreen } from './src/screens/ProfileScreen';
 import { UtilityScreens } from './src/screens/UtilityScreens';
 import { KycScreen } from './src/screens/KycScreen';
 import { BankInfoScreen } from './src/screens/BankInfoScreen';
+import { LoanInsuranceScreen } from './src/screens/LoanInsuranceScreen';
 import { EditProfileScreen } from './src/screens/EditProfileScreen';
 import { RegisteredServicesScreen } from './src/screens/RegisteredServicesScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
@@ -163,7 +164,7 @@ async function registerForPushNotificationsAsync() {
 
 // Module-level polling state (avoids React hook dependency for interval tracking)
 const _seenJobIds: Set<string> = new Set();
-let _pollingInterval: NodeJS.Timeout | null = null;
+let _pollingInterval: ReturnType<typeof setInterval> | null = null;
 
 // Shared by the manual "Accept" button (handleAcceptIncomingJob) and the
 // Auto-Accept Jobs preference, so both build the same activeJob shape from
@@ -175,7 +176,12 @@ function buildJobFromSnapshot(bookingId: string, snapshot: any): Job {
     address: typeof snapshot.address === 'object'
       ? `${snapshot.address.street || ''}, ${snapshot.address.city || ''}`
       : snapshot.address || 'Customer Location',
-    amount: snapshot.totalAmount || snapshot.totalPrice || snapshot.amount || snapshot.subcategory?.price || 500,
+    // Job.amount is treated as the NET payout everywhere it's displayed
+    // (JobScreens.tsx's list/details/invoice all assume this) — this was
+    // building it from the raw gross booking amount instead, so any job
+    // accepted through this path (manual accept from the incoming popup,
+    // or Auto-Accept) showed the wrong, higher amount throughout its flow.
+    amount: getNetWorkerPayout(snapshot) || snapshot.subcategory?.price || 500,
     eta: '10 min',
     distance: '2.5 km',
     tag: 'Assigned',
@@ -199,7 +205,7 @@ export default function App() {
   const { width: windowWidth } = useWindowDimensions();
   // Navigation State
   const [activeScreen, setActiveScreen] = useState<
-    'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory' | 'ActiveJobs'
+    'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory' | 'ActiveJobs' | 'LoanApplication' | 'InsuranceApplication'
   >('Splash');
   
   // App Global States
@@ -295,12 +301,19 @@ export default function App() {
   }, [worker?._id, preferences.pushNotifications]);
 
   useEffect(() => {
-    // Handle incoming push notifications
-    const notificationListener = Notifications.addNotificationReceivedListener(notification => {
+    // Handle incoming push notifications — these listener-registration calls
+    // throw in Expo Go on SDK 53+ (remote push was removed from Expo Go
+    // entirely), same restriction registerForPushNotificationsAsync already
+    // guards against above. Unguarded here, this crashed the app on launch
+    // in Expo Go before a single screen could render.
+    const isExpoGoPushUnavailable =
+      Constants.appOwnership === 'expo' || (Constants as any).executionEnvironment === 'storeClient';
+
+    const notificationListener = isExpoGoPushUnavailable ? null : Notifications.addNotificationReceivedListener(notification => {
       refreshWorker();
     });
 
-    const responseListener = Notifications.addNotificationResponseReceivedListener(response => {
+    const responseListener = isExpoGoPushUnavailable ? null : Notifications.addNotificationResponseReceivedListener(response => {
       const data = response.notification.request.content.data;
       // In-app calling disabled — Phone icons now open the native dialer instead.
       // if (data?.type === 'INCOMING_CALL' || data?.callerName) {
@@ -456,8 +469,8 @@ export default function App() {
     });
 
     return () => {
-      notificationListener.remove();
-      responseListener.remove();
+      notificationListener?.remove();
+      responseListener?.remove();
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onConnectError);
@@ -542,7 +555,13 @@ export default function App() {
                 address: job.address || job.location || 'Customer Location',
                 date: job.scheduledDate ? new Date(job.scheduledDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Today',
                 time: job.scheduledTime || 'ASAP',
-                totalAmount: job.totalAmount || job.totalPrice || job.amount || job.subcategory?.price || '...',
+                // Every other screen in the job flow (list, details,
+                // accepted, invoice) shows the NET payout via
+                // getNetWorkerPayout — this popup was showing the gross
+                // booking amount instead, so a worker would see e.g.
+                // "Est. Amount: ₹1000" here and then ₹670 for the same job
+                // one tap later, reading as an unexplained pay cut.
+                totalAmount: getNetWorkerPayout(job) || job.subcategory?.price || '...',
                 lat: job.lat,
                 lng: job.lng,
                 user: job.user || job.customer,
@@ -581,7 +600,7 @@ export default function App() {
 
 
   useEffect(() => {
-    let globalPoll: NodeJS.Timeout | null = null;
+    let globalPoll: ReturnType<typeof setInterval> | null = null;
     
     const sendGlobalLocation = async () => {
       if (!isOnline || !worker?._id) return;
@@ -716,25 +735,22 @@ export default function App() {
         );
       case 'Login':
         return (
-          <LoginScreen 
+          <LoginScreen
             onLoginSuccess={(mobile, isSim, confirmation) => {
               setLoginMobile(mobile);
               setIsSimulationMode(isSim);
               setFirebaseConfirmation(confirmation);
               navigateTo('OTP');
-            }} 
-            onDirectLoginSuccess={(worker) => {
-              // loginWorker()'s response is the worker's own fields with
-              // `token` merged in at the top level (not nested) — see
-              // backend/src/routes/workers.ts's /login route.
-              setToken(worker?.token || null);
-              setWorker(worker);
-              navigateTo('Dashboard');
             }}
-            onDirectRegisterRedirect={(phone, token) => {
-              setLoginMobile(phone);
-              setFirebaseIdToken(token);
-              navigateTo('Onboarding');
+            onGoogleLoginSuccess={(result) => {
+              if (result.exists) {
+                setToken(result.token || null);
+                setWorker(result.worker);
+                navigateTo('Dashboard');
+              } else {
+                alert("Signed in with Google! No partner account found for this email. Please complete onboarding to create your profile.");
+                navigateTo('Onboarding');
+              }
             }}
             onBack={() => navigateTo('Welcome')}
           />
@@ -1071,13 +1087,17 @@ export default function App() {
                   }
                 }
 
-                // 8. Log in to get full record
-                const finalWorker = await loginWorker(registrationPhone);
+                // 8. Fetch the full record now that profile/KYC/bank/vehicle
+                // are all saved — reuses the token already issued by
+                // registerWorker() above instead of a second "login" call
+                // (the old /login endpoint this used to call accepted a
+                // bare phone/email with no verification at all and has
+                // since been removed).
+                const finalWorker = await getWorkerById(workerId);
                 const completeWorker = {
                   ...finalWorker,
                   _id: finalWorker.id || finalWorker._id
                 };
-                setToken(finalWorker.token || null);
                 setWorker(completeWorker);
 
                 if (submissionWarnings.length > 0) {
@@ -1134,6 +1154,10 @@ export default function App() {
         return <KycScreen onBack={() => navigateTo('Profile')} />;
       case 'BankInfo':
         return <BankInfoScreen onBack={() => navigateTo('Profile')} />;
+      case 'LoanApplication':
+        return <LoanInsuranceScreen initialTab="loan" onBack={() => navigateTo('Profile')} />;
+      case 'InsuranceApplication':
+        return <LoanInsuranceScreen initialTab="insurance" onBack={() => navigateTo('Profile')} />;
       case 'EditProfile':
         return <EditProfileScreen onBack={() => navigateTo('Profile')} />;
       case 'RegisteredServices':

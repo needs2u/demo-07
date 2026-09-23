@@ -31,9 +31,7 @@ const DELETION_REASONS = [
 ];
 
 // Deletion is never immediate — it just files a request that an admin has
-// to approve. The worker backend has no JWT auth, so this identifies the
-// account with worker.id in the request body, same as every other worker
-// route. See backend/src/routes/accountDeletion.ts.
+// to approve. See backend/src/routes/accountDeletion.ts.
 export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({
   visible,
   onClose,

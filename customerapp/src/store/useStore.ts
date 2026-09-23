@@ -180,6 +180,11 @@ interface AppState {
   checkAuth: () => Promise<void>;
   login: (data?: any) => Promise<void>;
   register: (data: any) => Promise<void>;
+  // Persists an already-issued token/user (e.g. from a verify-otp response
+  // that came back "this account already exists" — that response already
+  // includes a valid token, no separate login call needed) without making
+  // another network request.
+  hydrateSession: (token: string, user: any) => Promise<void>;
   updateUser: (data: { name?: string; email?: string; phone?: string; avatar?: string }) => Promise<void>;
   logout: () => Promise<void>;
   // Language
@@ -251,8 +256,20 @@ interface AppState {
   walletBalance: number;
   rewardCoins: number;
   transactions: Transaction[];
-  addWalletFunds: (amount: number) => void;
-  deductWalletFunds: (amount: number) => boolean;
+  // Credits the wallet from a verified Razorpay payment — the server re-reads
+  // the actual amount paid from Razorpay itself rather than trusting a
+  // client-supplied number. Returns true on success so the caller can show
+  // the right confirmation/error.
+  addWalletFunds: (proof: { orderId: string; paymentId: string; signature: string }) => Promise<boolean>;
+  // Returns the id of the locally-recorded debit transaction on success (or
+  // null if the balance was insufficient), so a caller whose subsequent
+  // booking-creation call fails can revert this optimistic local change via
+  // revertWalletDeduction — this was previously permanent even on failure,
+  // silently leaving the user's shown balance wrong until their next full
+  // refresh even though the server never actually touched their real
+  // balance in that case.
+  deductWalletFunds: (amount: number) => string | null;
+  revertWalletDeduction: (amount: number, txId: string) => void;
 
   // Coupons
   coupons: any[];
@@ -377,8 +394,13 @@ export const useStore = create<AppState>((set, get) => ({
             });
           }
         }).catch(async (meError: any) => {
-          if (meError.response?.status === 401 || meError.response?.status === 403) {
-            // Token is invalid or expired, log out cleanly
+          if (meError.response?.status === 401 || meError.response?.status === 403 || meError.response?.status === 404) {
+            // Token is invalid/expired (401/403), or points at a user that
+            // no longer exists in whichever database this build is talking
+            // to (404 — e.g. a session saved against one environment's DB
+            // while now pointed at a different one) — either way, log out
+            // cleanly instead of leaving the app believing it's signed in
+            // as a user the backend can't find.
             await AsyncStorage.removeItem('token');
             await AsyncStorage.removeItem('userLoggedIn');
             await AsyncStorage.removeItem('user');
@@ -410,6 +432,15 @@ export const useStore = create<AppState>((set, get) => ({
     get().loadCart();
     get().loadFavorites();
     return res.data;
+  },
+  hydrateSession: async (token: string, user: any) => {
+    await AsyncStorage.setItem('token', token);
+    await AsyncStorage.setItem('userLoggedIn', 'true');
+    await AsyncStorage.setItem('user', JSON.stringify(user));
+    setAuthToken(token);
+    set({ isAuthenticated: true, user, walletBalance: user?.walletBalance || 0, rewardCoins: user?.rewardCoins || 0 });
+    get().loadCart();
+    get().loadFavorites();
   },
   register: async (data: any) => {
     const res = await apiClient.post('/auth/register', data);
@@ -956,25 +987,35 @@ export const useStore = create<AppState>((set, get) => ({
       console.error(err);
     }
   },
-  addWalletFunds: async (amount) => {
+  addWalletFunds: async (proof) => {
     try {
-      const res = await apiClient.post('/wallet/add-funds', { amount });
+      const res = await apiClient.post('/wallet/add-funds', {
+        razorpay_order_id: proof.orderId,
+        razorpay_payment_id: proof.paymentId,
+        razorpay_signature: proof.signature,
+      });
       set((state) => ({
         walletBalance: res.data.walletBalance,
         transactions: [res.data.transaction, ...state.transactions]
       }));
+      return true;
     } catch (err) {
       console.error(err);
+      return false;
     }
   },
   deductWalletFunds: (amount) => {
     const state = get();
     if (state.walletBalance < amount) {
-      return false;
+      return null;
     }
-    // We can handle deduction via booking creation later, but for now just update locally to simulate
+    // Optimistic local update, shown immediately — the real deduction
+    // happens server-side inside the booking-creation transaction. If that
+    // call then fails, the caller must call revertWalletDeduction with this
+    // same id/amount, or the shown balance stays wrong.
+    const txId = `tx-${Date.now()}`;
     const newTx: Transaction = {
-      id: `tx-${Date.now()}`,
+      id: txId,
       title: `Payment for Service`,
       amount,
       type: 'debit',
@@ -985,7 +1026,13 @@ export const useStore = create<AppState>((set, get) => ({
       walletBalance: state.walletBalance - amount,
       transactions: [newTx, ...state.transactions]
     }));
-    return true;
+    return txId;
+  },
+  revertWalletDeduction: (amount, txId) => {
+    set((state) => ({
+      walletBalance: state.walletBalance + amount,
+      transactions: state.transactions.filter((t) => t.id !== txId),
+    }));
   },
 
   // Coupons

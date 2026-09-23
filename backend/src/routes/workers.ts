@@ -1,6 +1,8 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
+import fetch from 'node-fetch';
 import prisma from '../prismaClient';
 import { sendTwilioOTP, verifyTwilioOTP } from '../lib/twilioVerify';
 import { sendInvoiceToCustomer, sendEarningStatementToWorker } from '../utils/emailService';
@@ -816,6 +818,81 @@ router.get('/:id/earnings', requireSelfOrAdmin, async (req: AuthRequest, res: Re
     });
     res.json(worker);
   } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Credits a worker's wallet from a real, verified Razorpay payment — mirrors
+// the customer-side /api/wallet/add-funds route exactly (same signature
+// verification against Razorpay's own Orders API, same idempotency via
+// razorpayPaymentId's unique constraint). Replaces the app's previous "Add
+// Money" flow, which was a pure client-side setTimeout that inflated the
+// displayed balance with no payment ever collected and no backend call.
+router.post('/:id/wallet/add-funds', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const workerId = req.params.id as string;
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      res.status(400).json({ message: 'Missing payment verification fields' });
+      return;
+    }
+
+    const secret = process.env.RAZORPAY_KEY_SECRET || '';
+    const expectedSignature = crypto
+      .createHmac('sha256', secret)
+      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+      .digest('hex');
+    if (expectedSignature !== razorpay_signature) {
+      res.status(400).json({ message: 'Invalid payment signature' });
+      return;
+    }
+
+    const existing = await prisma.transaction.findUnique({ where: { razorpayPaymentId: razorpay_payment_id } });
+    if (existing) {
+      const worker = await prisma.worker.findUnique({ where: { id: workerId } });
+      res.status(200).json({ transaction: { ...existing, _id: existing.id, date: existing.createdAt }, walletBalance: worker?.walletBalance ?? 0 });
+      return;
+    }
+
+    const keyId = process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY;
+    const keySecret = process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET;
+    if (!keyId || !keySecret) {
+      res.status(500).json({ message: 'Payment verification is not configured' });
+      return;
+    }
+
+    const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
+    const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpay_order_id}`, {
+      headers: { Authorization: authHeader },
+    });
+    const orderData: any = await orderRes.json();
+    if (!orderRes.ok || typeof orderData?.amount_paid !== 'number' || orderData.amount_paid <= 0) {
+      res.status(400).json({ message: 'Could not verify payment with Razorpay' });
+      return;
+    }
+    const amountPaid = orderData.amount_paid / 100; // paise -> rupees
+
+    const [transaction, worker] = await prisma.$transaction([
+      prisma.transaction.create({
+        data: {
+          workerId,
+          title: 'Wallet Recharge',
+          amount: amountPaid,
+          type: 'credit',
+          status: 'Success',
+          razorpayOrderId: razorpay_order_id,
+          razorpayPaymentId: razorpay_payment_id,
+        }
+      }),
+      prisma.worker.update({
+        where: { id: workerId },
+        data: { walletBalance: { increment: amountPaid } }
+      })
+    ]);
+
+    res.status(200).json({ transaction: { ...transaction, _id: transaction.id, date: transaction.createdAt }, walletBalance: worker.walletBalance });
+  } catch (error) {
+    console.error('Worker wallet add-funds error:', error);
     res.status(500).json({ message: 'Server error' });
   }
 });

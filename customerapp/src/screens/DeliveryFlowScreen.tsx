@@ -1198,10 +1198,15 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     setIsProcessingPayment(true);
     setPaymentStep('init');
 
-    // Create the booking in backend
-    let createdId = '';
-    let bookingCreationFailed = false;
-    try {
+    // Creates the actual booking — called immediately for Wallet/Cash, or
+    // only after a real Razorpay success for UPI/Card (see below). Was
+    // previously called unconditionally BEFORE any Razorpay interaction,
+    // which made UPI booking always fail outright (the backend rejects any
+    // non-zero UPI booking with no signed payment proof attached) and left
+    // Card bookings permanently stuck at paymentStatus 'Pending' even after
+    // a real successful charge, since nothing ever reported the proof back.
+    const createDeliveryBooking = async (proof?: { orderId?: string; paymentId?: string; signature?: string }): Promise<string | null> => {
+     try {
       const vehicleSubcatId = resolvedVehicleSubcat.id;
       // Backend only special-cases the exact string 'Wallet' for balance validation/deduction
       // (see backend/src/routes/bookings.ts). Any other casing silently skips payment.
@@ -1251,48 +1256,71 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         dropLat: dropoffCoords.latitude,
         dropLng: dropoffCoords.longitude,
         paymentMethod: backendPaymentMethod,
+        razorpayOrderId: proof?.orderId,
+        razorpayPaymentId: proof?.paymentId,
+        razorpaySignature: proof?.signature,
       };
 
       const created = await addBooking(newBooking);
-      if (created) {
-        createdId = created.id;
-      } else {
-        bookingCreationFailed = true;
+      if (!created) {
+        setIsProcessingPayment(false);
+        setPaymentStep('');
+        Alert.alert('Booking Failed', 'We could not create your booking. Please try again.');
+        return null;
       }
-    } catch (e: any) {
+      return created.id;
+     } catch (e: any) {
       console.log('Error creating logistics booking:', e);
-      bookingCreationFailed = true;
       setIsProcessingPayment(false);
       setPaymentStep('');
       Alert.alert(
         'Booking Failed',
         e?.response?.data?.message || 'We could not create your booking. Please check your details and try again.'
       );
-      return;
-    }
-
-    if (bookingCreationFailed || !createdId) {
-      setIsProcessingPayment(false);
-      setPaymentStep('');
-      Alert.alert('Booking Failed', 'We could not create your booking. Please try again.');
-      return;
-    }
-
-    const finalId = createdId;
+      return null;
+     }
+    };
 
     if (paymentMethod === 'upi' || paymentMethod === 'card') {
-      const subscription = import('react-native').then(({ DeviceEventEmitter }) => {
-        const sub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${finalId}`, (paymentId: string) => {
-          navigation.navigate('LiveTracking', { bookingId: finalId });
-          sub.remove();
+      // Booking is only ever created AFTER Razorpay reports a real success
+      // (see the listener below) — the order id here is purely a
+      // client-side correlation id for the checkout session, not a real
+      // booking yet, matching the same pattern Cart/Booking use.
+      const orderId = `delivery_${Date.now()}`;
+      import('react-native').then(({ DeviceEventEmitter }) => {
+        const cleanup = () => {
+          successSub.remove();
+          failSub.remove();
+          cancelSub.remove();
+        };
+        const successSub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${orderId}`, async (proof: any) => {
+          cleanup();
+          const finalId = await createDeliveryBooking({ orderId: proof?.orderId, paymentId: proof?.paymentId, signature: proof?.signature });
+          if (finalId) {
+            setIsProcessingPayment(false);
+            navigation.navigate('LiveTracking', { bookingId: finalId });
+          }
+        });
+        const failSub = DeviceEventEmitter.addListener(`PAYMENT_FAILED_${orderId}`, () => {
+          cleanup();
+          setIsProcessingPayment(false);
+          setPaymentStep('');
+        });
+        const cancelSub = DeviceEventEmitter.addListener(`PAYMENT_CANCELLED_${orderId}`, () => {
+          cleanup();
+          setIsProcessingPayment(false);
+          setPaymentStep('');
         });
       });
-      
+
       navigation.navigate('RazorpayCheckout', {
         amount: calculatePrice() * 100,
-        bookingId: finalId,
+        bookingId: orderId,
       });
     } else {
+      const finalId = await createDeliveryBooking();
+      if (!finalId) return;
+
       setTimeout(() => {
         setPaymentStep('processing');
         setTimeout(() => {
@@ -1495,9 +1523,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
           </TouchableOpacity>
           <TouchableOpacity 
             onPress={() => navigation.navigate('Cart')}
-            className="p-2 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95"
+            className="p-2 rounded-full relative active:scale-95"
+            style={{ backgroundColor: '#1D4ED8' }}
           >
-            <LucideIcon name="ShoppingCart" size={20} color="#0F172A" />
+            <LucideIcon name="ShoppingCart" size={20} color="#FFFFFF" />
             {cart.length > 0 && (
               <View className="absolute -top-0.5 -right-0.5 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
                 <Text className="text-white text-[9px] font-bold">{cart.length}</Text>

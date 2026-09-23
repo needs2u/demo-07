@@ -38,10 +38,16 @@ export interface Worker {
   gender?: string;
   languages?: string[];
   prefArea?: string;
+  // Already included by the backend's GET /workers/:id (`include: { kyc: true }`
+  // for a worker's own token) but was never typed here, so nothing in the app
+  // surfaced "Rejected" distinctly from "still Pending" outside KycScreen's
+  // own separate fetch.
+  kyc?: { status?: string; rejectionReason?: string };
 }
 
 export interface Booking {
   _id: string;
+  id?: string;
   userId: string;
   workerId: string;
   status: string;

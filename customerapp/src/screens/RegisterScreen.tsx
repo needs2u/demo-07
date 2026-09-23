@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Platform, Alert, Image } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
@@ -13,6 +13,7 @@ import apiClient from '../api/client';
 
 export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const insets = useSafeAreaInsets();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
@@ -28,10 +29,11 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
   const [otpVerified, setOtpVerified] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [otpUserExists, setOtpUserExists] = useState(false);
-  
+  const [existingSession, setExistingSession] = useState<{ token: string; user: any } | null>(null);
+
   const { t } = useTranslation();
-  const { register } = useStore(
-    useShallow((state) => ({ register: state.register }))
+  const { register, hydrateSession } = useStore(
+    useShallow((state) => ({ register: state.register, hydrateSession: state.hydrateSession }))
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(false);
@@ -73,7 +75,13 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
       // the customer enters the exact code they received.
       const verifyRes = await apiClient.post('/auth/verify-otp', { phone: mobileNumber, email: email, otp: otpCode });
       setOtpVerified(true);
-      setOtpUserExists(!!verifyRes.data?.exists);
+      const exists = !!verifyRes.data?.exists;
+      setOtpUserExists(exists);
+      // When the account already exists, this same response already
+      // carries a valid token/user (OTP already proved identity) — save it
+      // so Continue can actually log the user in instead of silently
+      // skipping straight to Home with no session at all.
+      setExistingSession(exists && verifyRes.data?.token ? { token: verifyRes.data.token, user: verifyRes.data.user } : null);
       setErrors({ ...errors, otpCode: '' });
     } catch (err: any) {
       setOtpVerified(false);
@@ -109,6 +117,18 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
           phone: mobileNumber,
           password: password,
         });
+      } else if (existingSession) {
+        // Account already exists — verify-otp's own response already
+        // proved identity and included a real session, so use that instead
+        // of silently landing on Home with no session at all (the bug this
+        // branch used to have).
+        await hydrateSession(existingSession.token, existingSession.user);
+      } else {
+        // exists === true but somehow no session came back — don't fake a
+        // logged-in state, send them to Login instead.
+        Alert.alert('Account Already Exists', 'Please log in with this email instead.');
+        navigation.replace('Login');
+        return;
       }
 
       // Go to Main Home Dashboard on success — reset (not navigate) so
@@ -128,7 +148,9 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
       <KeyboardAwareScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingBottom: 40,
+          // Was a flat 40 — not enough clearance above the system gesture
+          // bar on devices with a taller one (same fix as LoginScreen).
+          paddingBottom: 40 + insets.bottom,
           alignSelf: isTablet ? 'center' : 'stretch',
           width: isTablet ? layout.maxContentWidth : '100%',
         }}

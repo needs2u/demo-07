@@ -32,6 +32,7 @@ yarn-error.*
 
 # local env files
 .env
+.env.*
 .env*.local
 
 # nested full-project archive snapshot — not part of the live app

@@ -226,7 +226,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 style={styles.notificationBtn}
                 onPress={() => onNavigateTo('Notifications')}
               >
-                <BellIcon color="#ffffff" size={22} />
+                <BellIcon color="#000000" size={20} />
                 <View style={styles.headerBellBadge} />
               </TouchableOpacity>
             </View>
@@ -291,6 +291,47 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           </View>
         </View>
         {/* END: Profile Card */}
+
+      {/* KYC VERIFICATION STATUS BANNER — previously nothing on this screen
+          told a worker whether their KYC was still pending, or actually
+          rejected (vs just "pending"), even though the backend and KycScreen
+          both already carry that distinction. */}
+      {!worker?.isVerified && (
+        <TouchableOpacity
+          style={{
+            backgroundColor: worker?.kyc?.status === 'Rejected' ? '#FEF2F2' : '#FFFBEB',
+            borderWidth: 1.5,
+            borderColor: worker?.kyc?.status === 'Rejected' ? '#FCA5A5' : '#FDE68A',
+            borderRadius: 16,
+            padding: 14,
+            marginBottom: 20,
+            flexDirection: 'row',
+            alignItems: 'center',
+          }}
+          onPress={() => onNavigateTo('Kyc')}
+          activeOpacity={0.8}
+        >
+          <View style={{
+            width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginRight: 12,
+            backgroundColor: worker?.kyc?.status === 'Rejected' ? '#FEE2E2' : '#FEF3C7',
+          }}>
+            <Text style={{ fontSize: 18 }}>{worker?.kyc?.status === 'Rejected' ? '⚠️' : '⏳'}</Text>
+          </View>
+          <Text style={{
+            flex: 1,
+            fontSize: 12.5,
+            fontWeight: '700',
+            color: worker?.kyc?.status === 'Rejected' ? '#991B1B' : '#92400E',
+          }}>
+            {worker?.kyc?.status === 'Rejected'
+              ? t('dash_kyc_banner_rejected')
+              : worker?.kyc?.status
+              ? t('dash_kyc_banner_pending')
+              : t('dash_kyc_banner_not_submitted')}
+          </Text>
+          <ChevronRightIcon color={worker?.kyc?.status === 'Rejected' ? '#991B1B' : '#92400E'} size={16} />
+        </TouchableOpacity>
+      )}
 
       {/* 2.5 ACTIVE ONGOING JOB RECOVERY BANNER */}
       {activeJob && (
@@ -493,7 +534,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <View key={job._id} style={[styles.activityRow, idx < recentJobs.length - 1 ? styles.activityDivider : null]}>
             <View style={styles.activityLeft}>
               <View style={styles.activityDetails}>
-                <Text style={styles.activityTitle}>{tName(job.subcategory?.id, job.subcategory?.name || t('dash_service_fallback'))}</Text>
+                <Text style={styles.activityTitle}>{tName(job.subcategory?.id, job.subcategory?.name || job.serviceName || job.subServicePreference || t('dash_service_fallback'))}</Text>
                 <Text style={styles.activityTime}>{job.date}</Text>
               </View>
             </View>
@@ -515,7 +556,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   contentContainer: {
     paddingBottom: 30,
@@ -565,7 +606,14 @@ const styles = StyleSheet.create({
   },
   notificationBtn: {
     position: 'relative',
-    padding: 4,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#ffffff',
+    borderWidth: 1.5,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerBellBadge: {
     position: 'absolute',

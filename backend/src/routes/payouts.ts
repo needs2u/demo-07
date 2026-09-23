@@ -112,11 +112,49 @@ const updatePayoutSettings: RequestHandler = async (req: Request, res: Response)
   }
 };
 
+// Same FIFO settlement-hold logic getWorkerPayoutSummary uses to show admin
+// an "eligible vs hold" split — extracted so executeDisbursement can enforce
+// the exact same number instead of only checking the raw walletBalance
+// (which previously let a worker withdraw funds the admin summary was
+// simultaneously labeling "pending"/not yet settled).
+async function computeEligibleBalance(workerId: string, walletBalance: number): Promise<number> {
+  const holdSetting = await prisma.setting.findUnique({ where: { key: 'SETTLEMENT_HOLD_HOURS' } });
+  const holdHours = Number(holdSetting?.value ?? 24);
+
+  const wTx = await prisma.transaction.findMany({
+    where: { workerId, type: { in: ['earning', 'payout'] } },
+    orderBy: { createdAt: 'asc' }
+  });
+
+  const earnings = wTx.filter(t => t.type === 'earning');
+  const payoutsSum = wTx.filter(t => t.type === 'payout').reduce((s, t) => s + t.amount, 0);
+
+  let toConsume = payoutsSum;
+  let eligible = 0;
+  const now = Date.now();
+  for (const e of earnings) {
+    let remaining = e.amount;
+    if (toConsume > 0) {
+      const consumed = Math.min(toConsume, remaining);
+      toConsume -= consumed;
+      remaining -= consumed;
+    }
+    if (remaining <= 0) continue;
+    const ageHours = (now - e.createdAt.getTime()) / (1000 * 60 * 60);
+    if (holdHours === 0 || ageHours >= holdHours) {
+      eligible += remaining;
+    }
+  }
+
+  const net = Math.round(walletBalance * 100) / 100;
+  return Math.min(Math.round(eligible * 100) / 100, Math.max(0, net));
+}
+
 // Shared by the single-worker route and the batch route below — was
 // previously duplicated (single had the real Razorpay X call, batch just
 // counted eligible workers and reported them all as "processed" without
 // moving any money). One real implementation now backs both.
-async function executeDisbursement(workerId: string, amount: number): Promise<
+async function executeDisbursement(workerId: string, amount: number, payoutMethod?: 'bank' | 'upi'): Promise<
   | { ok: true; transactionId: string; utr?: string; amount: number; status: string; razorpayResponse: any; notice?: string }
   | { ok: false; status: number; message: string; razorpayError?: any }
 > {
@@ -138,6 +176,25 @@ async function executeDisbursement(workerId: string, amount: number): Promise<
     return { ok: false, status: 400, message: `Insufficient balance. Available: ₹${worker.walletBalance.toFixed(2)}` };
   }
 
+  // Funds still inside the settlement hold window aren't withdrawable yet —
+  // this used to only be checked for display (admin's worker-summary tile),
+  // never enforced here, so a worker could withdraw money the UI was
+  // simultaneously labeling "Pending Settlement".
+  const eligible = await computeEligibleBalance(workerId, worker.walletBalance);
+  if (amount > eligible) {
+    return {
+      ok: false,
+      status: 400,
+      message: `₹${(amount - eligible).toFixed(2)} of that is still within the settlement hold window. Eligible for withdrawal right now: ₹${eligible.toFixed(2)}.`
+    };
+  }
+
+  const minPayoutSetting = await prisma.setting.findUnique({ where: { key: 'MIN_PAYOUT_AMOUNT' } });
+  const minPayout = Number(minPayoutSetting?.value || 100);
+  if (amount < minPayout) {
+    return { ok: false, status: 400, message: `Minimum withdrawal amount is ₹${minPayout.toFixed(2)}.` };
+  }
+
   const wAny: any = worker;
   const bankInfo: any = wAny.bankInfo || {};
   const accountNumber: string | undefined = bankInfo.accountNumber || wAny.accountNumber;
@@ -146,6 +203,34 @@ async function executeDisbursement(workerId: string, amount: number): Promise<
 
   if (!accountNumber && !upiId) {
     return { ok: false, status: 400, message: 'Worker has no connected Bank Account or UPI ID' };
+  }
+
+  // WorkerBankInfo.status exists specifically so admin can review payout
+  // details before they're used for real money movement (Pending, Verified,
+  // Rejected — see schema.prisma) — previously never checked here, so a
+  // worker could add unverified/just-submitted details and withdraw to them
+  // immediately, bypassing that review entirely.
+  const bankStatus: string = bankInfo.status || 'Pending';
+  if (bankStatus !== 'Verified') {
+    return {
+      ok: false,
+      status: 400,
+      message: bankStatus === 'Rejected'
+        ? 'Your bank/UPI details were rejected by admin. Please update them before withdrawing.'
+        : 'Your bank/UPI details are still pending admin verification. You can withdraw once they\'re approved.'
+    };
+  }
+
+  // Honor the worker's chosen payout channel when they picked one and it's
+  // actually on file — previously always preferred UPI whenever any UPI ID
+  // existed, silently ignoring a worker who explicitly picked "Bank Account"
+  // in the UI while also having a UPI ID saved.
+  const useUpi = payoutMethod ? (payoutMethod === 'upi' && !!upiId) : !!upiId;
+  if (payoutMethod === 'bank' && !accountNumber) {
+    return { ok: false, status: 400, message: 'No bank account is on file for this worker.' };
+  }
+  if (payoutMethod === 'upi' && !upiId) {
+    return { ok: false, status: 400, message: 'No UPI ID is on file for this worker.' };
   }
 
   const authHeader = getRazorpayAuthHeader();
@@ -160,19 +245,19 @@ async function executeDisbursement(workerId: string, amount: number): Promise<
         account_number: razorpayXAccount,
         amount: Math.round(amount * 100),
         currency: 'INR',
-        mode: upiId ? 'UPI' : 'IMPS',
+        mode: useUpi ? 'UPI' : 'IMPS',
         purpose: 'payout',
         queue_if_low_balance: true,
         reference_id: `payout_${Date.now()}_${workerId.slice(-4)}`,
         narration: 'Needs2U Partner Settlement',
         fund_account: {
-          account_type: upiId ? 'vpa' : 'bank_account',
-          bank_account: upiId ? undefined : {
+          account_type: useUpi ? 'vpa' : 'bank_account',
+          bank_account: useUpi ? undefined : {
             name: worker.name,
             ifsc: ifscCode || 'SBIN0001014',
             account_number: accountNumber
           },
-          vpa: upiId ? { address: upiId } : undefined,
+          vpa: useUpi ? { address: upiId } : undefined,
           contact: {
             name: worker.name,
             email: worker.email || `${worker.phone}@needs2u.in`,
@@ -233,7 +318,7 @@ async function executeDisbursement(workerId: string, amount: number): Promise<
       data: {
         workerId: worker.id,
         amount,
-        title: `Razorpay X Payout [${transactionId}] to ${accountNumber ? `A/C ***${accountNumber.slice(-4)}` : `UPI: ${upiId}`}`,
+        title: `Razorpay X Payout [${transactionId}] to ${useUpi ? `UPI: ${upiId}` : `A/C ***${(accountNumber || '').slice(-4)}`}`,
         type: 'payout',
         status: razorpayResponse?.status || 'Completed'
       }
@@ -254,14 +339,18 @@ async function executeDisbursement(workerId: string, amount: number): Promise<
 // 3. Disburse Single Worker Payout via Razorpay X API
 const disburseWorkerPayout: RequestHandler = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { workerId, amount } = req.body;
+    const { workerId, amount, payoutMethod } = req.body;
 
     if (!workerId || !amount || Number(amount) <= 0) {
       res.status(400).json({ message: 'Valid workerId and amount are required' });
       return;
     }
+    if (payoutMethod !== undefined && payoutMethod !== 'bank' && payoutMethod !== 'upi') {
+      res.status(400).json({ message: "payoutMethod must be 'bank' or 'upi' if provided" });
+      return;
+    }
 
-    const result = await executeDisbursement(workerId, Number(amount));
+    const result = await executeDisbursement(workerId, Number(amount), payoutMethod);
     if (!result.ok) {
       res.status(result.status).json({ message: result.message, razorpayError: result.razorpayError });
       return;
@@ -297,7 +386,16 @@ const batchDisbursePayouts: RequestHandler = async (req: Request, res: Response)
     const failed: { workerId: string; name: string; message: string }[] = [];
 
     for (const w of workers) {
-      const result = await executeDisbursement(w.id, w.walletBalance);
+      // Only the settled (non-hold-window) portion is actually disbursable —
+      // paying out the full walletBalance here would now be rejected by
+      // executeDisbursement's own hold check whenever some of it is still
+      // within SETTLEMENT_HOLD_HOURS.
+      const eligible = await computeEligibleBalance(w.id, w.walletBalance);
+      if (eligible < minPayout) {
+        failed.push({ workerId: w.id, name: w.name, message: `Eligible balance ₹${eligible.toFixed(2)} is below the ₹${minPayout.toFixed(2)} minimum (rest is within the settlement hold window).` });
+        continue;
+      }
+      const result = await executeDisbursement(w.id, eligible);
       if (result.ok) {
         succeeded++;
       } else {
@@ -325,6 +423,12 @@ const batchDisbursePayouts: RequestHandler = async (req: Request, res: Response)
 // completion, type 'payout' debited on disbursement — see workers.ts and
 // executeDisbursement above) so every figure traces to an actual row instead
 // of a guess.
+//
+// NOTE: the eligible/hold FIFO split below intentionally duplicates
+// computeEligibleBalance's logic rather than calling it per-worker — this
+// runs over every worker in one bulk Transaction query instead of N+1 (one
+// query per worker), which matters for an admin listing. Keep both in sync
+// if the settlement logic ever changes.
 const getWorkerPayoutSummary: RequestHandler = async (req: Request, res: Response): Promise<void> => {
   try {
     const holdSetting = await prisma.setting.findUnique({ where: { key: 'SETTLEMENT_HOLD_HOURS' } });
