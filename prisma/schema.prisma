@@ -466,12 +466,18 @@ model WorkerBankInfo {
   updatedAt         DateTime @updatedAt
 }
 
+// Was phone-keyed and entirely unreferenced by any route — the actual OTP
+// login flow (backend/src/lib/twilioVerify.ts) kept its own in-memory Map
+// instead, which loses every outstanding OTP on a restart/redeploy (Railway
+// recycles the process on every deploy), rejecting a correctly-entered code
+// with no way to tell that apart from a genuinely wrong one. Repurposed this
+// existing-but-dead model as that store instead, keyed by email or phone.
 model OtpRequest {
-  id        String   @id @default(uuid())
-  phone     String   @unique
-  otp       String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+  id         String   @id @default(uuid())
+  identifier String   @unique
+  otp        String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
 }
 
 model Role {

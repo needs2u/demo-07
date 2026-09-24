@@ -393,7 +393,21 @@ setInterval(async () => {
   try {
     const timeoutThreshold = new Date(Date.now() - PENDING_TIMEOUT_MS);
     const candidates = await prisma.booking.findMany({
-      where: { status: 'Pending', createdAt: { lt: timeoutThreshold } },
+      // propertyId: null excludes rental/property-visit bookings, and the
+      // NOT excludes B2B bookings — B2B categories aren't just the single
+      // 'b2b' id, some subcategories sit under vertical-specific category
+      // ids too (e.g. 'b2b-textiles'), so this matches any category id that
+      // starts with 'b2b'. Neither rentals nor B2B have a worker "accepting"
+      // a broadcast job the way a regular home-service booking does, so
+      // without these filters they were getting force-marked Expired after
+      // just 10 minutes with this service-booking-specific reason, which is
+      // wrong for both.
+      where: {
+        status: 'Pending',
+        createdAt: { lt: timeoutThreshold },
+        propertyId: null,
+        NOT: { subcategory: { categoryId: { startsWith: 'b2b' } } },
+      },
       include: { user: true, subcategory: true }
     });
 

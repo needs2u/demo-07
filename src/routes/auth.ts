@@ -175,7 +175,12 @@ const verifyOtpHandler: RequestHandler = async (req, res): Promise<void> => {
 
     const verification = await verifyTwilioOTP(identifier, otp);
     if (verification.status !== 'approved') {
-      res.status(400).json({ message: 'Invalid OTP' });
+      // Was always the generic 'Invalid OTP' regardless of the real reason
+      // (expired, never requested, or actually wrong) — surfacing
+      // verification.message instead of masking it makes an expired code
+      // distinguishable from a mistyped one, both server-side in logs and to
+      // the user in the app.
+      res.status(400).json({ message: verification.message || 'Invalid OTP' });
       return;
     }
 
@@ -287,7 +292,7 @@ const resetPasswordHandler: RequestHandler = async (req, res): Promise<void> => 
     if (otp) {
       const verification = await verifyTwilioOTP(identifier, otp);
       if (verification.status !== 'approved') {
-        res.status(400).json({ message: 'Invalid or expired OTP code' });
+        res.status(400).json({ message: verification.message || 'Invalid or expired OTP code' });
         return;
       }
     }

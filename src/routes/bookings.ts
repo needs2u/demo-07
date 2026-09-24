@@ -566,7 +566,15 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
           });
 
           let finalWorkers = eligibleWorkers;
-          if (lat !== undefined && lng !== undefined) {
+          // Was `lat !== undefined && lng !== undefined` — a booking whose
+          // lat/lng came through as explicit `null` (not simply omitted)
+          // passed that check, then fed null into the distance formula.
+          // JS coerces null to 0 in arithmetic, not NaN, so this silently
+          // computed every worker's distance from (0, 0) — off the coast of
+          // Africa, thousands of km from any real worker — meaning the <= 5km
+          // filter excluded every worker, every time, with no error and no
+          // trace of why zero people got notified.
+          if (typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng)) {
             finalWorkers = eligibleWorkers.filter(w => {
               if (w.lat === null || w.lng === null) return false;
               const dist = getDistanceFromLatLonInKm(lat, lng, w.lat, w.lng);
@@ -610,7 +618,12 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
               data: { bookingId: booking.id, type: 'new_job' },
             }));
 
-            await fetch('https://exp.host/--/api/v2/push/send', {
+            // Previously never checked the response at all — Expo's relay can
+            // 200 OK the HTTP request itself while still reporting individual
+            // message failures (invalid/expired token, DeviceNotRegistered,
+            // etc.) inside the JSON body, which this silently ignored and
+            // logged "Sent" regardless. Now actually surfaces what happened.
+            const pushRes = await fetch('https://exp.host/--/api/v2/push/send', {
               method: 'POST',
               headers: {
                 'Accept': 'application/json',
@@ -619,7 +632,17 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
               },
               body: JSON.stringify(messages),
             });
-            console.log(`Sent push notifications to ${messages.length} workers.`);
+            const pushResult: any = await pushRes.json().catch(() => null);
+            if (!pushRes.ok) {
+              console.error(`New-job push send failed (HTTP ${pushRes.status}):`, JSON.stringify(pushResult));
+            } else {
+              const tickets: any[] = Array.isArray(pushResult?.data) ? pushResult.data : [];
+              const errors = tickets.filter(t => t?.status === 'error');
+              console.log(`New-job push: ${tickets.length - errors.length}/${messages.length} accepted by Expo.`);
+              if (errors.length > 0) {
+                console.error('New-job push errors:', JSON.stringify(errors));
+              }
+            }
           }
         } catch (notifyError) {
           console.error('Error notifying eligible workers:', notifyError);
