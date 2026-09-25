@@ -474,7 +474,20 @@ router.post('/register', async (req, res): Promise<void> => {
       res.status(400).json({ message: 'Worker with this phone already exists' });
       return;
     }
-    
+
+    // email has a DB @unique constraint but was never checked here — a
+    // duplicate email used to fall through to prisma.worker.create() below
+    // and throw an unhandled unique-constraint error, caught generically
+    // as a 500 ("Server error") instead of telling the user which field
+    // was the problem.
+    if (registrationEmail) {
+      const existingByEmail = await prisma.worker.findFirst({ where: { email: registrationEmail } });
+      if (existingByEmail) {
+        res.status(400).json({ message: 'This email is already registered. Please use a different email.' });
+        return;
+      }
+    }
+
     const hashedPassword = password ? await bcrypt.hash(password, await bcrypt.genSalt(10)) : '';
 
     const worker = await prisma.worker.create({
