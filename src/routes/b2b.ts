@@ -1,4 +1,5 @@
 import { Router, Request, Response, RequestHandler } from 'express';
+import jwt from 'jsonwebtoken';
 import prisma from '../prismaClient';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { sendB2BVerificationEmail } from '../utils/emailService';
@@ -64,18 +65,39 @@ router.get('/dashboard-stats', authenticateToken as RequestHandler, async (req: 
   }
 });
 
-// GET all B2B businesses, optional category filter
+// GET all B2B businesses, optional category filter — stays public/unauthenticated
+// (both apps browse this without login), but includeUnverified must not be.
 router.get('/', async (req: Request, res: Response) => {
   try {
     const { category, includeUnverified } = req.query;
-    
+
     let whereClause: any = {};
     if (category && category !== 'All') {
       whereClause.category = String(category);
     }
-    
-    // Only show verified businesses by default (for customer app)
-    if (includeUnverified !== 'true') {
+
+    // includeUnverified used to be honored for anyone who passed it — this
+    // route has no authenticateToken middleware (browsing must work without
+    // login), so any anonymous request could add ?includeUnverified=true and
+    // see every not-yet-approved listing. admin1's dashboard is the one real
+    // caller of this (src/lib/api.ts getB2BBusinesses), which does send its
+    // own admin token — verify that token and require role 'admin' before
+    // honoring the flag; anyone else gets the normal verified-only result
+    // regardless of what they pass.
+    let isAdmin = false;
+    if (includeUnverified === 'true') {
+      const authHeader = req.headers['authorization'];
+      const token = authHeader && authHeader.split(' ')[1];
+      if (token) {
+        try {
+          const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { role?: string };
+          isAdmin = decoded.role === 'admin';
+        } catch {
+          isAdmin = false;
+        }
+      }
+    }
+    if (!isAdmin) {
       whereClause.isVerified = true;
     }
 

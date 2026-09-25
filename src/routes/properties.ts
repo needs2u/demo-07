@@ -212,6 +212,8 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
       furnishing,
       bedrooms,
       bathrooms,
+      bathroomType,
+      sharing,
       type,
       seats,
       purpose,
@@ -235,8 +237,16 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
       price: typeof price === 'number' ? price : (parseFloat(price) || 0),
       area: area ? String(area) : null,
       furnishing: furnishing ? String(furnishing) : null,
-      bedrooms: typeof bedrooms === 'number' ? bedrooms : (parseInt(bedrooms) || 1),
-      bathrooms: typeof bathrooms === 'number' ? bathrooms : (parseInt(bathrooms) || 1),
+      // Was `parseInt(x) || 1` — coerced a real, intentional 0 (Warehouse/
+      // Commercial Space/Coworking) or a non-numeric value like PG/Hostel's
+      // bathrooms ('Common'/'Attached', parseInt -> NaN, which the client
+      // now honestly sends as null) into a fabricated 1. `0` already passes
+      // through via the `typeof === 'number'` branch, but `null` doesn't,
+      // so it still fell into the buggy branch for every PG/Hostel listing.
+      bedrooms: typeof bedrooms === 'number' ? bedrooms : (bedrooms === null || bedrooms === undefined || bedrooms === '' ? null : (Number.isNaN(parseInt(bedrooms, 10)) ? null : parseInt(bedrooms, 10))),
+      bathrooms: typeof bathrooms === 'number' ? bathrooms : (bathrooms === null || bathrooms === undefined || bathrooms === '' ? null : (Number.isNaN(parseInt(bathrooms, 10)) ? null : parseInt(bathrooms, 10))),
+      bathroomType: bathroomType ? String(bathroomType) : null,
+      sharing: Array.isArray(sharing) ? sharing.map(String) : [],
       type: String(type || 'Apartments'),
       seats: typeof seats === 'number' ? seats : (seats ? parseInt(seats) : null),
       purpose: purpose ? String(purpose) : 'Rent',
