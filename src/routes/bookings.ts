@@ -2,12 +2,49 @@ import express, { Request, Response, RequestHandler } from 'express';
 import crypto from 'crypto';
 import fetch from 'node-fetch';
 import prisma from '../prismaClient';
-import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
 import { getDistanceFromLatLonInKm } from '../utils/geo';
 import { sanitizeWorker } from '../utils/sanitizeWorker';
 
 
 const router = express.Router();
+
+// Catalog lets a sub-service override its parent subcategory's
+// serviceRequestType ("Direct Worker" broadcasts to workers, "Our Team"
+// routes to admin for manual assignment — see admin1's catalog.tsx), but
+// nothing downstream ever actually consulted it: booking creation and the
+// "Our Team" badge/assignment gating both only checked the subcategory's
+// own flag, silently ignoring any sub-service-level override an admin had
+// configured. A bundle of several different sub-services (CartScreen can
+// combine picks from one subcategory into a single booking) routes to "Our
+// Team" if ANY of them require it — safer than auto-broadcasting a
+// sub-service an admin explicitly marked for manual assignment.
+function resolveServiceRequestType(
+  subcategory: { serviceRequestType?: string | null } | null | undefined,
+  matchedSubServices: { serviceRequestType?: string | null }[]
+): 'Direct Worker' | 'Our Team' {
+  if (matchedSubServices.length > 0) {
+    return matchedSubServices.some(s => s.serviceRequestType === 'Our Team') ? 'Our Team' : 'Direct Worker';
+  }
+  return (subcategory?.serviceRequestType === 'Our Team') ? 'Our Team' : 'Direct Worker';
+}
+
+// Same resolution, but for a booking already in the database — matches its
+// stored subServicePreference (a display-name string, comma-separated for a
+// bundle; see the identical convention/caveat in createBooking below)
+// against the subcategory's own subServices instead of doing fresh lookups.
+function resolveStoredServiceRequestType(
+  subcategory: { serviceRequestType?: string | null; subServices?: { name: string; serviceRequestType?: string | null }[] } | null | undefined,
+  subServicePreference: string | null | undefined
+): 'Direct Worker' | 'Our Team' {
+  const subServices = subcategory?.subServices;
+  if (!subServicePreference || !subServices?.length) {
+    return resolveServiceRequestType(subcategory, []);
+  }
+  const prefNames = String(subServicePreference).split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  const matched = subServices.filter(s => prefNames.includes(s.name.trim().toLowerCase()));
+  return resolveServiceRequestType(subcategory, matched);
+}
 
 const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -20,7 +57,7 @@ const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): P
       },
       include: {
         worker: true,
-        subcategory: true,
+        subcategory: { include: { subServices: true } },
         // select, not `true` — a bare `true` here previously fetched the
         // full User row (passwordHash included), which then leaked into
         // the response below via the `...b` spread since only `worker`
@@ -39,6 +76,7 @@ const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): P
       worker: b.worker ? sanitizeWorker(b.worker) : null,
       workerId: b.worker ? { ...sanitizeWorker(b.worker), _id: b.worker.id } : null,
       subcategoryId: b.subcategory ? { ...b.subcategory, _id: b.subcategory.id } : null,
+      resolvedServiceRequestType: resolveStoredServiceRequestType(b.subcategory, b.subServicePreference),
       serviceName: b.property ? `Property Visit - ${b.property.title}` : (b.subcategory?.name || 'General Service'),
       customerId: b.user ? { name: b.user.name, phone: b.user.phone, _id: b.user.id } : null,
       propertyId: b.property ? { ...b.property, _id: b.property.id } : null,
@@ -50,12 +88,27 @@ const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): P
   }
 };
 
-const getAllBookings: RequestHandler = async (req: Request, res: Response): Promise<void> => {
+// The Roles & Access matrix defines 'bookings.read', and an admin can be
+// scoped to a single category — neither ever had any effect here before:
+// every admin token just saw every booking in every category regardless of
+// their role's permissions or assigned category. categoryId, when the
+// calling admin has one, restricts to bookings whose subcategory is in that
+// category; 'rentals' is treated as matching property-visit bookings too,
+// since those have no subcategory of their own (see Booking.subcategoryId's
+// nullability) but are still that category's own domain of work.
+const getAllBookings: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    const categoryId = req.user?.categoryId;
     const bookings = await prisma.booking.findMany({
+      where: categoryId ? {
+        OR: [
+          { subcategory: { categoryId } },
+          ...(categoryId === 'rentals' ? [{ propertyId: { not: null } }] : []),
+        ],
+      } : undefined,
       include: {
         worker: true,
-        subcategory: true,
+        subcategory: { include: { subServices: true } },
         // select, not `true` — see identical note in getMyBookings above.
         user: { select: { id: true, name: true, phone: true } },
         property: true,
@@ -70,6 +123,7 @@ const getAllBookings: RequestHandler = async (req: Request, res: Response): Prom
       worker: b.worker ? sanitizeWorker(b.worker) : null,
       workerId: b.worker ? { ...sanitizeWorker(b.worker), _id: b.worker.id } : null,
       subcategoryId: b.subcategory ? { ...b.subcategory, _id: b.subcategory.id } : null,
+      resolvedServiceRequestType: resolveStoredServiceRequestType(b.subcategory, b.subServicePreference),
       serviceName: b.property ? `Property Visit - ${b.property.title}` : (b.subcategory?.name || 'General Service'),
       customerId: b.user ? { name: b.user.name, _id: b.user.id } : null,
       propertyId: b.property ? { ...b.property, _id: b.property.id } : null,
@@ -259,6 +313,12 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // correspond to a real sub-service, or none was selected) just falls
     // back to the subcategory's own rates via resolveEffectivePricing.
     let matchedSubService: any = null;
+    // Every sub-service actually matched against subServicePreference (one
+    // for a single pick, several for a CartScreen bundle) — feeds the
+    // serviceRequestType routing decision below, so a bundle containing an
+    // "Our Team" sub-service isn't accidentally broadcast to workers just
+    // because the single-match variable above stays null for a bundle.
+    let matchedSubServicesForRouting: { serviceRequestType?: string | null }[] = [];
     // CartScreen bundles several sub-service picks under one subcategory
     // into ONE combined booking, joined into subServicePreference as a
     // comma-separated list (e.g. "Tap Repair, Flush Tank Repair") — that
@@ -279,10 +339,12 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         if (matches.length > 0) {
           combinedSubServicesFloor = matches.reduce((sum, s) => sum + (s.price || 0), 0);
         }
+        matchedSubServicesForRouting = matches;
       } else if (prefNames.length === 1) {
         matchedSubService = await prisma.subService.findFirst({
           where: { subcategoryId: subcategory.id, name: { equals: prefNames[0], mode: 'insensitive' } }
         });
+        if (matchedSubService) matchedSubServicesForRouting = [matchedSubService];
       }
     }
     const effectivePricing = resolveEffectivePricing(matchedSubService, subcategory);
@@ -537,8 +599,11 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // A property-visit booking always routes to the property owner (set above
     // via propertyOwnerId), and a service explicitly marked "Our Team" routes
     // to admin for manual call + assignment — neither should page workers.
+    // The matched sub-service's own override (if this booking picked one)
+    // takes precedence over the parent subcategory's setting — see
+    // resolveServiceRequestType above.
     const isPropertyBooking = !!propertyId;
-    const isOurTeam = !isPropertyBooking && subcategory?.serviceRequestType === 'Our Team';
+    const isOurTeam = !isPropertyBooking && resolveServiceRequestType(subcategory, matchedSubServicesForRouting) === 'Our Team';
 
     if (!isPropertyBooking && !isOurTeam) {
       // Real-time popup and push notifications both need the same
@@ -1111,11 +1176,11 @@ const addReview: RequestHandler = async (req: AuthRequest, res: Response): Promi
   }
 };
 
-router.get('/all', authenticateToken as RequestHandler, requireAdmin as RequestHandler, getAllBookings as RequestHandler);
+router.get('/all', authenticateToken as RequestHandler, requirePermission('bookings.read') as RequestHandler, getAllBookings as RequestHandler);
 router.get('/', authenticateToken as RequestHandler, getMyBookings as RequestHandler);
 router.post('/', authenticateToken as RequestHandler, createBooking as RequestHandler);
 router.patch('/:id/status', authenticateToken as RequestHandler, updateBookingStatus as RequestHandler);
-router.patch('/:id/assign-worker', authenticateToken as RequestHandler, requireAdmin as RequestHandler, assignWorkerToBooking as RequestHandler);
+router.patch('/:id/assign-worker', authenticateToken as RequestHandler, requirePermission('bookings.assign') as RequestHandler, assignWorkerToBooking as RequestHandler);
 router.patch('/:id/tip', authenticateToken as RequestHandler, addTip as RequestHandler);
 router.patch('/:id/review', authenticateToken as RequestHandler, addReview as RequestHandler);
 

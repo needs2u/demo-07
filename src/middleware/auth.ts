@@ -66,3 +66,18 @@ export const requirePermission = (permission: string) => {
     next();
   };
 };
+
+// A worker/user acting on their own resource needs no specific permission
+// (that's just requireSelfOrAdmin's existing job) — this only adds a
+// permission check to the ADMIN side of that same either/or, for routes a
+// worker's own app and admin1 both call through the same handler (e.g.
+// PUT /workers/:id). Must run after authenticateToken.
+export const requireSelfOrPermission = (permission: string) => {
+  return (req: AuthRequest, res: Response, next: NextFunction): void => {
+    if (req.user?.id === req.params.id) {
+      next();
+      return;
+    }
+    requirePermission(permission)(req, res, next);
+  };
+};

@@ -1,6 +1,7 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
+import { logAudit } from '../utils/auditLog';
 
 const router = express.Router();
 
@@ -37,6 +38,7 @@ const createRole: RequestHandler = async (req, res): Promise<void> => {
         permissions: permissions || []
       }
     });
+    logAudit(req as AuthRequest, 'role.created', 'Role', role.id, role.name, { permissions: role.permissions });
     res.json(role);
   } catch (err: any) {
     res.status(500).json({ message: err.message });
@@ -47,6 +49,11 @@ const updateRole: RequestHandler = async (req, res): Promise<void> => {
   try {
     const id = req.params.id as string;
     const { name, description, permissions } = req.body;
+    // Fetched before the update purely so the audit entry can record what
+    // actually changed (e.g. which permissions were added/removed), not
+    // just the end state — "gave finance.refunds to Support Agent" is a lot
+    // more useful later than just the final permissions array.
+    const before = await prisma.role.findUnique({ where: { id } });
     const role = await prisma.role.update({
       where: { id },
       data: {
@@ -55,6 +62,13 @@ const updateRole: RequestHandler = async (req, res): Promise<void> => {
         permissions
       }
     });
+    if (before) {
+      const beforePerms = new Set(before.permissions);
+      const afterPerms = new Set(role.permissions);
+      const added = role.permissions.filter((p) => !beforePerms.has(p));
+      const removed = before.permissions.filter((p) => !afterPerms.has(p));
+      logAudit(req as AuthRequest, 'role.updated', 'Role', role.id, role.name, { added, removed });
+    }
     res.json(role);
   } catch (err: any) {
     res.status(500).json({ message: err.message });
@@ -64,7 +78,9 @@ const updateRole: RequestHandler = async (req, res): Promise<void> => {
 const deleteRole: RequestHandler = async (req, res): Promise<void> => {
   try {
     const id = req.params.id as string;
+    const role = await prisma.role.findUnique({ where: { id } });
     await prisma.role.delete({ where: { id } });
+    logAudit(req as AuthRequest, 'role.deleted', 'Role', id, role?.name || null);
     res.json({ success: true });
   } catch (err: any) {
     res.status(500).json({ message: err.message });

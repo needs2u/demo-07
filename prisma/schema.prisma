@@ -502,6 +502,25 @@ model AdminUser {
   updatedAt    DateTime @updatedAt
 }
 
+// Roles & Access changes (role/permission edits, admin account
+// create/delete) previously happened with no record of who did what or
+// when — no way to answer "who gave this role finance access" after the
+// fact. No relation to AdminUser on purpose: actorName is a snapshot of
+// who did it at the time, so a log entry stays readable even after that
+// admin account is later deleted (a relation with onDelete: SetNull would
+// leave a blank "someone did this" entry instead).
+model AuditLog {
+  id          String   @id @default(uuid())
+  actorId     String?
+  actorName   String
+  action      String
+  targetType  String
+  targetId    String?
+  targetLabel String?
+  details     Json?
+  createdAt   DateTime @default(now())
+}
+
 model SubscriptionPlan {
   id        String   @id @default(uuid())
   name      String
