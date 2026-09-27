@@ -9,20 +9,13 @@ import { verifySupabaseAccessToken } from '../lib/verifySupabaseUser';
 
 const router = express.Router();
 
-// Login was only blocked once an admin actually approved a deletion
-// request (isDeleted=true) — a user who'd merely filed a request (still
-// Pending, no admin action yet) could keep logging in completely normally
-// for as long as it sat in the queue, with no indication anything was
-// different. Blocking as soon as the request is filed, with the same
-// message used for the fully-approved case, is clearer for the user than
-// letting them log back in only to be locked out later without warning.
-const isBlockedByDeletion = async (userId: string): Promise<boolean> => {
-  const pending = await prisma.accountDeletionRequest.findFirst({
-    where: { accountType: 'user', accountId: userId, status: 'Pending' },
-    select: { id: true }
-  });
-  return !!pending;
-};
+// Login/session blocking is keyed purely on isDeleted — set only once an
+// admin actually approves a deletion request (see accountDeletion.ts). A
+// merely-Pending request must NOT block anything: DeleteAccountModal.tsx
+// explicitly tells the user "your account stays active and usable until
+// an admin approves it", and this used to silently contradict that by
+// blocking login the moment the request was filed, before any admin had
+// acted on it at all.
 
 const register: RequestHandler = async (req, res): Promise<void> => {
   try {
@@ -94,7 +87,7 @@ const login: RequestHandler = async (req, res): Promise<void> => {
       res.status(400).json({ message: 'Invalid credentials' });
       return;
     }
-    if (user.isDeleted || await isBlockedByDeletion(user.id)) {
+    if (user.isDeleted) {
       res.status(403).json({ message: 'This account has been deleted.' });
       return;
     }
@@ -135,7 +128,7 @@ const getMe = async (req: AuthRequest, res: Response): Promise<void> => {
     // account is soft-deleted mid-session — checkAuth() calls this on every
     // app start, so this is the point that actually revokes access rather
     // than waiting for the token to expire naturally.
-    if (user.isDeleted || await isBlockedByDeletion(user.id)) {
+    if (user.isDeleted) {
       res.status(403).json({ message: 'This account has been deleted.' });
       return;
     }
@@ -175,7 +168,12 @@ const verifyOtpHandler: RequestHandler = async (req, res): Promise<void> => {
 
     const verification = await verifyTwilioOTP(identifier, otp);
     if (verification.status !== 'approved') {
-      res.status(400).json({ message: 'Invalid OTP' });
+      // Was always the generic 'Invalid OTP' regardless of the real reason
+      // (expired, never requested, or actually wrong) — surfacing
+      // verification.message instead of masking it makes an expired code
+      // distinguishable from a mistyped one, both server-side in logs and to
+      // the user in the app.
+      res.status(400).json({ message: verification.message || 'Invalid OTP' });
       return;
     }
 
@@ -197,7 +195,7 @@ const verifyOtpHandler: RequestHandler = async (req, res): Promise<void> => {
       });
     }
 
-    if (user && (user.isDeleted || await isBlockedByDeletion(user.id))) {
+    if (user && user.isDeleted) {
       res.status(403).json({ message: 'This account has been deleted.' });
       return;
     }
@@ -243,7 +241,7 @@ const googleLoginHandler: RequestHandler = async (req, res): Promise<void> => {
     const googleUser = await verifySupabaseAccessToken(accessToken);
     const user = await prisma.user.findFirst({ where: { email: googleUser.email } });
 
-    if (user && (user.isDeleted || await isBlockedByDeletion(user.id))) {
+    if (user && user.isDeleted) {
       res.status(403).json({ message: 'This account has been deleted.' });
       return;
     }
@@ -287,7 +285,7 @@ const resetPasswordHandler: RequestHandler = async (req, res): Promise<void> => 
     if (otp) {
       const verification = await verifyTwilioOTP(identifier, otp);
       if (verification.status !== 'approved') {
-        res.status(400).json({ message: 'Invalid or expired OTP code' });
+        res.status(400).json({ message: verification.message || 'Invalid or expired OTP code' });
         return;
       }
     }

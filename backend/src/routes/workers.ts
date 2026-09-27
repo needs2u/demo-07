@@ -9,8 +9,10 @@ import { sendInvoiceToCustomer, sendEarningStatementToWorker } from '../utils/em
 import { sendKycEmail } from '../utils/email';
 import { sanitizeWorker, sanitizeBookingWorker } from '../utils/sanitizeWorker';
 import { sendExpoPushNotification } from '../utils/push';
-import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requireAdmin, requirePermission, requireSelfOrPermission, AuthRequest } from '../middleware/auth';
 import { verifySupabaseAccessToken } from '../lib/verifySupabaseUser';
+import { purgeWorkerAccount } from '../utils/accountPurge';
+import { logAudit } from '../utils/auditLog';
 
 const router = express.Router();
 
@@ -89,17 +91,40 @@ function requireKycPermission(req: Request, res: Response, next: () => void) {
   authenticateToken(req, res, () => requirePermission('workers.kyc')(req as AuthRequest, res, next));
 }
 
-const fetchWorkerList = (subcategoryId: unknown) => {
-  let query: any = {};
+// The Roles & Access matrix defines 'workers.read'/'workers.write', but
+// nothing ever checked them — every admin token only ever carried a blanket
+// requireAdminAuth check here, so unchecking these for a role had zero
+// effect (same gap KYC's own requireKycPermission above already closed).
+function requireWorkersReadPermission(req: Request, res: Response, next: () => void) {
+  authenticateToken(req, res, () => requirePermission('workers.read')(req as AuthRequest, res, next));
+}
+// PUT /:id is shared by a worker editing their own profile (no permission
+// needed, same as requireSelfOrAdmin) and admin1's own worker-edit feature
+// (which does need 'workers.write') — requireSelfOrPermission is the
+// self-or-permission composition of those two cases.
+function requireSelfOrWorkersWrite(req: Request, res: Response, next: () => void) {
+  authenticateToken(req, res, () => requireSelfOrPermission('workers.write')(req as AuthRequest, res, next));
+}
+// Own dedicated permission ('workers.delete'), not folded into
+// 'workers.write' — this is irreversible where an edit isn't.
+function requireWorkersDeletePermission(req: Request, res: Response, next: () => void) {
+  authenticateToken(req, res, () => requirePermission('workers.delete')(req as AuthRequest, res, next));
+}
+
+// categoryId, when passed, is the CALLING ADMIN's own category scope (from
+// their JWT) — not a query param a client can set. Restricts results to
+// workers who have at least one subcategory in that category, so a
+// category-scoped admin's "workers.read" only ever sees their own workers,
+// same idea as bookings.ts's own category filter on getAllBookings.
+const fetchWorkerList = (subcategoryId: unknown, categoryId?: string | null) => {
+  const conditions: any[] = [];
   if (subcategoryId && typeof subcategoryId === 'string') {
-    query = {
-      subcategories: {
-        some: {
-          id: subcategoryId
-        }
-      }
-    };
+    conditions.push({ subcategories: { some: { id: subcategoryId } } });
   }
+  if (categoryId) {
+    conditions.push({ subcategories: { some: { categoryId } } });
+  }
+  const query: any = conditions.length > 0 ? { AND: conditions } : {};
   return prisma.worker.findMany({
     where: query,
     include: {
@@ -136,7 +161,7 @@ const getWorkers: RequestHandler = async (req, res): Promise<void> => {
 // registered before GET /:id or Express would match "admin" as an :id.
 const getWorkersForAdmin: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const workers = await fetchWorkerList(req.query.subcategoryId);
+    const workers = await fetchWorkerList(req.query.subcategoryId, (req as AuthRequest).user?.categoryId);
     res.json(workers.map(w => ({
       ...sanitizeWorker(w),
       _id: w.id,
@@ -155,6 +180,14 @@ const getWorkerById: RequestHandler = async (req, res): Promise<void> => {
     });
     if (!worker) {
       res.status(404).json({ message: 'Worker not found' });
+      return;
+    }
+    // A still-valid JWT shouldn't keep working once the account is
+    // soft-deleted mid-session — workerStore.refreshWorker() hits this
+    // route on every Dashboard mount and already logs out on a 403/404,
+    // same as the customer app's own getMe check in auth.ts.
+    if (worker.isDeleted) {
+      res.status(403).json({ message: 'This account has been deleted.' });
       return;
     }
 
@@ -232,7 +265,7 @@ router.get('/', getWorkers);
 // Same reason /check-exists below is registered here rather than after
 // GET /:id — Express matches route registration order, so /:id would
 // otherwise swallow /admin/all as if "admin" were a worker id.
-router.get('/admin/all', requireAdminAuth, getWorkersForAdmin);
+router.get('/admin/all', requireWorkersReadPermission, getWorkersForAdmin);
 
 // Admin-wide lead listings for the Loan/Insurance Facilitation forms (see
 // the per-worker GET/POST routes further down). Registered here, before
@@ -303,7 +336,35 @@ router.get('/check-exists', async (req, res): Promise<void> => {
 });
 
 router.get('/:id', getWorkerById);
-router.put('/:id', requireSelfOrAdmin, updateWorkerProfile);
+router.put('/:id', requireSelfOrWorkersWrite, updateWorkerProfile);
+
+// Immediate, admin-triggered permanent deletion — separate from and doesn't
+// require the worker's own 30-day soft-delete request flow
+// (accountDeletion.ts). Reuses the exact same safety check the scheduled
+// purge sweep uses (server.ts) — refuses rather than force-cascading away
+// bookings/transactions still attached to the account.
+router.delete('/:id', requireWorkersDeletePermission, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const worker = await prisma.worker.findUnique({ where: { id }, select: { name: true } });
+    if (!worker) {
+      res.status(404).json({ message: 'Worker not found' });
+      return;
+    }
+    const result = await purgeWorkerAccount(id);
+    if (!result.success) {
+      res.status(409).json({
+        message: `Cannot delete — this account still has ${result.blockers?.join(', ')}. Resolve those first.`
+      });
+      return;
+    }
+    logAudit(req, 'worker.deleted_permanently', 'Worker', id, worker.name);
+    res.json({ success: true });
+  } catch (err: any) {
+    console.error('Error permanently deleting worker:', err);
+    res.status(500).json({ message: err.message });
+  }
+});
 
 
 
@@ -371,6 +432,17 @@ router.post('/verify-otp', async (req, res): Promise<void> => {
       include: { subcategories: true }
     });
 
+    // Was never checked at all — an admin approving a worker's own
+    // deletion request (isDeleted=true, see accountDeletion.ts) had no
+    // actual effect: the worker could keep logging in and taking jobs
+    // completely normally. Matches the customer app's own login block in
+    // auth.ts, keyed purely on isDeleted (not a merely-Pending request,
+    // which must not block anything — see that file's comment).
+    if (worker?.isDeleted) {
+      res.status(403).json({ message: 'This account has been deleted.' });
+      return;
+    }
+
     if (worker) {
       await prisma.worker.update({
         where: { id: worker.id },
@@ -416,6 +488,12 @@ router.post('/google-login', async (req, res): Promise<void> => {
       where: { email: googleUser.email },
       include: { subcategories: true }
     });
+
+    // Same isDeleted check as verify-otp above — see that one's comment.
+    if (worker?.isDeleted) {
+      res.status(403).json({ message: 'This account has been deleted.' });
+      return;
+    }
 
     if (worker) {
       await prisma.worker.update({
@@ -474,7 +552,20 @@ router.post('/register', async (req, res): Promise<void> => {
       res.status(400).json({ message: 'Worker with this phone already exists' });
       return;
     }
-    
+
+    // email has a DB @unique constraint but was never checked here — a
+    // duplicate email used to fall through to prisma.worker.create() below
+    // and throw an unhandled unique-constraint error, caught generically
+    // as a 500 ("Server error") instead of telling the user which field
+    // was the problem.
+    if (registrationEmail) {
+      const existingByEmail = await prisma.worker.findFirst({ where: { email: registrationEmail } });
+      if (existingByEmail) {
+        res.status(400).json({ message: 'This email is already registered. Please use a different email.' });
+        return;
+      }
+    }
+
     const hashedPassword = password ? await bcrypt.hash(password, await bcrypt.genSalt(10)) : '';
 
     const worker = await prisma.worker.create({
@@ -720,7 +811,7 @@ router.get('/:id/vehicles', requireSelfOrAdmin, async (req: AuthRequest, res: Re
   }
 });
 
-router.post('/:id/vehicles', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/vehicles', requireSelfOrWorkersWrite, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { type, model, plate, capacity, rcImage, rcBackImage, vehicleImage } = req.body;
 
@@ -767,8 +858,11 @@ router.post('/:id/vehicles', requireSelfOrAdmin, async (req: AuthRequest, res: R
   }
 });
 
-// Update Vehicle Status (Admin)
-router.patch('/:id/vehicles/:vehicleId/status', requireAdminAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+// Update Vehicle Status (Admin) — same 'workers.kyc' ("Approve KYC docs")
+// permission as the actual KYC status route just above; the matrix has no
+// separate key for vehicle/bank verification, and this is the same kind of
+// action (approving a worker's submitted verification documents).
+router.patch('/:id/vehicles/:vehicleId/status', requireKycPermission, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { status, reason } = req.body;
     const vehicleId = req.params.vehicleId as string;
@@ -1094,7 +1188,7 @@ router.get('/:id/kyc', requireSelfOrAdmin, async (req: AuthRequest, res: Respons
   }
 });
 
-router.post('/:id/kyc', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/kyc', requireSelfOrWorkersWrite, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { aadhaarNumber, panNumber, aadhaarImage, aadhaarBackImage, panImage, panBackImage, drivingLicense, drivingLicenseBackImage } = req.body;
 
@@ -1155,7 +1249,7 @@ router.get('/:id/bank', requireSelfOrAdmin, async (req: AuthRequest, res: Respon
   }
 });
 
-router.post('/:id/bank', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/bank', requireSelfOrWorkersWrite, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     // accountHolderName was collected by onboarding and required there,
     // but had nowhere to go — no column existed for it — so it was
@@ -1253,8 +1347,9 @@ router.patch('/:id/kyc/status', requireKycPermission, async (req: AuthRequest, r
   }
 });
 
-// Update Bank Status (Admin)
-router.patch('/:id/bank/status', requireAdminAuth, async (req: AuthRequest, res: Response): Promise<void> => {
+// Update Bank Status (Admin) — same 'workers.kyc' permission as vehicle
+// status above, for the same reason.
+router.patch('/:id/bank/status', requireKycPermission, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { status, reason } = req.body;
     const workerId = req.params.id as string;

@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import prisma from './prismaClient';
+import { purgeUserAccount, purgeWorkerAccount } from './utils/accountPurge';
 
 
 
@@ -22,6 +23,7 @@ import notificationRoutes from './routes/notifications';
 import paymentRoutes from './routes/payments';
 import rolesRoutes from './routes/roles';
 import adminUsersRoutes from './routes/adminUsers';
+import auditLogRoutes from './routes/auditLog';
 import subscriptionsRoutes from './routes/subscriptions';
 import companiesRoutes from './routes/companies';
 import propertiesRoutes from './routes/properties';
@@ -112,6 +114,7 @@ app.use('/api/tickets', ticketsRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/roles', rolesRoutes);
 app.use('/api/admins', adminUsersRoutes);
+app.use('/api/audit-log', auditLogRoutes);
 app.use('/api/subscriptions', subscriptionsRoutes);
 app.use('/api/companies', companiesRoutes);
 app.use('/api/properties', propertiesRoutes);
@@ -393,7 +396,21 @@ setInterval(async () => {
   try {
     const timeoutThreshold = new Date(Date.now() - PENDING_TIMEOUT_MS);
     const candidates = await prisma.booking.findMany({
-      where: { status: 'Pending', createdAt: { lt: timeoutThreshold } },
+      // propertyId: null excludes rental/property-visit bookings, and the
+      // NOT excludes B2B bookings — B2B categories aren't just the single
+      // 'b2b' id, some subcategories sit under vertical-specific category
+      // ids too (e.g. 'b2b-textiles'), so this matches any category id that
+      // starts with 'b2b'. Neither rentals nor B2B have a worker "accepting"
+      // a broadcast job the way a regular home-service booking does, so
+      // without these filters they were getting force-marked Expired after
+      // just 10 minutes with this service-booking-specific reason, which is
+      // wrong for both.
+      where: {
+        status: 'Pending',
+        createdAt: { lt: timeoutThreshold },
+        propertyId: null,
+        NOT: { subcategory: { categoryId: { startsWith: 'b2b' } } },
+      },
       include: { user: true, subcategory: true }
     });
 
@@ -480,28 +497,11 @@ setInterval(async () => {
     });
     for (const u of usersDue) {
       try {
-        const [bookingCount, propertyCount, chatCount, businessCount] = await Promise.all([
-          prisma.booking.count({ where: { OR: [{ userId: u.id }, { propertyOwnerId: u.id }] } }),
-          prisma.property.count({ where: { ownerId: u.id } }),
-          prisma.propertyChat.count({ where: { OR: [{ enquirerId: u.id }, { ownerId: u.id }] } }),
-          prisma.b2BBusiness.count({ where: { userId: u.id } }),
-        ]);
-        if (bookingCount || propertyCount || chatCount || businessCount) {
-          console.warn(
-            `Deferring permanent purge of user ${u.id}: still has ${bookingCount} booking(s), ` +
-            `${propertyCount} propert(y/ies), ${chatCount} property chat(s), ${businessCount} B2B business(es) — ` +
-            `needs manual admin review before this can be safely deleted.`
-          );
+        const result = await purgeUserAccount(u.id);
+        if (!result.success) {
+          console.warn(`Deferring permanent purge of user ${u.id}: still has ${result.blockers?.join(', ')} — needs manual admin review before this can be safely deleted.`);
           continue;
         }
-        await prisma.$transaction([
-          prisma.ticket.deleteMany({ where: { userId: u.id } }),
-          prisma.message.deleteMany({ where: { userId: u.id } }),
-          prisma.notification.deleteMany({ where: { userId: u.id } }),
-          prisma.userMilestone.deleteMany({ where: { userId: u.id } }),
-          prisma.deletedAccount.deleteMany({ where: { accountType: 'user', originalAccountId: u.id } }),
-          prisma.user.delete({ where: { id: u.id } }),
-        ]);
         console.log(`Permanently deleted user account ${u.id} (30-day soft-delete window elapsed)`);
       } catch (err) {
         console.error(`Failed to permanently delete user ${u.id}:`, err);
@@ -514,27 +514,11 @@ setInterval(async () => {
     });
     for (const w of workersDue) {
       try {
-        const [bookingCount, transactionCount] = await Promise.all([
-          prisma.booking.count({ where: { workerId: w.id } }),
-          prisma.transaction.count({ where: { workerId: w.id } }),
-        ]);
-        if (bookingCount || transactionCount) {
-          console.warn(
-            `Deferring permanent purge of worker ${w.id}: still has ${bookingCount} booking(s), ` +
-            `${transactionCount} transaction(s) — needs manual admin review before this can be safely deleted.`
-          );
+        const result = await purgeWorkerAccount(w.id);
+        if (!result.success) {
+          console.warn(`Deferring permanent purge of worker ${w.id}: still has ${result.blockers?.join(', ')} — needs manual admin review before this can be safely deleted.`);
           continue;
         }
-        await prisma.$transaction([
-          prisma.ticket.deleteMany({ where: { workerId: w.id } }),
-          prisma.message.deleteMany({ where: { workerId: w.id } }),
-          prisma.notification.deleteMany({ where: { workerId: w.id } }),
-          prisma.vehicle.deleteMany({ where: { workerId: w.id } }),
-          prisma.workerKYC.deleteMany({ where: { workerId: w.id } }),
-          prisma.workerBankInfo.deleteMany({ where: { workerId: w.id } }),
-          prisma.deletedAccount.deleteMany({ where: { accountType: 'worker', originalAccountId: w.id } }),
-          prisma.worker.delete({ where: { id: w.id } }),
-        ]);
         console.log(`Permanently deleted worker account ${w.id} (30-day soft-delete window elapsed)`);
       } catch (err) {
         console.error(`Failed to permanently delete worker ${w.id}:`, err);

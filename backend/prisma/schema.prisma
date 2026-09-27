@@ -466,12 +466,18 @@ model WorkerBankInfo {
   updatedAt         DateTime @updatedAt
 }
 
+// Was phone-keyed and entirely unreferenced by any route — the actual OTP
+// login flow (backend/src/lib/twilioVerify.ts) kept its own in-memory Map
+// instead, which loses every outstanding OTP on a restart/redeploy (Railway
+// recycles the process on every deploy), rejecting a correctly-entered code
+// with no way to tell that apart from a genuinely wrong one. Repurposed this
+// existing-but-dead model as that store instead, keyed by email or phone.
 model OtpRequest {
-  id        String   @id @default(uuid())
-  phone     String   @unique
-  otp       String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+  id         String   @id @default(uuid())
+  identifier String   @unique
+  otp        String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
 }
 
 model Role {
@@ -494,6 +500,25 @@ model AdminUser {
   category     Category? @relation(fields: [categoryId], references: [id])
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+}
+
+// Roles & Access changes (role/permission edits, admin account
+// create/delete) previously happened with no record of who did what or
+// when — no way to answer "who gave this role finance access" after the
+// fact. No relation to AdminUser on purpose: actorName is a snapshot of
+// who did it at the time, so a log entry stays readable even after that
+// admin account is later deleted (a relation with onDelete: SetNull would
+// leave a blank "someone did this" entry instead).
+model AuditLog {
+  id          String   @id @default(uuid())
+  actorId     String?
+  actorName   String
+  action      String
+  targetType  String
+  targetId    String?
+  targetLabel String?
+  details     Json?
+  createdAt   DateTime @default(now())
 }
 
 model SubscriptionPlan {
@@ -537,6 +562,18 @@ model Property {
   rating      Float?   @default(0)
   bedrooms    Int?
   bathrooms   Int?
+  // PG/Hostel's bathroom concept is Common vs Attached (a category, not a
+  // count) — was being forced into the numeric `bathrooms` field above via
+  // the string 'Common'/'Attached', which the frontend's own parseInt-based
+  // handling then always turned into a fabricated 1. Given its own field so
+  // `bathrooms` stays a real count for every type that actually has one.
+  bathroomType String? // 'Common' | 'Attached' — PG/Hostel only
+  // PG/Hostel's "Sharing Capacity" multi-select (e.g. a listing can offer
+  // both 2-sharing and 3-sharing rooms) — was collected in the post form
+  // and silently discarded with nowhere to save it at all, which also broke
+  // RentalsSearchScreen's Sharing filter (it had nothing real to check
+  // against and fell back to comparing against `bedrooms` instead).
+  sharing     String[] @default([])
   type        String   // House, Apartment, PG/Hostel, etc.
   // Coworking-only seat count, and Rent vs Sale — both were collected in
   // the post form and silently discarded before reaching here, so a

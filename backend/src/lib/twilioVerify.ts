@@ -4,12 +4,9 @@ import prisma from '../prismaClient';
 const resend = new Resend(process.env.RESEND_API_KEY || 're_LYGA1ddE_HbFZcQ5WUNnqBQSWgPunH2jh');
 const FROM_EMAIL = 'noreply@needs2u.com';
 
-// In-memory store for generated OTPs
-const otpStore = new Map<string, { code: string; email: string; expiresAt: number }>();
-
 export const sendTwilioOTP = async (identifier: string, email?: string): Promise<any> => {
   const isEmail = identifier.includes('@');
-  const storeKey = isEmail ? identifier.toLowerCase() : identifier.replace(/\D/g, '').slice(-10);
+  const storeKey = isEmail ? identifier.toLowerCase().trim() : identifier.replace(/\D/g, '').slice(-10);
   
   let targetEmail = email;
   if (!targetEmail) {
@@ -68,7 +65,13 @@ export const sendTwilioOTP = async (identifier: string, email?: string): Promise
       }
 
       console.log(`[OTP] Sent OTP ${otpCode} to email: ${targetEmail}`);
-      otpStore.set(storeKey, { code: otpCode, email: targetEmail, expiresAt });
+      // Persisted (not in-memory) so a Railway restart/redeploy between send
+      // and verify can't silently drop it — see the OtpRequest model comment.
+      await prisma.otpRequest.upsert({
+        where: { identifier: storeKey },
+        update: { otp: otpCode, expiresAt: new Date(expiresAt) },
+        create: { identifier: storeKey, otp: otpCode, expiresAt: new Date(expiresAt) },
+      });
       return { status: 'pending', email: targetEmail };
     } catch (error: any) {
       console.error(`[OTP] Resend email dispatch failed: ${error.message}`);
@@ -82,19 +85,19 @@ export const sendTwilioOTP = async (identifier: string, email?: string): Promise
 export const verifyTwilioOTP = async (identifier: string, code: string): Promise<any> => {
   const isEmail = identifier.includes('@');
   const storeKey = isEmail ? identifier.toLowerCase().trim() : identifier.replace(/\D/g, '').slice(-10);
-  
-  const record = otpStore.get(storeKey);
+
+  const record = await prisma.otpRequest.findUnique({ where: { identifier: storeKey } });
   if (!record) {
     return { status: 'failed', message: 'OTP expired or not requested. Please request a new OTP.' };
   }
 
-  if (Date.now() > record.expiresAt) {
-    otpStore.delete(storeKey);
+  if (Date.now() > record.expiresAt.getTime()) {
+    await prisma.otpRequest.delete({ where: { identifier: storeKey } }).catch(() => {});
     return { status: 'expired', message: 'OTP has expired. Please request a new OTP.' };
   }
 
-  if (String(record.code).trim() === String(code).trim()) {
-    otpStore.delete(storeKey);
+  if (String(record.otp).trim() === String(code).trim()) {
+    await prisma.otpRequest.delete({ where: { identifier: storeKey } }).catch(() => {});
     return { status: 'approved' };
   }
 

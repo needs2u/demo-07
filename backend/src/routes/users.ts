@@ -1,6 +1,8 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
+import { purgeUserAccount } from '../utils/accountPurge';
+import { logAudit } from '../utils/auditLog';
 
 const router = express.Router();
 
@@ -70,9 +72,40 @@ const getUsers: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
+// Immediate, admin-triggered permanent deletion — separate from and doesn't
+// require the customer's own 30-day soft-delete request flow
+// (accountDeletion.ts). Its own dedicated permission ('users.delete'), not
+// folded into 'users.write', since this is irreversible where an edit
+// isn't. Reuses the exact same safety check the scheduled purge sweep
+// uses (server.ts) — refuses rather than force-cascading away bookings/
+// properties/B2B businesses still attached to the account.
+const deleteUserPermanently: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const user = await prisma.user.findUnique({ where: { id }, select: { name: true } });
+    if (!user) {
+      res.status(404).json({ message: 'User not found' });
+      return;
+    }
+    const result = await purgeUserAccount(id);
+    if (!result.success) {
+      res.status(409).json({
+        message: `Cannot delete — this account still has ${result.blockers?.join(', ')}. Resolve those first.`
+      });
+      return;
+    }
+    logAudit(req, 'user.deleted_permanently', 'User', id, user.name);
+    res.json({ success: true });
+  } catch (err: any) {
+    console.error('Error permanently deleting user:', err);
+    res.status(500).json({ message: err.message });
+  }
+};
+
 // Previously had no auth — every user's name, email, phone, and wallet
 // balance was readable by anyone.
 router.get('/', authenticateToken, requireAdmin, requirePermission('users.read'), getUsers);
 router.patch('/:id/role', authenticateToken, requireAdmin, requirePermission('users.write'), updateUserRole);
+router.delete('/:id', authenticateToken, requireAdmin, requirePermission('users.delete'), deleteUserPermanently);
 
 export default router;

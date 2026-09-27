@@ -2,6 +2,7 @@ import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import bcrypt from 'bcryptjs';
 import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
+import { logAudit } from '../utils/auditLog';
 
 const router = express.Router();
 
@@ -56,6 +57,7 @@ const createAdminUser: RequestHandler = async (req, res): Promise<void> => {
       }
     });
 
+    logAudit(req as AuthRequest, 'admin.created', 'AdminUser', admin.id, admin.username, { role: admin.role.name, category: admin.category?.title || null });
     const { passwordHash: _, ...safeAdmin } = admin;
     res.json(safeAdmin);
   } catch (err: any) {
@@ -66,7 +68,9 @@ const createAdminUser: RequestHandler = async (req, res): Promise<void> => {
 const deleteAdminUser: RequestHandler = async (req, res): Promise<void> => {
   try {
     const id = req.params.id as string;
+    const admin = await prisma.adminUser.findUnique({ where: { id } });
     await prisma.adminUser.delete({ where: { id } });
+    logAudit(req as AuthRequest, 'admin.deleted', 'AdminUser', id, admin?.username || null);
     res.json({ success: true });
   } catch (err: any) {
     res.status(500).json({ message: err.message });
