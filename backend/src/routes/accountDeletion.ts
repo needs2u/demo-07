@@ -1,6 +1,7 @@
 import { Router, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
-import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 
 const router = Router();
 
@@ -267,8 +268,8 @@ const rejectDeletionRequest: RequestHandler = async (req: AuthRequest, res: Resp
 
 router.post('/user-request', authenticateToken as RequestHandler, requestUserDeletion as RequestHandler);
 router.post('/worker-request', authenticateToken as RequestHandler, requestWorkerDeletion as RequestHandler);
-router.get('/requests', authenticateToken as RequestHandler, requireAdmin as RequestHandler, listDeletionRequests as RequestHandler);
-router.post('/requests/:id/approve', authenticateToken as RequestHandler, requireAdmin as RequestHandler, approveDeletionRequest as RequestHandler);
-router.post('/requests/:id/reject', authenticateToken as RequestHandler, requireAdmin as RequestHandler, rejectDeletionRequest as RequestHandler);
+router.get('/requests', authenticateToken as RequestHandler, requirePermission(P.accountDeletions) as RequestHandler, listDeletionRequests as RequestHandler);
+router.post('/requests/:id/approve', authenticateToken as RequestHandler, requirePermission(P.accountDeletions) as RequestHandler, approveDeletionRequest as RequestHandler);
+router.post('/requests/:id/reject', authenticateToken as RequestHandler, requirePermission(P.accountDeletions) as RequestHandler, rejectDeletionRequest as RequestHandler);
 
 export default router;

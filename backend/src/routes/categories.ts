@@ -1,6 +1,7 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
-import { authenticateToken, requireAdmin } from '../middleware/auth';
+import { authenticateToken, requireAdmin, requirePermission } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 
 
 const router = express.Router();
@@ -138,21 +139,21 @@ const deleteSubService: RequestHandler = async (req, res): Promise<void> => {
 // these had zero auth, meaning any client could create/edit/delete
 // categories and subcategories, pricing fields included.
 router.get('/', getCategories);
-router.post('/', authenticateToken as RequestHandler, requireAdmin as RequestHandler, createCategory);
-router.put('/:id', authenticateToken as RequestHandler, requireAdmin as RequestHandler, updateCategory);
-router.delete('/:id', authenticateToken as RequestHandler, requireAdmin as RequestHandler, deleteCategory);
+router.post('/', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, createCategory);
+router.put('/:id', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, updateCategory);
+router.delete('/:id', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, deleteCategory);
 
 router.get('/:categoryId/subcategories', getSubcategories);
-router.post('/:categoryId/subcategories', authenticateToken as RequestHandler, requireAdmin as RequestHandler, createSubcategory);
-router.put('/:categoryId/subcategories/:subId', authenticateToken as RequestHandler, requireAdmin as RequestHandler, updateSubcategory);
-router.delete('/:categoryId/subcategories/:subId', authenticateToken as RequestHandler, requireAdmin as RequestHandler, deleteSubcategory);
+router.post('/:categoryId/subcategories', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, createSubcategory);
+router.put('/:categoryId/subcategories/:subId', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, updateSubcategory);
+router.delete('/:categoryId/subcategories/:subId', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, deleteSubcategory);
 
 // Reads stay public (customer app fetches these); writes are admin-only —
 // this had zero auth, meaning any client could create/edit/delete sub-services.
 router.get('/:categoryId/subcategories/:subId/services', getSubServices);
-router.post('/:categoryId/subcategories/:subId/services', authenticateToken as RequestHandler, requireAdmin as RequestHandler, createSubService);
-router.put('/:categoryId/subcategories/:subId/services/:serviceId', authenticateToken as RequestHandler, requireAdmin as RequestHandler, updateSubService);
-router.delete('/:categoryId/subcategories/:subId/services/:serviceId', authenticateToken as RequestHandler, requireAdmin as RequestHandler, deleteSubService);
+router.post('/:categoryId/subcategories/:subId/services', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, createSubService);
+router.put('/:categoryId/subcategories/:subId/services/:serviceId', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, updateSubService);
+router.delete('/:categoryId/subcategories/:subId/services/:serviceId', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, deleteSubService);
 
 const getTrendingSubcategories: RequestHandler = async (req, res): Promise<void> => {
   try {

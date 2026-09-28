@@ -14,50 +14,20 @@ import { Plus, Shield, UserPlus, Check, X, Trash2 } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { ADMIN_PAGES, PAGE_GROUPS, ALL_PAGE_KEYS, toPagePermissions } from "@/lib/adminPages";
 
 export const Route = createFileRoute("/roles")({
   head: () => ({ meta: [{ title: "Roles & Access — needs2u Admin" }] }),
   component: Roles,
 });
 
-const PERMISSION_GROUPS = [
-  {
-    name: "BOOKINGS",
-    perms: [
-      { id: "bookings.read", title: "View bookings", level: "low" },
-      { id: "bookings.write", title: "Create / edit bookings", level: "medium" },
-      { id: "bookings.delete", title: "Delete booking", level: "critical" },
-      { id: "bookings.assign", title: "Assign workers manually", level: "high" },
-    ]
-  },
-  {
-    name: "USERS & WORKERS",
-    perms: [
-      { id: "users.read", title: "View users", level: "low" },
-      { id: "users.write", title: "Create / edit users", level: "medium" },
-      { id: "users.delete", title: "Delete user account permanently", level: "critical" },
-      { id: "workers.read", title: "View team / workers", level: "low" },
-      { id: "workers.write", title: "Manage team", level: "high" },
-      { id: "workers.kyc", title: "Approve KYC docs", level: "critical" },
-      { id: "workers.delete", title: "Delete worker account permanently", level: "critical" },
-    ]
-  },
-  {
-    name: "FINANCE",
-    perms: [
-      { id: "finance.read", title: "View payroll & rates", level: "critical" },
-      { id: "finance.refunds", title: "Process refunds", level: "high" },
-    ]
-  },
-  {
-    name: "SYSTEM",
-    perms: [
-      { id: "settings.read", title: "Read compliance calendar", level: "low" },
-      { id: "settings.write", title: "Edit calendar", level: "high" },
-      { id: "roles.manage", title: "Invite member / Manage roles", level: "medium" },
-    ]
-  }
-];
+// One row per admin page, grouped like the sidebar. Ticking a page gives the
+// role full access to it (view, create, edit, delete); unticked pages are
+// locked for that role.
+const PERMISSION_GROUPS = PAGE_GROUPS.map((group) => ({
+  name: group,
+  perms: ADMIN_PAGES.filter((pg) => pg.group === group).map((pg) => ({ id: pg.key, title: pg.title, url: pg.url })),
+}));
 
 function getShorthand(name: string) {
   return name.split(" ").map(w => w[0]).join("").toUpperCase().substring(0, 3);
@@ -142,8 +112,9 @@ function Roles() {
       if (variables.id === admin?.roleId) {
         refreshAdmin();
       }
-      toast.success("Permissions updated");
-    }
+      toast.success("Page access updated");
+    },
+    onError: (err: any) => toast.error(err.response?.data?.message || "Failed to update page access")
   });
 
   const deleteRoleMutation = useMutation({
@@ -178,16 +149,26 @@ function Roles() {
     deleteAdminMutation.mutate(a.id);
   };
 
-  const togglePermission = (role: any, permId: string) => {
-    const hasPerm = role.permissions.includes(permId);
-    const newPerms = hasPerm 
-      ? role.permissions.filter((p: string) => p !== permId)
-      : [...role.permissions, permId];
-    updateRoleMutation.mutate({ id: role.id, data: { ...role, permissions: newPerms } });
+  const saveRolePages = (role: any, pages: string[]) => {
+    // Don't let an admin lock themselves out of this page.
+    if (role.id === admin?.roleId && !pages.includes("page.roles")) {
+      toast.error("You can't remove Roles & Access from your own role.");
+      return;
+    }
+    updateRoleMutation.mutate({ id: role.id, data: { name: role.name, description: role.description, permissions: pages } });
   };
 
+  const togglePermission = (role: any, permId: string) => {
+    const current = toPagePermissions(role.permissions);
+    const next = current.includes(permId) ? current.filter((p) => p !== permId) : [...current, permId];
+    saveRolePages(role, next);
+  };
+
+  const selectAllPages = (role: any) => saveRolePages(role, [...ALL_PAGE_KEYS]);
+  const clearAllPages = (role: any) => saveRolePages(role, role.id === admin?.roleId ? ["page.roles"] : []);
+
   return (
-    <RequirePermission permission="roles.manage">
+    <RequirePermission permission="page.roles">
     <AdminShell>
       <PageHeader
         title="Roles & Access"
@@ -272,7 +253,7 @@ function Roles() {
           <TabsContent value="matrix" className="mt-6">
             <div className="mb-4">
               <h2 className="text-xl font-bold font-serif mb-1">Permission matrix</h2>
-              <p className="text-sm text-muted-foreground">Click a cell to toggle. Hover a column header to see the role's persona shorthand.</p>
+              <p className="text-sm text-muted-foreground">Tick the pages each role can open. A role only sees and uses its ticked pages — every other page is locked. Hover a column header to see the role's name.</p>
             </div>
 
             <div className="rounded-xl border border-[#e5e1d8] bg-white overflow-hidden shadow-sm">
@@ -281,7 +262,7 @@ function Roles() {
                 <thead className="bg-[#fbf9f4] border-b border-[#e5e1d8]">
                   <tr>
                     <th className="px-5 py-4 text-left font-bold text-[#444] text-[11px] uppercase tracking-wider w-[220px] md:w-[350px]">
-                      Permission
+                      Page access
                     </th>
                     {roles.map((r: any) => (
                       <th
@@ -290,6 +271,14 @@ function Roles() {
                       >
                         <div className="flex flex-col items-center gap-1">
                           <span title={r.name}>{getShorthand(r.name)}</span>
+                          <span className="normal-case font-medium text-[10px] text-[#888] tracking-normal">
+                            {toPagePermissions(r.permissions).length}/{ALL_PAGE_KEYS.length} pages
+                          </span>
+                          <div className="flex items-center gap-1 normal-case tracking-normal font-semibold">
+                            <button onClick={() => selectAllPages(r)} className="text-[10px] text-emerald-700 hover:underline" title={"Give " + r.name + " access to every page"}>All</button>
+                            <span className="text-[#ccc]">·</span>
+                            <button onClick={() => clearAllPages(r)} className="text-[10px] text-slate-500 hover:underline" title={"Remove all page access from " + r.name}>None</button>
+                          </div>
                           <button
                             onClick={() => handleDeleteRole(r)}
                             disabled={r._count?.adminUsers > 0}
@@ -320,15 +309,13 @@ function Roles() {
                           <td className="px-5 py-3.5">
                             <div className="font-semibold text-[#222] text-[13px]">{perm.title}</div>
                             <div className="flex items-center gap-1.5 mt-0.5 text-[11px] font-mono text-[#666]">
-                              {perm.id}
+                              {perm.url}
                               <span className="text-[#ccc]">•</span>
-                              <span className={`${perm.level === 'critical' ? 'text-red-500' : ''}`}>
-                                {perm.level}
-                              </span>
+                              <span>view, edit &amp; manage</span>
                             </div>
                           </td>
                           {roles.map((r: any) => {
-                            const hasAccess = r.permissions.includes(perm.id);
+                            const hasAccess = toPagePermissions(r.permissions).includes(perm.id);
                             return (
                               <td key={r.id} className="px-3 py-3.5 text-center">
                                 <button

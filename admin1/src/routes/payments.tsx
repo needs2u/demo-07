@@ -206,7 +206,7 @@ function Payments() {
   }, [rawPayments]);
 
   return (
-    <RequirePermission permission="finance.read">
+    <RequirePermission permission="page.payments">
     <AdminShell>
       <PageHeader title="Payments & Finance" description="GMV, commissions, payouts, and reconciliation across the platform." />
       <div className="p-6 space-y-5">

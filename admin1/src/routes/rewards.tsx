@@ -173,7 +173,7 @@ function RewardsPage() {
   };
 
   return (
-    <RequirePermission permission="settings.write">
+    <RequirePermission permission="page.rewards">
     <AdminShell>
       <PageHeader
         title="Rewards & Milestones"

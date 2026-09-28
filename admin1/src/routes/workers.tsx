@@ -292,7 +292,7 @@ function WorkersPage() {
       render: (r) => <StatusBadge value={r.onlineStatus ? "Online" : "Offline"} /> },
     { key: "verification", label: "KYC", status: true, render: (r) => r.kyc?.status || "Not Submitted" },
     { key: "bank", label: "Bank", status: true, render: (r) => r.bankInfo?.status || "Not Submitted" },
-    ...(hasPermission('workers.delete') ? [{
+    ...(hasPermission('page.partners') ? [{
       key: "actions",
       label: "",
       className: "w-[48px]",
@@ -511,7 +511,7 @@ function WorkersPage() {
   }, [availableSubcategories]);
 
   return (
-    <RequirePermission permission="workers.read">
+    <RequirePermission permission="page.partners">
     <AdminShell>
       <Dialog open={!!selectedWorker} onOpenChange={(open) => !open && (setSelectedWorker(null), setEditingSection(null))}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
@@ -530,7 +530,7 @@ function WorkersPage() {
                     <DialogTitle className="text-lg">{selectedWorker.name}</DialogTitle>
                     <DialogDescription className="font-mono text-xs">{selectedWorker.phone}</DialogDescription>
                   </div>
-                  {hasPermission('workers.delete') && (
+                  {hasPermission('page.partners') && (
                     <button
                       onClick={() => handleDeletePermanently(selectedWorker)}
                       className="h-8 w-8 rounded hover:bg-destructive/10 inline-flex items-center justify-center text-muted-foreground hover:text-destructive mr-4"
@@ -542,7 +542,7 @@ function WorkersPage() {
                 </div>
               </DialogHeader>
 
-              {hasPendingSections(selectedWorker) && hasPermission('workers.kyc') && (
+              {hasPendingSections(selectedWorker) && hasPermission('page.partners') && (
                 <div className="flex justify-end gap-2 mt-2">
                   <button
                     onClick={() => handleRejectApplication(selectedWorker)}
@@ -564,7 +564,7 @@ function WorkersPage() {
                 <div className="border rounded-lg p-4 bg-slate-50 space-y-3">
                   <div className="flex justify-between items-center border-b pb-1">
                     <h4 className="font-semibold text-slate-900 text-sm">Personal & Profile Details</h4>
-                    {editingSection !== 'profile' && hasPermission('workers.write') && (
+                    {editingSection !== 'profile' && hasPermission('page.partners') && (
                       <button onClick={() => startEditProfile(selectedWorker)} className="text-[11px] text-primary hover:underline font-medium">
                         Edit
                       </button>
@@ -706,7 +706,7 @@ function WorkersPage() {
                     <h4 className="font-semibold text-slate-900 text-sm">KYC Documents</h4>
                     <div className="flex items-center gap-2">
                       <StatusBadge value={selectedWorker.kyc?.status || 'Not Submitted'} />
-                      {editingSection !== 'kyc' && hasPermission('workers.write') && (
+                      {editingSection !== 'kyc' && hasPermission('page.partners') && (
                         <button onClick={() => startEditKyc(selectedWorker)} className="text-[11px] text-primary hover:underline font-medium">
                           {selectedWorker.kyc ? 'Edit' : 'Add KYC'}
                         </button>
@@ -759,7 +759,7 @@ function WorkersPage() {
                         )}
                       </div>
 
-                      {selectedWorker.kyc.status === 'Pending' && hasPermission('workers.kyc') && (
+                      {selectedWorker.kyc.status === 'Pending' && hasPermission('page.partners') && (
                         <div className="flex gap-2 mt-3 pt-2">
                           <button onClick={() => { handleKycStatus(selectedWorker._id, 'Rejected'); setSelectedWorker(null); }} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject KYC</button>
                         </div>
@@ -776,7 +776,7 @@ function WorkersPage() {
                     <h4 className="font-semibold text-slate-900 text-sm">Bank Payout details</h4>
                     <div className="flex items-center gap-2">
                       <StatusBadge value={selectedWorker.bankInfo?.status || 'Not Submitted'} />
-                      {editingSection !== 'bank' && hasPermission('workers.write') && (
+                      {editingSection !== 'bank' && hasPermission('page.partners') && (
                         <button onClick={() => startEditBank(selectedWorker)} className="text-[11px] text-primary hover:underline font-medium">
                           {selectedWorker.bankInfo ? 'Edit' : 'Add Bank'}
                         </button>
@@ -807,7 +807,7 @@ function WorkersPage() {
                         <div><span className="font-medium text-slate-900">UPI ID:</span> {selectedWorker.bankInfo.upiId || 'N/A'}</div>
                       </div>
 
-                      {selectedWorker.bankInfo.status === 'Pending' && hasPermission('workers.kyc') && (
+                      {selectedWorker.bankInfo.status === 'Pending' && hasPermission('page.partners') && (
                         <div className="flex gap-2 mt-3 pt-2">
                           <button onClick={() => { handleBankStatus(selectedWorker._id, 'Rejected'); setSelectedWorker(null); }} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Bank</button>
                         </div>
@@ -824,7 +824,7 @@ function WorkersPage() {
                     <h4 className="font-semibold text-slate-900 text-sm">Vehicle Details</h4>
                     <div className="flex items-center gap-2">
                       <StatusBadge value={selectedWorker.vehicles?.[0]?.status || 'Not Registered'} />
-                      {editingSection !== 'vehicle' && hasPermission('workers.write') && (
+                      {editingSection !== 'vehicle' && hasPermission('page.partners') && (
                         <button onClick={() => startEditVehicle(selectedWorker)} className="text-[11px] text-primary hover:underline font-medium">
                           {selectedWorker.vehicles?.length > 0 ? 'Edit' : 'Add Vehicle'}
                         </button>
@@ -871,7 +871,7 @@ function WorkersPage() {
                           <DocThumb label="Vehicle Photo" alt="Vehicle" url={selectedWorker.vehicles[0].vehicleImage} sizeClass="w-20 h-20" bg="bg-white" />
                         )}
                       </div>
-                      {selectedWorker.vehicles[0].status === 'Pending' && hasPermission('workers.kyc') && (
+                      {selectedWorker.vehicles[0].status === 'Pending' && hasPermission('page.partners') && (
                         <div className="flex gap-2 mt-3 pt-2 border-t">
                           <button onClick={() => { handleVehicleStatus(selectedWorker._id, selectedWorker.vehicles[0].id, 'Rejected'); setSelectedWorker(null); }} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Vehicle</button>
                         </div>
@@ -919,7 +919,7 @@ function WorkersPage() {
                     >
                       Edit
                     </button>
-                    {hasPermission('workers.kyc') && (
+                    {hasPermission('page.partners') && (
                       <>
                         <button onClick={() => handleRejectApplication(w)} className="bg-rose-100 hover:bg-rose-200 text-rose-700 px-3 py-1.5 rounded text-xs font-medium flex items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Application</button>
                         <button onClick={() => handleApproveApplication(w)} className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded text-xs font-medium flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Approve Application</button>
@@ -1000,7 +1000,7 @@ function WorkersPage() {
                           )}
                         </div>
                       </div>
-                      {hasPermission('workers.kyc') && (
+                      {hasPermission('page.partners') && (
                         <div className="flex gap-2">
                           <button onClick={() => handleKycStatus(w._id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject KYC</button>
                         </div>
@@ -1021,7 +1021,7 @@ function WorkersPage() {
                         <div><span className="font-medium">IFSC:</span> {w.bankInfo.ifscCode || 'Not provided'}</div>
                         <div><span className="font-medium">UPI:</span> {w.bankInfo.upiId || 'Not provided'}</div>
                       </div>
-                      {hasPermission('workers.kyc') && (
+                      {hasPermission('page.partners') && (
                         <div className="flex gap-2">
                           <button onClick={() => handleBankStatus(w._id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Bank</button>
                         </div>
@@ -1060,7 +1060,7 @@ function WorkersPage() {
                         </div>
                       )}
 
-                      {hasPermission('workers.kyc') && (
+                      {hasPermission('page.partners') && (
                         <div className="flex gap-2">
                           <button onClick={() => handleVehicleStatus(w._id, w.vehicles[0].id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Vehicle</button>
                         </div>

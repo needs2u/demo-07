@@ -9,7 +9,8 @@ import { sendInvoiceToCustomer, sendEarningStatementToWorker } from '../utils/em
 import { sendKycEmail } from '../utils/email';
 import { sanitizeWorker, sanitizeBookingWorker } from '../utils/sanitizeWorker';
 import { sendExpoPushNotification } from '../utils/push';
-import { authenticateToken, requireAdmin, requirePermission, requireSelfOrPermission, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requireAdmin, requirePermission, requireSelfOrPermission, adminHasPage, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 import { verifySupabaseAccessToken } from '../lib/verifySupabaseUser';
 import { purgeWorkerAccount } from '../utils/accountPurge';
 import { logAudit } from '../utils/auditLog';
@@ -79,8 +80,9 @@ function requireSelfOrAdmin(req: Request, res: Response, next: () => void) {
   });
 }
 
+// Loan & Insurance page (loan / insurance application lists).
 function requireAdminAuth(req: Request, res: Response, next: () => void) {
-  authenticateToken(req, res, () => requireAdmin(req as AuthRequest, res, next));
+  authenticateToken(req, res, () => requirePermission(P.loans)(req as AuthRequest, res, next));
 }
 
 // Approving/rejecting KYC is its own permission key ('workers.kyc') in
@@ -88,7 +90,7 @@ function requireAdminAuth(req: Request, res: Response, next: () => void) {
 // admin auth, so an admin scoped to e.g. only bookings can't flip a
 // worker's verification status.
 function requireKycPermission(req: Request, res: Response, next: () => void) {
-  authenticateToken(req, res, () => requirePermission('workers.kyc')(req as AuthRequest, res, next));
+  authenticateToken(req, res, () => requirePermission(P.partners)(req as AuthRequest, res, next));
 }
 
 // The Roles & Access matrix defines 'workers.read'/'workers.write', but
@@ -96,19 +98,19 @@ function requireKycPermission(req: Request, res: Response, next: () => void) {
 // requireAdminAuth check here, so unchecking these for a role had zero
 // effect (same gap KYC's own requireKycPermission above already closed).
 function requireWorkersReadPermission(req: Request, res: Response, next: () => void) {
-  authenticateToken(req, res, () => requirePermission('workers.read')(req as AuthRequest, res, next));
+  authenticateToken(req, res, () => requirePermission(P.partners, ...BOOKING_PAGES)(req as AuthRequest, res, next));
 }
 // PUT /:id is shared by a worker editing their own profile (no permission
 // needed, same as requireSelfOrAdmin) and admin1's own worker-edit feature
 // (which does need 'workers.write') — requireSelfOrPermission is the
 // self-or-permission composition of those two cases.
 function requireSelfOrWorkersWrite(req: Request, res: Response, next: () => void) {
-  authenticateToken(req, res, () => requireSelfOrPermission('workers.write')(req as AuthRequest, res, next));
+  authenticateToken(req, res, () => requireSelfOrPermission(P.partners)(req as AuthRequest, res, next));
 }
 // Own dedicated permission ('workers.delete'), not folded into
 // 'workers.write' — this is irreversible where an edit isn't.
 function requireWorkersDeletePermission(req: Request, res: Response, next: () => void) {
-  authenticateToken(req, res, () => requirePermission('workers.delete')(req as AuthRequest, res, next));
+  authenticateToken(req, res, () => requirePermission(P.partners)(req as AuthRequest, res, next));
 }
 
 // categoryId, when passed, is the CALLING ADMIN's own category scope (from
@@ -632,8 +634,8 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
     // through Accepted/InProgress/Completed on their behalf (same gap as
     // bookings.ts's updateBookingStatus).
     const isAdmin = req.user?.role === 'admin';
-    if (isAdmin && req.user?.permissions !== undefined && !req.user.permissions.includes('bookings.write')) {
-      res.status(403).json({ message: 'Access denied. Missing permission: bookings.write.' });
+    if (isAdmin && !(await adminHasPage(req, [P.partners, ...BOOKING_PAGES]))) {
+      res.status(403).json({ message: 'Access denied. Your role does not have access to this page.' });
       return;
     }
 

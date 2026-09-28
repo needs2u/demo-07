@@ -1,6 +1,7 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 
 const router = express.Router();
 
@@ -8,7 +9,7 @@ const router = express.Router();
 // below but had NO auth at all — anyone could list, create, edit or delete
 // milestones/reward tiers with a single unauthenticated request.
 const requireSettingsWrite = (req: Request, res: Response, next: () => void) => {
-  authenticateToken(req as AuthRequest, res, () => requirePermission('settings.write')(req as AuthRequest, res, next));
+  authenticateToken(req as AuthRequest, res, () => requirePermission(P.rewards)(req as AuthRequest, res, next));
 };
 
 // GET /user/:userId previously had no auth either, so any caller who

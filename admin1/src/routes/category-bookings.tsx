@@ -99,7 +99,7 @@ function CategoryBookingsPage() {
   const { data: workers = [] } = useQuery({
     queryKey: ['workers'],
     queryFn: api.getWorkers,
-    enabled: hasPermission('bookings.assign'),
+    enabled: hasPermission('page.category-bookings'),
   });
 
   const allowedCategories = categories.filter((c: any) => 
@@ -210,7 +210,7 @@ function CategoryBookingsPage() {
   };
 
   return (
-    <RequirePermission permission="bookings.read">
+    <RequirePermission permission="page.category-bookings">
     <AdminShell>
       <PageHeader
         title="Category Bookings"
@@ -396,7 +396,7 @@ function CategoryBookingsPage() {
                       {selectedBooking.review && <p className="text-xs text-muted-foreground mt-1 italic">"{selectedBooking.review}"</p>}
                     </div>
                   )}
-                  {!selectedBooking.propertyId && !selectedBooking.workerId && selectedBooking.resolvedServiceRequestType === 'Our Team' && hasPermission('bookings.assign') && (
+                  {!selectedBooking.propertyId && !selectedBooking.workerId && selectedBooking.resolvedServiceRequestType === 'Our Team' && hasPermission('page.category-bookings') && (
                     <div className="mt-4 p-3 bg-amber-50 rounded-lg border border-amber-200 space-y-2">
                       <p className="text-sm font-semibold text-amber-800">Assign Worker (Our Team)</p>
                       <p className="text-xs text-amber-700">Call the customer first, then assign a worker below.</p>

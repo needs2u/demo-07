@@ -1,26 +1,43 @@
-import { ShieldAlert } from "lucide-react";
+import { Lock } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { ADMIN_PAGES } from "@/lib/adminPages";
 
-// Hiding a page's sidebar link for a role that lacks its permission (see
-// AppSidebar.tsx) only stops the accidental click — a restricted admin who
-// already knows or guesses the URL (e.g. /settings, /roles) could still
-// load the full page directly, since TanStack Router's file routes render
-// unconditionally otherwise. Wrapping a route's page component with this
-// closes that gap for the handful of pages sensitive enough to need it,
-// without having to duplicate the check at the top of every route.
-export function RequirePermission({ permission, children }: { permission: string; children: React.ReactNode }) {
+// Shown instead of a page the admin's role doesn't include — whether they
+// clicked its (locked) sidebar link or typed the address directly.
+export function AccessRestricted({ pageTitle }: { pageTitle?: string }) {
   const { hasPermission } = useAuth();
-  if (hasPermission(permission)) return <>{children}</>;
+  const firstAllowed = ADMIN_PAGES.find((p) => hasPermission(p.key));
   return (
     <AdminShell>
       <div className="flex flex-col items-center justify-center h-[70vh] text-center px-6">
-        <ShieldAlert className="h-10 w-10 text-muted-foreground mb-3" />
+        <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted mb-4">
+          <Lock className="h-8 w-8 text-muted-foreground" />
+        </div>
         <h2 className="text-lg font-semibold">Access restricted</h2>
-        <p className="text-sm text-muted-foreground mt-1 max-w-sm">
-          Your role doesn't have the "{permission}" permission needed to view this page. Ask an admin with Roles &amp; Access management to grant it if you need access.
+        <p className="text-sm text-muted-foreground mt-1.5 max-w-sm">
+          Your role doesn't have access to {pageTitle ? <span className="font-medium text-foreground">{pageTitle}</span> : "this page"}.
+          Ask your super admin to give your role access in Roles &amp; Access.
         </p>
+        {firstAllowed && (
+          <Link
+            to={firstAllowed.url as any}
+            className="mt-5 inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            Go to {firstAllowed.title}
+          </Link>
+        )}
       </div>
     </AdminShell>
   );
+}
+
+// Wraps a page: renders it only if the admin's role includes `permission`
+// (a page key such as "page.partners"); otherwise the lock screen.
+export function RequirePermission({ permission, children }: { permission: string; children: React.ReactNode }) {
+  const { hasPermission } = useAuth();
+  if (hasPermission(permission)) return <>{children}</>;
+  const page = ADMIN_PAGES.find((p) => p.key === permission);
+  return <AccessRestricted pageTitle={page?.title} />;
 }

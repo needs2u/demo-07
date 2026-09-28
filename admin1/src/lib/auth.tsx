@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { api } from './api';
+import { toPagePermissions } from './adminPages';
 
 interface AdminUser {
   id: string;
@@ -84,11 +85,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setAdmin(null);
   };
 
+  // Page-based: `permission` is a page key (e.g. "page.partners"); an old
+  // key passed here is mapped to its page(s). A role only has the pages
+  // ticked for it in Roles & Access; an admin with no role is super-admin.
   const hasPermission = (permission: string): boolean => {
-    if (!admin?.roleId) return true;
-    const permissions = admin.role?.permissions;
-    if (!Array.isArray(permissions)) return true;
-    return permissions.includes(permission);
+    if (!admin) return false;
+    if (!admin.roleId) return true;
+    const pages = toPagePermissions(Array.isArray(admin.role?.permissions) ? admin.role.permissions : []);
+    const wanted = toPagePermissions([permission]);
+    return wanted.some((p) => pages.includes(p));
   };
 
   return (

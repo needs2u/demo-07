@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import prisma from './prismaClient';
+import { toPagePermissions } from './lib/adminPages';
 import { purgeUserAccount, purgeWorkerAccount } from './utils/accountPurge';
 
 
@@ -392,7 +393,9 @@ io.on('connection', (socket) => {
 const PENDING_TIMEOUT_MS = 10 * 60 * 1000; // 10 mins
 const EXPIRY_REASON = 'No worker accepted this request in time.';
 
-setInterval(async () => {
+// Set DISABLE_BACKGROUND_JOBS=true when running a local copy against the live
+// database, so these sweeps only run on the deployed server.
+if (process.env.DISABLE_BACKGROUND_JOBS !== 'true') setInterval(async () => {
   try {
     const timeoutThreshold = new Date(Date.now() - PENDING_TIMEOUT_MS);
     const candidates = await prisma.booking.findMany({
@@ -487,7 +490,9 @@ setInterval(async () => {
 // records deferred (still soft-deleted, not purged) for manual admin
 // review rather than guessing at what's safe to cascade away.
 const ACCOUNT_PURGE_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
-setInterval(async () => {
+// Set DISABLE_BACKGROUND_JOBS=true when running a local copy against the live
+// database, so these sweeps only run on the deployed server.
+if (process.env.DISABLE_BACKGROUND_JOBS !== 'true') setInterval(async () => {
   try {
     const now = new Date();
 
@@ -528,6 +533,29 @@ setInterval(async () => {
     console.error('Error running account-purge sweep:', error);
   }
 }, ACCOUNT_PURGE_INTERVAL_MS);
+
+// One-time conversion of roles saved with the old fine-grained permission
+// keys ('workers.read', 'settings.write', …) to page keys ('page.partners',
+// 'page.settings', …) — only the matching pages, nothing extra. Safe to run
+// on every start: roles that already use page keys are left unchanged.
+const migrateLegacyRolePermissions = async () => {
+  try {
+    const roles = await prisma.role.findMany();
+    for (const role of roles) {
+      const converted = toPagePermissions(role.permissions);
+      const same = converted.length === role.permissions.length && converted.every((p) => role.permissions.includes(p));
+      if (!same) {
+        await prisma.role.update({ where: { id: role.id }, data: { permissions: converted } });
+        console.log(`[Roles] Converted "${role.name}" to page access: ${converted.join(', ') || '(no pages)'}`);
+      }
+    }
+  } catch (err) {
+    console.error('[Roles] Could not convert legacy role permissions:', err);
+  }
+};
+// Set SKIP_ROLE_MIGRATION=true for a local copy against the live database, so
+// roles are only converted when the new code is actually deployed.
+if (process.env.SKIP_ROLE_MIGRATION !== 'true') migrateLegacyRolePermissions();
 
 server.listen(Number(PORT), '0.0.0.0', () => {
   console.log(`Server running on port ${PORT}`);

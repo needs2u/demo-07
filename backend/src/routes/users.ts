@@ -1,6 +1,7 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 import { purgeUserAccount } from '../utils/accountPurge';
 import { logAudit } from '../utils/auditLog';
 
@@ -104,8 +105,8 @@ const deleteUserPermanently: RequestHandler = async (req: AuthRequest, res: Resp
 
 // Previously had no auth — every user's name, email, phone, and wallet
 // balance was readable by anyone.
-router.get('/', authenticateToken, requireAdmin, requirePermission('users.read'), getUsers);
-router.patch('/:id/role', authenticateToken, requireAdmin, requirePermission('users.write'), updateUserRole);
-router.delete('/:id', authenticateToken, requireAdmin, requirePermission('users.delete'), deleteUserPermanently);
+router.get('/', authenticateToken, requireAdmin, requirePermission(P.users), getUsers);
+router.patch('/:id/role', authenticateToken, requireAdmin, requirePermission(P.users), updateUserRole);
+router.delete('/:id', authenticateToken, requireAdmin, requirePermission(P.users), deleteUserPermanently);
 
 export default router;

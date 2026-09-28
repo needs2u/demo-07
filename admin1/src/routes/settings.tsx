@@ -192,7 +192,7 @@ function SettingsPage() {
   };
 
   return (
-    <RequirePermission permission="settings.write">
+    <RequirePermission permission="page.settings">
     <AdminShell>
       <PageHeader
         title="Platform Settings"

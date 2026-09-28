@@ -128,7 +128,7 @@ function UsersPage() {
               <Briefcase className="h-3.5 w-3.5" /> Make Agent
             </button>
           )}
-          {hasPermission('users.delete') && r.role !== 'admin' && (
+          {hasPermission('page.users') && r.role !== 'admin' && (
             <button
               onClick={() => {
                 if (confirm(`Permanently delete ${r.name}'s account? This immediately erases their profile and cannot be undone. (Their data stays on file for 30 days only if they request deletion themselves and you use the Account Deletions page instead — this button skips straight to permanent deletion.)`)) {
@@ -165,7 +165,7 @@ function UsersPage() {
     toast.success("Users exported successfully");
   };
   return (
-    <RequirePermission permission="users.read">
+    <RequirePermission permission="page.users">
     <AdminShell>
       <PageHeader
         title="User Management"

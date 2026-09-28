@@ -1,11 +1,13 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
-import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 
 const router = express.Router();
 
+// Campaigns — Notifications page (Dashboard also sends a quick broadcast).
 function requireAdminAuth(req: Request, res: Response, next: () => void) {
-  authenticateToken(req as AuthRequest, res, () => requireAdmin(req as AuthRequest, res, next));
+  authenticateToken(req as AuthRequest, res, () => requirePermission(P.notifications, P.dashboard)(req as AuthRequest, res, next));
 }
 
 // The notification's own userId/workerId (a route param here) belongs to

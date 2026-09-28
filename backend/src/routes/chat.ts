@@ -1,11 +1,13 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
-import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 
 const router = express.Router();
 
+// Support Chat page.
 function requireAdminAuth(req: Request, res: Response, next: () => void) {
-  authenticateToken(req as AuthRequest, res, () => requireAdmin(req as AuthRequest, res, next));
+  authenticateToken(req as AuthRequest, res, () => requirePermission(P.support)(req as AuthRequest, res, next));
 }
 
 

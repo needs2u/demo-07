@@ -1,7 +1,8 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import bcrypt from 'bcryptjs';
-import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requirePermission, invalidateAdminAccessCache, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 import { logAudit } from '../utils/auditLog';
 
 const router = express.Router();
@@ -11,7 +12,7 @@ const router = express.Router();
 // behind the same 'roles.manage' permission as roles.ts, since creating/
 // deleting admin accounts is effectively role assignment.
 const requireRolesManage = (req: Request, res: Response, next: () => void) => {
-  authenticateToken(req as AuthRequest, res, () => requirePermission('roles.manage')(req as AuthRequest, res, next));
+  authenticateToken(req as AuthRequest, res, () => requirePermission(P.roles)(req as AuthRequest, res, next));
 };
 
 
@@ -70,6 +71,7 @@ const deleteAdminUser: RequestHandler = async (req, res): Promise<void> => {
     const id = req.params.id as string;
     const admin = await prisma.adminUser.findUnique({ where: { id } });
     await prisma.adminUser.delete({ where: { id } });
+    invalidateAdminAccessCache();
     logAudit(req as AuthRequest, 'admin.deleted', 'AdminUser', id, admin?.username || null);
     res.json({ success: true });
   } catch (err: any) {

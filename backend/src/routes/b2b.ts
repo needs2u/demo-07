@@ -1,7 +1,8 @@
 import { Router, Request, Response, RequestHandler } from 'express';
 import jwt from 'jsonwebtoken';
 import prisma from '../prismaClient';
-import { authenticateToken, AuthRequest } from '../middleware/auth';
+import { authenticateToken, adminHasPage, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 import { sendB2BVerificationEmail } from '../utils/emailService';
 
 const router = Router();
@@ -90,8 +91,9 @@ router.get('/', async (req: Request, res: Response) => {
       const token = authHeader && authHeader.split(' ')[1];
       if (token) {
         try {
-          const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { role?: string };
-          isAdmin = decoded.role === 'admin';
+          const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id?: string; role?: string };
+          isAdmin = decoded.role === 'admin' && !!decoded.id &&
+            await adminHasPage({ user: { id: decoded.id, role: 'admin' } } as AuthRequest, [P.b2b, P.companies]);
         } catch {
           isAdmin = false;
         }
@@ -268,6 +270,10 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
       return;
     }
     
+    if (req.user?.role === 'admin' && !(await adminHasPage(req, [P.b2b, P.companies]))) {
+      res.status(403).json({ message: 'Access denied. Your role does not have access to this page.' });
+      return;
+    }
     if (req.user?.role !== 'admin' && existing.userId !== req.user?.id) {
       res.status(403).json({ message: 'Forbidden: You do not own this business' });
       return;
@@ -389,6 +395,10 @@ router.delete('/:id', authenticateToken as RequestHandler, async (req: AuthReque
       return;
     }
     
+    if (req.user?.role === 'admin' && !(await adminHasPage(req, [P.b2b, P.companies]))) {
+      res.status(403).json({ message: 'Access denied. Your role does not have access to this page.' });
+      return;
+    }
     if (req.user?.role !== 'admin' && existing.userId !== req.user?.id) {
       res.status(403).json({ message: 'Forbidden: You do not own this business' });
       return;
@@ -457,6 +467,10 @@ router.get('/:id/chat/:customerId', authenticateToken as RequestHandler, async (
       res.status(404).json({ message: 'Business not found' });
       return;
     }
+    if (req.user?.role === 'admin' && !(await adminHasPage(req, [P.b2b, P.companies]))) {
+      res.status(403).json({ message: 'Access denied. Your role does not have access to this page.' });
+      return;
+    }
     if (req.user?.role !== 'admin' && business.userId !== req.user?.id) {
       res.status(403).json({ message: 'Forbidden: You do not own this business' });
       return;
@@ -487,6 +501,10 @@ router.post('/:id/chat/:customerId', authenticateToken as RequestHandler, async 
     const business = await (prisma as any).b2BBusiness.findUnique({ where: { id } });
     if (!business) {
       res.status(404).json({ message: 'Business not found' });
+      return;
+    }
+    if (req.user?.role === 'admin' && !(await adminHasPage(req, [P.b2b, P.companies]))) {
+      res.status(403).json({ message: 'Access denied. Your role does not have access to this page.' });
       return;
     }
     if (req.user?.role !== 'admin' && business.userId !== req.user?.id) {

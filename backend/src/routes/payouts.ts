@@ -1,7 +1,8 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import fetch from 'node-fetch';
-import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requireAdmin, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 
 const router = express.Router();
 
@@ -10,8 +11,9 @@ const router = express.Router();
 // none of them checked who was calling at all. A worker could request a
 // payout for ANY workerId at ANY amount; anyone could read/rewrite the
 // platform's payout settings.
+// Payout settings — Payments and Settings pages.
 function requireAdminAuth(req: Request, res: Response, next: () => void) {
-  authenticateToken(req as AuthRequest, res, () => requireAdmin(req as AuthRequest, res, next));
+  authenticateToken(req as AuthRequest, res, () => requirePermission(P.payments, P.settings)(req as AuthRequest, res, next));
 }
 
 // Payout settings and batch disbursal are finance actions with their own
@@ -19,7 +21,7 @@ function requireAdminAuth(req: Request, res: Response, next: () => void) {
 // generic admin auth so an admin without finance access can't redirect
 // payout policy or trigger disbursals.
 function requireFinanceAuth(req: Request, res: Response, next: () => void) {
-  authenticateToken(req as AuthRequest, res, () => requirePermission('finance.refunds')(req as AuthRequest, res, next));
+  authenticateToken(req as AuthRequest, res, () => requirePermission(P.payments)(req as AuthRequest, res, next));
 }
 
 // A worker withdrawing their own earnings only needs to be that worker (or
@@ -30,8 +32,15 @@ function requireFinanceAuth(req: Request, res: Response, next: () => void) {
 function requireSelfOrAdminBody(req: Request, res: Response, next: () => void) {
   authenticateToken(req as AuthRequest, res, () => {
     const authedReq = req as AuthRequest;
-    if (authedReq.user?.role === 'admin' || authedReq.user?.id === req.body?.workerId) {
+    if (authedReq.user?.id === req.body?.workerId && authedReq.user?.role !== 'admin') {
       next();
+      return;
+    }
+    // Admin disbursals — Payments page only.
+    if (authedReq.user?.role === 'admin') {
+      adminHasPage(authedReq, [P.payments])
+        .then((ok) => ok ? next() : res.status(403).json({ message: 'Access denied. Your role does not have access to this page.' }))
+        .catch(() => res.status(500).json({ message: 'Could not verify access.' }));
       return;
     }
     res.status(403).json({ message: 'Forbidden: not your account.' });
@@ -508,7 +517,7 @@ const getWorkerPayoutSummary: RequestHandler = async (req: Request, res: Respons
 };
 
 router.get('/settings', requireAdminAuth, getPayoutSettings);
-router.put('/settings', requireFinanceAuth, updatePayoutSettings);
+router.put('/settings', requireAdminAuth, updatePayoutSettings);
 router.get('/worker-summary', requireFinanceAuth, getWorkerPayoutSummary);
 router.post('/disburse', requireSelfOrAdminBody, disburseWorkerPayout);
 router.post('/batch-disburse', requireFinanceAuth, batchDisbursePayouts);

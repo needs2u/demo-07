@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, HardHat, ClipboardList, Radio, Siren,
   CreditCard, Repeat, Building2, LifeBuoy, Bell, Boxes,
   BarChart3, ShieldCheck, Settings, ChevronDown, Home, Briefcase, Ticket, UserX,
-  LogOut, Wallet,
+  LogOut, Wallet, Lock,
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
@@ -14,60 +14,58 @@ import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 
-// `permission`, when set, is the Roles & Access matrix key that gates this
-// page's own data server-side (see backend/src/routes/*.ts's requirePermission
-// calls) — items with no `permission` here have no matching backend gate
-// either, so hiding them would only be cosmetic; leaving them always visible
-// keeps the sidebar honest about what's actually restricted.
+// Every page has its own permission (Roles & Access → page access). Pages the
+// admin's role doesn't include stay listed but greyed out with a lock, and
+// open the "Access restricted" screen.
 const groups = [
   {
     label: "Overview",
     items: [
-      { title: "Dashboard", url: "/", icon: LayoutDashboard },
-      { title: "Live Operations", url: "/live-ops", icon: Radio },
-      { title: "Analytics", url: "/analytics", icon: BarChart3 },
+      { title: "Dashboard", url: "/", icon: LayoutDashboard, permission: "page.dashboard" },
+      { title: "Live Operations", url: "/live-ops", icon: Radio, permission: "page.live-ops" },
+      { title: "Analytics", url: "/analytics", icon: BarChart3, permission: "page.analytics" },
     ],
   },
   {
     label: "Operations",
     items: [
-      { title: "Bookings", url: "/bookings", icon: ClipboardList, permission: "bookings.read" },
-      { title: "Category Bookings", url: "/category-bookings", icon: ClipboardList, permission: "bookings.read" },
-      { title: "Our Team Bookings", url: "/our-team-bookings", icon: ClipboardList, permission: "bookings.read" },
-      { title: "Properties", url: "/properties", icon: Home },
-      { title: "B2B Businesses", url: "/b2b", icon: Briefcase },
-      { title: "N2U", url: "/n2u", icon: Briefcase },
-      { title: "Emergency", url: "/emergency", icon: Siren },
-      { title: "Support Chat", url: "/support", icon: LifeBuoy },
-      { title: "Complaints", url: "/complaints", icon: LifeBuoy },
-      { title: "Notifications", url: "/notifications", icon: Bell },
+      { title: "Bookings", url: "/bookings", icon: ClipboardList, permission: "page.bookings" },
+      { title: "Category Bookings", url: "/category-bookings", icon: ClipboardList, permission: "page.category-bookings" },
+      { title: "Our Team Bookings", url: "/our-team-bookings", icon: ClipboardList, permission: "page.our-team-bookings" },
+      { title: "Properties", url: "/properties", icon: Home, permission: "page.properties" },
+      { title: "B2B Businesses", url: "/b2b", icon: Briefcase, permission: "page.b2b" },
+      { title: "N2U", url: "/n2u", icon: Briefcase, permission: "page.n2u" },
+      { title: "Emergency", url: "/emergency", icon: Siren, permission: "page.emergency" },
+      { title: "Support Chat", url: "/support", icon: LifeBuoy, permission: "page.support" },
+      { title: "Complaints", url: "/complaints", icon: LifeBuoy, permission: "page.complaints" },
+      { title: "Notifications", url: "/notifications", icon: Bell, permission: "page.notifications" },
     ],
   },
   {
     label: "People",
     items: [
-      { title: "Users", url: "/users", icon: Users, permission: "users.read" },
-      { title: "Partners", url: "/workers", icon: HardHat, permission: "workers.read" },
-      { title: "Companies", url: "/companies", icon: Building2 },
-      { title: "Account Deletions", url: "/account-deletions", icon: UserX },
+      { title: "Users", url: "/users", icon: Users, permission: "page.users" },
+      { title: "Partners", url: "/workers", icon: HardHat, permission: "page.partners" },
+      { title: "Companies", url: "/companies", icon: Building2, permission: "page.companies" },
+      { title: "Account Deletions", url: "/account-deletions", icon: UserX, permission: "page.account-deletions" },
     ],
   },
   {
     label: "Commerce",
     items: [
-      { title: "Payments", url: "/payments", icon: CreditCard, permission: "finance.read" },
-      { title: "Loan & Insurance", url: "/loan-insurance", icon: Wallet },
-      { title: "Rewards", url: "/rewards", icon: Ticket },
-      { title: "Coupons", url: "/coupons", icon: Ticket },
-      { title: "Subscriptions", url: "/subscriptions", icon: Repeat },
-      { title: "Catalog", url: "/catalog", icon: Boxes },
+      { title: "Payments", url: "/payments", icon: CreditCard, permission: "page.payments" },
+      { title: "Loan & Insurance", url: "/loan-insurance", icon: Wallet, permission: "page.loan-insurance" },
+      { title: "Rewards", url: "/rewards", icon: Ticket, permission: "page.rewards" },
+      { title: "Coupons", url: "/coupons", icon: Ticket, permission: "page.coupons" },
+      { title: "Subscriptions", url: "/subscriptions", icon: Repeat, permission: "page.subscriptions" },
+      { title: "Catalog", url: "/catalog", icon: Boxes, permission: "page.catalog" },
     ],
   },
   {
     label: "Platform",
     items: [
-      { title: "Roles & Access", url: "/roles", icon: ShieldCheck, permission: "roles.manage" },
-      { title: "Settings", url: "/settings", icon: Settings, permission: "settings.write" },
+      { title: "Roles & Access", url: "/roles", icon: ShieldCheck, permission: "page.roles" },
+      { title: "Settings", url: "/settings", icon: Settings, permission: "page.settings" },
     ],
   },
 ];
@@ -83,16 +81,10 @@ export function AppSidebar() {
     navigate({ to: "/" });
   };
 
-  // Items with a `permission` key the current admin's role doesn't have are
-  // dropped entirely rather than shown-and-blocked — previously every admin
-  // saw every link regardless of role, so a restricted admin had no way to
-  // tell what they could actually use until they clicked it and hit a 403.
-  const visibleGroups = groups
-    .map((g) => ({
-      ...g,
-      items: g.items.filter((item: any) => !item.permission || hasPermission(item.permission)),
-    }))
-    .filter((g) => g.items.length > 0);
+  const visibleGroups = groups.map((g) => ({
+    ...g,
+    items: g.items.map((item: any) => ({ ...item, locked: !hasPermission(item.permission) })),
+  }));
 
   return (
     <Sidebar collapsible="icon">
@@ -119,10 +111,16 @@ export function AppSidebar() {
               <SidebarMenu>
                 {g.items.map((item) => (
                   <SidebarMenuItem key={item.url}>
-                    <SidebarMenuButton asChild isActive={isActive(item.url)} tooltip={item.title}>
-                      <Link to={item.url} className="flex items-center gap-2">
+                    <SidebarMenuButton
+                      asChild
+                      isActive={isActive(item.url)}
+                      tooltip={item.locked ? `${item.title} (no access)` : item.title}
+                      className={item.locked ? "opacity-45 hover:opacity-70" : undefined}
+                    >
+                      <Link to={item.url} className="flex items-center gap-2" aria-disabled={item.locked || undefined}>
                         <item.icon className="h-4 w-4 shrink-0" />
-                        <span className="truncate">{item.title}</span>
+                        <span className="truncate flex-1">{item.title}</span>
+                        {item.locked && <Lock className="h-3.5 w-3.5 shrink-0 group-data-[collapsible=icon]:hidden" />}
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>

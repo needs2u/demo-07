@@ -2,7 +2,8 @@ import express, { Request, Response, RequestHandler } from 'express';
 import crypto from 'crypto';
 import fetch from 'node-fetch';
 import prisma from '../prismaClient';
-import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 import { getDistanceFromLatLonInKm } from '../utils/geo';
 import { sanitizeWorker } from '../utils/sanitizeWorker';
 
@@ -48,6 +49,11 @@ function resolveStoredServiceRequestType(
 
 const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    // Admins see every booking here — only with one of the Bookings pages.
+    if (req.user?.role === 'admin' && !(await adminHasPage(req, BOOKING_PAGES))) {
+      res.status(403).json({ message: 'Access denied. Your role does not have access to this page.' });
+      return;
+    }
     const bookings = await prisma.booking.findMany({
       where: req.user?.role === 'admin' ? undefined : {
         OR: [
@@ -797,8 +803,8 @@ const updateBookingStatus: RequestHandler = async (req: AuthRequest, res: Respon
     // e.g. read-only Bookings (no 'bookings.write') could still force through
     // Cancelled/Completed/Verified/Quality Issue on any booking, making that
     // permission toggle in the Roles UI a no-op for this route.
-    if (isAdmin && req.user?.permissions !== undefined && !req.user.permissions.includes('bookings.write')) {
-      res.status(403).json({ message: 'Access denied. Missing permission: bookings.write.' });
+    if (isAdmin && !(await adminHasPage(req, BOOKING_PAGES))) {
+      res.status(403).json({ message: 'Access denied. Your role does not have access to this page.' });
       return;
     }
 
@@ -1198,11 +1204,11 @@ const addReview: RequestHandler = async (req: AuthRequest, res: Response): Promi
   }
 };
 
-router.get('/all', authenticateToken as RequestHandler, requirePermission('bookings.read') as RequestHandler, getAllBookings as RequestHandler);
+router.get('/all', authenticateToken as RequestHandler, requirePermission(...BOOKING_PAGES) as RequestHandler, getAllBookings as RequestHandler);
 router.get('/', authenticateToken as RequestHandler, getMyBookings as RequestHandler);
 router.post('/', authenticateToken as RequestHandler, createBooking as RequestHandler);
 router.patch('/:id/status', authenticateToken as RequestHandler, updateBookingStatus as RequestHandler);
-router.patch('/:id/assign-worker', authenticateToken as RequestHandler, requirePermission('bookings.assign') as RequestHandler, assignWorkerToBooking as RequestHandler);
+router.patch('/:id/assign-worker', authenticateToken as RequestHandler, requirePermission(...BOOKING_PAGES) as RequestHandler, assignWorkerToBooking as RequestHandler);
 router.patch('/:id/tip', authenticateToken as RequestHandler, addTip as RequestHandler);
 router.patch('/:id/review', authenticateToken as RequestHandler, addReview as RequestHandler);
 

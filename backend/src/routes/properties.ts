@@ -2,7 +2,8 @@ import { Router, Response, RequestHandler } from 'express';
 import jwt from 'jsonwebtoken';
 import prisma from '../prismaClient';
 import { sendRentalVerificationEmail } from '../utils/emailService';
-import { authenticateToken, AuthRequest } from '../middleware/auth';
+import { authenticateToken, adminHasPage, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 
 const router = Router();
 
@@ -77,7 +78,10 @@ router.get('/', async (req, res) => {
     let whereClause: any = {};
     const wantsUnverified = includeUnverified === 'true';
 
-    if (wantsUnverified && requester.isAdmin) {
+    const adminCanSeeAll = requester.isAdmin && requester.id
+      ? await adminHasPage({ user: { id: requester.id, role: 'admin' } } as AuthRequest, [P.properties, P.users])
+      : false;
+    if (wantsUnverified && adminCanSeeAll) {
       if (userId) whereClause.ownerId = userId as string;
     } else if (wantsUnverified && requester.id && (!userId || userId === requester.id)) {
       whereClause = { OR: [{ verified: true }, { ownerId: requester.id }] };
@@ -312,6 +316,10 @@ const updateProperty: RequestHandler = async (req: AuthRequest, res: Response): 
     }
 
     const isAdmin = req.user?.role === 'admin';
+    if (isAdmin && !(await adminHasPage(req, [P.properties]))) {
+      res.status(403).json({ error: 'Access denied. Your role does not have access to this page.' });
+      return;
+    }
     if (!isAdmin && existing.ownerId !== req.user?.id) {
       res.status(403).json({ error: 'You do not have permission to update this property' });
       return;
@@ -384,6 +392,10 @@ const deleteProperty: RequestHandler = async (req: AuthRequest, res: Response): 
     }
 
     const isAdmin = req.user?.role === 'admin';
+    if (isAdmin && !(await adminHasPage(req, [P.properties]))) {
+      res.status(403).json({ error: 'Access denied. Your role does not have access to this page.' });
+      return;
+    }
     if (!isAdmin && existing.ownerId !== req.user?.id) {
       res.status(403).json({ error: 'You do not have permission to delete this property' });
       return;

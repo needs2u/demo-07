@@ -1,5 +1,7 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
+import { authenticateToken, requireAdmin, requirePermission } from '../middleware/auth';
+import { ADMIN_PAGES as P } from '../lib/adminPages';
 
 const router = express.Router();
 
@@ -159,7 +161,8 @@ const getTopbarStats: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
-router.get('/topbar', getTopbarStats);
-router.get('/', getDashboardStats);
+// Top bar counts show on every admin page — any logged-in admin.
+router.get('/topbar', authenticateToken as RequestHandler, requireAdmin as RequestHandler, getTopbarStats);
+router.get('/', authenticateToken as RequestHandler, requirePermission(P.dashboard, P.analytics) as RequestHandler, getDashboardStats);
 
 export default router;
