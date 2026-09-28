@@ -23,10 +23,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Was xcode-version: latest-stable — that resolves to whatever the
+      # newest Xcode release on the runner is at build time, which silently
+      # advanced to Xcode 26.3. Its stricter Swift/C++ interop checker
+      # rejects expo-modules-jsi's prebuilt RuntimeScheduler.h header
+      # ("cannot be annotated with SWIFT_RETURNS_RETAINED... because it is
+      # not returning a SWIFT_SHARED_REFERENCE type"), failing the archive
+      # before any of this app's own code even compiles. Pinned to the
+      # actual Xcode 16 line this workflow's name always intended.
       - name: Select Xcode 16
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
+          xcode-version: '16.4'
 
       - uses: actions/setup-node@v4
         with:
