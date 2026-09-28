@@ -533,10 +533,19 @@ server.listen(Number(PORT), '0.0.0.0', () => {
   console.log(`Server running on port ${PORT}`);
 });
 
-// Fallback servers to catch misrouted Railway traffic
+// Fallback servers to catch misrouted Railway traffic. These previously
+// only wrapped `app` (plain REST), never `io` — if Railway's actual
+// exposed/proxied port ever turned out to be one of these instead of
+// `PORT`, every REST call would keep working (all listeners share the same
+// Express `app`) while EVERY Socket.IO request 404'd, since `io` was only
+// ever attached to the primary `server` object above. That exact symptom
+// was confirmed in production (GET /socket.io/*  -> 404 on every request).
+// `io.attach()` binds the same Socket.IO instance to an additional
+// http.Server, so whichever port traffic actually lands on, sockets work.
 const fallbackPorts = [3000, 5000, 8080].filter(p => p !== Number(PORT));
 fallbackPorts.forEach(port => {
   const fallbackServer = http.createServer(app);
+  io.attach(fallbackServer);
   fallbackServer.listen(port, '0.0.0.0', () => {
     console.log(`Fallback server running on port ${port}`);
   }).on('error', () => { /* ignore if already in use */ });

@@ -297,9 +297,17 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         const isFree = pastVisits < freeVisitsAllowed;
 
         finalBaseAmount = isFree ? 0 : (subcategory.price || 0);
-        finalGstAmount = isFree ? 0 : resolveFeeAmount(subcategory.gstRate, subcategory.gstType, finalBaseAmount);
+        // GST is now charged on (base + convenience + platform fee), not on
+        // the raw base alone — was computed independently off finalBaseAmount
+        // the same way convenience/platform fee is, which meant GST came
+        // entirely out of the platform's own margin instead of being passed
+        // through to the customer on top of it (e.g. base ₹59 + convenience
+        // ₹9 + GST-on-59 ₹11 = ₹79, undercharging vs. the intended ₹59 + ₹9
+        // + GST-on-68 ₹12.24 = ₹80.24 — the platform was absorbing GST on
+        // its own convenience fee instead of collecting it).
         finalConvenienceFee = isFree ? 0 : resolveFeeAmount(subcategory.convenienceRate, subcategory.convenienceType, finalBaseAmount);
         finalPlatformFee = isFree ? 0 : resolveFeeAmount(subcategory.platformFee, subcategory.platformFeeType, finalBaseAmount);
+        finalGstAmount = isFree ? 0 : resolveFeeAmount(subcategory.gstRate, subcategory.gstType, finalBaseAmount + finalConvenienceFee + finalPlatformFee);
         finalTotalAmount = finalBaseAmount + finalGstAmount + finalConvenienceFee + finalPlatformFee;
       }
     }
@@ -366,9 +374,13 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       // DIFFERENT items; combinedSubServicesFloor already reflects the sum
       // of what was actually requested.
       const expectedBase = combinedSubServicesFloor != null ? combinedSubServicesFloor : (effectivePricing.price || 0) * (quantity || 1);
-      const expectedGst = resolveFeeAmount(effectivePricing.gstRate, effectivePricing.gstType, expectedBase);
+      // GST floor now computed on (base + convenience + platform fee), not
+      // on the raw base alone — see the identical fix/reasoning in the
+      // property-visit block above. Order matters here: convenience/platform
+      // must be computed first so GST's base can include them.
       const expectedConvenience = resolveFeeAmount(effectivePricing.convenienceRate, effectivePricing.convenienceType, expectedBase);
       const expectedPlatformFee = resolveFeeAmount(effectivePricing.platformFee, effectivePricing.platformFeeType, expectedBase);
+      const expectedGst = resolveFeeAmount(effectivePricing.gstRate, effectivePricing.gstType, expectedBase + expectedConvenience + expectedPlatformFee);
       const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0);
       const expectedFloor = Math.max(0, expectedBase + expectedGst + expectedConvenience + expectedPlatformFee - totalDiscounts);
 
@@ -779,6 +791,16 @@ const updateBookingStatus: RequestHandler = async (req: AuthRequest, res: Respon
   try {
     const { status, rating, review, cancelReason } = req.body;
     const isAdmin = req.user?.role === 'admin';
+
+    // This route only ever checked `role === 'admin'` for the bypass below,
+    // never the admin's assigned Role permissions — so an admin scoped to
+    // e.g. read-only Bookings (no 'bookings.write') could still force through
+    // Cancelled/Completed/Verified/Quality Issue on any booking, making that
+    // permission toggle in the Roles UI a no-op for this route.
+    if (isAdmin && req.user?.permissions !== undefined && !req.user.permissions.includes('bookings.write')) {
+      res.status(403).json({ message: 'Access denied. Missing permission: bookings.write.' });
+      return;
+    }
 
     const whereClause: any = { id: req.params.id as string };
     if (!isAdmin) {

@@ -18,6 +18,7 @@ import { Route as RolesRouteImport } from './routes/roles'
 import { Route as RewardsRouteImport } from './routes/rewards'
 import { Route as PropertiesRouteImport } from './routes/properties'
 import { Route as PaymentsRouteImport } from './routes/payments'
+import { Route as OurTeamBookingsRouteImport } from './routes/our-team-bookings'
 import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as N2uRouteImport } from './routes/n2u'
 import { Route as LoanInsuranceRouteImport } from './routes/loan-insurance'
@@ -77,6 +78,11 @@ const PropertiesRoute = PropertiesRouteImport.update({
 const PaymentsRoute = PaymentsRouteImport.update({
   id: '/payments',
   path: '/payments',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OurTeamBookingsRoute = OurTeamBookingsRouteImport.update({
+  id: '/our-team-bookings',
+  path: '/our-team-bookings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NotificationsRoute = NotificationsRouteImport.update({
@@ -171,6 +177,7 @@ export interface FileRoutesByFullPath {
   '/loan-insurance': typeof LoanInsuranceRoute
   '/n2u': typeof N2uRoute
   '/notifications': typeof NotificationsRoute
+  '/our-team-bookings': typeof OurTeamBookingsRoute
   '/payments': typeof PaymentsRoute
   '/properties': typeof PropertiesRoute
   '/rewards': typeof RewardsRoute
@@ -197,6 +204,7 @@ export interface FileRoutesByTo {
   '/loan-insurance': typeof LoanInsuranceRoute
   '/n2u': typeof N2uRoute
   '/notifications': typeof NotificationsRoute
+  '/our-team-bookings': typeof OurTeamBookingsRoute
   '/payments': typeof PaymentsRoute
   '/properties': typeof PropertiesRoute
   '/rewards': typeof RewardsRoute
@@ -224,6 +232,7 @@ export interface FileRoutesById {
   '/loan-insurance': typeof LoanInsuranceRoute
   '/n2u': typeof N2uRoute
   '/notifications': typeof NotificationsRoute
+  '/our-team-bookings': typeof OurTeamBookingsRoute
   '/payments': typeof PaymentsRoute
   '/properties': typeof PropertiesRoute
   '/rewards': typeof RewardsRoute
@@ -252,6 +261,7 @@ export interface FileRouteTypes {
     | '/loan-insurance'
     | '/n2u'
     | '/notifications'
+    | '/our-team-bookings'
     | '/payments'
     | '/properties'
     | '/rewards'
@@ -278,6 +288,7 @@ export interface FileRouteTypes {
     | '/loan-insurance'
     | '/n2u'
     | '/notifications'
+    | '/our-team-bookings'
     | '/payments'
     | '/properties'
     | '/rewards'
@@ -304,6 +315,7 @@ export interface FileRouteTypes {
     | '/loan-insurance'
     | '/n2u'
     | '/notifications'
+    | '/our-team-bookings'
     | '/payments'
     | '/properties'
     | '/rewards'
@@ -331,6 +343,7 @@ export interface RootRouteChildren {
   LoanInsuranceRoute: typeof LoanInsuranceRoute
   N2uRoute: typeof N2uRoute
   NotificationsRoute: typeof NotificationsRoute
+  OurTeamBookingsRoute: typeof OurTeamBookingsRoute
   PaymentsRoute: typeof PaymentsRoute
   PropertiesRoute: typeof PropertiesRoute
   RewardsRoute: typeof RewardsRoute
@@ -405,6 +418,13 @@ declare module '@tanstack/react-router' {
       path: '/payments'
       fullPath: '/payments'
       preLoaderRoute: typeof PaymentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/our-team-bookings': {
+      id: '/our-team-bookings'
+      path: '/our-team-bookings'
+      fullPath: '/our-team-bookings'
+      preLoaderRoute: typeof OurTeamBookingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/notifications': {
@@ -531,6 +551,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoanInsuranceRoute: LoanInsuranceRoute,
   N2uRoute: N2uRoute,
   NotificationsRoute: NotificationsRoute,
+  OurTeamBookingsRoute: OurTeamBookingsRoute,
   PaymentsRoute: PaymentsRoute,
   PropertiesRoute: PropertiesRoute,
   RewardsRoute: RewardsRoute,

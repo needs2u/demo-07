@@ -12,6 +12,7 @@ import { Save, Plus, Trash2, CheckCircle, XCircle } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RequirePermission } from "@/components/admin/RequirePermission";
 
 export const Route = createFileRoute("/rewards")({
   head: () => ({ meta: [{ title: "Rewards — needs2u Admin" }] }),
@@ -172,6 +173,7 @@ function RewardsPage() {
   };
 
   return (
+    <RequirePermission permission="settings.write">
     <AdminShell>
       <PageHeader
         title="Rewards & Milestones"
@@ -365,5 +367,6 @@ function RewardsPage() {
         </DialogContent>
       </Dialog>
     </AdminShell>
+    </RequirePermission>
   );
 }

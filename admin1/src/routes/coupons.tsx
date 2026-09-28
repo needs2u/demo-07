@@ -42,9 +42,12 @@ function Coupons() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingCoupon, setEditingCoupon] = useState<Partial<Coupon>>({});
 
-  const loadData = async () => {
+  // `silent` skips the loading-spinner toggle for background refreshes
+  // (interval/focus below) — otherwise the whole list would flicker to a
+  // full loading state every 30s even while an admin is just browsing it.
+  const loadData = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [c, cats, subs] = await Promise.all([
         api.getCoupons(),
         api.getCategories(),
@@ -54,14 +57,23 @@ function Coupons() {
       setCategories(cats.map((cat: any) => ({ id: cat._id || cat.id, title: cat.title || cat.name || "Unnamed" })));
       setServices(subs.map((s: any) => ({ id: s._id || s.id, categoryId: s.categoryId, name: s.name || s.title || "Unnamed" })));
     } catch (error) {
-      toast.error("Failed to load coupons");
+      if (!silent) toast.error("Failed to load coupons");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
+    // Was a one-shot fetch on mount only — a coupon created/edited
+    // elsewhere never appeared here until a manual reload.
     loadData();
+    const intervalId = setInterval(() => loadData(true), 30_000);
+    const onFocus = () => loadData(true);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   const handleSave = async () => {

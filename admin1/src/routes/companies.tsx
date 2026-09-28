@@ -15,7 +15,7 @@ import { Plus, Edit2, Trash2, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
 export const Route = createFileRoute("/companies")({
-  head: () => ({ meta: [{ title: "B2B Businesses � needs2u Admin" }, { name: "description", content: "Manage B2B Businesses." }] }),
+  head: () => ({ meta: [{ title: "Companies — needs2u Admin" }, { name: "description", content: "Manage companies." }] }),
   component: Companies,
 });
 
@@ -192,9 +192,9 @@ function Companies() {
 
   return (
     <AdminShell>
-      <PageHeader 
-        title="B2B Businesses" 
-        description="Manage B2B accounts, categories, and verifications." 
+      <PageHeader
+        title="Companies"
+        description="Manage company accounts, categories, and verifications."
         actions={
           <Dialog open={createOpen} onOpenChange={setCreateOpen}>
             <DialogTrigger asChild>

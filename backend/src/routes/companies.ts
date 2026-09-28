@@ -1,7 +1,15 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
+import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
 
 const router = express.Router();
+
+// Create/update/delete had NO auth at all — anyone, logged in or not, could
+// create, edit, or delete companies. GET stays public (the customer app's
+// Subscriptions screen reads this with no login).
+const requireSettingsWrite = (req: Request, res: Response, next: () => void) => {
+  authenticateToken(req as AuthRequest, res, () => requirePermission('settings.write')(req as AuthRequest, res, next));
+};
 
 
 const getCompanies: RequestHandler = async (req, res): Promise<void> => {
@@ -66,8 +74,8 @@ const deleteCompany: RequestHandler = async (req, res): Promise<void> => {
 };
 
 router.get('/', getCompanies);
-router.post('/', createCompany);
-router.put('/:id', updateCompany);
-router.delete('/:id', deleteCompany);
+router.post('/', requireSettingsWrite, createCompany);
+router.put('/:id', requireSettingsWrite, updateCompany);
+router.delete('/:id', requireSettingsWrite, deleteCompany);
 
 export default router;

@@ -129,9 +129,12 @@ function Catalog() {
     return { basePrice: deliveryDistanceSettings.trolleyBase, perKm: deliveryDistanceSettings.trolleyPerKm, baseKm: deliveryDistanceSettings.baseKm, keyPrefix: 'TROLLEY' };
   };
 
-  const loadData = async () => {
+  // `silent` skips the loading-spinner toggle for background refreshes
+  // (interval/focus below) — otherwise the whole catalog would flicker to
+  // a full loading state every 30s even while an admin is just browsing it.
+  const loadData = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [cats, subs, settingsData] = await Promise.all([
         api.getCategories(),
         api.getAllSubcategories(),
@@ -209,14 +212,23 @@ function Catalog() {
         trustSafety: s.trustSafety || []
       })));
     } catch (error) {
-      toast.error("Failed to load catalog from server");
+      if (!silent) toast.error("Failed to load catalog from server");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
+    // Was a one-shot fetch on mount only — a category/service added or
+    // edited elsewhere never appeared here until a manual reload.
     loadData();
+    const intervalId = setInterval(() => loadData(true), 30_000);
+    const onFocus = () => loadData(true);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   const [expandedCat, setExpandedCat] = useState<string | null>(null);

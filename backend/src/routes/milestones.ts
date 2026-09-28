@@ -1,7 +1,31 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
+import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
 
 const router = express.Router();
+
+// GET /all, POST/PUT/DELETE were all marked "(Admin)" in their own comments
+// below but had NO auth at all — anyone could list, create, edit or delete
+// milestones/reward tiers with a single unauthenticated request.
+const requireSettingsWrite = (req: Request, res: Response, next: () => void) => {
+  authenticateToken(req as AuthRequest, res, () => requirePermission('settings.write')(req as AuthRequest, res, next));
+};
+
+// GET /user/:userId previously had no auth either, so any caller who
+// knew/guessed a userId could read which reward milestones that person had
+// earned.
+function requireOwnerOrAdmin(paramName: string) {
+  return (req: Request, res: Response, next: () => void) => {
+    authenticateToken(req as AuthRequest, res, () => {
+      const authedReq = req as AuthRequest;
+      if (authedReq.user?.role === 'admin' || authedReq.user?.id === req.params[paramName]) {
+        next();
+        return;
+      }
+      res.status(403).json({ message: 'Forbidden: not your account.' });
+    });
+  };
+}
 
 // GET all active milestones (For Customers)
 const getActiveMilestones: RequestHandler = async (req: Request, res: Response): Promise<void> => {
@@ -91,10 +115,10 @@ const getUserMilestones: RequestHandler = async (req: Request, res: Response): P
 };
 
 router.get('/active', getActiveMilestones);
-router.get('/all', getAllMilestones);
-router.post('/', createMilestone);
-router.put('/:id', updateMilestone);
-router.delete('/:id', deleteMilestone);
-router.get('/user/:userId', getUserMilestones);
+router.get('/all', requireSettingsWrite, getAllMilestones);
+router.post('/', requireSettingsWrite, createMilestone);
+router.put('/:id', requireSettingsWrite, updateMilestone);
+router.delete('/:id', requireSettingsWrite, deleteMilestone);
+router.get('/user/:userId', requireOwnerOrAdmin('userId'), getUserMilestones);
 
 export default router;

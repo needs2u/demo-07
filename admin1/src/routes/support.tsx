@@ -22,23 +22,35 @@ function SupportChatPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    // Fetch users who have active chats
-    apiClient.get('/chat/users')
-      .then(({ data }) => {
-        if (data.users) {
-          setUsers(data.users.map((u: any) => ({ ...u, type: "customer" })));
-          setWorkers(data.workers.map((w: any) => ({ ...w, type: "worker" })));
-        } else {
-          // Fallback if backend wasn't updated yet or returns array
-          setUsers(Array.isArray(data) ? data.map((u: any) => ({ ...u, type: "customer" })) : []);
-        }
-      })
-      .catch(console.error);
+    // Fetch users who have active chats — was a one-shot fetch on mount
+    // only, so a customer/worker starting a NEW chat while this page was
+    // already open never appeared in the sidebar list until a manual
+    // reload. Messages themselves are already live via the socket below;
+    // this just keeps the conversation list itself current the same way.
+    const fetchChatUsers = () => {
+      apiClient.get('/chat/users')
+        .then(({ data }) => {
+          if (data.users) {
+            setUsers(data.users.map((u: any) => ({ ...u, type: "customer" })));
+            setWorkers(data.workers.map((w: any) => ({ ...w, type: "worker" })));
+          } else {
+            // Fallback if backend wasn't updated yet or returns array
+            setUsers(Array.isArray(data) ? data.map((u: any) => ({ ...u, type: "customer" })) : []);
+          }
+        })
+        .catch(console.error);
+    };
+
+    fetchChatUsers();
+    const intervalId = setInterval(fetchChatUsers, 30_000);
+    window.addEventListener('focus', fetchChatUsers);
 
     socketRef.current = io(SOCKET_URL);
 
     return () => {
       socketRef.current?.disconnect();
+      clearInterval(intervalId);
+      window.removeEventListener('focus', fetchChatUsers);
     };
   }, []);
 

@@ -6,6 +6,8 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, resolveImageUrl } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { RequirePermission } from "@/components/admin/RequirePermission";
 import { useState } from "react";
 import { MessageSquare, X, Flag, Eye, CheckCircle, Receipt, IndianRupee, HandCoins } from "lucide-react";
 import { toast } from "sonner";
@@ -29,6 +31,7 @@ function BookingsPage() {
   const [assignWorkerId, setAssignWorkerId] = useState<string>("");
   const [isAssigning, setIsAssigning] = useState(false);
   const queryClient = useQueryClient();
+  const { hasPermission } = useAuth();
 
   const handleAssignWorker = async (bookingId: string) => {
     if (!assignWorkerId) return;
@@ -89,9 +92,14 @@ function BookingsPage() {
     queryFn: api.getAllSubcategories,
   });
 
+  // Only needed to populate the "Assign Worker" dropdown, itself gated
+  // behind 'bookings.assign' — an admin with bookings.read but not
+  // workers.read would otherwise fire this and get a 403 in the background
+  // on every page load for a feature they can't even use.
   const { data: workers = [] } = useQuery({
     queryKey: ['workers'],
     queryFn: api.getWorkers,
+    enabled: hasPermission('bookings.assign'),
   });
 
   const filteredBookings = bookings.filter((b: any) => {
@@ -129,7 +137,7 @@ function BookingsPage() {
     { key: "workerId", label: "Partner", render: (r) => r.workerId?.name || r.propertyOwnerId?.name || 'Unassigned' },
     { key: "routing", label: "Routing", render: (r) => {
       if (r.propertyId) return <span className="text-[10px] bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full font-medium">Property Owner</span>;
-      const isOurTeam = r.subcategoryId?.serviceRequestType === 'Our Team';
+      const isOurTeam = r.resolvedServiceRequestType === 'Our Team';
       if (isOurTeam && !r.workerId) return <span className="text-[10px] bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full font-medium">Our Team — Needs Assignment</span>;
       if (isOurTeam) return <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-full font-medium">Our Team</span>;
       return <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full font-medium">Direct Worker</span>;
@@ -195,6 +203,7 @@ function BookingsPage() {
   };
 
   return (
+    <RequirePermission permission="bookings.read">
     <AdminShell>
       <PageHeader
         title="Bookings"
@@ -207,8 +216,8 @@ function BookingsPage() {
           <KpiCard label="Pending Assign" value={filteredBookings.filter((b: any) => b.status === 'Pending').length.toString()} delta="" trend="warn" />
         </div>
         
-        <div className="flex gap-4 items-center bg-muted/30 p-4 rounded-xl border border-border">
-          <div className="flex flex-col gap-1.5 w-64">
+        <div className="flex flex-wrap gap-4 items-center bg-muted/30 p-4 rounded-xl border border-border">
+          <div className="flex flex-col gap-1.5 w-full sm:w-64">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Filter by Category</label>
             <select 
               className="border border-input rounded-lg px-3 py-2 text-sm bg-background shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
@@ -224,7 +233,7 @@ function BookingsPage() {
               ))}
             </select>
           </div>
-          <div className="flex flex-col gap-1.5 w-64">
+          <div className="flex flex-col gap-1.5 w-full sm:w-64">
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Filter by Service</label>
             <select 
               className="border border-input rounded-lg px-3 py-2 text-sm bg-background shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-50"
@@ -375,7 +384,7 @@ function BookingsPage() {
                       {selectedBooking.review && <p className="text-xs text-muted-foreground mt-1 italic">"{selectedBooking.review}"</p>}
                     </div>
                   )}
-                  {!selectedBooking.propertyId && !selectedBooking.workerId && selectedBooking.subcategoryId?.serviceRequestType === 'Our Team' && (
+                  {!selectedBooking.propertyId && !selectedBooking.workerId && selectedBooking.resolvedServiceRequestType === 'Our Team' && hasPermission('bookings.assign') && (
                     <div className="mt-4 p-3 bg-amber-50 rounded-lg border border-amber-200 space-y-2">
                       <p className="text-sm font-semibold text-amber-800">Assign Worker (Our Team)</p>
                       <p className="text-xs text-amber-700">Call the customer first, then assign a worker below.</p>
@@ -749,6 +758,7 @@ function BookingsPage() {
         </div>
       )}
     </AdminShell>
+    </RequirePermission>
   );
 }
 

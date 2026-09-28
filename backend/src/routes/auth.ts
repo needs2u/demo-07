@@ -151,9 +151,17 @@ const sendOtpHandler: RequestHandler = async (req, res): Promise<void> => {
     const identifier = email || phone;
     await sendTwilioOTP(identifier, email);
     res.status(200).json({ success: true, message: 'OTP sent successfully' });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error sending OTP:', error);
-    res.status(500).json({ message: 'Failed to send OTP', error });
+    // See the identical note in workers.ts's /send-otp — sendTwilioOTP
+    // throws a specific "No email address provided or found" message for a
+    // phone-only identifier with no email on file (email is this app's only
+    // real delivery channel); that's the caller's fault, not a server error,
+    // so it gets a 400 with real guidance instead of a masked 500.
+    const message = error?.message?.includes('No email address')
+      ? 'Could not send a verification code — no email is on file for this number. Please provide an email address.'
+      : 'Failed to send OTP';
+    res.status(error?.message?.includes('No email address') ? 400 : 500).json({ message });
   }
 };
 

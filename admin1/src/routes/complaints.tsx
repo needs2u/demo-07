@@ -44,7 +44,15 @@ function ComplaintsPage() {
   };
 
   useEffect(() => {
+    // Was a one-shot fetch on mount only — a new complaint filed while this
+    // page was already open never showed up until a manual reload.
     fetchTickets();
+    const intervalId = setInterval(fetchTickets, 30_000);
+    window.addEventListener('focus', fetchTickets);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', fetchTickets);
+    };
   }, []);
 
   const handleUpdateStatus = (id: string, newStatus: string) => {

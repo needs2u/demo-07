@@ -1,13 +1,15 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { RequirePermission } from "@/components/admin/RequirePermission";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { Badge } from "@/components/ui/badge";
-import { Download, Briefcase, UserMinus } from "lucide-react";
+import { Download, Briefcase, UserMinus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/users")({
   head: () => ({ meta: [{ title: "Users — needs2u Admin" }, { name: "description", content: "Manage needs2u users, KYC, and risk." }] }),
@@ -17,6 +19,7 @@ export const Route = createFileRoute("/users")({
 function UsersPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { hasPermission } = useAuth();
   const { data: users = [], isLoading } = useQuery({
     queryKey: ['users'],
     queryFn: api.getUsers,
@@ -46,6 +49,21 @@ function UsersPage() {
     },
     onError: (err: any) => {
       toast.error(err?.response?.data?.message || "Failed to update role");
+    }
+  });
+
+  // Immediate, permanent deletion — separate from the customer's own
+  // 30-day soft-delete request flow (Account Deletions page). The backend
+  // refuses (409, with a specific reason) rather than force-deleting when
+  // the account still has bookings/properties/B2B businesses attached.
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => api.deleteUserPermanently(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+      toast.success("User account permanently deleted");
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || "Failed to delete account");
     }
   });
 
@@ -90,23 +108,41 @@ function UsersPage() {
     {
       key: "actions",
       label: "Actions",
-      className: "w-[140px]",
-      render: (r) => r.role === 'agent' ? (
-        <button
-          onClick={() => roleMutation.mutate({ id: r._id, role: 'customer' })}
-          disabled={roleMutation.isPending}
-          className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1 text-xs hover:bg-accent"
-        >
-          <UserMinus className="h-3.5 w-3.5" /> Remove Agent
-        </button>
-      ) : r.role === 'admin' ? null : (
-        <button
-          onClick={() => roleMutation.mutate({ id: r._id, role: 'agent' })}
-          disabled={roleMutation.isPending}
-          className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1 text-xs hover:bg-accent"
-        >
-          <Briefcase className="h-3.5 w-3.5" /> Make Agent
-        </button>
+      className: "w-[180px]",
+      render: (r) => (
+        <div className="flex items-center gap-1.5 justify-end">
+          {r.role === 'agent' ? (
+            <button
+              onClick={() => roleMutation.mutate({ id: r._id, role: 'customer' })}
+              disabled={roleMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1 text-xs hover:bg-accent"
+            >
+              <UserMinus className="h-3.5 w-3.5" /> Remove Agent
+            </button>
+          ) : r.role === 'admin' ? null : (
+            <button
+              onClick={() => roleMutation.mutate({ id: r._id, role: 'agent' })}
+              disabled={roleMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1 text-xs hover:bg-accent"
+            >
+              <Briefcase className="h-3.5 w-3.5" /> Make Agent
+            </button>
+          )}
+          {hasPermission('users.delete') && r.role !== 'admin' && (
+            <button
+              onClick={() => {
+                if (confirm(`Permanently delete ${r.name}'s account? This immediately erases their profile and cannot be undone. (Their data stays on file for 30 days only if they request deletion themselves and you use the Account Deletions page instead — this button skips straight to permanent deletion.)`)) {
+                  deleteMutation.mutate(r._id);
+                }
+              }}
+              disabled={deleteMutation.isPending}
+              className="h-7 w-7 rounded hover:bg-destructive/10 inline-flex items-center justify-center text-muted-foreground hover:text-destructive disabled:opacity-50"
+              title="Delete permanently"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
       )
     },
   ];
@@ -129,6 +165,7 @@ function UsersPage() {
     toast.success("Users exported successfully");
   };
   return (
+    <RequirePermission permission="users.read">
     <AdminShell>
       <PageHeader
         title="User Management"
@@ -153,5 +190,6 @@ function UsersPage() {
         <DataTable title="All Users" columns={cols} rows={users} />
       </div>
     </AdminShell>
+    </RequirePermission>
   );
 }

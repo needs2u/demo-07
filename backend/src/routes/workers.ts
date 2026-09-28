@@ -392,9 +392,20 @@ router.post('/send-otp', async (req, res): Promise<void> => {
       success: true,
       message: `OTP sent successfully to ${identifier}.`
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error in send-otp:', error);
-    res.status(500).json({ message: 'Server error generating OTP' });
+    // sendTwilioOTP throws a specific, actionable message (e.g. "No email
+    // address provided or found for <phone>") for a brand-new phone number
+    // with no email on file — this app's real OTP delivery channel is email
+    // only (via Resend), despite the field/file naming saying "phone"/
+    // "twilio" throughout. That was previously always masked as a generic
+    // 500 "Server error generating OTP", giving no indication of what to
+    // actually do about it. Surfaced as a 400 (the caller needs to supply an
+    // email) instead of a 500 (nothing is actually broken server-side).
+    const message = error?.message?.includes('No email address')
+      ? 'No account was found for this number. Please provide an email address, or register first.'
+      : 'Server error generating OTP';
+    res.status(error?.message?.includes('No email address') ? 400 : 500).json({ message });
   }
 });
 
@@ -614,6 +625,17 @@ router.get('/:id/bookings', requireSelfOrAdmin, async (req: AuthRequest, res: Re
 router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { status, otp, startedAt, beforeImage, afterImage, customerRating, cancelReason, additionalCharges, additionalChargesNote } = req.body;
+
+    // requireSelfOrAdmin's admin branch only checks `role === 'admin'`, not
+    // the admin's assigned Role permissions — an admin scoped to e.g.
+    // read-only Workers/Bookings could otherwise still push any worker's job
+    // through Accepted/InProgress/Completed on their behalf (same gap as
+    // bookings.ts's updateBookingStatus).
+    const isAdmin = req.user?.role === 'admin';
+    if (isAdmin && req.user?.permissions !== undefined && !req.user.permissions.includes('bookings.write')) {
+      res.status(403).json({ message: 'Access denied. Missing permission: bookings.write.' });
+      return;
+    }
 
     const bookingRecord = await prisma.booking.findUnique({ where: { id: (req.params.bookingId as string) } });
     if (!bookingRecord) {

@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { RequirePermission } from "@/components/admin/RequirePermission";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { DataTable, Column } from "@/components/admin/DataTable";
@@ -205,6 +206,7 @@ function Payments() {
   }, [rawPayments]);
 
   return (
+    <RequirePermission permission="finance.read">
     <AdminShell>
       <PageHeader title="Payments & Finance" description="GMV, commissions, payouts, and reconciliation across the platform." />
       <div className="p-6 space-y-5">
@@ -462,5 +464,6 @@ function Payments() {
         </div>
       </div>
     </AdminShell>
+    </RequirePermission>
   );
 }

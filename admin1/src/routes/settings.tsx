@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { api } from "@/lib/api";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { RequirePermission } from "@/components/admin/RequirePermission";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -191,6 +192,7 @@ function SettingsPage() {
   };
 
   return (
+    <RequirePermission permission="settings.write">
     <AdminShell>
       <PageHeader
         title="Platform Settings"
@@ -587,6 +589,7 @@ function SettingsPage() {
         </Tabs>
       </div>
     </AdminShell>
+    </RequirePermission>
   );
 }
 

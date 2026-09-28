@@ -153,6 +153,47 @@ router.get('/my-quotes', authenticateToken as RequestHandler, async (req: AuthRe
   }
 });
 
+// GET one thread-list row per customer who has messaged any of my
+// businesses (the "In-App Chat" inbox) — previously there was no way for
+// an owner to see or reply to these at all; GET /:id/chat only ever
+// returned messages filtered by the CALLING user's own id, so an owner
+// hitting it got their own (nonexistent) messages back, never a
+// customer's. distinct(['b2bBusinessId','userId']) + orderBy desc gives
+// the latest message per (business, customer) thread as a preview.
+router.get('/my-chats', authenticateToken as RequestHandler, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const latestPerThread = await (prisma as any).message.findMany({
+      where: {
+        b2bBusinessId: { not: null },
+        userId: { not: null },
+        b2bBusiness: { userId: req.user?.id }
+      },
+      orderBy: { createdAt: 'desc' },
+      distinct: ['b2bBusinessId', 'userId'],
+      include: {
+        user: { select: { name: true, phone: true } },
+        b2bBusiness: { select: { name: true } }
+      }
+    });
+
+    const threads = latestPerThread.map((m: any) => ({
+      businessId: m.b2bBusinessId,
+      businessName: m.b2bBusiness?.name || 'Business',
+      customerId: m.userId,
+      customerName: m.user?.name || 'Customer',
+      customerPhone: m.user?.phone || null,
+      lastMessage: m.text,
+      lastMessageAt: m.createdAt,
+      lastMessageIsUser: m.isUser,
+    }));
+
+    res.json(threads);
+  } catch (error: any) {
+    console.error('Error fetching B2B chat threads:', error);
+    res.status(500).json({ message: 'Error fetching chat threads', error: error.message });
+  }
+});
+
 // POST to add/list a new B2B business
 router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -401,6 +442,85 @@ router.post('/:id/chat', authenticateToken as RequestHandler, async (req: AuthRe
     res.status(201).json(newMessage);
   } catch (error: any) {
     console.error('Error sending chat message:', error);
+    res.status(500).json({ message: 'Error sending message', error: error.message });
+  }
+});
+
+// GET the full thread with one specific customer — the owner side of
+// GET /:id/chat above (which only ever returns the CALLING user's own
+// messages, so it can't serve this).
+router.get('/:id/chat/:customerId', authenticateToken as RequestHandler, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id, customerId } = req.params;
+    const business = await (prisma as any).b2BBusiness.findUnique({ where: { id } });
+    if (!business) {
+      res.status(404).json({ message: 'Business not found' });
+      return;
+    }
+    if (req.user?.role !== 'admin' && business.userId !== req.user?.id) {
+      res.status(403).json({ message: 'Forbidden: You do not own this business' });
+      return;
+    }
+    const messages = await (prisma as any).message.findMany({
+      where: { b2bBusinessId: id, userId: customerId },
+      orderBy: { createdAt: 'asc' }
+    });
+    res.json(messages);
+  } catch (error: any) {
+    console.error('Error fetching B2B customer chat:', error);
+    res.status(500).json({ message: 'Error fetching chat', error: error.message });
+  }
+});
+
+// POST the owner's reply to a specific customer's thread.
+router.post('/:id/chat/:customerId', authenticateToken as RequestHandler, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const customerId = req.params.customerId as string;
+    const { text } = req.body;
+
+    if (!text) {
+      res.status(400).json({ message: 'Text is required' });
+      return;
+    }
+
+    const business = await (prisma as any).b2BBusiness.findUnique({ where: { id } });
+    if (!business) {
+      res.status(404).json({ message: 'Business not found' });
+      return;
+    }
+    if (req.user?.role !== 'admin' && business.userId !== req.user?.id) {
+      res.status(403).json({ message: 'Forbidden: You do not own this business' });
+      return;
+    }
+
+    const newMessage = await (prisma as any).message.create({
+      data: {
+        b2bBusinessId: id,
+        userId: customerId,
+        text,
+        isUser: false // Sent by the business owner, not the customer
+      }
+    });
+
+    // Same "let the recipient know without polling" pattern as
+    // properties.ts's verify/reject notifications.
+    try {
+      await prisma.notification.create({
+        data: {
+          userId: customerId,
+          title: `New reply from ${business.name}`,
+          message: text.length > 100 ? `${text.slice(0, 100)}…` : text,
+          type: 'system'
+        }
+      });
+    } catch (notifyError) {
+      console.error('Error creating B2B reply notification:', notifyError);
+    }
+
+    res.status(201).json(newMessage);
+  } catch (error: any) {
+    console.error('Error sending B2B chat reply:', error);
     res.status(500).json({ message: 'Error sending message', error: error.message });
   }
 });

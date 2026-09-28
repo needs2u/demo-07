@@ -125,12 +125,22 @@ function Properties() {
       key: "images", 
       label: "Image", 
       render: (r) => (
-        <img 
-          src={resolveImageUrl(r.images?.[0] || 'https://via.placeholder.com/150')} 
-          alt={r.title} 
-          className="w-12 h-12 object-cover rounded border" 
-        />
-      ) 
+        r.images?.[0] ? (
+          <img
+            src={resolveImageUrl(r.images[0])}
+            alt={r.title}
+            className="w-12 h-12 object-cover rounded border"
+          />
+        ) : (
+          // Was a hardcoded https://via.placeholder.com/150 fallback — that
+          // third-party service is unreliable and fails with
+          // ERR_CONNECTION_CLOSED, leaving a broken image icon. A local
+          // placeholder never depends on network access.
+          <div className="w-12 h-12 flex items-center justify-center rounded border bg-muted text-muted-foreground">
+            <Home className="w-5 h-5" />
+          </div>
+        )
+      )
     },
     { key: "title", label: "Title", className: "font-medium" },
     { key: "type", label: "Type", render: (r) => <Badge variant="outline">{r.type}</Badge> },

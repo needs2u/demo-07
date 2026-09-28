@@ -4,10 +4,12 @@ import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
-import { ShieldCheck, Download, Check, X } from "lucide-react";
+import { ShieldCheck, Download, Check, X, FileText, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, resolveImageUrl, downloadImage } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { RequirePermission } from "@/components/admin/RequirePermission";
 import React from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
@@ -16,25 +18,28 @@ export const Route = createFileRoute("/workers")({
   component: WorkersPage,
 });
 
-const cols: Column<any>[] = [
-  { key: "_id", label: "Partner ID", mono: true },
-  { key: "name", label: "Name" },
-  { key: "profession", label: "Category", render: (r) => r.subcategories?.[0]?.name || "N/A" },
-  { key: "address", label: "Location", render: (r) => <span className="truncate block max-w-[180px]" title={r.address || ''}>{r.address || 'N/A'}</span> },
-  { key: "rating", label: "Rating", mono: true, className: "text-right",
-    render: (r) => <span className="num">★ {r.rating || 0}</span> },
-  { key: "jobs", label: "Jobs", mono: true, className: "text-right", render: (r) => r.completedJobs || 0 },
-  { key: "walletBalance", label: "Wallet", mono: true, className: "text-right",
-    render: (r) => <span className="num">₹{Number(r.walletBalance || 0).toFixed(2)}</span> },
-  { key: "onlineStatus", label: "Status",
-    render: (r) => <StatusBadge value={r.onlineStatus ? "Online" : "Offline"} /> },
-  { key: "verification", label: "KYC", status: true, render: (r) => r.kyc?.status || "Not Submitted" },
-  { key: "bank", label: "Bank", status: true, render: (r) => r.bankInfo?.status || "Not Submitted" },
-];
+// Worker document uploads can now be PDFs (see OnboardingScreen.tsx's
+// "Attach PDF" option), not just photos — a PDF url rendered through an
+// <img> tag fires onError (it's not a decodable image), which used to show
+// a misleading "Missing File / (Re-upload)" placeholder for a document that
+// actually uploaded fine, so PDFs get their own icon instead of going
+// through ImageWithFallback at all.
+const isPdfUrl = (url?: string) => !!url && /\.pdf(\?|$)/i.test(url);
+
+const PdfDocBadge = ({ className }: { className: string }) => (
+  <div className={`${className} flex flex-col items-center justify-center bg-rose-50 text-rose-500 gap-0.5`}>
+    <FileText className="h-5 w-5" />
+    <span className="text-[8px] font-semibold">PDF</span>
+  </div>
+);
 
 const ImageWithFallback = ({ src, alt, className }: { src: string; alt: string; className: string }) => {
   const [error, setError] = React.useState(false);
-  
+
+  if (isPdfUrl(src)) {
+    return <PdfDocBadge className={className} />;
+  }
+
   if (error || !src) {
     return (
       <div className={`${className} flex flex-col items-center justify-center bg-slate-100 text-slate-400 text-[10px] text-center p-1 font-medium`}>
@@ -66,7 +71,7 @@ const DocumentEditField = ({ label, url, uploading, onUpload }: { label: string;
         <ImageWithFallback src={resolveImageUrl(url)} alt={label} className="w-20 h-20 object-cover rounded border" />
         <button
           type="button"
-          onClick={() => downloadImage(resolveImageUrl(url), `${label.toLowerCase().replace(/\s+/g, '-')}.jpg`)}
+          onClick={() => downloadImage(resolveImageUrl(url), `${label.toLowerCase().replace(/\s+/g, '-')}.${isPdfUrl(url) ? 'pdf' : 'jpg'}`)}
           className="absolute top-0.5 right-0.5 bg-black/60 text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
           title="Download"
         >
@@ -80,7 +85,7 @@ const DocumentEditField = ({ label, url, uploading, onUpload }: { label: string;
       {uploading ? 'Uploading...' : 'Replace'}
       <input
         type="file"
-        accept="image/*"
+        accept="image/*,.pdf,application/pdf"
         className="hidden"
         disabled={uploading}
         onChange={(e) => { const f = e.target.files?.[0]; if (f) onUpload(f); e.target.value = ''; }}
@@ -100,7 +105,7 @@ const DocThumb = ({ label, alt, url, sizeClass = "w-20 h-20", bg = "bg-white" }:
         <ImageWithFallback src={resolveImageUrl(url)} alt={alt} className={`${sizeClass} object-cover rounded border hover:opacity-85`} />
       </a>
       <button
-        onClick={(e) => { e.preventDefault(); downloadImage(resolveImageUrl(url), `${label.toLowerCase().replace(/\s+/g, '-')}.jpg`); }}
+        onClick={(e) => { e.preventDefault(); downloadImage(resolveImageUrl(url), `${label.toLowerCase().replace(/\s+/g, '-')}.${isPdfUrl(url) ? 'pdf' : 'jpg'}`); }}
         className="absolute top-0.5 right-0.5 bg-black/60 text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
         title="Download"
       >
@@ -112,6 +117,7 @@ const DocThumb = ({ label, alt, url, sizeClass = "w-20 h-20", bg = "bg-white" }:
 
 function WorkersPage() {
   const queryClient = useQueryClient();
+  const { hasPermission } = useAuth();
   const { data: workers = [], isLoading } = useQuery({
     queryKey: ['workers'],
     queryFn: api.getWorkers,
@@ -215,6 +221,93 @@ function WorkersPage() {
     );
   };
 
+  // There was an "Approve Application" bulk action but no reject
+  // counterpart at all — an admin who wanted to deny a whole application
+  // outright had no single action for it, only the per-section Reject
+  // buttons one at a time. Worker itself has no overall status field to
+  // set (only isVerified plus each section's own status), so this mirrors
+  // Approve Application's structure: one shared reason, applied to every
+  // section that's currently Pending, using the same per-section reject
+  // endpoints the individual Reject KYC/Bank/Vehicle buttons already call.
+  const handleRejectApplication = (w: any) => {
+    if (!hasPendingSections(w)) return;
+    const reason = window.prompt('Reason for rejecting this application (shown to the worker for every rejected section):');
+    if (reason === null) return; // cancelled
+    if (!reason.trim()) {
+      toast.error('A rejection reason is required.');
+      return;
+    }
+
+    const tasks: Promise<any>[] = [];
+    if (w.kyc?.status === 'Pending') tasks.push(api.updateWorkerKycStatus(w._id, 'Rejected', reason));
+    if (w.bankInfo?.status === 'Pending') tasks.push(api.updateWorkerBankStatus(w._id, 'Rejected', reason));
+    const pendingVehicle = getPendingVehicle(w);
+    if (pendingVehicle) tasks.push(api.updateWorkerVehicleStatus(w._id, pendingVehicle.id, 'Rejected', reason));
+    if (tasks.length === 0) return;
+
+    toast.promise(
+      Promise.all(tasks).then(() => {
+        queryClient.invalidateQueries({ queryKey: ['workers'] });
+      }),
+      {
+        loading: 'Rejecting application...',
+        success: 'Application rejected',
+        error: 'Failed to reject one or more sections'
+      }
+    );
+  };
+
+  // Immediate, permanent deletion — separate from the worker's own 30-day
+  // soft-delete request flow (Account Deletions page). The backend refuses
+  // (409, with a specific reason) rather than force-deleting when the
+  // account still has bookings/transactions attached.
+  const handleDeletePermanently = (w: any) => {
+    if (!confirm(`Permanently delete ${w.name}'s partner account? This immediately erases their profile and cannot be undone. (Their data stays on file for 30 days only if they request deletion themselves and you use the Account Deletions page instead — this button skips straight to permanent deletion.)`)) return;
+    api.deleteWorkerPermanently(w._id)
+      .then(() => {
+        queryClient.invalidateQueries({ queryKey: ['workers'] });
+        setSelectedWorker(null);
+        toast.success('Partner account permanently deleted');
+      })
+      .catch((err: any) => {
+        toast.error(err?.response?.data?.message || 'Failed to delete account');
+      });
+  };
+
+  // Moved inside the component (was a module-level constant) so its
+  // Actions column can close over hasPermission/handleDeletePermanently —
+  // the Worker Directory list previously had no delete action at all, only
+  // the detail dialog opened by clicking a row did.
+  const cols: Column<any>[] = [
+    { key: "_id", label: "Partner ID", mono: true },
+    { key: "name", label: "Name" },
+    { key: "profession", label: "Category", render: (r) => r.subcategories?.[0]?.name || "N/A" },
+    { key: "address", label: "Location", render: (r) => <span className="truncate block max-w-[180px]" title={r.address || ''}>{r.address || 'N/A'}</span> },
+    { key: "rating", label: "Rating", mono: true, className: "text-right",
+      render: (r) => <span className="num">★ {r.rating || 0}</span> },
+    { key: "jobs", label: "Jobs", mono: true, className: "text-right", render: (r) => r.completedJobs || 0 },
+    { key: "walletBalance", label: "Wallet", mono: true, className: "text-right",
+      render: (r) => <span className="num">₹{Number(r.walletBalance || 0).toFixed(2)}</span> },
+    { key: "onlineStatus", label: "Status",
+      render: (r) => <StatusBadge value={r.onlineStatus ? "Online" : "Offline"} /> },
+    { key: "verification", label: "KYC", status: true, render: (r) => r.kyc?.status || "Not Submitted" },
+    { key: "bank", label: "Bank", status: true, render: (r) => r.bankInfo?.status || "Not Submitted" },
+    ...(hasPermission('workers.delete') ? [{
+      key: "actions",
+      label: "",
+      className: "w-[48px]",
+      render: (r: any) => (
+        <button
+          onClick={(e: React.MouseEvent) => { e.stopPropagation(); handleDeletePermanently(r); }}
+          className="h-7 w-7 rounded hover:bg-destructive/10 inline-flex items-center justify-center text-muted-foreground hover:text-destructive"
+          title="Delete permanently"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
+      )
+    }] : []),
+  ];
+
   // Worker detail dialog was view + approve/reject only — admin had no way
   // to correct a typo or replace a bad document scan without the worker
   // redoing it themselves. These reuse the exact same POST /kyc, /bank,
@@ -222,10 +315,17 @@ function WorkersPage() {
   // lets an admin token through), so a saved edit resets that section back
   // to Pending the same way a worker's own edit would — the new "Approve
   // Application" button immediately re-approves it if the admin is done.
-  const [editingSection, setEditingSection] = React.useState<'kyc' | 'bank' | 'vehicle' | null>(null);
+  const [editingSection, setEditingSection] = React.useState<'kyc' | 'bank' | 'vehicle' | 'profile' | null>(null);
   const [kycForm, setKycForm] = React.useState<any>({});
   const [bankForm, setBankForm] = React.useState<any>({});
   const [vehicleForm, setVehicleForm] = React.useState<any>({});
+  // Application details (name/email/phone/address/about/experience/dob/
+  // gender/prefArea/languages) and registered services had no admin edit
+  // path at all — view-only. languages/subcategoryIds are stored here as
+  // arrays; the text inputs below join/split them as comma-separated text.
+  const [profileForm, setProfileForm] = React.useState<any>({});
+  const [availableSubcategories, setAvailableSubcategories] = React.useState<{ id: string; name: string; categoryId: string; categoryTitle: string }[]>([]);
+  const [loadingSubcategories, setLoadingSubcategories] = React.useState(false);
   const [savingSection, setSavingSection] = React.useState(false);
   const [uploadingField, setUploadingField] = React.useState<string | null>(null);
 
@@ -233,7 +333,7 @@ function WorkersPage() {
     setKycForm({
       aadhaarNumber: w.kyc?.aadhaarNumber || '', panNumber: w.kyc?.panNumber || '',
       aadhaarImage: w.kyc?.aadhaarImage || '', aadhaarBackImage: w.kyc?.aadhaarBackImage || '',
-      panImage: w.kyc?.panImage || '', panBackImage: w.kyc?.panBackImage || '',
+      panImage: w.kyc?.panImage || '',
       drivingLicense: w.kyc?.drivingLicense || '', drivingLicenseBackImage: w.kyc?.drivingLicenseBackImage || '',
     });
     setEditingSection('kyc');
@@ -252,6 +352,38 @@ function WorkersPage() {
       rcImage: v.rcImage || '', rcBackImage: v.rcBackImage || '', vehicleImage: v.vehicleImage || '',
     });
     setEditingSection('vehicle');
+  };
+  const startEditProfile = async (w: any) => {
+    setProfileForm({
+      name: w.name || '', email: w.email || '', phone: w.phone || '',
+      address: w.address || '', about: w.about || '',
+      experienceYears: w.experienceYears ?? '', dob: w.dob || '', gender: w.gender || '',
+      prefArea: w.prefArea || '',
+      languages: Array.isArray(w.languages) ? w.languages.join(', ') : (w.languages || ''),
+      subcategoryIds: (w.subcategories || []).map((s: any) => s.id || s._id),
+    });
+    setEditingSection('profile');
+    if (availableSubcategories.length === 0) {
+      setLoadingSubcategories(true);
+      try {
+        const [cats, subs] = await Promise.all([api.getCategories(), api.getAllSubcategories()]);
+        // Same category exclusion the worker app's own onboarding uses for
+        // Step 2 (OnboardingScreen.tsx) — b2b/rentals/apartment-community
+        // aren't services a worker registers for, so they shouldn't be
+        // offered here either.
+        const catTitleById: Record<string, string> = {};
+        (cats || []).forEach((c: any) => { catTitleById[c.id] = c.title || c.name; });
+        const excluded = (id: string) => id === 'b2b' || id.startsWith('b2b-') || id === 'rentals' || id === 'apartment-community';
+        const list = (subs || [])
+          .filter((s: any) => !excluded(s.categoryId))
+          .map((s: any) => ({ id: s.id || s._id, name: s.name, categoryId: s.categoryId, categoryTitle: catTitleById[s.categoryId] || s.categoryId }));
+        setAvailableSubcategories(list);
+      } catch (err) {
+        toast.error('Failed to load services list');
+      } finally {
+        setLoadingSubcategories(false);
+      }
+    }
   };
   const cancelEdit = () => setEditingSection(null);
 
@@ -312,6 +444,33 @@ function WorkersPage() {
       setSavingSection(false);
     }
   };
+  const saveProfile = async (workerId: string) => {
+    setSavingSection(true);
+    try {
+      await api.updateWorker(workerId, {
+        name: profileForm.name,
+        email: profileForm.email,
+        phone: profileForm.phone,
+        address: profileForm.address,
+        about: profileForm.about,
+        experienceYears: profileForm.experienceYears === '' ? undefined : Number(profileForm.experienceYears),
+        dob: profileForm.dob,
+        gender: profileForm.gender,
+        prefArea: profileForm.prefArea,
+        languages: profileForm.languages.split(',').map((l: string) => l.trim()).filter(Boolean),
+        subcategories: profileForm.subcategoryIds,
+      });
+      await queryClient.invalidateQueries({ queryKey: ['workers'] });
+      const fresh = (queryClient.getQueryData(['workers']) as any[] | undefined)?.find(w => w._id === workerId);
+      if (fresh) setSelectedWorker(fresh);
+      setEditingSection(null);
+      toast.success('Application details updated');
+    } catch (err) {
+      toast.error('Failed to save application details');
+    } finally {
+      setSavingSection(false);
+    }
+  };
 
   const onExport = () => {
     const csvContent = [
@@ -334,7 +493,25 @@ function WorkersPage() {
     toast.success("Partners exported successfully");
   };
 
+  // Grouped category-wise (category → its subcategories), same structure
+  // the worker app's own onboarding Step 2 uses, instead of one flat list —
+  // makes it obvious which services belong to which category and lets an
+  // admin select/deselect a whole category's services at once.
+  const subcategoriesByCategory = React.useMemo(() => {
+    const groups: { categoryId: string; categoryTitle: string; subs: typeof availableSubcategories }[] = [];
+    const indexByCategory: Record<string, number> = {};
+    availableSubcategories.forEach((s) => {
+      if (!(s.categoryId in indexByCategory)) {
+        indexByCategory[s.categoryId] = groups.length;
+        groups.push({ categoryId: s.categoryId, categoryTitle: s.categoryTitle, subs: [] });
+      }
+      groups[indexByCategory[s.categoryId]].subs.push(s);
+    });
+    return groups;
+  }, [availableSubcategories]);
+
   return (
+    <RequirePermission permission="workers.read">
     <AdminShell>
       <Dialog open={!!selectedWorker} onOpenChange={(open) => !open && (setSelectedWorker(null), setEditingSection(null))}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
@@ -349,15 +526,30 @@ function WorkersPage() {
                       {selectedWorker.name.charAt(0)}
                     </div>
                   )}
-                  <div>
+                  <div className="flex-1">
                     <DialogTitle className="text-lg">{selectedWorker.name}</DialogTitle>
                     <DialogDescription className="font-mono text-xs">{selectedWorker.phone}</DialogDescription>
                   </div>
+                  {hasPermission('workers.delete') && (
+                    <button
+                      onClick={() => handleDeletePermanently(selectedWorker)}
+                      className="h-8 w-8 rounded hover:bg-destructive/10 inline-flex items-center justify-center text-muted-foreground hover:text-destructive mr-4"
+                      title="Delete permanently"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </DialogHeader>
 
-              {hasPendingSections(selectedWorker) && (
-                <div className="flex justify-end mt-2">
+              {hasPendingSections(selectedWorker) && hasPermission('workers.kyc') && (
+                <div className="flex justify-end gap-2 mt-2">
+                  <button
+                    onClick={() => handleRejectApplication(selectedWorker)}
+                    className="bg-rose-100 hover:bg-rose-200 text-rose-700 px-4 py-2 rounded text-sm font-medium flex items-center gap-1.5"
+                  >
+                    <X className="w-4 h-4" /> Reject Application
+                  </button>
                   <button
                     onClick={() => { handleApproveApplication(selectedWorker); setSelectedWorker(null); }}
                     className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded text-sm font-medium flex items-center gap-1.5"
@@ -370,28 +562,115 @@ function WorkersPage() {
               <div className="space-y-6 mt-4">
                 {/* 1. General Profile Info */}
                 <div className="border rounded-lg p-4 bg-slate-50 space-y-3">
-                  <h4 className="font-semibold text-slate-900 border-b pb-1 text-sm">Personal & Profile Details</h4>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs text-slate-600">
-                    <div><span className="font-medium text-slate-900">Partner ID:</span> <span className="font-mono">{selectedWorker._id}</span></div>
-                    <div><span className="font-medium text-slate-900">Email:</span> {selectedWorker.email || 'N/A'}</div>
-                    <div><span className="font-medium text-slate-900">DOB:</span> {selectedWorker.dob || 'N/A'}</div>
-                    <div><span className="font-medium text-slate-900">Gender:</span> {selectedWorker.gender || 'N/A'}</div>
-                    <div><span className="font-medium text-slate-900">Experience:</span> {selectedWorker.experienceYears} Years</div>
-                    <div><span className="font-medium text-slate-900">Preferred Area:</span> {selectedWorker.prefArea || 'N/A'}</div>
-                    <div><span className="font-medium text-slate-900">Languages:</span> {Array.isArray(selectedWorker.languages) ? selectedWorker.languages.join(', ') : (selectedWorker.languages || 'N/A')}</div>
-                    <div><span className="font-medium text-slate-900">Rating:</span> ★ {selectedWorker.rating || 0}</div>
-                    <div><span className="font-medium text-slate-900">Completed Jobs:</span> {selectedWorker.completedJobs || 0}</div>
-                    <div className="col-span-2 sm:col-span-3"><span className="font-medium text-slate-900">Address:</span> {selectedWorker.address || 'N/A'}</div>
-                    <div className="col-span-2 sm:col-span-3"><span className="font-medium text-slate-900">About:</span> {selectedWorker.about || 'N/A'}</div>
-                    <div className="col-span-2 sm:col-span-3">
-                      <span className="font-medium text-slate-900">Services Active:</span>{' '}
-                      <span className="text-primary font-medium">
-                        {selectedWorker.subcategories && selectedWorker.subcategories.length > 0 
-                          ? selectedWorker.subcategories.map((s: any) => s.name).join(', ') 
-                          : 'No active services'}
-                      </span>
-                    </div>
+                  <div className="flex justify-between items-center border-b pb-1">
+                    <h4 className="font-semibold text-slate-900 text-sm">Personal & Profile Details</h4>
+                    {editingSection !== 'profile' && hasPermission('workers.write') && (
+                      <button onClick={() => startEditProfile(selectedWorker)} className="text-[11px] text-primary hover:underline font-medium">
+                        Edit
+                      </button>
+                    )}
                   </div>
+
+                  {editingSection === 'profile' ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Name</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={profileForm.name} onChange={e => setProfileForm((p: any) => ({...p, name: e.target.value}))} /></div>
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Email</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={profileForm.email} onChange={e => setProfileForm((p: any) => ({...p, email: e.target.value}))} /></div>
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Phone</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={profileForm.phone} onChange={e => setProfileForm((p: any) => ({...p, phone: e.target.value}))} /></div>
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">DOB</label><input type="date" className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={profileForm.dob} onChange={e => setProfileForm((p: any) => ({...p, dob: e.target.value}))} /></div>
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-medium text-slate-600">Gender</label>
+                          <select className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={profileForm.gender} onChange={e => setProfileForm((p: any) => ({...p, gender: e.target.value}))}>
+                            <option value="">N/A</option>
+                            <option value="Male">Male</option>
+                            <option value="Female">Female</option>
+                            <option value="Other">Other</option>
+                          </select>
+                        </div>
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Experience (Years)</label><input type="number" min="0" className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={profileForm.experienceYears} onChange={e => setProfileForm((p: any) => ({...p, experienceYears: e.target.value}))} /></div>
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Preferred Area</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={profileForm.prefArea} onChange={e => setProfileForm((p: any) => ({...p, prefArea: e.target.value}))} /></div>
+                        <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Languages (comma separated)</label><input className="w-full h-8 rounded border border-slate-300 px-2 text-xs" value={profileForm.languages} onChange={e => setProfileForm((p: any) => ({...p, languages: e.target.value}))} /></div>
+                      </div>
+                      <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">Address</label><textarea className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs" rows={2} value={profileForm.address} onChange={e => setProfileForm((p: any) => ({...p, address: e.target.value}))} /></div>
+                      <div className="space-y-1"><label className="text-[11px] font-medium text-slate-600">About</label><textarea className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs" rows={2} value={profileForm.about} onChange={e => setProfileForm((p: any) => ({...p, about: e.target.value}))} /></div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-slate-600">Registered Services</label>
+                        {loadingSubcategories ? (
+                          <div className="text-xs text-slate-500 italic">Loading services...</div>
+                        ) : (
+                          <div className="max-h-64 overflow-y-auto border rounded bg-white p-2 space-y-3">
+                            {subcategoriesByCategory.map((group) => {
+                              const allSelected = group.subs.length > 0 && group.subs.every(s => profileForm.subcategoryIds?.includes(s.id));
+                              return (
+                                <div key={group.categoryId}>
+                                  <div className="flex items-center justify-between border-b pb-1 mb-1.5">
+                                    <span className="text-[11px] font-semibold text-slate-800">{group.categoryTitle}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setProfileForm((p: any) => {
+                                        const otherIds = (p.subcategoryIds || []).filter((id: string) => !group.subs.some(s => s.id === id));
+                                        return { ...p, subcategoryIds: allSelected ? otherIds : [...otherIds, ...group.subs.map(s => s.id)] };
+                                      })}
+                                      className="text-[10px] text-primary hover:underline font-medium"
+                                    >
+                                      {allSelected ? 'Deselect All' : 'Select All'}
+                                    </button>
+                                  </div>
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                                    {group.subs.map((s) => (
+                                      <label key={s.id} className="flex items-start gap-1.5 text-[11px] text-slate-700">
+                                        <input
+                                          type="checkbox"
+                                          className="mt-0.5"
+                                          checked={profileForm.subcategoryIds?.includes(s.id)}
+                                          onChange={(e) => setProfileForm((p: any) => ({
+                                            ...p,
+                                            subcategoryIds: e.target.checked
+                                              ? [...(p.subcategoryIds || []), s.id]
+                                              : (p.subcategoryIds || []).filter((id: string) => id !== s.id),
+                                          }))}
+                                        />
+                                        <span>{s.name}</span>
+                                      </label>
+                                    ))}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex gap-2 pt-2">
+                        <button onClick={cancelEdit} disabled={savingSection} className="flex-1 border border-slate-300 py-1.5 rounded text-xs font-medium hover:bg-slate-100 disabled:opacity-50">Cancel</button>
+                        <button onClick={() => saveProfile(selectedWorker._id)} disabled={savingSection} className="flex-1 bg-primary text-white py-1.5 rounded text-xs font-medium hover:bg-primary/90 disabled:opacity-50">{savingSection ? 'Saving...' : 'Save Details'}</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs text-slate-600">
+                      <div><span className="font-medium text-slate-900">Partner ID:</span> <span className="font-mono">{selectedWorker._id}</span></div>
+                      <div><span className="font-medium text-slate-900">Email:</span> {selectedWorker.email || 'N/A'}</div>
+                      <div><span className="font-medium text-slate-900">Phone:</span> {selectedWorker.phone || 'N/A'}</div>
+                      <div><span className="font-medium text-slate-900">DOB:</span> {selectedWorker.dob || 'N/A'}</div>
+                      <div><span className="font-medium text-slate-900">Gender:</span> {selectedWorker.gender || 'N/A'}</div>
+                      <div><span className="font-medium text-slate-900">Experience:</span> {selectedWorker.experienceYears} Years</div>
+                      <div><span className="font-medium text-slate-900">Preferred Area:</span> {selectedWorker.prefArea || 'N/A'}</div>
+                      <div><span className="font-medium text-slate-900">Languages:</span> {Array.isArray(selectedWorker.languages) ? selectedWorker.languages.join(', ') : (selectedWorker.languages || 'N/A')}</div>
+                      <div><span className="font-medium text-slate-900">Rating:</span> ★ {selectedWorker.rating || 0}</div>
+                      <div><span className="font-medium text-slate-900">Completed Jobs:</span> {selectedWorker.completedJobs || 0}</div>
+                      <div className="col-span-2 sm:col-span-3"><span className="font-medium text-slate-900">Address:</span> {selectedWorker.address || 'N/A'}</div>
+                      <div className="col-span-2 sm:col-span-3"><span className="font-medium text-slate-900">About:</span> {selectedWorker.about || 'N/A'}</div>
+                      <div className="col-span-2 sm:col-span-3">
+                        <span className="font-medium text-slate-900">Services Active:</span>{' '}
+                        <span className="text-primary font-medium">
+                          {selectedWorker.subcategories && selectedWorker.subcategories.length > 0
+                            ? selectedWorker.subcategories.map((s: any) => s.name).join(', ')
+                            : 'No active services'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* 2. Wallet & Earnings */}
@@ -427,7 +706,7 @@ function WorkersPage() {
                     <h4 className="font-semibold text-slate-900 text-sm">KYC Documents</h4>
                     <div className="flex items-center gap-2">
                       <StatusBadge value={selectedWorker.kyc?.status || 'Not Submitted'} />
-                      {editingSection !== 'kyc' && (
+                      {editingSection !== 'kyc' && hasPermission('workers.write') && (
                         <button onClick={() => startEditKyc(selectedWorker)} className="text-[11px] text-primary hover:underline font-medium">
                           {selectedWorker.kyc ? 'Edit' : 'Add KYC'}
                         </button>
@@ -445,8 +724,7 @@ function WorkersPage() {
                       <div className="flex flex-wrap gap-3">
                         <DocumentEditField label="Aadhaar Front" url={kycForm.aadhaarImage} uploading={uploadingField === 'aadhaarImage'} onUpload={f => handleReplaceDocument('aadhaarImage', f, setKycForm)} />
                         <DocumentEditField label="Aadhaar Back" url={kycForm.aadhaarBackImage} uploading={uploadingField === 'aadhaarBackImage'} onUpload={f => handleReplaceDocument('aadhaarBackImage', f, setKycForm)} />
-                        <DocumentEditField label="PAN Front" url={kycForm.panImage} uploading={uploadingField === 'panImage'} onUpload={f => handleReplaceDocument('panImage', f, setKycForm)} />
-                        <DocumentEditField label="PAN Back" url={kycForm.panBackImage} uploading={uploadingField === 'panBackImage'} onUpload={f => handleReplaceDocument('panBackImage', f, setKycForm)} />
+                        <DocumentEditField label="PAN Card" url={kycForm.panImage} uploading={uploadingField === 'panImage'} onUpload={f => handleReplaceDocument('panImage', f, setKycForm)} />
                         <DocumentEditField label="License Front" url={kycForm.drivingLicense} uploading={uploadingField === 'drivingLicense'} onUpload={f => handleReplaceDocument('drivingLicense', f, setKycForm)} />
                         <DocumentEditField label="License Back" url={kycForm.drivingLicenseBackImage} uploading={uploadingField === 'drivingLicenseBackImage'} onUpload={f => handleReplaceDocument('drivingLicenseBackImage', f, setKycForm)} />
                       </div>
@@ -471,10 +749,7 @@ function WorkersPage() {
                           <DocThumb label="Aadhaar Back" alt="Aadhaar Back" url={selectedWorker.kyc.aadhaarBackImage} sizeClass="w-20 h-20" bg="bg-white" />
                         )}
                         {selectedWorker.kyc.panImage && (
-                          <DocThumb label="PAN Front" alt="PAN Front" url={selectedWorker.kyc.panImage} sizeClass="w-20 h-20" bg="bg-white" />
-                        )}
-                        {selectedWorker.kyc.panBackImage && (
-                          <DocThumb label="PAN Back" alt="PAN Back" url={selectedWorker.kyc.panBackImage} sizeClass="w-20 h-20" bg="bg-white" />
+                          <DocThumb label="PAN Card" alt="PAN Card" url={selectedWorker.kyc.panImage} sizeClass="w-20 h-20" bg="bg-white" />
                         )}
                         {selectedWorker.kyc.drivingLicense && (
                           <DocThumb label="License Front" alt="License Front" url={selectedWorker.kyc.drivingLicense} sizeClass="w-20 h-20" bg="bg-white" />
@@ -484,7 +759,7 @@ function WorkersPage() {
                         )}
                       </div>
 
-                      {selectedWorker.kyc.status === 'Pending' && (
+                      {selectedWorker.kyc.status === 'Pending' && hasPermission('workers.kyc') && (
                         <div className="flex gap-2 mt-3 pt-2">
                           <button onClick={() => { handleKycStatus(selectedWorker._id, 'Rejected'); setSelectedWorker(null); }} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject KYC</button>
                         </div>
@@ -501,7 +776,7 @@ function WorkersPage() {
                     <h4 className="font-semibold text-slate-900 text-sm">Bank Payout details</h4>
                     <div className="flex items-center gap-2">
                       <StatusBadge value={selectedWorker.bankInfo?.status || 'Not Submitted'} />
-                      {editingSection !== 'bank' && (
+                      {editingSection !== 'bank' && hasPermission('workers.write') && (
                         <button onClick={() => startEditBank(selectedWorker)} className="text-[11px] text-primary hover:underline font-medium">
                           {selectedWorker.bankInfo ? 'Edit' : 'Add Bank'}
                         </button>
@@ -532,7 +807,7 @@ function WorkersPage() {
                         <div><span className="font-medium text-slate-900">UPI ID:</span> {selectedWorker.bankInfo.upiId || 'N/A'}</div>
                       </div>
 
-                      {selectedWorker.bankInfo.status === 'Pending' && (
+                      {selectedWorker.bankInfo.status === 'Pending' && hasPermission('workers.kyc') && (
                         <div className="flex gap-2 mt-3 pt-2">
                           <button onClick={() => { handleBankStatus(selectedWorker._id, 'Rejected'); setSelectedWorker(null); }} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Bank</button>
                         </div>
@@ -549,7 +824,7 @@ function WorkersPage() {
                     <h4 className="font-semibold text-slate-900 text-sm">Vehicle Details</h4>
                     <div className="flex items-center gap-2">
                       <StatusBadge value={selectedWorker.vehicles?.[0]?.status || 'Not Registered'} />
-                      {editingSection !== 'vehicle' && (
+                      {editingSection !== 'vehicle' && hasPermission('workers.write') && (
                         <button onClick={() => startEditVehicle(selectedWorker)} className="text-[11px] text-primary hover:underline font-medium">
                           {selectedWorker.vehicles?.length > 0 ? 'Edit' : 'Add Vehicle'}
                         </button>
@@ -596,7 +871,7 @@ function WorkersPage() {
                           <DocThumb label="Vehicle Photo" alt="Vehicle" url={selectedWorker.vehicles[0].vehicleImage} sizeClass="w-20 h-20" bg="bg-white" />
                         )}
                       </div>
-                      {selectedWorker.vehicles[0].status === 'Pending' && (
+                      {selectedWorker.vehicles[0].status === 'Pending' && hasPermission('workers.kyc') && (
                         <div className="flex gap-2 mt-3 pt-2 border-t">
                           <button onClick={() => { handleVehicleStatus(selectedWorker._id, selectedWorker.vehicles[0].id, 'Rejected'); setSelectedWorker(null); }} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Vehicle</button>
                         </div>
@@ -638,7 +913,43 @@ function WorkersPage() {
                       <h4 className="font-semibold text-slate-900">{w.name}</h4>
                       <p className="text-xs text-slate-500 font-mono">{w.phone}</p>
                     </div>
-                    <button onClick={() => handleApproveApplication(w)} className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded text-xs font-medium flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Approve Application</button>
+                    <button
+                      onClick={() => { setQueueOpen(false); setSelectedWorker(w); }}
+                      className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded text-xs font-medium"
+                    >
+                      Edit
+                    </button>
+                    {hasPermission('workers.kyc') && (
+                      <>
+                        <button onClick={() => handleRejectApplication(w)} className="bg-rose-100 hover:bg-rose-200 text-rose-700 px-3 py-1.5 rounded text-xs font-medium flex items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Application</button>
+                        <button onClick={() => handleApproveApplication(w)} className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded text-xs font-medium flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Approve Application</button>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Previously this queue card jumped straight to the KYC/
+                      Bank/Vehicle sections below — an admin approving straight
+                      from here never saw the worker's email, address, bio,
+                      experience, or which services they registered for at
+                      all, unlike the full worker detail dialog which shows
+                      all of this under "Personal & Profile Details". The new
+                      "Edit" button above opens that same full detail dialog
+                      (with its Edit controls for profile/services/KYC/bank/
+                      vehicle) instead of duplicating an edit form here. */}
+                  <div className="bg-white p-3 rounded border shadow-sm">
+                    <h5 className="font-medium text-sm mb-2">Personal & Profile Details</h5>
+                    <div className="grid grid-cols-2 gap-2 text-xs text-slate-600">
+                      <div><span className="font-medium">Email:</span> {w.email || 'N/A'}</div>
+                      <div><span className="font-medium">Experience:</span> {w.experienceYears ?? 'N/A'} Years</div>
+                      <div className="col-span-2"><span className="font-medium">Address:</span> {w.address || 'N/A'}</div>
+                      <div className="col-span-2"><span className="font-medium">About:</span> {w.about || 'N/A'}</div>
+                      <div className="col-span-2">
+                        <span className="font-medium">Registered Services:</span>{' '}
+                        {w.subcategories && w.subcategories.length > 0
+                          ? w.subcategories.map((s: any) => s.name).join(', ')
+                          : 'None selected'}
+                      </div>
+                    </div>
                   </div>
 
                   {w.kyc && w.kyc.status === 'Pending' && (
@@ -670,10 +981,7 @@ function WorkersPage() {
                             <DocThumb label="Aadhaar Back" alt="Aadhaar Back" url={w.kyc.aadhaarBackImage} sizeClass="w-12 h-12" bg="bg-slate-50" />
                           )}
                           {w.kyc.panImage && (
-                            <DocThumb label="PAN Front" alt="PAN Front" url={w.kyc.panImage} sizeClass="w-12 h-12" bg="bg-slate-50" />
-                          )}
-                          {w.kyc.panBackImage && (
-                            <DocThumb label="PAN Back" alt="PAN Back" url={w.kyc.panBackImage} sizeClass="w-12 h-12" bg="bg-slate-50" />
+                            <DocThumb label="PAN Card" alt="PAN Card" url={w.kyc.panImage} sizeClass="w-12 h-12" bg="bg-slate-50" />
                           )}
                           {w.kyc.drivingLicense && (
                             <DocThumb label="License Front" alt="Driving License Front" url={w.kyc.drivingLicense} sizeClass="w-12 h-12" bg="bg-slate-50" />
@@ -692,9 +1000,11 @@ function WorkersPage() {
                           )}
                         </div>
                       </div>
-                      <div className="flex gap-2">
-                        <button onClick={() => handleKycStatus(w._id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject KYC</button>
-                      </div>
+                      {hasPermission('workers.kyc') && (
+                        <div className="flex gap-2">
+                          <button onClick={() => handleKycStatus(w._id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject KYC</button>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -711,9 +1021,11 @@ function WorkersPage() {
                         <div><span className="font-medium">IFSC:</span> {w.bankInfo.ifscCode || 'Not provided'}</div>
                         <div><span className="font-medium">UPI:</span> {w.bankInfo.upiId || 'Not provided'}</div>
                       </div>
-                      <div className="flex gap-2">
-                        <button onClick={() => handleBankStatus(w._id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Bank</button>
-                      </div>
+                      {hasPermission('workers.kyc') && (
+                        <div className="flex gap-2">
+                          <button onClick={() => handleBankStatus(w._id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Bank</button>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -748,9 +1060,11 @@ function WorkersPage() {
                         </div>
                       )}
 
-                      <div className="flex gap-2">
-                        <button onClick={() => handleVehicleStatus(w._id, w.vehicles[0].id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Vehicle</button>
-                      </div>
+                      {hasPermission('workers.kyc') && (
+                        <div className="flex gap-2">
+                          <button onClick={() => handleVehicleStatus(w._id, w.vehicles[0].id, 'Rejected')} className="flex-1 bg-rose-100 hover:bg-rose-200 text-rose-700 py-1.5 rounded text-xs font-medium flex justify-center items-center gap-1"><X className="w-3.5 h-3.5" /> Reject Vehicle</button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -786,5 +1100,6 @@ function WorkersPage() {
         <DataTable title="Worker Directory" columns={cols} rows={workers} onRowClick={(w) => { setEditingSection(null); setSelectedWorker(w); }} />
       </div>
     </AdminShell>
+    </RequirePermission>
   );
 }

@@ -133,6 +133,12 @@ export const api = {
   updateWorkerKyc: (id: string, data: any) => apiClient.post(`/workers/${id}/kyc`, data).then(res => res.data),
   updateWorkerBank: (id: string, data: any) => apiClient.post(`/workers/${id}/bank`, data).then(res => res.data),
   updateWorkerVehicle: (id: string, data: any) => apiClient.post(`/workers/${id}/vehicles`, data).then(res => res.data),
+  // The worker's own application details (name/email/phone/address/about/
+  // experience/dob/gender/prefArea/languages) and registered services had
+  // no admin edit path at all — same PUT /workers/:id route the worker's
+  // own Edit Profile / Registered Services screens call.
+  updateWorker: (id: string, data: any) => apiClient.put(`/workers/${id}`, data).then(res => res.data),
+  deleteWorkerPermanently: (id: string) => apiClient.delete(`/workers/${id}`).then(res => res.data),
 
   // Bookings
   getBookings: () => apiClient.get('/bookings/all').then(res => res.data),
@@ -147,6 +153,7 @@ export const api = {
   // Users
   getUsers: () => apiClient.get('/users').then(res => res.data),
   updateUserRole: (id: string, role: string) => apiClient.patch(`/users/${id}/role`, { role }).then(res => res.data),
+  deleteUserPermanently: (id: string) => apiClient.delete(`/users/${id}`).then(res => res.data),
   
   // Tickets
   getTickets: () => apiClient.get('/tickets').then(res => res.data),
@@ -169,6 +176,7 @@ export const api = {
   getAdmins: () => apiClient.get('/admins').then(res => res.data),
   createAdmin: (data: any) => apiClient.post('/admins', data).then(res => res.data),
   deleteAdmin: (id: string) => apiClient.delete(`/admins/${id}`).then(res => res.data),
+  getAuditLog: () => apiClient.get('/audit-log').then(res => res.data),
 
   // Subscriptions
   getSubscriptions: () => apiClient.get('/subscriptions').then(res => res.data),

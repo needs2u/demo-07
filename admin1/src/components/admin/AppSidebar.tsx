@@ -14,6 +14,11 @@ import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 
+// `permission`, when set, is the Roles & Access matrix key that gates this
+// page's own data server-side (see backend/src/routes/*.ts's requirePermission
+// calls) — items with no `permission` here have no matching backend gate
+// either, so hiding them would only be cosmetic; leaving them always visible
+// keeps the sidebar honest about what's actually restricted.
 const groups = [
   {
     label: "Overview",
@@ -26,8 +31,9 @@ const groups = [
   {
     label: "Operations",
     items: [
-      { title: "Bookings", url: "/bookings", icon: ClipboardList },
-      { title: "Category Bookings", url: "/category-bookings", icon: ClipboardList },
+      { title: "Bookings", url: "/bookings", icon: ClipboardList, permission: "bookings.read" },
+      { title: "Category Bookings", url: "/category-bookings", icon: ClipboardList, permission: "bookings.read" },
+      { title: "Our Team Bookings", url: "/our-team-bookings", icon: ClipboardList, permission: "bookings.read" },
       { title: "Properties", url: "/properties", icon: Home },
       { title: "B2B Businesses", url: "/b2b", icon: Briefcase },
       { title: "N2U", url: "/n2u", icon: Briefcase },
@@ -40,8 +46,8 @@ const groups = [
   {
     label: "People",
     items: [
-      { title: "Users", url: "/users", icon: Users },
-      { title: "Partners", url: "/workers", icon: HardHat },
+      { title: "Users", url: "/users", icon: Users, permission: "users.read" },
+      { title: "Partners", url: "/workers", icon: HardHat, permission: "workers.read" },
       { title: "Companies", url: "/companies", icon: Building2 },
       { title: "Account Deletions", url: "/account-deletions", icon: UserX },
     ],
@@ -49,7 +55,7 @@ const groups = [
   {
     label: "Commerce",
     items: [
-      { title: "Payments", url: "/payments", icon: CreditCard },
+      { title: "Payments", url: "/payments", icon: CreditCard, permission: "finance.read" },
       { title: "Loan & Insurance", url: "/loan-insurance", icon: Wallet },
       { title: "Rewards", url: "/rewards", icon: Ticket },
       { title: "Coupons", url: "/coupons", icon: Ticket },
@@ -60,15 +66,15 @@ const groups = [
   {
     label: "Platform",
     items: [
-      { title: "Roles & Access", url: "/roles", icon: ShieldCheck },
-      { title: "Settings", url: "/settings", icon: Settings },
+      { title: "Roles & Access", url: "/roles", icon: ShieldCheck, permission: "roles.manage" },
+      { title: "Settings", url: "/settings", icon: Settings, permission: "settings.write" },
     ],
   },
 ];
 
 export function AppSidebar() {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
-  const { admin, logout } = useAuth();
+  const { admin, logout, hasPermission } = useAuth();
   const navigate = useNavigate();
   const isActive = (url: string) => (url === "/" ? pathname === "/" : pathname.startsWith(url));
 
@@ -76,6 +82,17 @@ export function AppSidebar() {
     logout();
     navigate({ to: "/" });
   };
+
+  // Items with a `permission` key the current admin's role doesn't have are
+  // dropped entirely rather than shown-and-blocked — previously every admin
+  // saw every link regardless of role, so a restricted admin had no way to
+  // tell what they could actually use until they clicked it and hit a 403.
+  const visibleGroups = groups
+    .map((g) => ({
+      ...g,
+      items: g.items.filter((item: any) => !item.permission || hasPermission(item.permission)),
+    }))
+    .filter((g) => g.items.length > 0);
 
   return (
     <Sidebar collapsible="icon">
@@ -93,7 +110,7 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        {groups.map((g) => (
+        {visibleGroups.map((g) => (
           <SidebarGroup key={g.label}>
             <SidebarGroupLabel className="text-[10px] uppercase tracking-wider text-sidebar-foreground/50">
               {g.label}

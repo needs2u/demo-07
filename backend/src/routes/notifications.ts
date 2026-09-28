@@ -8,6 +8,24 @@ function requireAdminAuth(req: Request, res: Response, next: () => void) {
   authenticateToken(req as AuthRequest, res, () => requireAdmin(req as AuthRequest, res, next));
 }
 
+// The notification's own userId/workerId (a route param here) belongs to
+// the caller, or the caller is an admin — GET /user/:userId, GET
+// /worker/:workerId, and the two read-all routes previously had no auth at
+// all, so any caller who knew/guessed an id could read or mark-read that
+// person's full notification history (which includes booking details).
+function requireOwnerOrAdmin(paramName: string) {
+  return (req: Request, res: Response, next: () => void) => {
+    authenticateToken(req as AuthRequest, res, () => {
+      const authedReq = req as AuthRequest;
+      if (authedReq.user?.role === 'admin' || authedReq.user?.id === req.params[paramName]) {
+        next();
+        return;
+      }
+      res.status(403).json({ message: 'Forbidden: not your account.' });
+    });
+  };
+}
+
 
 // Get all notifications for a user
 const getUserNotifications: RequestHandler = async (req, res): Promise<void> => {
@@ -41,6 +59,17 @@ const getWorkerNotifications: RequestHandler = async (req, res): Promise<void> =
 const markAsRead: RequestHandler = async (req, res): Promise<void> => {
   try {
     const id = req.params.id as string;
+    const authedReq = req as AuthRequest;
+    const existing = await prisma.notification.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ message: 'Notification not found' });
+      return;
+    }
+    const isOwner = existing.userId === authedReq.user?.id || existing.workerId === authedReq.user?.id;
+    if (authedReq.user?.role !== 'admin' && !isOwner) {
+      res.status(403).json({ message: 'Forbidden: not your notification.' });
+      return;
+    }
     const notification = await prisma.notification.update({
       where: { id },
       data: { isRead: true }
@@ -162,10 +191,10 @@ const getCampaigns: RequestHandler = async (req, res): Promise<void> => {
 // a single request.
 router.post('/', requireAdminAuth, createCampaign);
 router.get('/campaigns', requireAdminAuth, getCampaigns);
-router.get('/user/:userId', getUserNotifications);
-router.get('/worker/:workerId', getWorkerNotifications);
-router.patch('/:id/read', markAsRead);
-router.patch('/user/:userId/read-all', markAllAsRead);
-router.patch('/worker/:workerId/read-all', markAllAsReadForWorker);
+router.get('/user/:userId', requireOwnerOrAdmin('userId'), getUserNotifications);
+router.get('/worker/:workerId', requireOwnerOrAdmin('workerId'), getWorkerNotifications);
+router.patch('/:id/read', authenticateToken as RequestHandler, markAsRead);
+router.patch('/user/:userId/read-all', requireOwnerOrAdmin('userId'), markAllAsRead);
+router.patch('/worker/:workerId/read-all', requireOwnerOrAdmin('workerId'), markAllAsReadForWorker);
 
 export default router;
