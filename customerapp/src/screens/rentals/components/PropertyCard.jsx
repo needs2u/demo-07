@@ -74,7 +74,7 @@ export default function PropertyCard({ property, onPress, onFavorite, isFavorite
           {property.rating > 0 && (
             <View className="flex-row items-center bg-warning/10 px-2 py-1 rounded-lg">
               <Ionicons name="star" size={14} color="#F59E0B" />
-              <Text className="text-xs font-bold text-warning ml-1">{property.rating}</Text>
+              <Text className="text-xs font-bold text-warning ml-1">{Number(property.rating || 0).toFixed(1)}</Text>
             </View>
           )}
         </View>

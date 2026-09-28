@@ -55,22 +55,27 @@ export const RazorpayCheckoutScreen = () => {
     try {
       const data = JSON.parse(event.nativeEvent.data);
       if (data.event === 'payment.success') {
-        Alert.alert('Success', 'Payment completed successfully!', [
-          { text: 'OK', onPress: () => {
-              if (onPaymentSuccess) onPaymentSuccess(data.paymentId);
-              // The booking is only ever created after this fires (see each
-              // screen's PAYMENT_SUCCESS_ listener) — passing the full
-              // signed proof lets the backend verify it independently and
-              // mark the booking Paid at creation, instead of trusting a
-              // bare paymentId or patching a booking that may not exist yet.
-              DeviceEventEmitter.emit(`PAYMENT_SUCCESS_${bookingId}`, {
-                paymentId: data.paymentId,
-                orderId: data.orderId,
-                signature: data.signature,
-              });
-              if (navigation.canGoBack()) navigation.goBack();
-          }}
-        ]);
+        // Used to gate this behind an Alert.alert requiring a manual "OK"
+        // tap before doing anything — that meant the booking-creation call
+        // (triggered by the PAYMENT_SUCCESS_ event below, on the screen this
+        // goes back to) didn't even start until the user noticed and tapped
+        // the alert, stacking on top of the API call's own latency and
+        // making the return trip to the booking screen feel stuck/broken.
+        // Proceeding immediately removes that dead time; the calling
+        // screen's own loading state (see BookingScreen/CartScreen
+        // executeFinalBooking) already gives the user feedback from here on.
+        if (onPaymentSuccess) onPaymentSuccess(data.paymentId);
+        // The booking is only ever created after this fires (see each
+        // screen's PAYMENT_SUCCESS_ listener) — passing the full
+        // signed proof lets the backend verify it independently and
+        // mark the booking Paid at creation, instead of trusting a
+        // bare paymentId or patching a booking that may not exist yet.
+        DeviceEventEmitter.emit(`PAYMENT_SUCCESS_${bookingId}`, {
+          paymentId: data.paymentId,
+          orderId: data.orderId,
+          signature: data.signature,
+        });
+        if (navigation.canGoBack()) navigation.goBack();
       } else if (data.event === 'payment.failed') {
         DeviceEventEmitter.emit(`PAYMENT_FAILED_${bookingId}`, data.error);
         Alert.alert('Payment Failed', data.error || 'There was an issue processing your payment.');

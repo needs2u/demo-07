@@ -2,21 +2,24 @@ import React, { useState, useRef, useEffect } from 'react';
 import { 
   View, 
   Text, 
-  ScrollView, 
-  TouchableOpacity, 
-  Image, 
-  StyleSheet, 
-  Animated, 
-  Pressable, 
-  LayoutAnimation, 
-  Platform, 
-  UIManager, 
+  ScrollView,
+  TouchableOpacity,
+  StyleSheet,
+  Animated,
+  Pressable,
+  LayoutAnimation,
+  Platform,
+  UIManager,
   Modal,
   ActivityIndicator,
   TextInput,
   Alert,
   DeviceEventEmitter
 } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching and
+// lazy/progressive loading, which matters here since each cart item card
+// (and the slot-selection step below) renders its own image in a list.
+import { Image } from 'expo-image';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../store/useStore';
@@ -143,10 +146,11 @@ const CartItemCard: React.FC<CardProps> = ({ item, onRemove, onUpdateQty }) => {
             style={{ width: 68, height: 68, borderRadius: 16, borderWidth: 1.5, borderColor: '#e2b37a', overflow: 'hidden' }}
             className="bg-slate-50 items-center justify-center shadow-inner"
           >
-            <Image 
+            <Image
               source={metadata.image}
               style={{ width: 66, height: 66, borderRadius: 15 }}
-              resizeMode="cover"
+              contentFit="cover"
+              recyclingKey={item.id}
             />
           </View>
 
@@ -337,10 +341,16 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     const pricing = resolveEffectivePricing(matchedSubService, resolvedSubcat);
 
     const itemBase = (item.price || 299) * (item.quantity || 1);
-    const gst = resolveFeeAmount(pricing?.gstRate ?? 18, pricing?.gstType ?? 'percent', itemBase);
+    // GST is charged on (base + convenience + insurance + platform fee), not
+    // on the raw base alone — matches BookingScreen.tsx's "Exclusive" branch
+    // (the one reference implementation that already had this right) and
+    // backend/src/routes/bookings.ts's identical fix. Must stay in lockstep
+    // with the backend, or this screen's submitted total falls below the
+    // server's price floor and the booking gets rejected.
     const convenience = resolveFeeAmount(pricing?.convenienceRate ?? 10, pricing?.convenienceType ?? 'percent', itemBase);
     const platform = resolveFeeAmount(pricing?.platformFee ?? 0, pricing?.platformFeeType ?? 'flat', itemBase);
     const insurance = resolveFeeAmount(pricing?.insuranceFee ?? 0, pricing?.insuranceType ?? 'flat', itemBase);
+    const gst = resolveFeeAmount(pricing?.gstRate ?? 18, pricing?.gstType ?? 'percent', itemBase + convenience + platform + insurance);
     const chargesType = pricing?.chargesType ?? 'Inclusive';
 
     return { resolvedSubcategoryId, resolvedSubcat, optionName, itemBase, gst, convenience, platform, insurance, chargesType };
@@ -716,10 +726,10 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
         {/* Add Services Button */}
         <TouchableOpacity 
           onPress={() => navigation.navigate('Main', { screen: 'ServicesTab' })}
-          className="bg-primary-50 border border-[#083281]/30 px-3 py-1.5 rounded-full flex-row items-center active:scale-95 flex-shrink-0"
+          className="bg-[#083281]/90 border border-[#083281]/30 px-3 py-1.5 rounded-full flex-row items-center active:scale-95 flex-shrink-0"
         >
-          <LucideIcon name="PlusCircle" size={14} color="#083281" className="mr-1 flex-shrink-0" />
-          <Text className="text-[#083281] font-bold text-xs flex-shrink-0" numberOfLines={1}>Add Services</Text>
+          <LucideIcon name="PlusCircle" size={14} color="#ffffff" className="mr-1 flex-shrink-0" />
+          <Text className="text-[#ffffff] font-bold text-xs flex-shrink-0" numberOfLines={1}>Add Services</Text>
         </TouchableOpacity>
       </View>
 
@@ -745,7 +755,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
               <LucideIcon name="ShoppingCart" size={40} color="#083281" />
             </View>
             <Text className="text-slate-800 font-extrabold text-[19px] text-center">Your Cart is Empty</Text>
-            <Text className="text-slate-400 font-bold text-xs text-center mt-2 px-4 leading-5">
+            <Text className="text-slate-500 font-bold text-xs text-center mt-2 px-4 leading-5">
               Choose professional services from categories and add them to your cart.
             </Text>
             
@@ -761,7 +771,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
       {/* Sticky Bottom Summary Section */}
       {cart.length > 0 && (
-        <View className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100/80 px-6 pt-5 shadow-2xl shadow-slate-900/40 z-30" style={{ paddingBottom: 32 + insets.bottom }}>
+        <View className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100/80 px-6 pt-5 shadow-2xl shadow-slate-900/40 z-30" style={{ paddingBottom: 32 + Math.max(insets.bottom, 20) }}>
           <View className="flex-row justify-between items-center mb-4">
             <View>
               <Text className="text-slate-400 font-bold text-[10px] uppercase tracking-wider">Total Items</Text>
@@ -903,7 +913,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                           {/* Left: Image & Name */}
                           <View className="flex-row items-center flex-1 mr-4">
                             <View style={{ width: 50, height: 50, borderRadius: 12, overflow: 'hidden' }}>
-                              <Image source={fallbackImage} className="w-full h-full" resizeMode="cover" />
+                              <Image source={fallbackImage} className="w-full h-full" contentFit="cover" recyclingKey={item.id} />
                             </View>
                             <View className="ml-3.5 flex-1">
                               <Text className="text-slate-800 font-bold text-[15px]" numberOfLines={1}>
@@ -1208,24 +1218,14 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                       <Text className="text-slate-700 font-bold text-xs">₹{Number(totalAmount || 0).toFixed(0)}</Text>
                     </View>
 
-                    {gstAmount > 0 && (
+                    {/* GST, Platform Fee, and Convenience Fee were three
+                        separate line items — combined into one "GST &
+                        Convenience" line so the breakdown reads more simply,
+                        without changing what's actually charged underneath. */}
+                    {(Number(gstAmount || 0) + Number(platformFee || 0) + Number(convenienceFeeTotal || 0)) > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
-                        <Text className="text-slate-500 font-semibold text-xs">GST</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{Number(gstAmount || 0).toFixed(0)}</Text>
-                      </View>
-                    )}
-
-                    {platformFee > 0 && (
-                      <View className="flex-row justify-between items-center mb-2.5">
-                        <Text className="text-slate-500 font-semibold text-xs">Platform Fee</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{Number(platformFee || 0).toFixed(0)}</Text>
-                      </View>
-                    )}
-
-                    {convenienceFeeTotal > 0 && (
-                      <View className="flex-row justify-between items-center mb-2.5">
-                        <Text className="text-slate-500 font-semibold text-xs">Convenience Fee</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{Number(convenienceFeeTotal || 0).toFixed(0)}</Text>
+                        <Text className="text-slate-500 font-semibold text-xs">GST & Convenience</Text>
+                        <Text className="text-slate-700 font-bold text-xs">₹{(Number(gstAmount || 0) + Number(platformFee || 0) + Number(convenienceFeeTotal || 0)).toFixed(0)}</Text>
                       </View>
                     )}
 
@@ -1264,7 +1264,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
             </KeyboardAwareScrollView>
 
             {/* Bottom Sheet Action (Sticky at bottom of Modal) */}
-            <View className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100/80 px-6 pt-4.5 shadow-xl" style={{ paddingBottom: 32 + insets.bottom }}>
+            <View className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100/80 px-6 pt-4.5 shadow-xl" style={{ paddingBottom: 32 + Math.max(insets.bottom, 20) }}>
               {bottomSheetStep === 'slots' ? (
                 /* Slots step bottom action button */
                 <TouchableOpacity

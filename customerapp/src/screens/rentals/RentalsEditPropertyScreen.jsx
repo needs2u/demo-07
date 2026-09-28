@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -67,9 +67,25 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
     locationLink: property.locationLink || '',
     lat: property.lat ?? null,
     lng: property.lng ?? null,
-    bedrooms: property.bedrooms ? String(property.bedrooms) : '2',
-    bathrooms: property.bathrooms ? String(property.bathrooms) : '1',
-    sharing: property.sharing || ['1'],
+    // Was `property.bedrooms ? ... : '2'` — 0 is a real, intentional value
+    // for Warehouse/Commercial Space/Coworking (no bedroom/bathroom count at
+    // all), but 0 is falsy, so opening the edit screen for any such listing
+    // silently reloaded it as if it had 2 bedrooms / 1 bathroom, and saving
+    // without touching either field would then corrupt the real 0 back to
+    // that fabricated value. `lat`/`lng` above already use the correct `??`
+    // pattern for the same reason.
+    bedrooms: property.bedrooms != null ? String(property.bedrooms) : '2',
+    // PG/Hostel stores its Common/Attached bathroom choice in bathroomType,
+    // not the numeric bathrooms field (which is null for this type) — the
+    // form's single bathrooms slot holds whichever one actually applies,
+    // matching how the picker UI below writes to it either way.
+    bathrooms: property.type === 'PG/Hostel'
+      ? (property.bathroomType || 'Common')
+      : (property.bathrooms != null ? String(property.bathrooms) : '1'),
+    // Was `|| ['1']` — a fabricated default for a field that didn't even
+    // exist on the backend until now; a real (possibly genuinely empty)
+    // array is the honest state for every listing saved before this fix.
+    sharing: property.sharing || [],
     hostelType: property.hostelType || 'Mens',
     area: property.area ? String(property.area).replace(' sqft', '') : '',
     furnishing: property.furnishing || 'Semi Furnished',
@@ -126,7 +142,16 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
     }));
   };
 
+  // No cap at all previously — one photo picked at a time, but nothing
+  // stopped repeated taps from piling up several full-resolution photos in
+  // memory before any were uploaded, compounding the OOM crash risk this
+  // app has seen on lower-RAM devices after a camera/gallery operation.
+  const MAX_PHOTOS = 5;
   const pickImage = async () => {
+    if (photos.length >= MAX_PHOTOS) {
+      Alert.alert('Photo Limit Reached', `You can add up to ${MAX_PHOTOS} photos.`);
+      return;
+    }
     const uris = await pickImages({ allowsEditing: true, aspect: [4, 3], quality: 0.7 });
     if (uris.length > 0) {
       setPhotos((prev) => [...prev, uris[0]]);
@@ -176,6 +201,17 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
         }
       }
 
+      // Unlike RentalsPostScreen (which falls back to a stock photo by
+      // property type when none were uploaded), this screen had no fallback
+      // and no guard at all — a user who removed every existing photo
+      // without adding a replacement silently saved a listing with images:
+      // [], rendering broken/blank everywhere it's shown.
+      if (uploadedUrls.length === 0) {
+        Alert.alert(t('rentalspost_add_photo_title') || 'Photo Required', t('rentalspost_add_photo_body') || 'Please add at least one photo before saving.');
+        setIsUpdating(false);
+        return;
+      }
+
       const updatedData = {
         title: form.title,
         location: form.address,
@@ -187,8 +223,18 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
         // area is optional (nullable) on the Property model.
         area: form.area ? `${form.area} sqft` : null,
         furnishing: isPGHostel ? 'Furnished' : form.furnishing,
-        bedrooms: parseInt(form.bedrooms) || 1,
-        bathrooms: parseInt(form.bathrooms) || 1,
+        // parseInt(...) || 1 used to coerce a real, intentional 0 (set for
+        // Warehouse/Commercial Space/Coworking, which have no bedroom or
+        // bathroom count at all) back into a fabricated "1" — since 0 is
+        // falsy — making every non-residential listing show "1 BHK / 1
+        // Bathroom" it never actually had.
+        bedrooms: Number.isNaN(parseInt(form.bedrooms, 10)) ? null : parseInt(form.bedrooms, 10),
+        // Mirrors RentalsPostScreen: PG/Hostel's bathrooms slot holds the
+        // Common/Attached string, routed to its own field instead of being
+        // parseInt-ed into NaN/null here.
+        bathrooms: isPGHostel ? null : (Number.isNaN(parseInt(form.bathrooms, 10)) ? null : parseInt(form.bathrooms, 10)),
+        bathroomType: isPGHostel ? (form.bathrooms || null) : null,
+        sharing: isPGHostel ? (form.sharing || []) : [],
         type: form.type,
         // Was read into the initial form state (line 62) but never sent
         // back here — editing a listing silently reverted its purpose to
@@ -227,15 +273,53 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
   const bathroomOptions = ['1', '2', '3', '4+'];
   const furnishingOptions = ['Furnished', 'Semi Furnished', 'Unfurnished'];
   const sharingOptions = ['1', '2', '3', '4', '5'];
+  const pgBathroomOptions = ['Common', 'Attached'];
   const isPGHostel = form.type === 'PG/Hostel';
   const isCommercial = form.type === 'Commercial Space' || form.type === 'Coworking' || form.type === 'Warehouse';
   const isSaleMode = form.purpose === 'Sale';
+
+  // Was completely missing — this screen had `sharingOptions` declared but
+  // no picker UI and no toggle function at all, so a PG/Hostel listing's
+  // Sharing Capacity (and its Common/Attached bathroom choice, which the
+  // Bedrooms/Bathrooms card below hides entirely for `isPGHostel`) could
+  // never actually be edited after creation.
+  const toggleSharingForm = (opt) => {
+    const currentSharing = form.sharing || [];
+    const newSharing = currentSharing.includes(opt)
+      ? currentSharing.filter(s => s !== opt)
+      : [...currentSharing, opt];
+    setForm(prev => ({ ...prev, sharing: newSharing }));
+  };
 
   useEffect(() => {
     if (!form.type && propertyTypes.length > 0) {
       updateForm('type', propertyTypes[0]);
     }
   }, [propertyTypes.join('|'), form.type]);
+
+  // RentalsPostScreen resets bedrooms/bathrooms/sharing/area/seats whenever
+  // form.type changes (so switching to a commercial type clears fields that
+  // no longer apply) — this screen had no equivalent at all. Editing a House
+  // (bedrooms '3') and switching its type to Warehouse left form.bedrooms
+  // stuck at '3' even though the Bedrooms input is now hidden (isCommercial
+  // gate below), so saving submitted a real bedroom count for a property
+  // type that shouldn't have one. Skips the very first run (the type this
+  // form was already loaded with) so opening the screen doesn't immediately
+  // stomp the real, just-loaded values before the user changes anything.
+  const skipFirstTypeSync = useRef(true);
+  useEffect(() => {
+    if (skipFirstTypeSync.current) {
+      skipFirstTypeSync.current = false;
+      return;
+    }
+    if (isPGHostel) {
+      setForm(prev => ({ ...prev, bedrooms: '1', bathrooms: 'Common', sharing: ['1'], area: '', seats: '' }));
+    } else if (isCommercial) {
+      setForm(prev => ({ ...prev, bedrooms: '0', bathrooms: '0', sharing: [], area: '', seats: prev.type === 'Coworking' ? (prev.seats || '') : '' }));
+    } else {
+      setForm(prev => ({ ...prev, bathrooms: prev.bathrooms === 'Common' || prev.bathrooms === '0' ? '1' : prev.bathrooms, bedrooms: prev.bedrooms === '0' ? '2' : prev.bedrooms, area: '', seats: '' }));
+    }
+  }, [form.type]);
 
   return (
     <SafeAreaView style={{ flex: 1 }} className="bg-white">
@@ -270,7 +354,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
       </View>
 
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
       >
         <ScrollView
@@ -439,7 +523,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
             <View className="bg-white p-4 rounded-2xl border border-slate-100 mb-4 shadow-sm">
               <Text className="text-sm font-black text-slate-900 mb-3">{t('rentalsedit_configuration_furnishing')}</Text>
 
-              {!isPGHostel && (
+              {!isPGHostel ? (
                 <View>
                   <Text className="text-xs font-bold text-slate-600 mb-2">{t('rentalspost_bedrooms_label')}</Text>
                   <View className="flex-row flex-wrap mb-3">
@@ -479,6 +563,36 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
                         label={opt}
                         isActive={form.furnishing === opt}
                         onPress={() => updateForm('furnishing', opt)}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ) : (
+                /* This entire branch was missing — PG/Hostel listings had no
+                   way to edit Sharing Capacity or their Common/Attached
+                   bathroom choice after creation at all (see RentalsPostScreen
+                   for the matching create-time UI this mirrors). */
+                <View>
+                  <Text className="text-xs font-bold text-slate-600 mb-2">{t('rentalspost_sharing_label')}</Text>
+                  <View className="flex-row flex-wrap mb-3">
+                    {sharingOptions.map((opt) => (
+                      <FilterChip
+                        key={opt}
+                        label={opt}
+                        isActive={(form.sharing || []).includes(opt)}
+                        onPress={() => toggleSharingForm(opt)}
+                      />
+                    ))}
+                  </View>
+
+                  <Text className="text-xs font-bold text-slate-600 mb-2">{t('rentalspost_bathrooms_label')}</Text>
+                  <View className="flex-row flex-wrap">
+                    {pgBathroomOptions.map((opt) => (
+                      <FilterChip
+                        key={opt}
+                        label={opt}
+                        isActive={form.bathrooms === opt}
+                        onPress={() => updateForm('bathrooms', opt)}
                       />
                     ))}
                   </View>

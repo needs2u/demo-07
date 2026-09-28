@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image, Modal } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Image, Modal, ScrollView } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
@@ -73,9 +73,19 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
   ];
 
   return (
-    <SafeAreaView className="flex-1 bg-white justify-between px-6 py-8">
+    <SafeAreaView className="flex-1 bg-white">
       <StatusBar style="dark" />
-      
+      {/* ScrollView instead of a fixed justify-between layout — on shorter
+          screens/tablets the illustration + both buttons didn't all fit,
+          so the Login/Signup button (the second, outline one) was getting
+          clipped or squeezed off the bottom of the visible screen with no
+          way to reach it. Scrolling guarantees it's always reachable, while
+          flexGrow + justify-between keeps the same spaced-out look on
+          screens where everything already fits. */}
+      <ScrollView
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'space-between', paddingHorizontal: 24, paddingVertical: 32 }}
+        showsVerticalScrollIndicator={false}
+      >
       {/* Header utility bar (Language button) */}
       <View className="flex-row justify-end w-full px-2">
         <TouchableOpacity 
@@ -110,8 +120,15 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
 
       {/* Action Buttons Section — explicit insets.bottom on top of the
           SafeAreaView's own bottom inset, since the Login/Signup button
-          here was still rendering under the gesture bar on some devices. */}
-      <View className="w-full" style={{ minHeight: 120, justifyContent: 'flex-end', marginBottom: 16 + insets.bottom }}>
+          here was still rendering under the gesture bar on some devices.
+          Math.max(insets.bottom, 20): on some Android devices/OS versions,
+          react-native-safe-area-context reports insets.bottom as 0 (or
+          too small) for the gesture-nav area even though it's still there
+          on screen — plain `16 + insets.bottom` degrades to just 16px on
+          those devices, not enough clearance, so this floors it at the
+          same 20px minimum already used elsewhere in the app
+          (DeliveryFlowScreen.tsx) for the same reason. */}
+      <View className="w-full" style={{ minHeight: 120, justifyContent: 'flex-end', marginBottom: 16 + Math.max(insets.bottom, 20) }}>
         {!(isAuthLoading || isAuthenticated) && (
           <View className="w-full space-y-4">
             {/* Get Started Button */}
@@ -133,6 +150,7 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
           </View>
         )}
       </View>
+      </ScrollView>
 
       {/* Language Selection Modal */}
       <Modal

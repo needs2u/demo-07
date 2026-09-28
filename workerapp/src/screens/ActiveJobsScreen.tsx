@@ -78,7 +78,11 @@ export const ActiveJobsScreen: React.FC<ActiveJobsScreenProps> = ({ onBack, onSe
       eta: distanceKm !== null ? `${estimateEtaMinutes(distanceKm)} mins` : '—',
       distance: distanceKm !== null ? `${distanceKm.toFixed(1)} km` : '—',
       customerName: booking.user?.name || 'Customer',
-      customerPhone: booking.user?.phone || booking.user?.phoneNumber || '1234567890',
+      // Was '1234567890' — the actual Call Customer button re-derives the
+      // phone fresh and shows a real "not available" error instead of
+      // dialing a fake number, so this field (currently unused elsewhere)
+      // shouldn't carry a fake fallback that could mislead if ever read.
+      customerPhone: booking.user?.phone || booking.user?.phoneNumber || '',
       duration: booking.subcategory?.estimatedTime || '1 hr',
       scheduledDate: booking.date || '',
       scheduledTime: booking.time || '',

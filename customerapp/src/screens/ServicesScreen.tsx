@@ -662,10 +662,11 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
         style={{ width: cardWidth }}
         className="bg-white rounded-[24px] border border-slate-400 mb-3 flex-row items-stretch shadow-sm shadow-slate-100/10 overflow-hidden"
       >
-        <Image
+        <ExpoImage
           source={fallbackImage}
           style={{ width: imageWidth, height: '100%' }}
-          resizeMode="cover"
+          contentFit="cover"
+          recyclingKey={subcat.id}
         />
         <View className="flex-1 justify-between pl-2 pr-4 py-3.5">
           <View>

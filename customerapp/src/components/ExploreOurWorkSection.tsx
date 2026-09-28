@@ -68,20 +68,34 @@ const ExploreWorkCard = ({
   // Autoplay muted + looping, same behavior a social-feed video card needs;
   // the center button unmutes and hands off to native fullscreen instead of
   // building a custom fullscreen UI.
+  // volume = 0 alongside muted = true: expo-video's `muted` flag has known
+  // reliability gaps on some Android devices/OS versions when set inside
+  // this setup callback (it can take effect a beat after playback actually
+  // starts) — since all 6 of these cards autoplay simultaneously the moment
+  // this section mounts, any single video whose source file has an audio
+  // track (several of these are stock/AI-generated clips with a baked-in
+  // music track) could audibly play for a moment before `muted` catches up.
+  // Explicit volume = 0 has no such race — it's silent from the first frame
+  // regardless of whether `muted` itself is honored promptly.
   const player = useVideoPlayer(item.source, (p) => {
     p.loop = true;
     p.muted = true;
+    p.volume = 0;
     p.play();
   });
 
   const toggleMute = () => {
     const next = !muted;
     player.muted = next;
+    // volume must move with muted now — see the volume = 0 note above,
+    // since `muted` alone is no longer the only thing silencing playback.
+    player.volume = next ? 0 : 1;
     setMuted(next);
   };
 
   const openFullscreen = () => {
     player.muted = false;
+    player.volume = 1;
     setMuted(false);
     videoRef.current?.enterFullscreen();
   };

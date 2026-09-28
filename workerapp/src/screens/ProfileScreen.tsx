@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Image,
   RefreshControl,
   Modal,
   TextInput,
@@ -14,6 +13,9 @@ import {
   KeyboardAvoidingView,
   Platform
 } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching,
+// consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
 import { COLORS } from '../theme/colors';
 import { Card, Badge, Button } from '../components/UI';
 import {
@@ -187,10 +189,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
 
   // Unique icon bg colors per menu item
   const menuItems: Array<{ id: string; label: string; sub: string; icon: React.ReactNode; iconBg: string; screen?: string; action?: () => void }> = [
+    { id: 'applicationStatus', label: 'Application Status',  sub: worker?.isVerified ? 'All sections verified' : 'Track your KYC, bank & vehicle review', icon: <ShieldIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'ApplicationStatus' },
     { id: 'history',      label: t('menu_service_history'),  sub: t('menu_service_history_sub'),                    icon: <FileTextIcon color="#2E63E7" size={19} />,      iconBg: '#EEF3FE', screen: 'JobHistory' },
     { id: 'editProfile',  label: t('menu_edit_profile'),      sub: t('menu_edit_profile_sub'),                       icon: <UserIcon color="#7C3AED" size={19} />,          iconBg: '#F3EEFF', screen: 'EditProfile' },
     { id: 'kyc',          label: t('menu_kyc'),               sub: worker?.isVerified ? t('menu_kyc_verified') : (worker?.kyc?.status === 'Rejected' ? t('menu_kyc_rejected') : t('menu_kyc_pending')), icon: <FileTextIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'Kyc' },
-    { id: 'bank',         label: t('menu_bank'),              sub: t('menu_bank_sub'),                               icon: <BuildingIcon color={COLORS.primary} size={19} />, iconBg: '#DCE5F4', screen: 'BankInfo' },
+    { id: 'bank',         label: t('menu_bank'),              sub: !worker?.bankInfo ? t('menu_bank_sub') : worker.bankInfo.status === 'Verified' ? t('menu_bank_verified') : worker.bankInfo.status === 'Rejected' ? t('menu_bank_rejected') : t('menu_bank_pending'), icon: <BuildingIcon color={COLORS.primary} size={19} />, iconBg: '#DCE5F4', screen: 'BankInfo' },
     { id: 'services',     label: t('menu_services'),          sub: servicesSub,                                      icon: <WrenchIcon color="#D97706" size={19} />,        iconBg: '#FFFBEB', screen: 'RegisteredServices' },
     { id: 'loan',         label: 'Loan Application',          sub: 'Apply for a loan through our lending partners',  icon: <WalletIcon color="#2563EB" size={19} />,        iconBg: '#EFF6FF', screen: 'LoanApplication' },
     { id: 'insurance',    label: 'Insurance Application',     sub: 'Register your interest for partner insurance',   icon: <ShieldIcon color="#059669" size={19} />,        iconBg: '#ECFDF5', screen: 'InsuranceApplication' },
@@ -387,7 +390,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
       >
         <KeyboardAvoidingView
           style={styles.ticketModalBackdrop}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View style={styles.ticketModalCard}>
             <View style={styles.ticketModalHeaderRow}>

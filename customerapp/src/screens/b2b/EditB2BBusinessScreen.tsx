@@ -1,5 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, ActivityIndicator, Alert, Image, StyleSheet, KeyboardAvoidingView, Platform, Linking } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, ActivityIndicator, Alert, StyleSheet, KeyboardAvoidingView, Platform, Linking } from 'react-native';
+// expo-image instead of RN's plain Image — real caching/lazy loading for
+// this screen's uploaded business-photos list, same reasoning as
+// B2BHomeScreen.
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { useNavigation } from '@react-navigation/native';
@@ -148,10 +152,25 @@ export default function EditB2BBusinessScreen({ route }: any) {
     }
   };
 
+  // A gallery multi-select had no cap at all — several full-resolution
+  // photos could pile up in memory simultaneously before any of them were
+  // uploaded, compounding the OOM crash risk this app has seen on lower-
+  // RAM devices after a camera/gallery operation.
+  const MAX_PHOTOS = 5;
   const handlePickImages = async () => {
     const uris = await pickImages({ multiple: true, quality: 0.8 });
     if (uris.length > 0) {
-      setImages(prev => [...prev, ...uris]);
+      setImages(prev => {
+        const remaining = MAX_PHOTOS - prev.length;
+        if (remaining <= 0) {
+          Alert.alert('Photo Limit Reached', `You can add up to ${MAX_PHOTOS} photos.`);
+          return prev;
+        }
+        if (uris.length > remaining) {
+          Alert.alert('Photo Limit Reached', `Only ${remaining} more photo${remaining === 1 ? '' : 's'} could be added (max ${MAX_PHOTOS}).`);
+        }
+        return [...prev, ...uris.slice(0, remaining)];
+      });
     }
   };
 

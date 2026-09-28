@@ -91,6 +91,8 @@ import B2BProfileScreen from '../screens/b2b/B2BProfileScreen';
 import MyB2BBusinessesScreen from '../screens/b2b/MyB2BBusinessesScreen';
 import EditB2BBusinessScreen from '../screens/b2b/EditB2BBusinessScreen';
 import MyB2BQuotesScreen from '../screens/b2b/MyB2BQuotesScreen';
+import MyB2BChatsScreen from '../screens/b2b/MyB2BChatsScreen';
+import B2BChatRoomScreen from '../screens/b2b/B2BChatRoomScreen';
 
 Notifications?.setNotificationHandler({
   handleNotification: async () => ({
@@ -165,11 +167,19 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
   // instead of clear of it. insets.bottom is that reserved system-UI
   // height (0 on devices with none, e.g. old 3-button Android nav).
   const insets = useSafeAreaInsets();
+  // On some Android devices/OS versions, react-native-safe-area-context
+  // reports insets.bottom as 0 (or too small) for the gesture-nav area even
+  // though it's still physically there on screen — this floor guarantees
+  // the bar (and its tab buttons/labels below) never collapses to sit flush
+  // against the real screen edge on those devices. Must match the same
+  // floor in useBottomTabBarClearance() (tabBarShared.ts), or a screen's
+  // scroll-content padding and the bar's actual height can disagree.
+  const safeBottomInset = Math.max(insets.bottom, 20);
   // Shared with useBottomTabBarClearance() (tabBarShared.ts) — screens
   // computing their own scroll-content bottom padding read the same
   // constants from there instead of guessing, so they can't drift apart.
   const tabHeight = getTabBarHeight(isTablet);
-  const totalBarHeight = tabHeight + insets.bottom;
+  const totalBarHeight = tabHeight + safeBottomInset;
   const tabBarSharedValue = getTabBarSharedValue();
 
   // Fixed theme, same on every screen — was previously swapped per active
@@ -357,7 +367,7 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
         ]}
       />
 
-      <View style={{ flexDirection: 'row', paddingTop: isTablet ? 14 : 10, paddingBottom: insets.bottom, flex: 1, zIndex: 2 }}>
+      <View style={{ flexDirection: 'row', paddingTop: isTablet ? 14 : 10, paddingBottom: safeBottomInset, flex: 1, zIndex: 2 }}>
         {state.routes.map((route: any, index: number) => {
           const isMainTab = mainTabRoutes.includes(route.name);
           if (!isMainTab) return null;
@@ -840,6 +850,8 @@ export const AppNavigator = () => {
         <Stack.Screen name="MyB2BBusinesses" component={MyB2BBusinessesScreen} options={{ headerShown: false }} />
         <Stack.Screen name="EditB2BBusiness" component={EditB2BBusinessScreen} options={{ headerShown: false }} />
         <Stack.Screen name="MyB2BQuotes" component={MyB2BQuotesScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="MyB2BChats" component={MyB2BChatsScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="B2BChatRoom" component={B2BChatRoomScreen} options={{ headerShown: false }} />
       </Stack.Navigator>
     </NavigationContainer>
     {/* In-app calling disabled — Phone icons now open the native dialer instead.

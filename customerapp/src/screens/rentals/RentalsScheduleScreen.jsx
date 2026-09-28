@@ -134,9 +134,13 @@ export default function ScheduleVisitScreen({ navigation, route }) {
   // sent here, so this is purely to make the pre-payment estimate the user
   // sees match what they'll actually be charged.
   const baseAmount = isFree ? 0 : (subcategory.price || 0);
-  const gstAmount = isFree ? 0 : resolveFeeAmount(subcategory.gstRate, subcategory.gstType, baseAmount);
+  // GST on (base + convenience + platform fee), not on the raw base alone —
+  // must match the backend's identical fix exactly, since that's the
+  // authoritative recalculation for property visits and this is just its
+  // pre-payment estimate.
   const convenienceFee = isFree ? 0 : resolveFeeAmount(subcategory.convenienceRate, subcategory.convenienceType, baseAmount);
   const platformFee = isFree ? 0 : resolveFeeAmount(subcategory.platformFee, subcategory.platformFeeType, baseAmount);
+  const gstAmount = isFree ? 0 : resolveFeeAmount(subcategory.gstRate, subcategory.gstType, baseAmount + convenienceFee + platformFee);
   const totalAmount = baseAmount + gstAmount + convenienceFee + platformFee;
 
   const buildVisitBookingData = (paymentMethod, razorpayProof) => {
@@ -505,22 +509,14 @@ export default function ScheduleVisitScreen({ navigation, route }) {
             <Text className="text-sm text-text-secondary">{t('rentalsschedule_base_price')}</Text>
             <Text className="text-sm font-medium text-text-primary">₹{baseAmount.toFixed(0)}</Text>
           </View>
-          {gstAmount > 0 && (
-            <View className="flex-row justify-between mb-2">
-              <Text className="text-sm text-text-secondary">GST</Text>
-              <Text className="text-sm font-medium text-text-primary">₹{gstAmount.toFixed(0)}</Text>
-            </View>
-          )}
-          {platformFee > 0 && (
-            <View className="flex-row justify-between mb-2">
-              <Text className="text-sm text-text-secondary">Platform Fee</Text>
-              <Text className="text-sm font-medium text-text-primary">₹{platformFee.toFixed(0)}</Text>
-            </View>
-          )}
-          {convenienceFee > 0 && (
+          {/* GST, Platform Fee, and Convenience Fee were three separate
+              line items — combined into one "GST & Convenience" line so
+              the breakdown reads more simply, without changing what's
+              actually charged underneath. */}
+          {(gstAmount + platformFee + convenienceFee) > 0 && (
             <View className="flex-row justify-between mb-3">
-              <Text className="text-sm text-text-secondary">Convenience Fee</Text>
-              <Text className="text-sm font-medium text-text-primary">₹{convenienceFee.toFixed(0)}</Text>
+              <Text className="text-sm text-text-secondary">GST & Convenience</Text>
+              <Text className="text-sm font-medium text-text-primary">₹{(gstAmount + platformFee + convenienceFee).toFixed(0)}</Text>
             </View>
           )}
           <View className="flex-row justify-between pt-3 border-t border-gray-200">
@@ -587,7 +583,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
 
       {/* Confirm Button */}
       <View
-        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + insets.bottom }}
+        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + Math.max(insets.bottom, 20) }}
         className="bg-white px-5 pt-3 border-t border-gray-100"
       >
         <TouchableOpacity

@@ -161,7 +161,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
             <div class="details-container">
               <div class="detail-row">
                 <span class="detail-label">Booking ID:</span>
-                <span class="detail-value">${booking.id}</span>
+                <span class="detail-value">#${String(booking.id).slice(-6).toUpperCase()}</span>
               </div>
               <div class="detail-row">
                 <span class="detail-label">Date:</span>
@@ -293,7 +293,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
           <Text className="text-slate-800 font-extrabold text-base" numberOfLines={1}>
             {t(item.subcategoryId?.name || item.serviceName) || item.subcategoryId?.name || 'Service'}
           </Text>
-          <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider mt-0.5" numberOfLines={1} ellipsizeMode="tail">ID: {item.id}</Text>
+          <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider mt-0.5" numberOfLines={1} ellipsizeMode="tail">ID: #{String(item.id).slice(-6).toUpperCase()}</Text>
         </View>
         {renderStatusBadge(item.status)}
       </View>
@@ -508,7 +508,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
             <Text className="text-slate-800 font-extrabold text-base" numberOfLines={1}>
               Property Visit
             </Text>
-            <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider mt-0.5" numberOfLines={1} ellipsizeMode="tail">ID: {item.id}</Text>
+            <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider mt-0.5" numberOfLines={1} ellipsizeMode="tail">ID: #{String(item.id).slice(-6).toUpperCase()}</Text>
           </View>
           {renderStatusBadge(item.status)}
         </View>
@@ -610,6 +610,18 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
           <View className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3 mb-4 flex-row items-center">
             <LucideIcon name="Clock" size={14} color="#64748b" className="mr-2" />
             <Text className="text-slate-500 font-bold text-xs">Awaiting Owner Response</Text>
+          </View>
+        )}
+
+        {/* This had no branch at all — a property visit that expired fell
+            through to the same shared red badge a Cancelled booking gets,
+            with no explanation of what "Expired" even means here (there's
+            no worker involved in a visit request, so the service-booking
+            "no worker accepted" wording doesn't apply). */}
+        {item.status === 'Expired' && (
+          <View className="bg-red-50 border border-red-100 rounded-2xl p-3 mb-4 flex-row items-center">
+            <LucideIcon name="Clock" size={14} color="#dc2626" className="mr-2" />
+            <Text className="text-red-600 font-bold text-xs">The owner didn't respond to this visit request in time.</Text>
           </View>
         )}
 

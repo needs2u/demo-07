@@ -17,8 +17,19 @@ import { BebasNeue_400Regular } from '@expo-google-fonts/bebas-neue';
 import { Teko_700Bold } from '@expo-google-fonts/teko';
 import { PlusJakartaSans_500Medium, PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sans';
 import * as SplashScreen from 'expo-splash-screen';
+import * as SystemUI from 'expo-system-ui';
 import AppNavigator from './src/navigation/AppNavigator';
 import AnimatedAppSplash from './src/components/AnimatedAppSplash';
+import { useStore } from './src/store/useStore';
+
+// Belt-and-suspenders alongside app.json's top-level "backgroundColor" (which
+// expo-system-ui's config plugin bakes into the native root view/window theme
+// at build time — the actual fix for the pre-splash black flash on Android
+// 12+, since that OS-level flash happens before any JS runs at all and
+// nothing here can touch it in time). This JS-side call just makes sure the
+// root view's background stays white for any later runtime reveal too
+// (e.g. a navigation transition briefly exposing the view underneath).
+SystemUI.setBackgroundColorAsync('#ffffff').catch(() => {});
 
 // The native splash (app.json's expo-splash-screen plugin config) auto-hides
 // the instant the native view is ready — which, in a release/APK build, can
@@ -153,16 +164,23 @@ export default function App() {
 
   const isReadyToShowContent = fontsLoaded || fontError || fontWaitTimedOut;
 
-  // Hands off from the native splash (kept up by preventAutoHideAsync above)
-  // to this file's own content in one step, right when we're actually about
-  // to render it below — not any earlier. hideAsync() is safe to call even
-  // if the native splash was already hidden (e.g. preventAutoHideAsync
-  // failed silently on some device); it just no-ops.
+  // Also wait for the auth check to finish (AppNavigator triggers checkAuth()
+  // on mount, which happens as soon as isReadyToShowContent flips true below
+  // — independent of hideAsync, so there's no deadlock) before hiding the
+  // native splash. Previously this only waited on fonts, so the native
+  // splash handed off to AnimatedAppSplash's OWN logo — same image, its own
+  // entrance/pulse/zoom-out animation, shown unconditionally on mount
+  // regardless of whether auth was already resolved — which read as a
+  // second, separate splash screen every time the app opened. Now the
+  // native splash just stays up (no visible change, no second screen) until
+  // real content is actually ready to show directly.
+  const isAuthLoading = useStore((s) => s.isAuthLoading);
+  const isFullyReady = isReadyToShowContent && !isAuthLoading;
   React.useEffect(() => {
-    if (isReadyToShowContent) {
+    if (isFullyReady) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [isReadyToShowContent]);
+  }, [isFullyReady]);
 
   if (!fontsLoaded && !fontError && !fontWaitTimedOut) {
     // Was `return null` — a genuinely blank frame for however long font

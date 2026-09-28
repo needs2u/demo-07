@@ -43,7 +43,13 @@ export default function MyB2BQuotesScreen() {
       return;
     }
     const msg = `Hi ${customerName}, I am reaching out regarding your quote request for ${businessName} on the app.`;
-    const url = `whatsapp://send?phone=${phone.replace(/\+/g, '')}&text=${encodeURIComponent(msg)}`;
+    // Customer phone is stored as a bare 10-digit local number (see
+    // RegisterScreen's OTP flow) — WhatsApp's deep link needs the full
+    // international format (country code, no '+') or it silently fails to
+    // resolve the chat instead of opening it.
+    const digits = phone.replace(/[^0-9]/g, '');
+    const waNumber = digits.length === 10 ? `91${digits}` : digits;
+    const url = `whatsapp://send?phone=${waNumber}&text=${encodeURIComponent(msg)}`;
     Linking.openURL(url).catch(() => {
       Alert.alert('Error', 'Make sure WhatsApp is installed on your device');
     });

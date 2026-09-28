@@ -204,10 +204,25 @@ export default function PostPropertyScreen({ navigation }) {
     }));
   };
 
+  // A gallery multi-select had no cap at all — several full-resolution
+  // photos could pile up in memory simultaneously before any of them were
+  // uploaded, compounding the OOM crash risk this app has seen on lower-
+  // RAM devices after a camera/gallery operation.
+  const MAX_PHOTOS = 5;
   const pickImage = async () => {
     const uris = await pickImages({ multiple: true, quality: 0.7 });
     if (uris.length > 0) {
-      setPhotos((prev) => [...prev, ...uris]);
+      setPhotos((prev) => {
+        const remaining = MAX_PHOTOS - prev.length;
+        if (remaining <= 0) {
+          Alert.alert('Photo Limit Reached', `You can add up to ${MAX_PHOTOS} photos.`);
+          return prev;
+        }
+        if (uris.length > remaining) {
+          Alert.alert('Photo Limit Reached', `Only ${remaining} more photo${remaining === 1 ? '' : 's'} could be added (max ${MAX_PHOTOS}).`);
+        }
+        return [...prev, ...uris.slice(0, remaining)];
+      });
     }
   };
 
@@ -225,19 +240,31 @@ export default function PostPropertyScreen({ navigation }) {
     }
     setIsUploading(true);
     try {
-      // Upload photos if any
+      // Upload photos if any. A local device uri (file://...) that fails to
+      // upload must NOT be kept as-is — it only resolves on this device, so
+      // the listing would look correct to the poster while rendering broken
+      // for every other viewer, with no indication anything went wrong.
       let uploadedUrls = [];
       if (photos.length > 0) {
-        uploadedUrls = await Promise.all(
+        const results = await Promise.all(
           photos.map(async (uri) => {
             if (uri.startsWith('http')) return uri;
             try {
               return await uploadImage(uri);
             } catch (e) {
-              return uri;
+              return null;
             }
           })
         );
+        uploadedUrls = results.filter(Boolean);
+        const failedCount = results.length - uploadedUrls.length;
+        if (failedCount > 0 && uploadedUrls.length === 0) {
+          Alert.alert(t('rentalsedit_upload_failed_title') || 'Upload Failed', t('rentalsedit_upload_failed_body') || 'Could not upload your photos. Please check your connection and try again.');
+          setIsUploading(false);
+          return;
+        } else if (failedCount > 0) {
+          Alert.alert(t('rentalsedit_photos_skipped_title') || 'Some Photos Skipped', (t('rentalsedit_photos_skipped_body') || '{count} photo(s) failed to upload and were skipped.').replace('{count}', failedCount));
+        }
       }
 
       // Keyed by the subcategory's stable id, not its admin-editable name —
@@ -275,21 +302,41 @@ export default function PostPropertyScreen({ navigation }) {
         // backend's createProperty doesn't even accept/store (dead field),
         // while every listing then rendered a broken-looking "★ 0" badge
         // from the real (honest) default. Just don't claim a rating.
-        bedrooms: parseInt(form.bedrooms) || 1,
-        bathrooms: parseInt(form.bathrooms) || 1,
+        // parseInt(...) || 1 used to coerce a real, intentional 0 (set above
+        // for Warehouse/Commercial Space/Coworking, which have no bedroom or
+        // bathroom count at all) back into a fabricated "1" — since 0 is
+        // falsy — making every non-residential listing show "1 BHK / 1
+        // Bathroom" it never actually had.
+        bedrooms: Number.isNaN(parseInt(form.bedrooms, 10)) ? null : parseInt(form.bedrooms, 10),
+        // PG/Hostel's bathroom picker is Common/Attached (a category), not a
+        // count — form.bathrooms holds that string for this type. Routed to
+        // its own bathroomType field instead of parseInt-ing 'Common' into
+        // NaN/null here; the numeric `bathrooms` field doesn't apply to a
+        // PG/Hostel unit at all, so it's left null rather than guessing.
+        bathrooms: isPGHostel ? null : (Number.isNaN(parseInt(form.bathrooms, 10)) ? null : parseInt(form.bathrooms, 10)),
+        bathroomType: isPGHostel ? (form.bathrooms || null) : null,
+        // "Sharing Capacity" (which room-sharing sizes this PG/Hostel offers,
+        // e.g. 2-sharing and 3-sharing) was collected by the UI above and
+        // silently dropped here — never actually sent to the backend at all.
+        sharing: isPGHostel ? (form.sharing || []) : [],
         type: form.type,
         // Both were being collected in the form and silently discarded
         // here — Coworking listings never actually saved a seat count, and
         // every listing was indistinguishable as "Rent" regardless of what
         // the poster picked on the Purpose toggle.
-        seats: form.type === 'Coworking' ? (parseInt(form.seats) || null) : null,
+        seats: form.type === 'Coworking' ? (Number.isNaN(parseInt(form.seats, 10)) ? null : parseInt(form.seats, 10)) : null,
         purpose: form.purpose || 'Rent',
         noBrokerage: form.noBrokerage,
         tenantPreference: (!isSaleMode && !isPGHostel && !isCommercial) ? form.tenantPreference : null,
         availability: form.availability,
         images: finalImages,
-        description: form.description || 'Modern and spacious property with high connectivity and essential amenities.',
-        amenities: selectedAmenities.length > 0 ? selectedAmenities : ['Parking', 'Water Supply', 'Security'],
+        // Both used to fall back to invented content (a canned description
+        // sentence, and a claim that Parking/Water Supply/Security exist)
+        // whenever the poster left them blank — description is nullable on
+        // the model, and an empty amenities list is a legitimate, honest
+        // state, same reasoning as the area/rating fixes above.
+        description: form.description || null,
+        amenities: selectedAmenities,
         hostelType: isPGHostel ? form.hostelType : null,
         ownerId: user?.id || 'owner_user',
         ownerName: form.ownerName,

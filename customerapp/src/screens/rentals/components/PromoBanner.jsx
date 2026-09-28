@@ -1,5 +1,8 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, Image } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching,
+// consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -48,7 +51,7 @@ export default function PromoBanner({ onExplore, verifiedCount = 0, ownerCount =
           <Image
             source={require('../../../../assets/n2pics/rent.png')}
             style={{ width: '115%', height: '100%', position: 'absolute', left: -20 }}
-            resizeMode="cover"
+            contentFit="cover"
           />
           <View className="absolute top-3 right-3 w-7 h-7 rounded-full bg-white items-center justify-center shadow-sm">
             <Ionicons name="shield-checkmark" size={16} color="#083281" />

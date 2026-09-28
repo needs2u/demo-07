@@ -120,6 +120,20 @@ export default function B2BDashboardScreen({ navigation }: any) {
             </View>
             <LucideIcon name="ChevronRight" size={20} color={colors.textLight} />
           </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.manageCard}
+            onPress={() => navigation.navigate('MyB2BChats')}
+          >
+            <View style={[styles.iconWrapper, { backgroundColor: 'rgba(37, 99, 235, 0.1)' }]}>
+              <LucideIcon name="MessageCircle" size={24} color="#083281" />
+            </View>
+            <View style={{ flex: 1, marginLeft: 15 }}>
+              <Text style={styles.manageTitle}>Chats</Text>
+              <Text style={styles.manageDesc}>Reply to customers messaging your business directly</Text>
+            </View>
+            <LucideIcon name="ChevronRight" size={20} color={colors.textLight} />
+          </TouchableOpacity>
         </View>
 
         {/* Was fetched by dashboard-stats and discarded — never rendered

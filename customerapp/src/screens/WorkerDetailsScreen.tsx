@@ -102,7 +102,7 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
           <View className="flex-row items-center justify-center mt-3.5 space-x-3">
             <View className="flex-row items-center bg-amber-50 px-3.5 py-1.5 rounded-full border border-amber-100">
               <LucideIcon name="Star" size={13} color="#f59e0b" fill="#f59e0b" className="mr-1.5" />
-              <Text className="text-amber-800 text-xs font-bold">{worker.rating}</Text>
+              <Text className="text-amber-800 text-xs font-bold">{Number(worker.rating || 0).toFixed(1)}</Text>
               <Text className="text-amber-600 text-xxs font-bold ml-1">({worker.reviewsCount} {t('reviews')})</Text>
             </View>
 
@@ -161,7 +161,7 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
       {/* Sticky Bottom Sheet */}
       <View
         className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100 px-6 pt-4 flex-row justify-between items-center"
-        style={[styles.bottomBar, { paddingBottom: 16 + insets.bottom }]}
+        style={[styles.bottomBar, { paddingBottom: 16 + Math.max(insets.bottom, 20) }]}
       >
         <View>
           <Text className="text-slate-400 text-xs font-semibold">{t('pricing')}</Text>

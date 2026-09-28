@@ -670,7 +670,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
       </ScrollView>
 
       {/* Fixed Sticky Footer Navigation Booking Bar */}
-      <View style={[styles.bookingFooter, { paddingBottom: 14 + insets.bottom }]} className="border-t border-slate-100 bg-white">
+      <View style={[styles.bookingFooter, { paddingBottom: 14 + Math.max(insets.bottom, 20) }]} className="border-t border-slate-100 bg-white">
         <View style={styles.footerContent}>
           <View className="flex-row items-baseline">
             <Text className="text-2xl font-bold text-slate-800">₹{Number(currentPrice || 0).toFixed(0)}</Text>

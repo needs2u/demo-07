@@ -13,6 +13,7 @@ import {
   Alert
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../theme/colors';
 import { sendOtp, verifyOtp, googleLogin } from '../lib/api';
 import { signInWithGoogle } from '../lib/googleAuth';
@@ -96,6 +97,7 @@ interface WelcomeScreenProps {
 }
 
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onRegister, onLogin }) => {
+  const insets = useSafeAreaInsets();
   const benefits = [
     { icon: <AwardIcon color="#7C3AED" size={22} />, title: 'Flexible Work', desc: 'Work whenever you want, earn on your terms.', bg: '#f3e8ff' },
     { icon: <WalletIcon color={COLORS.success} size={22} />, title: 'Daily Earnings', desc: 'Direct, instant transfer to your bank account.', bg: COLORS.successLight },
@@ -104,7 +106,17 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onRegister, onLogi
   ];
 
   return (
-    <ScrollView contentContainerStyle={styles.welcomeScroll} style={{ backgroundColor: '#FFFFFF' }}>
+    <ScrollView
+      contentContainerStyle={[
+        styles.welcomeScroll,
+        // This screen's SafeAreaView (App.tsx) explicitly excludes the
+        // 'bottom' edge (PartnerTabBar owns that everywhere else, but this
+        // screen has no tab bar) — without this, the Register/Login buttons
+        // had no gesture-nav clearance at all on some Android devices.
+        { paddingBottom: 40 + Math.max(insets.bottom, 20) },
+      ]}
+      style={{ backgroundColor: '#FFFFFF' }}
+    >
       <View style={styles.welcomeHeader}>
         <View style={styles.miniLogo}>
           <Text style={styles.miniLogoText}>N2U</Text>
@@ -160,6 +172,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onGoogleLoginSuccess,
   onBack
 }) => {
+  const insets = useSafeAreaInsets();
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -213,7 +226,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   return (
     <KeyboardAwareScrollView
-      contentContainerStyle={styles.authScroll}
+      contentContainerStyle={[
+        styles.authScroll,
+        // Same gesture-nav clearance gap as WelcomeScreen above — this
+        // screen's SafeAreaView excludes the 'bottom' edge, and authScroll
+        // had no bottom padding at all.
+        { paddingBottom: 30 + Math.max(insets.bottom, 20) },
+      ]}
       style={{ backgroundColor: '#FFFFFF' }}
       enableOnAndroid
       keyboardShouldPersistTaps="handled"
@@ -289,13 +308,14 @@ interface OTPScreenProps {
   onBack: () => void;
 }
 
-export const OTPScreen: React.FC<OTPScreenProps> = ({ 
-  mobile, 
-  confirmation, 
-  isSimulation, 
-  onVerifySuccess, 
-  onBack 
+export const OTPScreen: React.FC<OTPScreenProps> = ({
+  mobile,
+  confirmation,
+  isSimulation,
+  onVerifySuccess,
+  onBack
 }) => {
+  const insets = useSafeAreaInsets();
   const digitCount = 6;
   const [otp, setOtp] = useState<string[]>(Array(digitCount).fill(''));
   const [timer, setTimer] = useState(30);
@@ -379,7 +399,7 @@ export const OTPScreen: React.FC<OTPScreenProps> = ({
   };
 
   return (
-    <View style={styles.otpContainer}>
+    <View style={[styles.otpContainer, { paddingBottom: 20 + Math.max(insets.bottom, 20) }]}>
       <TouchableOpacity style={styles.backBtn} onPress={onBack}>
         <Text style={styles.backBtnText}>Back</Text>
       </TouchableOpacity>

@@ -2,6 +2,7 @@ import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { ActivityIndicator, Alert, AppState } from 'react-native';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
+import { downscaleImage } from '../lib/imageUtils';
 import io from 'socket.io-client';
 import { 
   View, 
@@ -28,6 +29,7 @@ import { API_URL, api } from '../lib/api';
 import { useResponsive } from '../lib/useResponsive';
 import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
+import { OtpBoxInput } from '../components/OtpBoxInput';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { 
   MapPinIcon, 
@@ -165,12 +167,18 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'],
         allowsEditing: false,
-        quality: 0.7,
+        // quality: 1 — anything less makes expo-image-picker itself decode
+        // the full-resolution photo unsampled just to compress it (see
+        // imageUtils.ts), which crashed the app on lower-RAM devices right
+        // after taking a before/after job photo. downscaleImage() below
+        // does the resize instead, exactly once, at a safe target size.
+        quality: 1,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
         setIsUploadingPhoto(true);
-        const url = await uploadImage(result.assets[0].uri);
+        const downscaledUri = await downscaleImage(result.assets[0].uri);
+        const url = await uploadImage(downscaledUri);
         if (type === 'before') {
           setBeforePhoto(url);
         } else {
@@ -512,7 +520,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       eta: distanceKm !== null ? `${estimateEtaMinutes(distanceKm)} mins` : '—',
       distance: distanceKm !== null ? `${distanceKm.toFixed(1)} km` : '—',
       customerName: b.user?.name || 'Customer',
-      customerPhone: b.user?.phone || b.user?.phoneNumber || '1234567890',
+      // Was '1234567890' — see ActiveJobsScreen.tsx's identical fix.
+      customerPhone: b.user?.phone || b.user?.phoneNumber || '',
       duration: b.subcategory?.estimatedTime || '1 hr',
       scheduledDate: b.date || '',
       scheduledTime: b.time || '',
@@ -1265,14 +1274,10 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             <Text style={styles.inputSectionSub}>{t('start_otp_step_sub')}</Text>
 
             <View style={styles.otpVerifyContainer}>
-              <TextInput
-                style={styles.otpVerifyInput}
-                placeholder={t('start_otp_placeholder')}
-                placeholderTextColor={COLORS.textMuted}
-                maxLength={4}
+              <OtpBoxInput
+                length={4}
                 value={otpValue}
                 onChangeText={setOtpValue}
-                keyboardType="number-pad"
               />
             </View>
             {otpError ? <Text style={styles.otpErrorMsg}>{otpError}</Text> : null}
@@ -1790,9 +1795,12 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
       {/* Booking Chat Modal */}
       <Modal visible={chatModalVisible} animationType="slide" transparent={true}>
-        <KeyboardAvoidingView 
+        {/* behavior was undefined on Android, which makes KeyboardAvoidingView a
+            complete no-op there — the keyboard just overlapped the input/messages
+            instead of the panel shrinking to stay above it. 'height' fixes that. */}
+        <KeyboardAvoidingView
           style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View style={styles.chatModalContainer}>
             <View style={styles.chatModalHeader}>
@@ -1930,9 +1938,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         animationType="slide"
         onRequestClose={() => setIssueModalVisible(false)}
       >
-        <KeyboardAvoidingView 
-          style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.4)', justifyContent: 'flex-end' }} 
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.4)', justifyContent: 'flex-end' }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View style={styles.chatModalContainer}>
             <View style={styles.chatModalHeader}>
@@ -2557,19 +2565,7 @@ const styles = StyleSheet.create({
   otpVerifyContainer: {
     flexDirection: 'row',
     width: '100%',
-    height: 48,
     marginVertical: 6,
-  },
-  otpVerifyInput: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
   },
   otpVerifyBtn: {
     width: 90,

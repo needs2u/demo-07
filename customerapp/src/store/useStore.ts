@@ -4,6 +4,29 @@ import { Language } from '../constants/translations';
 import apiClient, { setAuthToken } from '../api/client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+// Android can reclaim this app's whole process while a camera/gallery
+// picker is in the foreground (see AppNavigator.tsx's nav-state-restore
+// comment) — on lower-RAM devices this was crashing the app straight back
+// to Home. The nav-state restore that recovers from that cold restart
+// immediately fires checkAuth() plus several screens' own mount effects,
+// each independently caching its fetched list back to AsyncStorage
+// (categories/subcategories/trending/recommended/bookings/user) — none of
+// those calls are awaited by their callers ("fire and forget" with just a
+// .catch()), so they all fire their native AsyncTask writes concurrently.
+// Each write is small alone, but several simultaneous JSON.stringify'd
+// lists, right when the heap is already critical from the very recovery
+// path that triggered them, was enough to tip a second, harder crash
+// (OutOfMemoryError inside AsyncStorageModule itself, force-stopping the
+// app with no recovery this time). Serializing these specific cache
+// writes into a queue removes that concurrency spike; each write still
+// only takes milliseconds, so nothing user-visible gets slower.
+let cacheWriteQueue: Promise<any> = Promise.resolve();
+const queuedCacheWrite = (key: string, value: string): Promise<void> => {
+  const result = cacheWriteQueue.then(() => AsyncStorage.setItem(key, value));
+  cacheWriteQueue = result.catch(() => {});
+  return result;
+};
+
 // Real haversine distance between the customer and a worker, used instead of
 // a hardcoded placeholder. Returns a generic label when either coordinate is
 // unavailable (e.g. worker hasn't shared a location yet).
@@ -386,7 +409,7 @@ export const useStore = create<AppState>((set, get) => ({
         // awaited, so a slow/offline network never delays app startup.
         apiClient.get('/auth/me').then(async (res) => {
           if (res.data) {
-            await AsyncStorage.setItem('user', JSON.stringify(res.data));
+            await queuedCacheWrite('user', JSON.stringify(res.data));
             set({
               user: res.data,
               walletBalance: res.data?.walletBalance || 0,
@@ -697,7 +720,7 @@ export const useStore = create<AppState>((set, get) => ({
       // Map MongoDB _id or id to id to match frontend types
       const mapped = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
       set({ categories: mapped, isLoading: false });
-      AsyncStorage.setItem('cached_categories', JSON.stringify(mapped)).catch((cacheErr) => {
+      queuedCacheWrite('cached_categories', JSON.stringify(mapped)).catch((cacheErr) => {
         console.warn('Failed to cache categories:', cacheErr);
       });
     } catch (err: any) {
@@ -753,7 +776,7 @@ export const useStore = create<AppState>((set, get) => ({
 
       const processed = processSubcategories(mapped);
       set({ subcategories: processed, isLoading: false });
-      AsyncStorage.setItem('cached_subcategories', JSON.stringify(processed)).catch((cacheErr) => {
+      queuedCacheWrite('cached_subcategories', JSON.stringify(processed)).catch((cacheErr) => {
         console.warn('Failed to cache subcategories:', cacheErr);
       });
     } catch (err: any) {
@@ -784,7 +807,7 @@ export const useStore = create<AppState>((set, get) => ({
       const res = await apiClient.get('/categories/subcategories/trending');
       const mapped = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
       set({ trendingServices: mapped, isLoading: false });
-      AsyncStorage.setItem('cached_trending_services', JSON.stringify(mapped)).catch((cacheErr) => {
+      queuedCacheWrite('cached_trending_services', JSON.stringify(mapped)).catch((cacheErr) => {
         console.warn('Failed to cache trending services:', cacheErr);
       });
     } catch (err: any) {
@@ -812,7 +835,7 @@ export const useStore = create<AppState>((set, get) => ({
       const res = await apiClient.get('/categories/subcategories/recommended');
       const mapped = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
       set({ recommendedServices: mapped, isLoading: false });
-      AsyncStorage.setItem('cached_recommended_services', JSON.stringify(mapped)).catch((cacheErr) => {
+      queuedCacheWrite('cached_recommended_services', JSON.stringify(mapped)).catch((cacheErr) => {
         console.warn('Failed to cache recommended services:', cacheErr);
       });
     } catch (err: any) {
@@ -879,7 +902,7 @@ export const useStore = create<AppState>((set, get) => ({
       const data = Array.isArray(res.data) ? res.data : [];
       const mapped = data.map(mapBookingBackendToFrontend);
       set({ bookings: mapped, isLoading: false });
-      AsyncStorage.setItem('cached_bookings', JSON.stringify(mapped)).catch((cacheErr) => {
+      queuedCacheWrite('cached_bookings', JSON.stringify(mapped)).catch((cacheErr) => {
         console.warn('Failed to cache bookings:', cacheErr);
       });
     } catch (err: any) {
@@ -1067,14 +1090,18 @@ export const useStore = create<AppState>((set, get) => ({
     } catch (err: any) {
       console.warn('Backend addProperty failed, storing local copy:', err.message);
       isOffline = true;
+      // rating/noBrokerage used to be hardcoded here (5.0 and true), which —
+      // since they come AFTER ...propertyData — silently overrode whatever
+      // the poster actually entered (e.g. someone who explicitly turned "No
+      // Brokerage" off still got noBrokerage: true locally) the moment the
+      // real backend request failed and this offline fallback kicked in.
+      // Removed; propertyData's real values (or their honest absence) win.
       created = {
         ...propertyData,
         id: 'prop-' + Date.now(),
         isLocalOwner: true,
-        rating: 5.0,
         verified: false,
         rejected: false,
-        noBrokerage: true,
         createdAt: new Date().toISOString(),
       };
     }

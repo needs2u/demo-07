@@ -43,6 +43,15 @@ export interface Worker {
   // surfaced "Rejected" distinctly from "still Pending" outside KycScreen's
   // own separate fetch.
   kyc?: { status?: string; rejectionReason?: string };
+  // Same reasoning as kyc above — already returned by GET /workers/:id
+  // (`include: { bankInfo: true }`) but never typed here, so nothing
+  // outside BankInfoScreen's own separate fetch could show a worker their
+  // bank verification status (e.g. the Profile menu subtitle, which just
+  // showed a static "Manage bank details" regardless of Pending/Rejected).
+  bankInfo?: { status?: string; rejectionReason?: string };
+  // Same again — used by ApplicationStatusScreen to show vehicle
+  // verification alongside KYC/Bank without a separate fetch.
+  vehicles?: { id: string; type: string; status?: string; rejectionReason?: string }[];
 }
 
 export interface Booking {

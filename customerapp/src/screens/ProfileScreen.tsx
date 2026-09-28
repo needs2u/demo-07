@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, TextInput, ActivityIndicator, Modal, KeyboardAvoidingView, Platform, Image } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, TextInput, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching for the
+// remote avatar photo, consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MainTabScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
@@ -332,7 +335,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                 <View style={{ padding: 3, borderRadius: 36, backgroundColor: '#5BAF93' }}>
                   <View className="w-16 h-16 rounded-full bg-white items-center justify-center overflow-hidden">
                     {user?.avatar ? (
-                      <Image source={{ uri: resolveImageUrl(user.avatar) || undefined }} className="w-16 h-16" resizeMode="cover" />
+                      <Image source={{ uri: resolveImageUrl(user.avatar) || undefined }} className="w-16 h-16" contentFit="cover" />
                     ) : (
                       <LucideIcon name="User" size={38} color="#5BAF93" />
                     )}
@@ -418,7 +421,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                 <View style={{ padding: 3, borderRadius: 36, backgroundColor: '#5BAF93' }}>
                   <View className="w-16 h-16 rounded-full bg-white items-center justify-center overflow-hidden">
                     {user?.avatar ? (
-                      <Image source={{ uri: resolveImageUrl(user.avatar) || undefined }} className="w-16 h-16" resizeMode="cover" />
+                      <Image source={{ uri: resolveImageUrl(user.avatar) || undefined }} className="w-16 h-16" contentFit="cover" />
                     ) : (
                       <LucideIcon name="User" size={38} color="#5BAF93" />
                     )}
@@ -516,7 +519,18 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
           {renderProfileCard('History', t('bookings_history'), 'Track active, resolved & past bookings', 'bg-primary-50/50', '#083281', () => navigation.navigate('Bookings'))}
           {renderProfileCard('Home', 'My Rental Properties', 'Manage your posted properties & tenant leads', 'bg-blue-50/50', '#083281', () => navigation.navigate('RentalsMyProperties'))}
           {renderProfileCard('Repeat', 'Subscriptions', 'Manage active membership subscriptions', 'bg-violet-50/50', '#7c3aed', () => navigation.navigate('Subscriptions'))}
-          {renderProfileCard('CreditCard', 'Payment Methods', 'Manage saved cards, wallets & UPI details', 'bg-rose-50/50', '#e11d48', () => Alert.alert('Payment Methods', 'Manage card & UPI preferences during checkout.'))}
+
+          {/* Only one payment gateway (Razorpay) is supported, so this is
+              shown as plain info text instead of a tappable "option". */}
+          <View className="bg-white border border-slate-100/80 p-4 rounded-[24px] flex-row items-center shadow-sm mb-3">
+            <View className="bg-rose-50/50 w-11 h-11 rounded-2xl items-center justify-center mr-3.5 shadow-inner">
+              <LucideIcon name="CreditCard" size={20} color="#e11d48" />
+            </View>
+            <View className="flex-1">
+              <Text className="text-slate-800 font-extrabold text-[14px] leading-5">Payment Method</Text>
+              <Text className="text-slate-400 font-semibold text-[10.5px] mt-0.5">Razorpay (Cards, UPI, Netbanking, Wallet)</Text>
+            </View>
+          </View>
         </View>
 
         {/* App Preferences Settings */}

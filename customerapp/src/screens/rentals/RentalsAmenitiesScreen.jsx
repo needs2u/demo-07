@@ -189,7 +189,7 @@ export default function AmenitiesScreen({ navigation, route }) {
 
       {/* Sticky Bottom Actions */}
       <View
-        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + insets.bottom }}
+        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + Math.max(insets.bottom, 20) }}
         className="bg-white px-5 pt-3 border-t border-gray-100 flex-row gap-3"
       >
         <TouchableOpacity

@@ -9,6 +9,13 @@ import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
+import Constants from 'expo-constants';
+
+// Read from the installed build (app.json "version" / android.versionCode),
+// so the Settings label can't drift from what's on the Play Store again.
+const APP_VERSION = Constants.expoConfig?.version || '';
+const APP_BUILD = Platform.OS === 'android' ? Constants.expoConfig?.android?.versionCode : Constants.expoConfig?.ios?.buildNumber;
+const APP_VERSION_LABEL = APP_VERSION ? `v${APP_VERSION}${APP_BUILD ? ` (${APP_BUILD})` : ''}` : '';
 
 interface SettingsScreenProps {
   onBack: () => void;
@@ -183,7 +190,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
           </TouchableOpacity>
         </Card>
 
-        <Text style={styles.versionText}>{t('settings_version')}</Text>
+        <Text style={styles.versionText}>{t('settings_version')} {APP_VERSION_LABEL}</Text>
 
       </KeyboardAwareScrollView>
 

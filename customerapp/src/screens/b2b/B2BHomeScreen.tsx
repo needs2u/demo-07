@@ -1,5 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity, Modal, KeyboardAvoidingView, Platform, Image, Alert, Linking } from 'react-native';
+import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity, Modal, KeyboardAvoidingView, Platform, Alert, Linking } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching and
+// lazy/progressive loading, which actually matters here: the category grid
+// renders 12+ icon images at once and the business-photos list can hold
+// several full-resolution camera photos, neither of which RN's Image
+// caches or defers loading for.
+import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
@@ -242,13 +248,22 @@ export default function B2BHomeScreen({ navigation }: any) {
   // Previously only fetched once on mount, so admin-side edits (new/renamed
   // B2B categories, new businesses) never showed up until the app was
   // force-closed and reopened — same fix already applied to HomeScreen.
+  //
+  // 'focus' also fires when returning from the native camera (Take Photo
+  // inside the Add Business modal backgrounds the app to launch the OS
+  // camera, then re-focuses this screen on return) — refetching and
+  // re-rendering the whole business list at that exact moment, right as
+  // Android resumes the app from a heavy native camera intent, is
+  // unnecessary and was a likely contributor to the app becoming unstable
+  // at that moment. Skip it while the user is actively in that modal.
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', () => {
+      if (showAddBusiness) return;
       loadSubcategories('b2b');
       fetchBusinesses();
     });
     return unsubscribe;
-  }, [navigation]);
+  }, [navigation, showAddBusiness]);
 
   const b2bSubcategories = subcategories.filter(s => s.categoryId === 'b2b');
   const activeB2bSubcats = b2bSubcategories.length > 0 ? b2bSubcategories : fallbackB2bSubcategories;
@@ -291,10 +306,25 @@ export default function B2BHomeScreen({ navigation }: any) {
 
 
 
+  // A gallery multi-select had no cap at all — several full-resolution
+  // photos could pile up in memory simultaneously before any of them were
+  // uploaded, compounding the OOM crash risk this app has seen on lower-
+  // RAM devices after a camera/gallery operation.
+  const MAX_PHOTOS = 5;
   const handlePickImages = async () => {
     const uris = await pickImages({ multiple: true, quality: 0.8 });
     if (uris.length > 0) {
-      setImages(prev => [...prev, ...uris]);
+      setImages(prev => {
+        const remaining = MAX_PHOTOS - prev.length;
+        if (remaining <= 0) {
+          Alert.alert('Photo Limit Reached', `You can add up to ${MAX_PHOTOS} photos.`);
+          return prev;
+        }
+        if (uris.length > remaining) {
+          Alert.alert('Photo Limit Reached', `Only ${remaining} more photo${remaining === 1 ? '' : 's'} could be added (max ${MAX_PHOTOS}).`);
+        }
+        return [...prev, ...uris.slice(0, remaining)];
+      });
     }
   };
 
@@ -431,7 +461,7 @@ export default function B2BHomeScreen({ navigation }: any) {
               <LucideIcon name="Search" size={20} color={colors.textMuted} />
             </View>
             <Text style={{ flex: 1, fontSize: 15, color: colors.textMuted }}>
-              Search products, businesses or services...
+              Search products, businesses...
             </Text>
           </TouchableOpacity>
         </View>
@@ -485,10 +515,10 @@ export default function B2BHomeScreen({ navigation }: any) {
               >
                 <View style={[styles.iconCircle, { overflow: 'hidden', backgroundColor: '#f8fafc', alignItems: 'center', justifyContent: 'center' }]}>
                   {imageAsset ? (
-                    <Image 
-                      source={imageAsset} 
-                      style={{ width: '85%', height: '85%' }} 
-                      resizeMode="contain"
+                    <Image
+                      source={imageAsset}
+                      style={{ width: '85%', height: '85%' }}
+                      contentFit="contain"
                     />
                   ) : (
                     <LucideIcon name={mapIonIconToLucide(cat.icon)} size={28} color={colors.primary} />
@@ -514,10 +544,10 @@ export default function B2BHomeScreen({ navigation }: any) {
                 onPress={() => navigation.navigate('B2BSearch', { category: cat.name })}
               >
                 {imageAsset ? (
-                  <Image 
-                    source={imageAsset} 
-                    style={{ width: 22, height: 22, borderRadius: 11, marginRight: 6 }} 
-                    resizeMode="contain"
+                  <Image
+                    source={imageAsset}
+                    style={{ width: 22, height: 22, borderRadius: 11, marginRight: 6 }}
+                    contentFit="contain"
                   />
                 ) : (
                   <LucideIcon name={mapIonIconToLucide(cat.icon)} size={16} color={colors.warning} />
@@ -654,7 +684,7 @@ export default function B2BHomeScreen({ navigation }: any) {
               </View>
               <TextInput
                 style={styles.input}
-                placeholder="Paste Google Maps URL (e.g. https://maps.app.goo.gl/...)"
+                placeholder="Paste Google Maps URL"
                 value={bizLocationLink}
                 onChangeText={(v) => {
                   setBizLocationLink(v);

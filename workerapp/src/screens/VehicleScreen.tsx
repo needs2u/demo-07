@@ -6,13 +6,17 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  Image,
   RefreshControl,
   KeyboardAvoidingView,
   Platform,
   Alert
 } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching, which
+// matters here since this screen shows RC front/back and vehicle photo
+// thumbnails at once.
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import { downscaleImage } from '../lib/imageUtils';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge, Input } from '../components/UI';
 import { UploadCloudIcon, TruckIcon, PackageIcon } from '../components/CustomIcons';
@@ -87,10 +91,15 @@ export const VehicleScreen: React.FC = () => {
         cameraType: ImagePicker.CameraType.back,
         allowsEditing: true,
         aspect: [16, 10],
-        quality: 0.8,
+        // quality: 1 — anything less makes expo-image-picker itself decode
+        // the full-resolution photo unsampled just to compress it (see
+        // imageUtils.ts), which crashed the app on lower-RAM devices right
+        // after scanning a document. downscaleImage() below does the resize
+        // instead, exactly once, at a safe target size.
+        quality: 1,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setDocImage(type, result.assets[0].uri);
+        setDocImage(type, await downscaleImage(result.assets[0].uri));
       }
     } catch (error) {
       console.log('Error scanning document:', error);
@@ -100,18 +109,15 @@ export const VehicleScreen: React.FC = () => {
 
   const pickDocFromGallery = async (type: VehicleDocType) => {
     try {
-      const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permissionResult.granted) {
-        alert('Permission to access media library is required to upload images!');
-        return;
-      }
+      // No permission needed: this opens the system photo picker (Android
+      // Photo Picker / iOS PHPicker). READ_MEDIA_* are blocked in app.json.
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
-        quality: 0.8,
+        quality: 1,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setDocImage(type, result.assets[0].uri);
+        setDocImage(type, await downscaleImage(result.assets[0].uri));
       }
     } catch (error) {
       console.log('Error picking image:', error);
@@ -243,7 +249,8 @@ export const VehicleScreen: React.FC = () => {
         <View style={{ width: '100%' }}>
           <Image
             source={{ uri: image.startsWith('file://') || image.startsWith('data:image') ? image : resolveImageUrl(image) }}
-            style={{ width: '100%', height: 120, borderRadius: 8, resizeMode: 'contain' }}
+            style={{ width: '100%', height: 120, borderRadius: 8 }}
+            contentFit="contain"
           />
           <View style={styles.docReplaceBadge}>
             <Text style={styles.docReplaceBadgeText}>Tap to Replace</Text>

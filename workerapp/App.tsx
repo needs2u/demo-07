@@ -17,7 +17,25 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold, Inter_900Black } from '@expo-google-fonts/inter';
 import * as ReactNative from 'react-native';
+import * as ExpoSplashScreen from 'expo-splash-screen';
+import * as SystemUI from 'expo-system-ui';
 import { COLORS } from './src/theme/colors';
+
+// The native splash previously had no preventAutoHideAsync() protection at
+// all here — it auto-hid the instant the native view was ready, which in a
+// release/APK build is well before the JS bundle has actually rendered
+// anything (Hermes load + first paint is slower than that). The comment
+// on the preFontSplash fallback further down already described this exact
+// blank-flash gap, but nothing was actually holding the native splash up
+// to prevent it. Must run at module load, before first render.
+ExpoSplashScreen.preventAutoHideAsync().catch(() => {});
+
+// Matches customerapp's fix for the same Android 12+ issue: the OS shows its
+// own system-determined splash screen for a brief instant before the app's
+// own splash config (app.json's expo-splash-screen plugin, baked into the
+// native theme at build time) takes over. This JS-side call is belt-and-
+// suspenders for any later runtime reveal of the root view.
+SystemUI.setBackgroundColorAsync('#ffffff').catch(() => {});
 import { getWorkerById, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs, getNetWorkerPayout } from './src/lib/api';
 import { socket } from './src/lib/socket';
 import { useWorkerStore } from './src/store/workerStore';
@@ -94,6 +112,7 @@ import { VehicleScreen } from './src/screens/VehicleScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { UtilityScreens } from './src/screens/UtilityScreens';
 import { KycScreen } from './src/screens/KycScreen';
+import { ApplicationStatusScreen } from './src/screens/ApplicationStatusScreen';
 import { BankInfoScreen } from './src/screens/BankInfoScreen';
 import { LoanInsuranceScreen } from './src/screens/LoanInsuranceScreen';
 import { EditProfileScreen } from './src/screens/EditProfileScreen';
@@ -205,7 +224,7 @@ export default function App() {
   const { width: windowWidth } = useWindowDimensions();
   // Navigation State
   const [activeScreen, setActiveScreen] = useState<
-    'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory' | 'ActiveJobs' | 'LoanApplication' | 'InsuranceApplication'
+    'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory' | 'ActiveJobs' | 'LoanApplication' | 'InsuranceApplication' | 'ApplicationStatus'
   >('Splash');
   
   // App Global States
@@ -274,6 +293,18 @@ export default function App() {
   if (fontError) {
     console.error('[Font Load Error] Inter failed to load:', fontError);
   }
+
+  // Hands off from the native splash (kept up by preventAutoHideAsync above)
+  // to real content in one step, right when we're actually about to render
+  // it — not any earlier. hideAsync() is safe to call even if the native
+  // splash was already hidden (e.g. preventAutoHideAsync failed silently on
+  // some device); it just no-ops.
+  const isReadyToShowContent = fontsLoaded || fontError || fontWaitTimedOut;
+  useEffect(() => {
+    if (isReadyToShowContent) {
+      ExpoSplashScreen.hideAsync().catch(() => {});
+    }
+  }, [isReadyToShowContent]);
 
   const [incomingJobData, setIncomingJobData] = useState<any>(null);
   // In-app calling disabled — Phone icons now open the native dialer instead.
@@ -646,7 +677,7 @@ export default function App() {
       }
       
       // Map screens to their back destinations
-      const backMap: Record<string, 'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory'> = {
+      const backMap: Record<string, 'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory' | 'ApplicationStatus'> = {
         'Jobs': 'Dashboard',
         'Wallet': 'Dashboard',
         'Notifications': 'Dashboard',
@@ -660,6 +691,7 @@ export default function App() {
         'RegisteredServices': 'Profile',
         'Settings': 'Profile',
         'JobHistory': 'Profile',
+        'ApplicationStatus': 'Profile',
         'Login': 'Welcome',
         'OTP': 'Login',
         'Onboarding': 'Welcome'
@@ -788,126 +820,105 @@ export default function App() {
                   ? data.email 
                   : `partner_${registrationPhone}@needs2u.com`;
                 
-                // 1. Upload files
-                let avatarUrl = '👨‍🔧';
-                let aadhaarUrl = '';
-                let aadhaarBackUrl = '';
-                let panUrl = '';
-                let panBackUrl = '';
-                let drivingLicenseUrl = '';
-                let drivingLicenseBackUrl = '';
-                let rcImageUrl = '';
-                let rcBackImageUrl = '';
-                let vehicleImageUrl = '';
+                // 1. Upload every document photo AND register the worker
+                // account, all concurrently. These used to run as one long
+                // sequential chain — up to 9 document uploads one at a
+                // time, THEN registerWorker() only starting after every
+                // single one finished, even though registration only needs
+                // phone/name/email and has zero dependency on any of those
+                // uploads. That chain (plus 4 more sequential update calls
+                // further below) is what actually made "Enter App" feel
+                // slow, not the Dashboard screen itself. Running everything
+                // that's genuinely independent at once turns the wait into
+                // "as slow as the single slowest operation" instead of "the
+                // sum of every operation, one after another".
+                // Each upload reads the local file natively (expo-file-system's
+                // File.arrayBuffer(), see uploadImage() in lib/api.ts) before
+                // ever sending a byte — up to 9 of those all starting at the
+                // literal same instant is the same shape of risk that caused
+                // a real OOM crash elsewhere in this app (see imagePicker.ts's
+                // downscaleAll comment: several simultaneous native operations
+                // right under memory pressure). A network-bound upload is far
+                // lighter than that native image-manipulation crash was, but
+                // capping how many run at once costs almost nothing in total
+                // time (bounded by the slowest ~3-wide batch instead of the
+                // single slowest upload) while removing the risk entirely.
+                const UPLOAD_CONCURRENCY = 3;
+                let activeUploads = 0;
+                const uploadQueue: (() => void)[] = [];
+                const withUploadSlot = async <T,>(fn: () => Promise<T>): Promise<T> => {
+                  if (activeUploads >= UPLOAD_CONCURRENCY) {
+                    await new Promise<void>((resolve) => uploadQueue.push(resolve));
+                  }
+                  activeUploads++;
+                  try {
+                    return await fn();
+                  } finally {
+                    activeUploads--;
+                    uploadQueue.shift()?.();
+                  }
+                };
+
+                const uploadOrEmpty = async (uri: string | undefined, label: string): Promise<string> => {
+                  if (!uri) return '';
+                  try {
+                    return (await withUploadSlot(() => uploadImage(uri))) || '';
+                  } catch (err) {
+                    console.log(`${label} upload failed:`, err);
+                    return '';
+                  }
+                };
 
                 let avatarUploadFailed = false;
-                try {
-                  if (data?.profilePic) {
-                    const uploaded = await uploadImage(data.profilePic);
-                    if (uploaded) avatarUrl = uploaded;
-                  }
-                } catch (err) {
-                  console.log("Avatar upload failed:", err);
-                  avatarUploadFailed = true;
-                }
+                const DEFAULT_AVATAR = '👨‍🔧';
+                const avatarUploadPromise = data?.profilePic
+                  ? withUploadSlot(() => uploadImage(data.profilePic)).then(
+                      (uploaded) => uploaded || DEFAULT_AVATAR,
+                      (err) => { console.log('Avatar upload failed:', err); avatarUploadFailed = true; return DEFAULT_AVATAR; }
+                    )
+                  : Promise.resolve(DEFAULT_AVATAR);
 
-                try {
-                  const localAadhaar = data?.docs?.aadhaarFront?.uri;
-                  if (localAadhaar) {
-                    const uploaded = await uploadImage(localAadhaar);
-                    if (uploaded) aadhaarUrl = uploaded;
-                  }
-                } catch (err) {
-                  console.log("Aadhaar Front upload failed:", err);
-                }
-
-                try {
-                  const localAadhaarBack = data?.docs?.aadhaarBack?.uri;
-                  if (localAadhaarBack) {
-                    const uploaded = await uploadImage(localAadhaarBack);
-                    if (uploaded) aadhaarBackUrl = uploaded;
-                  }
-                } catch (err) {
-                  console.log("Aadhaar Back upload failed:", err);
-                }
-
-                try {
-                  const localPan = data?.docs?.panCard?.uri;
-                  if (localPan) {
-                    const uploaded = await uploadImage(localPan);
-                    if (uploaded) panUrl = uploaded;
-                  }
-                } catch (err) {
-                  console.log("PAN upload failed:", err);
-                }
-
-                try {
-                  const localPanBack = data?.docs?.panCardBack?.uri;
-                  if (localPanBack) {
-                    const uploaded = await uploadImage(localPanBack);
-                    if (uploaded) panBackUrl = uploaded;
-                  }
-                } catch (err) {
-                  console.log("PAN Back upload failed:", err);
-                }
-
-                try {
-                  const localLicense = data?.docs?.drivingLicense?.uri;
-                  if (localLicense) {
-                    const uploaded = await uploadImage(localLicense);
-                    if (uploaded) drivingLicenseUrl = uploaded;
-                  }
-                } catch (err) {
-                  console.log("Driving License upload failed:", err);
-                }
-
-                try {
-                  const localLicenseBack = data?.docs?.drivingLicenseBack?.uri;
-                  if (localLicenseBack) {
-                    const uploaded = await uploadImage(localLicenseBack);
-                    if (uploaded) drivingLicenseBackUrl = uploaded;
-                  }
-                } catch (err) {
-                  console.log("Driving License Back upload failed:", err);
-                }
-
-                try {
-                  const localRc = data?.docs?.vehicleRc?.uri;
-                  if (localRc) {
-                    const uploaded = await uploadImage(localRc);
-                    if (uploaded) rcImageUrl = uploaded;
-                  }
-                } catch (err) {
-                  console.log("Vehicle RC upload failed:", err);
-                }
-
-                try {
-                  const localRcBack = data?.docs?.vehicleRcBack?.uri;
-                  if (localRcBack) {
-                    const uploaded = await uploadImage(localRcBack);
-                    if (uploaded) rcBackImageUrl = uploaded;
-                  }
-                } catch (err) {
-                  console.log("Vehicle RC Back upload failed:", err);
-                }
-
-                try {
-                  const localVehicle = data?.docs?.vehiclePhoto?.uri;
-                  if (localVehicle) {
-                    const uploaded = await uploadImage(localVehicle);
-                    if (uploaded) vehicleImageUrl = uploaded;
-                  }
-                } catch (err) {
-                  console.log("Vehicle Photo upload failed:", err);
-                }
-
-                // 2. Register worker
-                const workerData = await registerWorker({
-                  phone: registrationPhone,
-                  name: workerName,
-                  email: workerEmail,
-                  idToken: firebaseIdToken
-                });
+                const [
+                  avatarUrl,
+                  aadhaarUrl,
+                  aadhaarBackUrl,
+                  panUrl,
+                  drivingLicenseUrl,
+                  drivingLicenseBackUrl,
+                  rcImageUrl,
+                  rcBackImageUrl,
+                  vehicleImageUrl,
+                  workerData,
+                  dbSubcategories,
+                ] = await Promise.all([
+                  avatarUploadPromise,
+                  uploadOrEmpty(data?.docs?.aadhaarFront?.uri, 'Aadhaar Front'),
+                  uploadOrEmpty(data?.docs?.aadhaarBack?.uri, 'Aadhaar Back'),
+                  uploadOrEmpty(data?.docs?.panCard?.uri, 'PAN'),
+                  uploadOrEmpty(data?.docs?.drivingLicense?.uri, 'Driving License'),
+                  uploadOrEmpty(data?.docs?.drivingLicenseBack?.uri, 'Driving License Back'),
+                  uploadOrEmpty(data?.docs?.vehicleRc?.uri, 'Vehicle RC'),
+                  uploadOrEmpty(data?.docs?.vehicleRcBack?.uri, 'Vehicle RC Back'),
+                  uploadOrEmpty(data?.docs?.vehiclePhoto?.uri, 'Vehicle Photo'),
+                  // 2. Register worker — a real failure here must still
+                  // abort the whole flow (unlike the uploads above, which
+                  // always resolve so one bad photo can't sink registration
+                  // itself), so this is the one promise in the batch that's
+                  // allowed to reject.
+                  registerWorker({
+                    phone: registrationPhone,
+                    name: workerName,
+                    email: workerEmail,
+                    idToken: firebaseIdToken
+                  }),
+                  // 3. Subcategory catalog — independent of everything else
+                  // in this batch, only needed once we get to mapping
+                  // selectedSubs below.
+                  getSubcategories().catch((err) => {
+                    console.log('Failed to match dynamic subcategories, falling back:', err);
+                    return null;
+                  }),
+                ]);
 
                 // Every call below (profile/KYC/bank/vehicle updates) now
                 // requires auth — set the token immediately so they don't
@@ -916,17 +927,11 @@ export default function App() {
 
                 const workerId = workerData.id || workerData._id;
 
-                // 3. Map subcategories to DB IDs dynamically
                 let subcategories: string[] = [];
-                try {
-                  const dbSubcategories = await getSubcategories();
-                  if (dbSubcategories && dbSubcategories.length > 0) {
-                    subcategories = dbSubcategories
-                      .filter((s: any) => data?.selectedSubs?.includes(s.name))
-                      .map((s: any) => s.id);
-                  }
-                } catch (err) {
-                  console.log("Failed to match dynamic subcategories, falling back:", err);
+                if (dbSubcategories && dbSubcategories.length > 0) {
+                  subcategories = dbSubcategories
+                    .filter((s: any) => data?.selectedSubs?.includes(s.name))
+                    .map((s: any) => s.id);
                 }
 
                 if (subcategories.length === 0) {
@@ -1001,24 +1006,28 @@ export default function App() {
                 const submissionWarnings: string[] = [];
                 if (avatarUploadFailed) submissionWarnings.push('profile photo');
 
-                // 4. Update basic details
-                try {
-                  await updateWorkerProfile(workerId, {
-                    avatar: avatarUrl,
-                    subcategories: cleanSubcategories,
-                    experienceYears: data?.experience ? parseInt(data.experience) : undefined,
-                    address: data?.address ? `${data.address}, ${data.city || ''}, ${data.state || ''} - ${data.pincode || ''}` : undefined,
-                    dob: data?.dob || undefined,
-                    gender: data?.gender || undefined,
-                    languages: data?.languages || undefined,
-                    prefArea: data?.prefArea || undefined
-                  });
-                } catch (err) {
+                // 4-7. Update basic details, KYC, bank info and vehicle
+                // info — four independent calls (each only touches its own
+                // table: Worker, WorkerKYC, WorkerBankInfo, Vehicle) that
+                // used to run one after another. Same independently-caught
+                // behavior as before (a failure in one must not skip the
+                // others, or the application never becomes visible in
+                // admin's Verification Queue), just fired together instead
+                // of sequentially awaited.
+                const profileUpdatePromise = updateWorkerProfile(workerId, {
+                  avatar: avatarUrl,
+                  subcategories: cleanSubcategories,
+                  experienceYears: data?.experience ? parseInt(data.experience) : undefined,
+                  address: data?.address ? `${data.address}, ${data.city || ''}, ${data.state || ''} - ${data.pincode || ''}` : undefined,
+                  dob: data?.dob || undefined,
+                  gender: data?.gender || undefined,
+                  languages: data?.languages || undefined,
+                  prefArea: data?.prefArea || undefined
+                }).catch((err) => {
                   console.log('Profile update failed:', err);
                   submissionWarnings.push('profile details');
-                }
+                });
 
-                // 5. Update KYC
                 // OnboardingScreen's Documents step now collects the real
                 // Aadhaar/PAN numbers directly (previously only document
                 // photos were collected here — this used to send the
@@ -1026,26 +1035,21 @@ export default function App() {
                 // which then got saved and later shown back to the worker
                 // as if it were their actual saved ID; omitting the fields
                 // was the interim fix until the real inputs existed).
-                try {
-                  await updateWorkerKyc(workerId, {
-                    aadhaarNumber: data?.aadhaarNumber || undefined,
-                    panNumber: data?.panNumber ? data.panNumber.toUpperCase() : undefined,
-                    aadhaarImage: aadhaarUrl,
-                    aadhaarBackImage: aadhaarBackUrl,
-                    panImage: panUrl,
-                    panBackImage: panBackUrl,
-                    drivingLicense: drivingLicenseUrl,
-                    drivingLicenseBackImage: drivingLicenseBackUrl
-                  });
-                } catch (err) {
+                const kycUpdatePromise = updateWorkerKyc(workerId, {
+                  aadhaarNumber: data?.aadhaarNumber || undefined,
+                  panNumber: data?.panNumber ? data.panNumber.toUpperCase() : undefined,
+                  aadhaarImage: aadhaarUrl,
+                  aadhaarBackImage: aadhaarBackUrl,
+                  panImage: panUrl,
+                  drivingLicense: drivingLicenseUrl,
+                  drivingLicenseBackImage: drivingLicenseBackUrl
+                }).catch((err) => {
                   console.log('KYC update failed:', err);
                   submissionWarnings.push('KYC documents');
-                }
+                });
 
-                // 6. Update Bank Info
-                if (data?.bankInfo) {
-                  try {
-                    await updateWorkerBankInfo(workerId, {
+                const bankUpdatePromise = data?.bankInfo
+                  ? updateWorkerBankInfo(workerId, {
                       // accHolder was collected and required in Step 4 but
                       // never actually forwarded here — silently dropped
                       // before ever reaching the backend.
@@ -1054,38 +1058,38 @@ export default function App() {
                       accountNumber: data.bankInfo.accNumber || '',
                       ifscCode: data.bankInfo.ifsc || '',
                       upiId: ''
-                    });
-                  } catch (err) {
-                    console.log('Bank info update failed:', err);
-                    submissionWarnings.push('bank details');
-                  }
-                }
+                    }).catch((err) => {
+                      console.log('Bank info update failed:', err);
+                      submissionWarnings.push('bank details');
+                    })
+                  : Promise.resolve();
 
-                // 7. Update Vehicle Info
                 // Was hardcoded to 'Motorcycle' / 'Honda Activa 6G' / 'Up to
                 // 20 kg' for every delivery worker regardless of what they
                 // actually drive, since onboarding never collected a real
                 // type — it now does (OnboardingScreen's vehicleType).
                 // Same model/capacity mapping VehicleScreen.tsx uses.
-                if (data?.vehicleNumber) {
-                  const vType = data?.vehicleType || 'Motorcycle';
-                  const vModel = vType === 'Tata Ace (Open)' ? 'Tata Ace' : vType === 'Pickup Truck (Open)' ? 'Mahindra Bolero' : 'Honda Activa 6G';
-                  const vCapacity = vType.includes('Ace') ? 'Up to 850 kg' : vType.includes('Pickup') ? 'Up to 1.5 Tons' : 'Up to 20 kg';
-                  try {
-                    await addWorkerVehicle(workerId, {
-                      type: vType,
-                      model: vModel,
-                      plate: data.vehicleNumber.trim().toUpperCase(),
-                      capacity: vCapacity,
-                      rcImage: rcImageUrl,
-                      rcBackImage: rcBackImageUrl,
-                      vehicleImage: vehicleImageUrl
-                    });
-                  } catch (err) {
-                    console.log('Vehicle info update failed:', err);
-                    submissionWarnings.push('vehicle details');
-                  }
-                }
+                const vehicleUpdatePromise = data?.vehicleNumber
+                  ? (() => {
+                      const vType = data?.vehicleType || 'Motorcycle';
+                      const vModel = vType === 'Tata Ace (Open)' ? 'Tata Ace' : vType === 'Pickup Truck (Open)' ? 'Mahindra Bolero' : 'Honda Activa 6G';
+                      const vCapacity = vType.includes('Ace') ? 'Up to 850 kg' : vType.includes('Pickup') ? 'Up to 1.5 Tons' : 'Up to 20 kg';
+                      return addWorkerVehicle(workerId, {
+                        type: vType,
+                        model: vModel,
+                        plate: data.vehicleNumber.trim().toUpperCase(),
+                        capacity: vCapacity,
+                        rcImage: rcImageUrl,
+                        rcBackImage: rcBackImageUrl,
+                        vehicleImage: vehicleImageUrl
+                      }).catch((err) => {
+                        console.log('Vehicle info update failed:', err);
+                        submissionWarnings.push('vehicle details');
+                      });
+                    })()
+                  : Promise.resolve();
+
+                await Promise.all([profileUpdatePromise, kycUpdatePromise, bankUpdatePromise, vehicleUpdatePromise]);
 
                 // 8. Fetch the full record now that profile/KYC/bank/vehicle
                 // are all saved — reuses the token already issued by
@@ -1152,6 +1156,8 @@ export default function App() {
         return <UtilityScreens activeModule="support" />;
       case 'Kyc':
         return <KycScreen onBack={() => navigateTo('Profile')} />;
+      case 'ApplicationStatus':
+        return <ApplicationStatusScreen onBack={() => navigateTo('Profile')} onNavigateTo={(screen) => navigateTo(screen)} />;
       case 'BankInfo':
         return <BankInfoScreen onBack={() => navigateTo('Profile')} />;
       case 'LoanApplication':
@@ -1227,10 +1233,19 @@ export default function App() {
     return null;
   };
 
-  const AppContainerComponent = activeScreen === 'Dashboard' ? View : SafeAreaView;
+  const isDashboardScreen = activeScreen === 'Dashboard';
+  const AppContainerComponent = isDashboardScreen ? View : SafeAreaView;
+  // SafeAreaView reserves space on every edge by default, including the
+  // bottom — but PartnerTabBar already adds its own `insets.bottom` padding
+  // internally (so it also works on Dashboard, whose container is a plain
+  // View with no automatic insets). Stacking both pushed the whole tab bar
+  // up by the safe-area inset's height on every non-Dashboard screen,
+  // leaving a gap of bare background below it instead of sitting flush with
+  // the bottom edge like it does on Dashboard.
+  const containerProps = isDashboardScreen ? {} : { edges: ['top', 'left', 'right'] as const };
 
   const appView = (
-    <AppContainerComponent style={styles.appContainer}>
+    <AppContainerComponent style={styles.appContainer} {...containerProps}>
       <StatusBar 
         barStyle={activeScreen === 'Dashboard' ? "light-content" : "dark-content"} 
         backgroundColor={activeScreen === 'Dashboard' ? "transparent" : "#fff"}

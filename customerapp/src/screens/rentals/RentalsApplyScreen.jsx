@@ -27,10 +27,15 @@ export default function ApplyInterestScreen({ navigation, route }) {
   const [moveInDate, setMoveInDate] = useState(
     new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })
   );
-  const [tenancyType, setTenancyType] = useState('Family');
-  const [membersCount, setMembersCount] = useState('3 Members');
-  const [profession, setProfession] = useState('Private Job');
-  const [incomeRange, setIncomeRange] = useState('₹1,00,000+');
+  // These used to default to fabricated values ('Family', '3 Members',
+  // 'Private Job', '₹1,00,000+') — every field already has its own real
+  // placeholder text below, so a user who didn't notice and edit these
+  // would have that fake profile sent straight to the owner's chat inbox
+  // as if it were their real tenancy/income info (see handleSubmit below).
+  const [tenancyType, setTenancyType] = useState('');
+  const [membersCount, setMembersCount] = useState('');
+  const [profession, setProfession] = useState('');
+  const [incomeRange, setIncomeRange] = useState('');
   const [message, setMessage] = useState('I am interested in this property. Please contact me.');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -84,6 +89,11 @@ export default function ApplyInterestScreen({ navigation, route }) {
     // whole form was filled in.
     if (myId === ownerId) {
       Alert.alert(t('rentalsamenities_invalid_action_title'), t('rentalsamenities_invalid_action_body'));
+      return;
+    }
+
+    if (!tenancyType.trim() || !membersCount.trim() || !profession.trim() || !incomeRange.trim()) {
+      Alert.alert(t('error'), t('rentalsapply_fields_required') || 'Please fill in all your details before submitting.');
       return;
     }
 
@@ -275,7 +285,7 @@ export default function ApplyInterestScreen({ navigation, route }) {
 
       {/* Submit Button */}
       <View
-        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + insets.bottom }}
+        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + Math.max(insets.bottom, 20) }}
         className="bg-white px-5 pt-3 border-t border-gray-100"
       >
         <TouchableOpacity

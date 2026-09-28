@@ -240,7 +240,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
               {/* Rating */}
               <View className="flex-row items-center mt-1">
                 <LucideIcon name="Star" size={13} color="#f59e0b" fill="#f59e0b" className="mr-1" />
-                <Text className="text-slate-700 text-xs font-bold">{item.rating}</Text>
+                <Text className="text-slate-700 text-xs font-bold">{Number(item.rating || 0).toFixed(1)}</Text>
                 <Text className="text-slate-400 text-xs font-medium ml-1">({item.reviewsCount} {t('reviews') || 'reviews'})</Text>
               </View>
 

@@ -220,7 +220,7 @@ export const LoanInsuranceScreen: React.FC<LoanInsuranceScreenProps> = ({ onBack
           <ActivityIndicator color={COLORS.primary} size="large" />
         </View>
       ) : (
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <ScrollView style={[styles.scroll, centerOnTablet]} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
 
             {/* Eligibility banner */}

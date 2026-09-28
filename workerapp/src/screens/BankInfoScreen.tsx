@@ -189,7 +189,7 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
             {isEditing && (
               <View style={{ backgroundColor: '#FEF3C7', padding: 12, borderRadius: 10, marginBottom: 12, borderWidth: 1, borderColor: '#F59E0B' }}>
                 <Text style={{ color: '#92400E', fontSize: 12, fontWeight: '600' }}>
-                  ℹ️ Note: Saving changes will update your registered account for Razorpay X payouts.
+                  ℹ️ Note: Saving changes will update your registered account for Needs2u payouts.
                 </Text>
               </View>
             )}
@@ -266,7 +266,7 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
             <Card style={styles.infoBanner}>
               <ShieldIcon color={COLORS.textSecondary} size={20} />
               <Text style={styles.infoBannerText}>
-                Needs2U uses 256-bit encryption. Your bank details are strictly used for your daily payouts and are never shared.
+                 Your bank details are strictly used for your daily payouts and are never shared.
               </Text>
             </Card>
           </>

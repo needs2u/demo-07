@@ -350,15 +350,21 @@ export default function SearchScreen({ navigation, route }) {
         if (property.tenantPreference !== selectedTenant) return false;
       }
     } else if (isPGHostel) {
+      // Was comparing against property.bedrooms (a numeric count, always 1
+      // for every PG/Hostel listing) instead of property.sharing (the real
+      // field for this, an array of the sharing sizes a listing offers) —
+      // selecting any option other than "1 Sharing" always returned zero
+      // results, for every listing, regardless of what it actually offered.
       if (selectedSharing.length > 0) {
-        const hasMatchingSharing = selectedSharing.some(sharingValStr => {
-          const sharingVal = parseInt(sharingValStr);
-          return property.bedrooms === sharingVal;
-        });
+        const propertySharing = property.sharing || [];
+        const hasMatchingSharing = selectedSharing.some((opt) => propertySharing.includes(opt));
         if (!hasMatchingSharing) return false;
       }
       if (selectedBathroom) {
-        if (property.bathrooms !== selectedBathroom) {
+        // Was comparing against property.bathrooms (an Int, always null for
+        // PG/Hostel) to a 'Common'/'Attached' string — never equal, so
+        // selecting either chip always excluded every listing.
+        if (property.bathroomType !== selectedBathroom) {
           return false;
         }
       }
@@ -886,7 +892,7 @@ export default function SearchScreen({ navigation, route }) {
 
           {/* Sticky Bottom Apply Button */}
           <View
-            style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + insets.bottom }}
+            style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + Math.max(insets.bottom, 20) }}
             className="bg-white px-5 pt-3 border-t border-gray-100"
           >
             <PrimaryButton

@@ -118,7 +118,13 @@ export default function B2BProfileScreen({ route, navigation }: any) {
       return;
     }
     const msg = `Hi ${b.name}, I found your business on the app and would like to connect.`;
-    const url = `whatsapp://send?phone=${b.phone.replace(/\+/g, '')}&text=${encodeURIComponent(msg)}`;
+    // Business phone is stored as a bare 10-digit local number (see
+    // EditB2BBusinessScreen's formatPhone) — WhatsApp's deep link needs the
+    // full international format (country code, no '+') or it silently fails
+    // to resolve the chat instead of opening it.
+    const digits = b.phone.replace(/[^0-9]/g, '');
+    const waNumber = digits.length === 10 ? `91${digits}` : digits;
+    const url = `whatsapp://send?phone=${waNumber}&text=${encodeURIComponent(msg)}`;
     Linking.openURL(url).catch(() => {
       Alert.alert('Error', 'Make sure WhatsApp is installed on your device');
     });
@@ -158,7 +164,7 @@ export default function B2BProfileScreen({ route, navigation }: any) {
             {b.reviews > 0 && (
               <View style={styles.statItem}>
                 <LucideIcon name="Star" size={20} color={colors.warning} fill={colors.warning} />
-                <Text style={styles.statValue}>{b.rating} <Text style={{fontSize: 12, fontWeight: 'normal'}}>({b.reviews})</Text></Text>
+                <Text style={styles.statValue}>{Number(b.rating || 0).toFixed(1)} <Text style={{fontSize: 12, fontWeight: 'normal'}}>({b.reviews})</Text></Text>
               </View>
             )}
             <TouchableOpacity

@@ -1,5 +1,9 @@
 import React from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching and
+// lazy/progressive loading, which matters here since this card is rendered
+// repeatedly in a scrollable business list, each with its own remote photo.
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, globalStyles } from '../../screens/b2b/b2bStyles';
 
@@ -31,7 +35,7 @@ export default function B2BBusinessCard({ business, onPress }: B2BBusinessCardPr
         </View>
       )}
       
-      <Image source={{ uri: image }} style={styles.image} />
+      <Image source={{ uri: image }} style={styles.image} recyclingKey={String(business.id)} />
       
       <View style={styles.content}>
         <View style={styles.header}>
@@ -51,7 +55,7 @@ export default function B2BBusinessCard({ business, onPress }: B2BBusinessCardPr
           {reviews > 0 && (
             <View style={styles.stat}>
               <Ionicons name="star" size={16} color={colors.warning} />
-              <Text style={styles.rating}>{rating}</Text>
+              <Text style={styles.rating}>{Number(rating || 0).toFixed(1)}</Text>
               <Text style={styles.reviews}>({reviews})</Text>
             </View>
           )}

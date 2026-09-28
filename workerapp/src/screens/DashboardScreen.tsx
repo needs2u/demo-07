@@ -6,10 +6,12 @@ import {
   ScrollView, 
   TouchableOpacity,
   RefreshControl,
-  Image,
   Alert,
   Linking
 } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching,
+// consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Line, Polyline } from 'react-native-svg';
@@ -112,19 +114,36 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     setIsTogglingOnline(true);
     try {
       const newStatus = !isOnline;
+      // Was awaiting a live GPS fix (Location.getCurrentPositionAsync,
+      // routinely several seconds — much longer indoors or with a cold GPS)
+      // before the toggle even sent, so flipping online/offline sat blocked
+      // on a location fix the worker never asked for. getLastKnownPositionAsync
+      // returns instantly (cached, no GPS wait, undefined if none cached
+      // yet) — send the toggle with whatever's already available, then
+      // refresh with a real fix afterward in the background, same
+      // fire-and-forget shape as this screen's own initial-mount location
+      // update further below.
       let lat: number | undefined;
       let lng: number | undefined;
       if (newStatus) {
         try {
-          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-          lat = loc.coords.latitude;
-          lng = loc.coords.longitude;
+          const cached = await Location.getLastKnownPositionAsync();
+          if (cached?.coords) {
+            lat = cached.coords.latitude;
+            lng = cached.coords.longitude;
+          }
         } catch (locErr) {
-          console.log('Could not get location while going online:', locErr);
+          console.log('Could not get cached location while going online:', locErr);
         }
       }
       await updateWorkerAvailability(worker._id, newStatus, lat, lng);
       setOnlineStatus(newStatus);
+
+      if (newStatus) {
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+          .then((loc) => updateWorkerAvailability(worker._id, true, loc.coords.latitude, loc.coords.longitude).catch(() => {}))
+          .catch((err) => console.log('Could not get fresh location after going online:', err));
+      }
     } catch (error: any) {
       alert(t('dash_toggle_online_error') + (error?.response?.data?.message || error.message));
       console.error('Error toggling online status:', error);
@@ -242,10 +261,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <View style={styles.profileRow}>
             <TouchableOpacity onPress={() => onNavigateTo('Profile')} style={styles.avatarWrapper}>
               {worker?.avatar && (worker.avatar.startsWith('http') || worker.avatar.startsWith('file') || worker.avatar.startsWith('data:') || worker.avatar.includes('uploads') || worker.avatar.includes('.') || worker.avatar.length > 5) ? (
-                <Image 
-                  source={{ uri: resolveImageUrl(worker.avatar) }} 
+                <Image
+                  source={{ uri: resolveImageUrl(worker.avatar) }}
                   style={{ width: 64, height: 64, borderRadius: 32 }}
-                  resizeMode="cover"
+                  contentFit="cover"
                 />
               ) : (
                 <View style={{ alignItems: 'center', justifyContent: 'center' }}>
@@ -308,7 +327,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             flexDirection: 'row',
             alignItems: 'center',
           }}
-          onPress={() => onNavigateTo('Kyc')}
+          onPress={() => onNavigateTo('ApplicationStatus')}
           activeOpacity={0.8}
         >
           <View style={{
@@ -368,7 +387,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               address: activeJob.address,
               ...getEtaAndDistance(activeJob),
               customerName: activeJob.user?.name || 'Customer',
-              customerPhone: activeJob.user?.phone || activeJob.user?.phoneNumber || '1234567890',
+              // Was '1234567890' — see ActiveJobsScreen.tsx's identical fix.
+              customerPhone: activeJob.user?.phone || activeJob.user?.phoneNumber || '',
               duration: activeJob.subcategory?.estimatedTime || '1 hr',
               scheduledDate: activeJob.date || '',
               scheduledTime: activeJob.time || '',
@@ -474,7 +494,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   address: job.address,
                   ...getEtaAndDistance(job),
                   customerName: job.user?.name || 'Customer',
-                  customerPhone: job.user?.phone || job.user?.phoneNumber || '1234567890',
+                  // Was '1234567890' — see ActiveJobsScreen.tsx's identical fix.
+                  customerPhone: job.user?.phone || job.user?.phoneNumber || '',
                   duration: job.subcategory?.estimatedTime || '1 hr',
                   scheduledDate: job.date || '',
                   scheduledTime: job.time || '',

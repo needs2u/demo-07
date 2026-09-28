@@ -68,6 +68,11 @@ export default function B2BSearchScreen({ route, navigation }: any) {
   const [locationFilter, setLocationFilter] = useState<string>('All');
   const [areaSearchQuery, setAreaSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('default');
+  // Filters container was always visible under the search bar, permanently
+  // taking up screen space even when nobody wants to filter — now hidden by
+  // default behind a Filters button, matching how a "filters" affordance
+  // normally works (tap to reveal, not a fixed permanent panel).
+  const [showFilters, setShowFilters] = useState(false);
 
   // Dropdown open modals/menus
   const [openDropdown, setOpenDropdown] = useState<'verification' | 'location' | 'sort' | null>(null);
@@ -253,26 +258,42 @@ export default function B2BSearchScreen({ route, navigation }: any) {
           <Text style={[globalStyles.heading1, { marginLeft: 10 }]}>Search B2B</Text>
         </View>
 
-        {/* Main Search Input */}
-        <View style={styles.searchContainer}>
-          <View style={{ marginRight: 6 }}>
-            <LucideIcon name="Search" size={20} color={colors.textMuted} />
+        {/* Main Search Input + Filters Toggle */}
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View style={[styles.searchContainer, { flex: 1, marginRight: 8 }]}>
+            <View style={{ marginRight: 6 }}>
+              <LucideIcon name="Search" size={20} color={colors.textMuted} />
+            </View>
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search businesses or products..."
+              placeholderTextColor={colors.textMuted}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
+                <LucideIcon name="X" size={18} color={colors.textMuted} />
+              </TouchableOpacity>
+            )}
           </View>
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search businesses or products..."
-            placeholderTextColor={colors.textMuted}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-          />
-          {searchQuery.length > 0 && (
-            <TouchableOpacity onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
-              <LucideIcon name="X" size={18} color={colors.textMuted} />
-            </TouchableOpacity>
-          )}
+
+          <TouchableOpacity
+            onPress={() => setShowFilters(prev => !prev)}
+            style={[styles.filtersToggleBtn, showFilters && styles.filtersToggleBtnActive]}
+          >
+            <LucideIcon name="SlidersHorizontal" size={16} color={showFilters ? '#ffffff' : colors.primary} />
+            <Text style={[styles.filtersToggleText, showFilters && styles.filtersToggleTextActive]}>Filters</Text>
+            {activeFilterCount > 0 && (
+              <View style={styles.filtersToggleBadge}>
+                <Text style={styles.filtersToggleBadgeText}>{activeFilterCount}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
         </View>
 
-        {/* Integrated Filters Container (Always Visible under search) */}
+        {/* Filters panel — hidden until the Filters button above is tapped */}
+        {showFilters && (
         <View style={styles.filtersContainerCard}>
           {/* Row 1: Dropdown Action Buttons */}
           <View style={styles.dropdownRow}>
@@ -361,6 +382,7 @@ export default function B2BSearchScreen({ route, navigation }: any) {
             </View>
           )}
         </View>
+        )}
       </View>
 
       {/* Categories Horizontal Scroll Bar */}
@@ -535,6 +557,44 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.08,
     shadowRadius: 6,
     elevation: 3,
+  },
+  filtersToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 50,
+    paddingHorizontal: 14,
+    borderRadius: 28,
+    backgroundColor: '#ffffff',
+    borderWidth: 2,
+    borderColor: 'rgba(8, 50, 129, 0.25)',
+  },
+  filtersToggleBtnActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  filtersToggleText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primary,
+    marginLeft: 6,
+  },
+  filtersToggleTextActive: {
+    color: '#ffffff',
+  },
+  filtersToggleBadge: {
+    marginLeft: 6,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  filtersToggleBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#ffffff',
   },
   searchInput: {
     flex: 1,

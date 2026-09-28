@@ -4,9 +4,11 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Image,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+// expo-image instead of RN's plain Image — real disk/memory caching,
+// consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
@@ -48,6 +50,7 @@ export const OnboardingScreen: React.FC<
 > = ({ navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
 
   const translatedSlides = [
@@ -116,6 +119,7 @@ export const OnboardingScreen: React.FC<
           <Image
             source={currentSlide.image}
             style={styles.mainImage}
+            contentFit="cover"
           />
         </View>
 
@@ -131,8 +135,13 @@ export const OnboardingScreen: React.FC<
         </View>
       </View>
 
-      {/* Footer controls */}
-      <View className="w-full items-center mb-4 space-y-6">
+      {/* Footer controls — explicit insets.bottom on top of SafeAreaView's
+          own (same reasoning as SplashScreen.tsx's identical fix: on some
+          Android devices, the safe-area library under-reports the
+          gesture-nav inset, and this screen previously had no explicit
+          fallback at all, so the Get Started/Next button rendered under
+          the gesture bar on those devices). */}
+      <View className="w-full items-center mb-4 space-y-6" style={{ paddingBottom: Math.max(insets.bottom, 20) }}>
         {/* Pagination Dots */}
         <View className="flex-row space-x-2">
           {translatedSlides.map((slide, index) => (
@@ -178,7 +187,6 @@ const styles = StyleSheet.create({
   mainImage: {
     width: '100%',
     height: '100%',
-    resizeMode: 'cover',
   },
 
   activeDot: {

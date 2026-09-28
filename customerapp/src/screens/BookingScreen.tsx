@@ -490,26 +490,19 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   // what a given rate actually means.
   const resolveFee = (rate: number, type: string, base: number) => (type === 'flat' ? rate : base * (rate / 100));
 
-  let convenienceFeeAmount = 0;
-  let gstAmount = 0;
-  let insuranceFeeAmount = 0;
-  let platformFeeAmount = 0;
-  let finalAmount = 0;
-
-  if (chargesType === 'Exclusive') {
-    convenienceFeeAmount = resolveFee(convenienceRate, convenienceType, baseAmount);
-    insuranceFeeAmount = resolveFee(insuranceFeeVal, insuranceType, baseAmount);
-    platformFeeAmount = resolveFee(platformFeeVal, platformFeeType, baseAmount);
-    const subtotal = baseAmount + convenienceFeeAmount + insuranceFeeAmount + platformFeeAmount;
-    gstAmount = resolveFee(gstRate, gstType, subtotal);
-    finalAmount = subtotal + gstAmount + priorityFee;
-  } else {
-    convenienceFeeAmount = resolveFee(convenienceRate, convenienceType, baseAmount);
-    insuranceFeeAmount = resolveFee(insuranceFeeVal, insuranceType, baseAmount);
-    platformFeeAmount = resolveFee(platformFeeVal, platformFeeType, baseAmount);
-    gstAmount = resolveFee(gstRate, gstType, baseAmount);
-    finalAmount = baseAmount + convenienceFeeAmount + insuranceFeeAmount + platformFeeAmount + gstAmount + priorityFee;
-  }
+  // Both branches computed convenience/insurance/platform identically off
+  // baseAmount — chargesType only ever changed whether GST was charged on
+  // top of those fees ('Exclusive', already correct) or on the raw base
+  // alone ('Inclusive'/default, undercharging GST and eating the difference
+  // out of the platform's own margin instead of collecting it from the
+  // customer). Collapsed to one path using the correct formula everywhere,
+  // since there was never a real reason for the two to differ.
+  const convenienceFeeAmount = resolveFee(convenienceRate, convenienceType, baseAmount);
+  const insuranceFeeAmount = resolveFee(insuranceFeeVal, insuranceType, baseAmount);
+  const platformFeeAmount = resolveFee(platformFeeVal, platformFeeType, baseAmount);
+  const subtotal = baseAmount + convenienceFeeAmount + insuranceFeeAmount + platformFeeAmount;
+  const gstAmount = resolveFee(gstRate, gstType, subtotal);
+  let finalAmount = subtotal + gstAmount + priorityFee;
 
   const couponDiscountAmount = appliedCoupon?.discountAmount || 0;
   // Deduct coins if toggled
@@ -661,6 +654,12 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   };
 
   const executeFinalBooking = async (method: 'UPI' | 'Wallet', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }, walletTxId?: string) => {
+    // UPI comes back here via goBack() from RazorpayCheckoutScreen with the
+    // loading modal already switched off (it was turned off before that
+    // screen opened, at handleProceedPayment above), so without this the
+    // screen looked completely idle for however long the addBooking() call
+    // below took, then jumped to LiveTracking with no warning.
+    setIsProcessingPayment(true);
     const newBooking = buildNewBookingData(method, razorpayProof);
     if (!newBooking) {
       setIsProcessingPayment(false);
@@ -853,7 +852,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   <Text className="text-slate-400 font-bold text-xs mt-0.5">{t(worker.subcategories?.[0]?.id) || worker.subcategories?.[0]?.name}</Text>
                   <View className="flex-row items-center mt-1.5">
                     <LucideIcon name="Star" size={12} color="#f59e0b" fill="#f59e0b" className="mr-1" />
-                    <Text className="text-slate-600 font-bold text-xs">{worker.rating} • {worker.reviewsCount} {t('reviews')}</Text>
+                    <Text className="text-slate-600 font-bold text-xs">{Number(worker.rating || 0).toFixed(1)} • {worker.reviewsCount} {t('reviews')}</Text>
                   </View>
                 </View>
               </View>
@@ -1086,24 +1085,14 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   </View>
                 )}
                 
-                {gstAmount > 0 && (
+                {/* GST, Platform Fee, and Convenience Fee were three
+                    separate line items — combined into one "GST &
+                    Convenience" line so the breakdown reads more simply,
+                    without changing what's actually charged underneath. */}
+                {(gstAmount + platformFeeAmount + convenienceFeeAmount) > 0 && (
                   <View style={styles.priceRow}>
-                    <Text style={styles.priceLabel}>GST ({gstType === 'flat' ? `₹${gstRate} Flat` : `${gstRate}%`})</Text>
-                    <Text style={styles.priceValue}>₹{gstAmount.toFixed(0)}</Text>
-                  </View>
-                )}
-
-                {platformFeeAmount > 0 && (
-                  <View style={styles.priceRow}>
-                    <Text style={styles.priceLabel}>Platform Fee ({platformFeeType === 'flat' ? `₹${platformFeeVal} Flat` : `${platformFeeVal}%`})</Text>
-                    <Text style={styles.priceValue}>₹{platformFeeAmount.toFixed(0)}</Text>
-                  </View>
-                )}
-
-                {convenienceFeeAmount > 0 && (
-                  <View style={styles.priceRow}>
-                    <Text style={styles.priceLabel}>Convenience Fee ({convenienceType === 'flat' ? `₹${convenienceRate} Flat` : `${convenienceRate}%`})</Text>
-                    <Text style={styles.priceValue}>₹{convenienceFeeAmount.toFixed(0)}</Text>
+                    <Text style={styles.priceLabel}>GST & Convenience</Text>
+                    <Text style={styles.priceValue}>₹{(gstAmount + platformFeeAmount + convenienceFeeAmount).toFixed(0)}</Text>
                   </View>
                 )}
 
@@ -1285,7 +1274,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       {/* Booking CTA Bottom Sticky */}
       <View
         className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100 px-6 pt-4"
-        style={[styles.bottomBar, { paddingBottom: 16 + insets.bottom }]}
+        style={[styles.bottomBar, { paddingBottom: 16 + Math.max(insets.bottom, 20) }]}
       >
         <TouchableOpacity 
           className="bg-[#083281] py-4 rounded-2xl items-center shadow-md shadow-indigo-100 active:bg-[#062a5c] active:scale-[0.98]"
@@ -1542,7 +1531,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                 {isProcessingPayment ? (
                   <ActivityIndicator size="small" color="#ffffff" />
                 ) : (
-                  <Text className="text-white font-extrabold text-sm">{t('proceed_to_pay') || 'Pay & Book'}</Text>
+                  <Text className="text-white font-extrabold text-sm">{t('Pay Now') || 'Pay Now'}</Text>
                 )}
               </TouchableOpacity>
 

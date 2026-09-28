@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Platform, Alert, Image } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Platform, Alert } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching,
+// consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
@@ -11,6 +14,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../lib/useResponsive';
 import apiClient, { googleLogin } from '../api/client';
 import { signInWithGoogle } from '../lib/googleAuth';
+import { OtpBoxInput } from '../components/OtpBoxInput';
 
 export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
@@ -59,7 +63,19 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
     }
   };
 
+  // otpTimer counted down nowhere before — the resend button had no
+  // disabled/cooldown state at all, so a stray double-tap silently
+  // re-requested a new OTP (overwriting the still-valid one server-side)
+  // while the user kept looking at (and trying) the code from the first
+  // email, which was now guaranteed to fail.
+  useEffect(() => {
+    if (otpTimer <= 0) return;
+    const id = setInterval(() => setOtpTimer((t) => Math.max(0, t - 1)), 1000);
+    return () => clearInterval(id);
+  }, [otpTimer > 0]);
+
   const handleSendOTP = async () => {
+    if (otpTimer > 0) return;
     if (!emailAddress) {
       setErrors({ emailAddress: t('email_required') || 'Email address is required' });
       return;
@@ -73,10 +89,12 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
       setOtpTimer(60);
       Alert.alert(t('verification_sent'), t('verification_sent_msg'));
     } catch (err: any) {
+      // This used to still flip otpSent/start the resend cooldown on a
+      // failed send — the OTP entry field appeared as if a code was on its
+      // way even though nothing was ever sent or stored server-side, so any
+      // code the user then entered was guaranteed to fail.
       console.warn("OTP failed:", err.message);
-      setOtpSent(true);
-      setOtpTimer(60);
-      Alert.alert("Error Sending OTP", `Error: ${err.message}. If this is a Network Error, ensure you rebuilt the app with the new backend URL.`);
+      Alert.alert("Error Sending OTP", err.response?.data?.message || err.message);
     } finally {
       setIsLoading(false);
     }
@@ -119,9 +137,7 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
       // otherwise a swipe-back gesture pops back to the login screen.
       navigation.reset({ index: 0, routes: [{ name: 'Main', params: { screen: 'HomeTab' } }] });
     } catch (error: any) {
-      const reqUrl = error.config?.url || '';
-      const reqBaseUrl = error.config?.baseURL || '';
-      Alert.alert('Login Failed', `URL: ${reqBaseUrl}${reqUrl}\n\nMessage: ${error.response?.data?.message || error.message}`);
+      Alert.alert('Login Failed', error.response?.data?.message || error.message);
     } finally {
       setIsLoading(false);
     }
@@ -136,7 +152,10 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
           // Was a flat 40 — not enough clearance above the system gesture
           // bar on devices with a taller one, so the login button rendered
           // partially behind/under it instead of clear above it.
-          paddingBottom: 40 + insets.bottom,
+          // Math.max floor: insets.bottom itself is unreliable on some
+          // Android devices (reports 0 despite a real gesture-nav area) —
+          // see the same fix/reasoning in SplashScreen.tsx.
+          paddingBottom: 40 + Math.max(insets.bottom, 20),
           alignSelf: isTablet ? 'center' : 'stretch',
           width: isTablet ? layout.maxContentWidth : '100%',
         }}
@@ -146,9 +165,10 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
       >
           
           <View className="border-b border-slate-100/50 bg-primary-50/20 overflow-hidden flex items-center justify-center" style={{ width: isTablet ? layout.maxContentWidth : screenWidth, height: 220, borderBottomLeftRadius: 40, borderBottomRightRadius: 40 }}>
-            <Image 
+            <Image
               source={require('../../assets/2.jpeg')}
-              style={{ width: isTablet ? layout.maxContentWidth : screenWidth, height: 210, resizeMode: 'contain' }} 
+              style={{ width: isTablet ? layout.maxContentWidth : screenWidth, height: 210 }}
+              contentFit="contain"
             />
           </View>
 
@@ -248,37 +268,37 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
 
             {loginMode === 'otp' && (
               <View>
-                <Text className="text-slate-700 font-bold text-sm mb-1.5">{t('otp_code')}</Text>
-                <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl pl-4 pr-2.5 py-3.5 shadow-sm shadow-slate-100">
-                  <LucideIcon name="ShieldCheck" size={18} color="#083281" className="mr-3" />
-                  <TextInput
-                    placeholder={t('enter_otp')}
-                    placeholderTextColor="#94a3b8"
-                    keyboardType="number-pad"
-                    maxLength={6}
-                    className="flex-1 text-slate-700 font-semibold text-sm p-0 ml-3.5"
-                    value={otpCode}
-                    onChangeText={(val) => {
-                      setOtpCode(val);
-                      setErrors({ ...errors, otpCode: '' });
-                    }}
-                  />
-                  <TouchableOpacity 
-                    onPress={handleSendOTP}
-                    className="bg-blue-50 border border-[#083281]/20 px-3.5 py-2 rounded-xl shadow-xs active:scale-95"
-                  >
-                    <Text className="text-[#083281] text-xxs font-extrabold">
-                      {otpSent ? t('resend') : t('send_otp')}
+                <View className="flex-row items-center justify-between mb-1.5">
+                  <Text className="text-slate-700 font-bold text-sm">{t('otp_code')}</Text>
+                  <TouchableOpacity onPress={handleSendOTP} disabled={otpTimer > 0}>
+                    <Text className={`text-xs font-extrabold ${otpTimer > 0 ? 'text-slate-400' : 'text-[#083281]'}`}>
+                      {otpTimer > 0 ? `${t('resend')} (${otpTimer}s)` : (otpSent ? t('resend') : t('send_otp'))}
                     </Text>
                   </TouchableOpacity>
                 </View>
+                {/* Was a single row cramming an icon, the OTP boxes, and the
+                    Send/Resend button into one shared bordered/background
+                    pill — barely enough room for the boxes themselves. Boxes
+                    now stand on their own at full size/width, with Send/
+                    Resend moved to the label row above instead. */}
+                <OtpBoxInput
+                  length={6}
+                  value={otpCode}
+                  onChangeText={(val) => {
+                    setOtpCode(val);
+                    setErrors({ ...errors, otpCode: '' });
+                  }}
+                />
                 {!!errors.otpCode && (
-                  <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.otpCode}</Text>
+                  <Text className="text-red-500 text-xxs font-bold mt-1.5 ml-1">{errors.otpCode}</Text>
                 )}
                 {otpSent && (
-                  <Text className="text-emerald-600 text-xxs font-bold mt-1.5 ml-1">
-                    {t('otp_sent_success')}
-                  </Text>
+                  <View className="flex-row items-center bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2 mt-2.5">
+                    <LucideIcon name="CheckCircle2" size={14} color="#059669" className="mr-1.5" />
+                    <Text className="text-emerald-700 text-xxs font-bold">
+                      {t('otp_sent_success')}
+                    </Text>
+                  </View>
                 )}
               </View>
             )}

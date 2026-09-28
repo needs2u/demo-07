@@ -389,8 +389,11 @@ export const uploadImage = async (uri: string): Promise<string> => {
 
   const filename = uri.split('/').pop()?.split('?')[0] || `upload-${Date.now()}.jpg`;
   const extMatch = /\.(\w+)$/.exec(filename);
-  const ext = extMatch ? extMatch[1] : 'jpg';
-  const contentType = `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+  const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
+  // KYC document uploads (Aadhaar/PAN/license scans) can now be PDFs, not
+  // just photos — this used to always assume `image/${ext}`, which mislabels
+  // a PDF as "image/pdf" and can make some viewers refuse to render it.
+  const contentType = ext === 'pdf' ? 'application/pdf' : `image/${ext === 'jpg' ? 'jpeg' : ext}`;
   const path = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
 
   let uploadBody: ArrayBuffer | Blob;

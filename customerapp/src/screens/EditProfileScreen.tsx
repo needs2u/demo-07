@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Platform, Image } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Platform } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching for the
+// remote avatar photo, consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
+import { downscaleImage } from '../lib/imagePicker';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { useStore } from '../store/useStore';
@@ -35,19 +39,21 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
   const handlePickAvatar = async () => {
     const pickFromGallery = async () => {
       try {
-        const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!permissionResult.granted) {
-          Alert.alert('Permission needed', 'Please allow photo library access to change your profile photo.');
-          return;
-        }
+        // No permission needed: this opens the system photo picker (Android
+        // Photo Picker / iOS PHPicker). READ_MEDIA_* are blocked in app.json.
+        // quality: 1 — anything less makes expo-image-picker itself decode
+        // the full-resolution photo unsampled just to compress it (see
+        // imagePicker.ts), which crashed the app on lower-RAM devices right
+        // after picking/taking a profile photo. downscaleImage() below does
+        // the resize instead, exactly once, at a safe target size.
         const result = await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'],
           allowsEditing: true,
           aspect: [1, 1],
-          quality: 0.8,
+          quality: 1,
         });
         if (!result.canceled && result.assets && result.assets.length > 0) {
-          await uploadAndSetAvatar(result.assets[0].uri);
+          await uploadAndSetAvatar(await downscaleImage(result.assets[0].uri, 0.8, result.assets[0]));
         }
       } catch (error) {
         console.log('Error picking avatar:', error);
@@ -65,10 +71,10 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
           cameraType: ImagePicker.CameraType.front,
           allowsEditing: true,
           aspect: [1, 1],
-          quality: 0.8,
+          quality: 1,
         });
         if (!result.canceled && result.assets && result.assets.length > 0) {
-          await uploadAndSetAvatar(result.assets[0].uri);
+          await uploadAndSetAvatar(await downscaleImage(result.assets[0].uri, 0.8, result.assets[0]));
         }
       } catch (error) {
         console.log('Error capturing avatar:', error);

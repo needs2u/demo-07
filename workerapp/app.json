@@ -2,16 +2,12 @@
   "expo": {
     "name": "Needs2U Partner",
     "slug": "needs2u",
-    "version": "1.0.0",
+    "version": "4.0.2",
     "scheme": "needs2upartner",
-    "orientation": "portrait",
-    "icon": "./assets/n2pics/logowithlagel.png",
+    "orientation": "default",
+    "icon": "./assets/icons/icon.jpg",
     "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
-    },
+    "backgroundColor": "#ffffff",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.needs2u.partner",
@@ -26,11 +22,12 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/n2pics/logowithlagel.png",
+        "foregroundImage": "./assets/icons/icon.jpg",
         "backgroundColor": "#ffffff"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.needs2u.partner",
+      "versionCode": 5,
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
@@ -40,14 +37,23 @@
         "android.permission.CAMERA",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.READ_MEDIA_IMAGES",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.VIBRATE",
         "android.permission.WAKE_LOCK"
-      ]
+      ],
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+      ],
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyDummyKeyToPreventAndroidCrashOnMapsInit"
+        }
+      }
     },
     "web": {
-      "favicon": "./assets/n2pics/logowithlagel.png"
+      "favicon": "./assets/icons/icon.jpg"
     },
     "plugins": [
       "./plugins/withGradleProperties.js",
@@ -77,7 +83,16 @@
       "expo-sharing",
       "expo-status-bar",
       "expo-audio",
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-system-ui",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff"
+        }
+      ]
     ],
     "extra": {
       "eas": {

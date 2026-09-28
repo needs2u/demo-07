@@ -35,5 +35,11 @@ export const getTabBarHeight = (isTablet: boolean) => (isTablet ? 78 : TAB_BAR_H
 export const useBottomTabBarClearance = (extra: number = 20) => {
   const insets = useSafeAreaInsets();
   const { isTablet } = useResponsive();
-  return getTabBarHeight(isTablet) + insets.bottom + extra;
+  // Math.max(insets.bottom, 20): must match AppNavigator.tsx's CustomTabBar
+  // safeBottomInset floor exactly — insets.bottom is unreliable (reports 0
+  // on some Android devices/OS versions even with a real gesture-nav area),
+  // and if this hook and the bar itself disagreed on the floor, a screen's
+  // scroll content could be padded for a shorter bar than what's actually
+  // rendered, sitting partly hidden behind it again.
+  return getTabBarHeight(isTablet) + Math.max(insets.bottom, 20) + extra;
 };

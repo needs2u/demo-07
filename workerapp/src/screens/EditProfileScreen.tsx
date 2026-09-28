@@ -5,14 +5,17 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Image,
   Platform,
   ActivityIndicator,
   RefreshControl,
   ToastAndroid,
   Alert
 } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching,
+// consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import { downscaleImage } from '../lib/imageUtils';
 import { COLORS } from '../theme/colors';
 import { Card, Input, Button } from '../components/UI';
 import { 
@@ -325,18 +328,20 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
     } else {
       const pickFromGallery = async () => {
         try {
-          const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-          if (!permissionResult.granted) {
-            alert(t('editprofile_permission_needed'));
-            return;
-          }
+          // No permission needed: this opens the system photo picker (Android
+          // Photo Picker / iOS PHPicker). READ_MEDIA_* are blocked in app.json.
+          // quality: 1 — anything less makes expo-image-picker itself
+          // decode the full-resolution photo unsampled just to compress it
+          // (see imageUtils.ts), which crashed the app on lower-RAM devices
+          // right after picking/taking a profile photo. downscaleImage()
+          // below does the resize instead, exactly once, at a safe size.
           const result = await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ['images'],
             allowsEditing: true,
-            quality: 0.8,
+            quality: 1,
           });
           if (!result.canceled && result.assets && result.assets.length > 0) {
-            setTempAvatar(result.assets[0].uri);
+            setTempAvatar(await downscaleImage(result.assets[0].uri));
           }
         } catch (error) {
           console.log("Error picking image:", error);
@@ -354,10 +359,10 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
             mediaTypes: ['images'],
             cameraType: ImagePicker.CameraType.front,
             allowsEditing: true,
-            quality: 0.8,
+            quality: 1,
           });
           if (!result.canceled && result.assets && result.assets.length > 0) {
-            setTempAvatar(result.assets[0].uri);
+            setTempAvatar(await downscaleImage(result.assets[0].uri));
           }
         } catch (error) {
           console.log("Error capturing photo:", error);

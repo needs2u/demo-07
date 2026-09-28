@@ -318,8 +318,16 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
   const handleSaveAddress = async () => {
     const newErrors: Record<string, string> = {};
     if (!flatNo) newErrors.flatNo = 'House / Flat number is required';
+    // All address fields are now mandatory (was just flatNo/locality/
+    // cityName/pinCode) — a complete manually-entered address is the
+    // fallback when Google Maps/location detection doesn't work, so a
+    // partial one defeats that purpose.
+    if (!apartmentName) newErrors.apartmentName = 'Apartment / Building name is required';
+    if (!streetName) newErrors.streetName = 'Street is required';
     if (!locality) newErrors.locality = 'Locality is required';
+    if (!landmark) newErrors.landmark = 'Landmark is required';
     if (!cityName) newErrors.cityName = 'City is required';
+    if (!stateName) newErrors.stateName = 'State is required';
     if (!pinCode) newErrors.pinCode = 'Pincode is required';
     else if (!/^\d{6}$/.test(pinCode)) newErrors.pinCode = 'Enter a valid 6-digit pincode';
 
@@ -753,9 +761,15 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                     placeholderTextColor="#94a3b8"
                     className="text-slate-800 font-extrabold text-xs p-0 flex-1"
                     value={apartmentName}
-                    onChangeText={setApartmentName}
+                    onChangeText={(val) => {
+                      setApartmentName(val);
+                      setErrors({ ...errors, apartmentName: '' });
+                    }}
                   />
                 </View>
+                {!!errors.apartmentName && (
+                  <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.apartmentName}</Text>
+                )}
               </View>
 
               {/* Street */}
@@ -770,9 +784,15 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                     placeholderTextColor="#94a3b8"
                     className="text-slate-800 font-extrabold text-xs p-0 flex-1"
                     value={streetName}
-                    onChangeText={setStreetName}
+                    onChangeText={(val) => {
+                      setStreetName(val);
+                      setErrors({ ...errors, streetName: '' });
+                    }}
                   />
                 </View>
+                {!!errors.streetName && (
+                  <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.streetName}</Text>
+                )}
               </View>
 
               {/* Area / Locality */}
@@ -798,9 +818,9 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                 )}
               </View>
 
-              {/* Landmark (Optional) */}
+              {/* Landmark */}
               <View style={isTablet ? { width: '48%', marginBottom: spacing.md } : { marginBottom: 8 }}>
-                <Text className="text-slate-500 font-extrabold text-[11px] uppercase tracking-wider mb-1.5 ml-1">Landmark (Optional)</Text>
+                <Text className="text-slate-500 font-extrabold text-[11px] uppercase tracking-wider mb-1.5 ml-1">Landmark</Text>
                 <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-3.5 shadow-sm">
                   <View className="mr-3">
                     <LucideIcon name="Sparkles" size={16} color="#94a3b8" />
@@ -810,9 +830,15 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                     placeholderTextColor="#94a3b8"
                     className="text-slate-800 font-extrabold text-xs p-0 flex-1"
                     value={landmark}
-                    onChangeText={setLandmark}
+                    onChangeText={(val) => {
+                      setLandmark(val);
+                      setErrors({ ...errors, landmark: '' });
+                    }}
                   />
                 </View>
+                {!!errors.landmark && (
+                  <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.landmark}</Text>
+                )}
               </View>
 
               {/* City */}
@@ -827,9 +853,15 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                     placeholderTextColor="#94a3b8"
                     className="text-slate-800 font-extrabold text-xs p-0 flex-1"
                     value={cityName}
-                    onChangeText={setCityName}
+                    onChangeText={(val) => {
+                      setCityName(val);
+                      setErrors({ ...errors, cityName: '' });
+                    }}
                   />
                 </View>
+                {!!errors.cityName && (
+                  <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.cityName}</Text>
+                )}
               </View>
 
               {/* State & Pincode side-by-side */}
@@ -842,9 +874,15 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                       placeholderTextColor="#94a3b8"
                       className="text-slate-800 font-extrabold text-xs p-0 flex-1"
                       value={stateName}
-                      onChangeText={setStateName}
+                      onChangeText={(val) => {
+                        setStateName(val);
+                        setErrors({ ...errors, stateName: '' });
+                      }}
                     />
                   </View>
+                  {!!errors.stateName && (
+                    <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.stateName}</Text>
+                  )}
                 </View>
 
                 <View className="flex-1">
@@ -985,7 +1023,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
           </View>
 
           {/* Bottom Floating Drawer Sheet */}
-          <View style={{ bottom: 16 + insets.bottom }} className="absolute left-4 right-4 bg-white rounded-[28px] p-5 shadow-lg border border-slate-100/50 z-10">
+          <View style={{ bottom: 16 + Math.max(insets.bottom, 20) }} className="absolute left-4 right-4 bg-white rounded-[28px] p-5 shadow-lg border border-slate-100/50 z-10">
             <View className="w-10 h-1 bg-slate-200 rounded-full self-center mb-3" />
             
             <View className="pb-3.5 border-b border-slate-50">

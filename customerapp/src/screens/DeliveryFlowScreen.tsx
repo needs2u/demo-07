@@ -8,13 +8,16 @@ import {
   StyleSheet,
   Alert,
   Platform,
-  Image,
   Modal,
   Animated,
   ActivityIndicator,
   KeyboardAvoidingView,
   Linking
 } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching and
+// lazy/progressive loading, which matters here since the vehicle picker
+// renders one card per vehicle in a list.
+import { Image } from 'expo-image';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -1452,8 +1455,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
               style={{
                 width: 125,
                 height: 125,
-                resizeMode: 'contain',
               }}
+              contentFit="contain"
             />
           </View>
         </LinearGradient>
@@ -1537,7 +1540,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       </View>
 
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
       >
         <KeyboardAwareScrollView
@@ -1630,7 +1633,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         <Image
                           source={vehicle.image}
                           style={{ width: 100, alignSelf: 'stretch' }}
-                          resizeMode="cover"
+                          contentFit="cover"
+                          recyclingKey={vehicle.id}
                         />
 
                         <View className="flex-1 flex-row items-center justify-between p-3.5">
@@ -1701,7 +1705,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     <Image
                       source={require('../../assets/n2pics/packunpack.png')}
                       style={{ width: '100%', height: 75 }}
-                      resizeMode="contain"
+                      contentFit="contain"
                     />
                     <View className="mt-3">
                       <Text className="text-slate-800 font-bold" style={{ fontSize: 14, fontWeight: '600' }}>
@@ -2791,7 +2795,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                   <Image
                     source={getVehicleImage(selectedVehicle)}
                     style={{ width: 44, height: 30, marginRight: 10 }}
-                    resizeMode="contain"
+                    contentFit="contain"
                   />
                   <View>
                     <Text className="text-slate-800 font-bold text-xs">
@@ -2940,7 +2944,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             </View>
 
             {/* Bottom Address Confirmation Card */}
-            <View style={{ bottom: 24 + insets.bottom }} className="absolute left-4 right-4 bg-white rounded-[24px] p-5 shadow-2xl border border-slate-100 z-40">
+            <View style={{ bottom: 24 + Math.max(insets.bottom, 20) }} className="absolute left-4 right-4 bg-white rounded-[24px] p-5 shadow-2xl border border-slate-100 z-40">
               <View className="flex-row items-center mb-3.5">
                 <View className={`w-9 h-9 rounded-full items-center justify-center mr-3 ${
                   mapPickerTarget === 'dropoff' ? 'bg-red-50' : 'bg-emerald-50'

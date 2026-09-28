@@ -4,16 +4,21 @@ import {
   Text, 
   StyleSheet, 
   ScrollView, 
-  TouchableOpacity, 
+  TouchableOpacity,
   TextInput,
-  Image,
   ActivityIndicator,
   Platform,
   Alert
 } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching and
+// lazy/progressive loading, which matters here since the document review
+// steps render a thumbnail per uploaded document in a list.
+import { Image } from 'expo-image';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
 import * as Location from 'expo-location';
+import { downscaleImage } from '../lib/imageUtils';
 import { COLORS } from '../theme/colors';
 import { useResponsive } from '../lib/useResponsive';
 
@@ -39,24 +44,24 @@ const pickImageWeb = (callback: (uri: string) => void) => {
   }
 };
 
+// All three mobile helpers below pass quality: 1 to the picker itself —
+// anything less makes expo-image-picker decode the full-resolution photo
+// unsampled just to compress it (see imageUtils.ts), which crashed the app
+// on lower-RAM devices right after a capture. downscaleImage() does the
+// resize instead, exactly once, at a safe target size.
 // Mobile Device Image Picker Helper
 const pickImageMobile = async (callback: (uri: string) => void) => {
   try {
-    const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    
-    if (!permissionResult.granted) {
-      alert("Permission to access media library is required to upload images!");
-      return;
-    }
-
+    // No permission needed: this opens the system photo picker (Android
+    // Photo Picker / iOS PHPicker). READ_MEDIA_* are blocked in app.json.
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true,
-      quality: 0.8,
+      quality: 1,
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      callback(result.assets[0].uri);
+      callback(await downscaleImage(result.assets[0].uri));
     }
   } catch (error) {
     console.log("Error picking image:", error);
@@ -79,11 +84,11 @@ const capturePhotoMobile = async (callback: (uri: string) => void) => {
       cameraType: ImagePicker.CameraType.front,
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.8,
+      quality: 1,
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      callback(result.assets[0].uri);
+      callback(await downscaleImage(result.assets[0].uri));
     }
   } catch (error) {
     console.log("Error capturing photo:", error);
@@ -109,15 +114,55 @@ const captureDocumentPhotoMobile = async (callback: (uri: string) => void) => {
       cameraType: ImagePicker.CameraType.back,
       allowsEditing: true,
       aspect: [16, 10],
-      quality: 0.8,
+      quality: 1,
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      callback(result.assets[0].uri);
+      callback(await downscaleImage(result.assets[0].uri));
     }
   } catch (error) {
     console.log("Error scanning document:", error);
     alert("Could not open the camera to scan this document.");
+  }
+};
+
+// Documents (Aadhaar/PAN/license/RC) previously could only be uploaded as
+// photos, even for workers who already had a scanned PDF of the document —
+// they had to photograph a printout or their screen instead of just
+// attaching the file they had.
+const pickPdfMobile = async (callback: (uri: string) => void) => {
+  try {
+    const result = await DocumentPicker.getDocumentAsync({
+      type: 'application/pdf',
+      copyToCacheDirectory: true,
+    });
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      callback(result.assets[0].uri);
+    }
+  } catch (error) {
+    console.log("Error picking PDF:", error);
+    alert("Error selecting PDF file");
+  }
+};
+
+const pickPdfWeb = (callback: (uri: string) => void) => {
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/pdf';
+    input.onchange = (e: any) => {
+      const file = e.target.files?.[0];
+      if (file) {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          if (event.target?.result) {
+            callback(event.target.result as string);
+          }
+        };
+        reader.readAsDataURL(file);
+      }
+    };
+    input.click();
   }
 };
 
@@ -366,6 +411,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   const [profilePic, setProfilePic] = useState<string | null>(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [isCheckingStep1, setIsCheckingStep1] = useState(false);
+  // "Enter App Sandbox Dashboard" had no loading/disabled state at all —
+  // nothing stopped a worker from tapping it more than once while the
+  // registration+upload flow was still running, firing a second concurrent
+  // onComplete() (a second registerWorker() call, extra duplicate uploads,
+  // overlapping "Registration failed!" alerts once the first one's phone-
+  // already-exists check kicked in).
+  const [isSubmittingApplication, setIsSubmittingApplication] = useState(false);
   const [selDay, setSelDay] = useState(() => {
     const today = new Date();
     return String(today.getDate()).padStart(2, '0');
@@ -417,12 +469,11 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   const [aadhaarNumber, setAadhaarNumber] = useState('');
   const [panNumber, setPanNumber] = useState('');
   const [docs, setDocs] = useState<{
-    [key: string]: { uploaded: boolean; progress: number; uri?: string };
+    [key: string]: { uploaded: boolean; progress: number; uri?: string; isPdf?: boolean };
   }>({
     aadhaarFront: { uploaded: false, progress: 0 },
     aadhaarBack: { uploaded: false, progress: 0 },
     panCard: { uploaded: false, progress: 0 },
-    panCardBack: { uploaded: false, progress: 0 },
     profilePhoto: { uploaded: false, progress: 0 },
     drivingLicense: { uploaded: false, progress: 0 },
     drivingLicenseBack: { uploaded: false, progress: 0 },
@@ -448,7 +499,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     { label: 'Aadhaar Card Front', key: 'aadhaarFront' },
     { label: 'Aadhaar Card Back', key: 'aadhaarBack' },
     { label: 'PAN Card Front', key: 'panCard' },
-    { label: 'PAN Card Back', key: 'panCardBack' },
     { label: 'Passport Profile Photo', key: 'profilePhoto' },
     ...(isDeliverySelected ? [
       { label: 'Driving License Front', key: 'drivingLicense' as const },
@@ -617,23 +667,23 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     }
   };
 
-  const applyUploadedUri = (key: keyof typeof docs, uri: string, midDelay: number, doneDelay: number) => {
+  const applyUploadedUri = (key: keyof typeof docs, uri: string, midDelay: number, doneDelay: number, isPdf: boolean = false) => {
     setDocs(prev => ({
       ...prev,
-      [key]: { uploaded: false, progress: 20, uri }
+      [key]: { uploaded: false, progress: 20, uri, isPdf }
     }));
 
     setTimeout(() => {
       setDocs(prev => ({
         ...prev,
-        [key]: { uploaded: false, progress: 60, uri }
+        [key]: { uploaded: false, progress: 60, uri, isPdf }
       }));
     }, midDelay);
 
     setTimeout(() => {
       setDocs(prev => ({
         ...prev,
-        [key]: { uploaded: true, progress: 100, uri }
+        [key]: { uploaded: true, progress: 100, uri, isPdf }
       }));
       if (key === 'profilePhoto') {
         setProfilePic(uri);
@@ -642,9 +692,12 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   };
 
   const handleUploadDoc = (key: keyof typeof docs) => {
-    if (Platform.OS === 'web') {
-      pickImageWeb((uri) => applyUploadedUri(key, uri, 200, 500));
-    } else if (key === 'profilePhoto') {
+    if (key === 'profilePhoto') {
+      // Profile photo must stay a real photo of the person — no PDF option.
+      if (Platform.OS === 'web') {
+        pickImageWeb((uri) => applyUploadedUri(key, uri, 200, 500));
+        return;
+      }
       Alert.alert(
         'Upload Photo',
         'Take a new photo or choose one from your gallery',
@@ -655,21 +708,50 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         ],
         { cancelable: true }
       );
-    } else {
-      // Aadhaar/PAN/license/RC/vehicle photo — a document scan, same
-      // take-photo/choose-from-gallery choice as profilePhoto above, but
-      // with the rear-camera document helper instead of the selfie one.
+      return;
+    }
+
+    // Aadhaar/PAN/license/RC/vehicle photo — a document scan, plus the
+    // option to attach an existing PDF scan instead of re-photographing it
+    // (e.g. a worker who already has a scanned copy of their Aadhaar/PAN).
+    if (Platform.OS === 'web') {
       Alert.alert(
         'Upload Document',
-        'Scan with camera or choose an existing photo',
+        'Choose an image or attach a PDF',
         [
-          { text: 'Scan with Camera', onPress: () => captureDocumentPhotoMobile((uri) => applyUploadedUri(key, uri, 300, 800)) },
-          { text: 'Choose from Gallery', onPress: () => pickImageMobile((uri) => applyUploadedUri(key, uri, 300, 800)) },
+          { text: 'Choose Image', onPress: () => pickImageWeb((uri) => applyUploadedUri(key, uri, 200, 500)) },
+          { text: 'Attach PDF', onPress: () => pickPdfWeb((uri) => applyUploadedUri(key, uri, 200, 500, true)) },
           { text: 'Cancel', style: 'cancel' },
         ],
         { cancelable: true }
       );
+      return;
     }
+    // Android's native alert dialog only reliably renders 3 buttons — a
+    // 4th (Scan/Gallery/PDF/Cancel all at once) gets silently dropped on
+    // some devices, so "choose an existing file" is a second-level alert
+    // instead of a 4th button on this one.
+    Alert.alert(
+      'Upload Document',
+      'Scan with camera or choose an existing file',
+      [
+        { text: 'Scan with Camera', onPress: () => captureDocumentPhotoMobile((uri) => applyUploadedUri(key, uri, 300, 800)) },
+        {
+          text: 'Choose Existing File', onPress: () => Alert.alert(
+            'Choose File Type',
+            'Select a photo or attach a PDF',
+            [
+              { text: 'Photo from Gallery', onPress: () => pickImageMobile((uri) => applyUploadedUri(key, uri, 300, 800)) },
+              { text: 'PDF Document', onPress: () => pickPdfMobile((uri) => applyUploadedUri(key, uri, 300, 800, true)) },
+              { text: 'Cancel', style: 'cancel' },
+            ],
+            { cancelable: true }
+          )
+        },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+      { cancelable: true }
+    );
   };
 
   const handleAutoDetectLocation = async () => {
@@ -1240,10 +1322,17 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                           </>
                         )}
                         {isUploaded && docs[doc.key].uri && (
-                          <Image 
-                            source={{ uri: docs[doc.key].uri }} 
-                            style={styles.miniDocThumbnail} 
-                          />
+                          docs[doc.key].isPdf ? (
+                            <View style={[styles.miniDocThumbnail, styles.miniDocPdfBadge]}>
+                              <FileTextIcon size={14} color={COLORS.primaryDark} />
+                            </View>
+                          ) : (
+                            <Image
+                              source={{ uri: docs[doc.key].uri }}
+                              style={styles.miniDocThumbnail}
+                              recyclingKey={String(doc.key)}
+                            />
+                          )
                         )}
                       </View>
                       {progress > 0 && progress < 100 && (
@@ -1369,10 +1458,15 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 {documentFields.map((doc) => {
                   const isUploaded = docs[doc.key].uploaded;
                   const uri = docs[doc.key].uri;
+                  const isPdf = docs[doc.key].isPdf;
                   return (
                     <View key={doc.key} style={styles.reviewDocRow}>
-                      {uri ? (
-                        <Image source={{ uri }} style={styles.reviewDocThumbnail} />
+                      {uri && !isPdf ? (
+                        <Image source={{ uri }} style={styles.reviewDocThumbnail} recyclingKey={String(doc.key)} />
+                      ) : uri && isPdf ? (
+                        <View style={[styles.reviewDocThumbnail, styles.miniDocPdfBadge]}>
+                          <FileTextIcon size={16} color={COLORS.primaryDark} />
+                        </View>
                       ) : (
                         <View style={[styles.reviewDocThumbnail, styles.reviewDocThumbnailEmpty]}>
                           <FileTextIcon size={16} color={COLORS.textMuted} />
@@ -1455,38 +1549,52 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
               ))}
             </View>
 
-            <Button 
-              title="Enter App Sandbox Dashboard" 
-              onPress={() => onComplete({
-                fullName,
-                email,
-                phoneNumber,
-                dob,
-                gender,
-                profilePic,
-                selectedCatIds,
-                selectedSubs,
-                experience,
-                languages,
-                prefArea,
-                vehicleNumber,
-                vehicleType,
-                address,
-                city,
-                state,
-                pincode,
-                aadhaarNumber,
-                panNumber,
-                bankInfo: {
-                  accHolder,
-                  bankName,
-                  accNumber,
-                  ifsc
-                },
-                docs
-              })}
-              variant="primary" 
-              size="lg" 
+            <Button
+              title={isSubmittingApplication ? "Submitting..." : "Enter App Sandbox Dashboard"}
+              onPress={async () => {
+                if (isSubmittingApplication) return;
+                setIsSubmittingApplication(true);
+                try {
+                  await onComplete({
+                    fullName,
+                    email,
+                    phoneNumber,
+                    dob,
+                    gender,
+                    profilePic,
+                    selectedCatIds,
+                    selectedSubs,
+                    experience,
+                    languages,
+                    prefArea,
+                    vehicleNumber,
+                    vehicleType,
+                    address,
+                    city,
+                    state,
+                    pincode,
+                    aadhaarNumber,
+                    panNumber,
+                    bankInfo: {
+                      accHolder,
+                      bankName,
+                      accNumber,
+                      ifsc
+                    },
+                    docs
+                  });
+                } finally {
+                  // Only reaches here if onComplete failed and stayed on this
+                  // screen (success navigates to Dashboard, unmounting this
+                  // screen first) — re-enable the button so the worker can
+                  // retry instead of being stuck on "Submitting...".
+                  setIsSubmittingApplication(false);
+                }
+              }}
+              variant="primary"
+              size="lg"
+              loading={isSubmittingApplication}
+              disabled={isSubmittingApplication}
               style={{ width: '100%', marginTop: 20 }}
             />
           </View>
@@ -2350,6 +2458,11 @@ const styles = StyleSheet.create({
     marginLeft: 8,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
+  },
+  miniDocPdfBadge: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primaryLight,
   },
   reviewDocRow: {
     flexDirection: 'row',

@@ -141,7 +141,23 @@ export default function PropertyDetailScreen({ navigation, route }) {
   }
 
   const propertyPrice = Number(property.price || 0);
-  const furnishingLabel = property.furnishing ? String(property.furnishing).split(' ')[0] : 'Semi';
+  // Was `: 'Semi'` — fabricated a specific furnishing state for listings
+  // that never actually specified one, the same anti-pattern as the
+  // bedrooms/bathrooms fallback fixed below.
+  const furnishingLabel = property.furnishing ? String(property.furnishing).split(' ')[0] : '-';
+  // Warehouse/Commercial Space/Coworking have no bedroom or bathroom count
+  // at all — the post form already hides those inputs for these types (see
+  // RentalsPostScreen's isCommercial), but this Stats Grid rendered them
+  // unconditionally, and even fabricated a "2" whenever the stored value was
+  // falsy (0/null), so every listing of these types showed a made-up "2 BHK
+  // / 2 Bathroom" it never had.
+  const isCommercial = property.type === 'Commercial Space' || property.type === 'Coworking' || property.type === 'Warehouse';
+  const isPGHostel = property.type === 'PG/Hostel';
+  // Furnishing specifically doesn't apply to Warehouse (RentalsSearchScreen's
+  // own filters already hide the Furnishing option only for this type, not
+  // for Commercial Space/Coworking) — this Furnish tile rendered unconditionally
+  // for every property type, showing a furnishing status a warehouse never had.
+  const isWarehouse = property.type === 'Warehouse';
 
   const handleShareProperty = async () => {
     const title = property.title || t('rentalsdetail_default_title');
@@ -234,27 +250,44 @@ export default function PropertyDetailScreen({ navigation, route }) {
             <Text className="text-sm font-bold text-text-primary">{property.area || t('rentalsdetail_default_area')}</Text>
             <Text className="text-xs text-text-secondary">{t('rentalsdetail_area')}</Text>
           </View>
-          <View className="flex-1 items-center">
-            <View className="w-10 h-10 rounded-xl bg-white items-center justify-center mb-1.5">
-              <Ionicons name="bed-outline" size={20} color="#083281" />
+          {!isCommercial && (
+            <View className="flex-1 items-center">
+              <View className="w-10 h-10 rounded-xl bg-white items-center justify-center mb-1.5">
+                <Ionicons name="bed-outline" size={20} color="#083281" />
+              </View>
+              {/* PG/Hostel doesn't really have a "BHK" — each unit is one
+                  room, and what actually varies is how many people share it
+                  (property.sharing, e.g. offers both 2- and 3-sharing). */}
+              {isPGHostel ? (
+                <Text className="text-sm font-bold text-text-primary">
+                  {(property.sharing || []).length > 0 ? property.sharing.join(', ') : '-'}
+                </Text>
+              ) : (
+                <Text className="text-sm font-bold text-text-primary">{property.bedrooms ?? '-'} BHK</Text>
+              )}
+              <Text className="text-xs text-text-secondary">{isPGHostel ? (t('rentalspost_sharing_label') || 'Sharing') : t('rentalsdetail_bedrooms')}</Text>
             </View>
-            <Text className="text-sm font-bold text-text-primary">{property.bedrooms || '2'} BHK</Text>
-            <Text className="text-xs text-text-secondary">{t('rentalsdetail_bedrooms')}</Text>
-          </View>
-          <View className="flex-1 items-center">
-            <View className="w-10 h-10 rounded-xl bg-white items-center justify-center mb-1.5">
-              <Ionicons name="water-outline" size={20} color="#083281" />
+          )}
+          {!isCommercial && (
+            <View className="flex-1 items-center">
+              <View className="w-10 h-10 rounded-xl bg-white items-center justify-center mb-1.5">
+                <Ionicons name="water-outline" size={20} color="#083281" />
+              </View>
+              {/* PG/Hostel's bathroom is Common/Attached (a category), stored
+                  separately from the numeric bathrooms count everyone else uses. */}
+              <Text className="text-sm font-bold text-text-primary">{isPGHostel ? (property.bathroomType || '-') : (property.bathrooms ?? '-')}</Text>
+              <Text className="text-xs text-text-secondary">{t('rentalsdetail_bathrooms')}</Text>
             </View>
-            <Text className="text-sm font-bold text-text-primary">{property.bathrooms || '2'}</Text>
-            <Text className="text-xs text-text-secondary">{t('rentalsdetail_bathrooms')}</Text>
-          </View>
-          <View className="flex-1 items-center">
-            <View className="w-10 h-10 rounded-xl bg-white items-center justify-center mb-1.5">
-              <Ionicons name="home-outline" size={20} color="#083281" />
+          )}
+          {!isWarehouse && (
+            <View className="flex-1 items-center">
+              <View className="w-10 h-10 rounded-xl bg-white items-center justify-center mb-1.5">
+                <Ionicons name="home-outline" size={20} color="#083281" />
+              </View>
+              <Text className="text-xs font-bold text-text-primary" numberOfLines={1}>{furnishingLabel}</Text>
+              <Text className="text-xs text-text-secondary">{t('rentalsdetail_furnish')}</Text>
             </View>
-            <Text className="text-xs font-bold text-text-primary" numberOfLines={1}>{furnishingLabel}</Text>
-            <Text className="text-xs text-text-secondary">{t('rentalsdetail_furnish')}</Text>
-          </View>
+          )}
         </View>
 
         {/* Description */}
@@ -288,7 +321,7 @@ export default function PropertyDetailScreen({ navigation, route }) {
                 />
               ))
             ) : (
-              (property.amenities || ['Parking', 'Water Supply', 'Security', 'Power Backup']).slice(0, 4).map((name, idx) => (
+              (property.amenities || []).slice(0, 4).map((name, idx) => (
                 <AmenityItem
                   key={idx}
                   icon="checkmark-circle-outline"
@@ -304,7 +337,7 @@ export default function PropertyDetailScreen({ navigation, route }) {
 
       {/* Sticky Bottom Action Bar */}
       <View
-        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + insets.bottom }}
+        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + Math.max(insets.bottom, 20) }}
         className="bg-white px-5 pt-3 border-t border-gray-100 flex-row gap-3"
       >
         {isOwner ? (

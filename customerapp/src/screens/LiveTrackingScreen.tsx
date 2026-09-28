@@ -392,7 +392,12 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   };
   const handleSendChatMessage = () => {
     if (!chatInput.trim() || !socketRef.current) return;
-    socketRef.current.emit('send_booking_message', { bookingId: bookingId, text: chatInput.trim(), senderRole: 'user', timestamp: new Date().toISOString() });
+    // senderId is a required field on the backend's BookingMessage row — without
+    // it, prisma.bookingMessage.create() throws and the handler's catch block
+    // only logs server-side, so the message silently never saves or broadcasts
+    // (the worker never receives it, with no error shown here either).
+    const senderId = useStore.getState().user?.id;
+    socketRef.current.emit('send_booking_message', { bookingId: bookingId, text: chatInput.trim(), senderId, senderRole: 'user', timestamp: new Date().toISOString() });
     setChatInput('');
   };
 
@@ -464,9 +469,9 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
       </View>
 
       <View className="flex-1 relative overflow-hidden" style={styles.mapContainer}>
-        <MapView 
-          ref={mapRef} 
-          style={{ width: '100%', height: '100%' }} 
+        <MapView
+          ref={mapRef}
+          style={{ width: '100%', height: '100%' }}
           initialRegion={{
             latitude: workerLocation ? (userLocation.latitude + workerLocation.latitude) / 2 : userLocation.latitude,
             longitude: workerLocation ? (userLocation.longitude + workerLocation.longitude) / 2 : userLocation.longitude,
@@ -543,7 +548,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               {serviceName}
             </Text>
             <Text className="text-slate-500 text-[11.5px] font-bold mt-0.5" numberOfLines={1}>
-              Booking ID: {booking.id}
+              Booking ID: #{String(booking.id).slice(-6).toUpperCase()}
             </Text>
           </View>
           <View className="bg-primary-50 px-3.5 py-2 rounded-xl border border-[#083281]/30">
@@ -565,7 +570,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             width: isTablet ? layout.maxContentWidth : screenWidth - 48,
             left: isTablet ? '50%' : 24,
             marginLeft: isTablet ? -layout.maxContentWidth / 2 : 0,
-            bottom: 24 + insets.bottom
+            bottom: 24 + Math.max(insets.bottom, 20)
           }
         ]}
       >
@@ -746,7 +751,10 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
       </View>
 
       <Modal visible={chatModalVisible} animationType="slide" transparent={true}>
-        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.4)', justifyContent: 'flex-end' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        {/* behavior was undefined on Android, which makes KeyboardAvoidingView a
+            complete no-op there — the keyboard just overlapped the input/messages
+            instead of the panel shrinking to stay above it. 'height' fixes that. */}
+        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.4)', justifyContent: 'flex-end' }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={[styles.chatModalContainer, isTablet ? { width: layout.maxContentWidth, alignSelf: 'center', borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, marginBottom: 40, height: '65%' } : {}]}>
             <View style={styles.chatModalHeader}><Text style={styles.chatModalTitle}>Chat with {workerName}</Text><TouchableOpacity onPress={() => setChatModalVisible(false)}><Text style={{ fontSize: 18, color: '#94a3b8' }}>✕</Text></TouchableOpacity></View>
             <FlatList data={chatMessages} renderItem={({ item }) => <View style={{ alignSelf: item.senderRole === 'user' ? 'flex-end' : 'flex-start', marginBottom: 12 }}><View style={{ backgroundColor: item.senderRole === 'user' ? '#083281' : '#f1f5f9', padding: 12, borderRadius: 16 }}><Text style={{ color: item.senderRole === 'user' ? '#fff' : '#1e293b' }}>{item.text}</Text></View></View>} />

@@ -81,6 +81,8 @@ export type RootStackParamList = {
   MyB2BBusinesses: undefined;
   EditB2BBusiness: { business: any } | undefined;
   MyB2BQuotes: undefined;
+  MyB2BChats: undefined;
+  B2BChatRoom: { businessId: string; businessName?: string; customerId: string; customerName?: string };
   RazorpayCheckout: { amount: number; bookingId: string };
 };
 
