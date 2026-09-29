@@ -17,6 +17,7 @@ on:
 jobs:
   build:
     runs-on: macos-26
+
     defaults:
       run:
         working-directory: customerapp
@@ -24,8 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Needs Xcode 26+: expo-modules-jsi (SDK 57) declares swift-tools-version
-      # 6.2, which only ships with Xcode 26.
+      # Xcode 26 is required for Expo SDK 57
       - name: Select Xcode 26
         uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -35,20 +35,25 @@ jobs:
         with:
           node-version: 20
 
+      # Install JavaScript dependencies
       - name: Install JS dependencies
         run: npm ci
 
+      # Generate native iOS project
       - name: Generate native iOS project (expo prebuild)
         run: npx expo prebuild -p ios --clean --no-install
 
+      # Install CocoaPods
       - name: Install CocoaPods dependencies
         working-directory: customerapp/ios
         run: pod install --verbose
 
-      - name: List ios/ contents after pod install (debug)
+      # Debug
+      - name: List ios contents after pod install
         working-directory: customerapp/ios
         run: ls -la
 
+      # Import signing certificate and provisioning profile
       - name: Import signing certificate and provisioning profile
         env:
           IOS_DIST_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_DIST_CERTIFICATE_P12_BASE64 }}
@@ -63,10 +68,15 @@ jobs:
           PP_PATH="$RUNNER_TEMP/profile.mobileprovision"
           KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
 
-          echo -n "$IOS_DIST_CERTIFICATE_P12_BASE64" | base64 --decode -o "$CERT_PATH"
-          echo -n "$PROVISIONING_PROFILE_BASE64" | base64 --decode -o "$PP_PATH"
+          echo -n "$IOS_DIST_CERTIFICATE_P12_BASE64" | \
+            base64 --decode -o "$CERT_PATH"
 
-          security create-keychain -p "$IOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          echo -n "$PROVISIONING_PROFILE_BASE64" | \
+            base64 --decode -o "$PP_PATH"
+
+          security create-keychain \
+            -p "$IOS_KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN_PATH"
 
           security set-keychain-settings \
             -lut 21600 \
@@ -121,6 +131,7 @@ jobs:
           echo "Provisioning Profile: $PROFILE_NAME"
           echo "Provisioning UUID: $PROFILE_UUID"
 
+      # Detect Xcode workspace and scheme
       - name: Detect Xcode workspace and scheme
         id: xc
         working-directory: customerapp/ios
@@ -158,8 +169,8 @@ jobs:
 
           SCHEME=$(
             echo "$SCHEMES_JSON" | \
-            /usr/bin/python3 -c \
-            "import json,sys;schemes=json.load(sys.stdin)['workspace']['schemes'];expected='$EXPECTED_SCHEME';print(expected if expected in schemes else schemes[0])"
+              /usr/bin/python3 -c \
+              "import json,sys;schemes=json.load(sys.stdin)['workspace']['schemes'];expected='$EXPECTED_SCHEME';print(expected if expected in schemes else schemes[0])"
           )
 
           echo "Selected workspace: $WORKSPACE"
@@ -168,6 +179,7 @@ jobs:
           echo "workspace=$WORKSPACE" >> "$GITHUB_OUTPUT"
           echo "scheme=$SCHEME" >> "$GITHUB_OUTPUT"
 
+      # Archive
       - name: Archive
         working-directory: customerapp/ios
         env:
@@ -190,7 +202,7 @@ jobs:
 
           XC_STATUS=$?
 
-          echo "===== error/crash/signing/result lines (with context) ====="
+          echo "===== error/crash/signing/result lines ====="
 
           grep -n -E \
             "error:|fatal error|Fatal error|Stack dump|Please submit a bug report|Segmentation fault|Assertion failed|SIGABRT|SIGSEGV|swift-frontend|Compiler crashed|Signing Identity|\*\* ARCHIVE" \
@@ -205,15 +217,15 @@ jobs:
 
           exit $XC_STATUS
 
-      - name: Upload full archive log (always)
+      # Always upload archive log
+      - name: Upload full archive log
         if: always()
-
         uses: actions/upload-artifact@v4
-
         with:
           name: customerapp-archive-log
           path: ${{ runner.temp }}/archive.log
 
+      # Create IPA
       - name: Package IPA directly from the signed archive
         run: |
           set -e
@@ -245,62 +257,50 @@ jobs:
           echo "===== Generated IPA ====="
           ls -lah "$RUNNER_TEMP/export"
 
+      # Upload IPA artifact to GitHub
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
-
         with:
           name: customerapp-ipa
           path: ${{ runner.temp }}/export/*.ipa
 
-      - name: Upload IPA to App Store Connect
+      # Decode App Store Connect API private key
+      - name: Prepare App Store Connect API key
         env:
-          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
 
         run: |
           set -e
 
-          echo "Preparing App Store Connect API key..."
+          echo "Preparing App Store Connect API private key..."
 
-          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
 
           echo -n "$APP_STORE_CONNECT_API_KEY_BASE64" | \
-            base64 --decode > \
-            "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8"
+            base64 --decode > "$API_KEY_PATH"
 
-          chmod 600 \
-            "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8"
+          chmod 600 "$API_KEY_PATH"
 
-          IPA_PATH=$(
-            find "$RUNNER_TEMP/export" \
-              -maxdepth 1 \
-              -name "*.ipa" \
-              | head -1
-          )
+          {
+            echo "APP_STORE_CONNECT_API_PRIVATE_KEY<<EOF"
+            cat "$API_KEY_PATH"
+            echo "EOF"
+          } >> "$GITHUB_ENV"
 
-          if [ -z "$IPA_PATH" ]; then
-            echo "ERROR: IPA not found."
-            exit 1
-          fi
+          echo "App Store Connect API key prepared."
 
-          echo "IPA found:"
-          echo "$IPA_PATH"
+      # Upload IPA directly using App Store Connect API
+      - name: Upload IPA to App Store Connect
+        uses: apple-actions/upload-testflight-build@v5
+        with:
+          app-path: ${{ runner.temp }}/export/Needs2U.ipa
+          issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          api-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          api-private-key: ${{ env.APP_STORE_CONNECT_API_PRIVATE_KEY }}
+          backend: AppStoreAPI
+          wait-for-processing: 'false'
 
-          echo "Starting App Store Connect upload..."
-
-          xcrun iTMSTransporter \
-            -m upload \
-            -assetFile "$IPA_PATH" \
-            -apiKey "$APP_STORE_CONNECT_KEY_ID" \
-            -apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" \
-            -apiKeyType team \
-            -platform ios \
-            -distribution AppStore
-
-          echo "App Store Connect upload completed."
-
-
+      # Clean up keychain
       - name: Clean up keychain
         if: always()
         run: |
