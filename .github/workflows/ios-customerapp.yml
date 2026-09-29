@@ -20,16 +20,12 @@ jobs:
     defaults:
       run:
         working-directory: customerapp
+
     steps:
       - uses: actions/checkout@v4
 
       # Needs Xcode 26+: expo-modules-jsi (SDK 57) declares swift-tools-version
-      # 6.2, which only ships with Xcode 26, so its "Build ExpoModulesJSI
-      # xcframework" phase can never succeed on Xcode 16.x (Swift 6.1). The
-      # Xcode 26.3 RuntimeScheduler.h interop error that first prompted a
-      # 16.4 pin was fixed in expo-modules-jsi 57.0.5 (lockfile has 57.1.0).
-      # Pinned to the 26 line rather than latest-stable so a future Xcode
-      # major can't silently change the toolchain again.
+      # 6.2, which only ships with Xcode 26.
       - name: Select Xcode 26
         uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -59,8 +55,10 @@ jobs:
           IOS_DIST_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DIST_CERTIFICATE_PASSWORD }}
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
           PROVISIONING_PROFILE_BASE64: ${{ secrets.CUSTOMERAPP_IOS_PROVISIONING_PROFILE_BASE64 }}
+
         run: |
           set -e
+
           CERT_PATH="$RUNNER_TEMP/dist_cert.p12"
           PP_PATH="$RUNNER_TEMP/profile.mobileprovision"
           KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
@@ -69,40 +67,104 @@ jobs:
           echo -n "$PROVISIONING_PROFILE_BASE64" | base64 --decode -o "$PP_PATH"
 
           security create-keychain -p "$IOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security import "$CERT_PATH" -P "$IOS_DIST_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$IOS_KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain
+
+          security set-keychain-settings \
+            -lut 21600 \
+            "$KEYCHAIN_PATH"
+
+          security unlock-keychain \
+            -p "$IOS_KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN_PATH"
+
+          security import "$CERT_PATH" \
+            -P "$IOS_DIST_CERTIFICATE_PASSWORD" \
+            -A \
+            -t cert \
+            -f pkcs12 \
+            -k "$KEYCHAIN_PATH"
+
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: \
+            -s \
+            -k "$IOS_KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN_PATH"
+
+          security list-keychain \
+            -d user \
+            -s "$KEYCHAIN_PATH" login.keychain
 
           mkdir -p ~/Library/MobileDevice/"Provisioning Profiles"
-          cp "$PP_PATH" ~/Library/MobileDevice/"Provisioning Profiles"/
 
-          security cms -D -i "$PP_PATH" > "$RUNNER_TEMP/profile.plist"
-          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print UUID" "$RUNNER_TEMP/profile.plist")
-          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c "Print Name" "$RUNNER_TEMP/profile.plist")
+          cp "$PP_PATH" \
+            ~/Library/MobileDevice/"Provisioning Profiles"/
+
+          security cms \
+            -D \
+            -i "$PP_PATH" \
+            > "$RUNNER_TEMP/profile.plist"
+
+          PROFILE_UUID=$(
+            /usr/libexec/PlistBuddy \
+              -c "Print UUID" \
+              "$RUNNER_TEMP/profile.plist"
+          )
+
+          PROFILE_NAME=$(
+            /usr/libexec/PlistBuddy \
+              -c "Print Name" \
+              "$RUNNER_TEMP/profile.plist"
+          )
+
           echo "PROFILE_UUID=$PROFILE_UUID" >> "$GITHUB_ENV"
           echo "PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
+
+          echo "Provisioning Profile: $PROFILE_NAME"
+          echo "Provisioning UUID: $PROFILE_UUID"
 
       - name: Detect Xcode workspace and scheme
         id: xc
         working-directory: customerapp/ios
+
         run: |
           set -e
+
           shopt -s nullglob
+
           WORKSPACES=(*.xcworkspace)
+
           if [ ${#WORKSPACES[@]} -eq 0 ]; then
-            echo "No .xcworkspace found in $(pwd) — pod install did not produce one. Directory contents:"
+            echo "No .xcworkspace found in $(pwd)"
+            echo "Directory contents:"
             ls -la
             exit 1
           fi
+
           WORKSPACE="${WORKSPACES[0]}"
-          SCHEMES_JSON=$(xcodebuild -list -workspace "$WORKSPACE" -json)
+
+          SCHEMES_JSON=$(
+            xcodebuild \
+              -list \
+              -workspace "$WORKSPACE" \
+              -json
+          )
+
           echo "Available schemes in $WORKSPACE:"
-          echo "$SCHEMES_JSON" | /usr/bin/python3 -c "import json,sys;print(json.load(sys.stdin)['workspace']['schemes'])"
+
+          echo "$SCHEMES_JSON" | \
+            /usr/bin/python3 -c \
+            "import json,sys;print(json.load(sys.stdin)['workspace']['schemes'])"
+
           EXPECTED_SCHEME="${WORKSPACE%.xcworkspace}"
-          SCHEME=$(echo "$SCHEMES_JSON" | /usr/bin/python3 -c "import json,sys;schemes=json.load(sys.stdin)['workspace']['schemes'];expected='$EXPECTED_SCHEME';print(expected if expected in schemes else schemes[0])")
+
+          SCHEME=$(
+            echo "$SCHEMES_JSON" | \
+            /usr/bin/python3 -c \
+            "import json,sys;schemes=json.load(sys.stdin)['workspace']['schemes'];expected='$EXPECTED_SCHEME';print(expected if expected in schemes else schemes[0])"
+          )
+
+          echo "Selected workspace: $WORKSPACE"
           echo "Selected scheme: $SCHEME"
+
           echo "workspace=$WORKSPACE" >> "$GITHUB_OUTPUT"
           echo "scheme=$SCHEME" >> "$GITHUB_OUTPUT"
 
@@ -110,9 +172,12 @@ jobs:
         working-directory: customerapp/ios
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
         run: |
           set +e
-          xcodebuild -workspace "${{ steps.xc.outputs.workspace }}" \
+
+          xcodebuild \
+            -workspace "${{ steps.xc.outputs.workspace }}" \
             -scheme "${{ steps.xc.outputs.scheme }}" \
             -configuration Release \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
@@ -122,16 +187,29 @@ jobs:
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
             archive > "$RUNNER_TEMP/archive.log" 2>&1
+
           XC_STATUS=$?
+
           echo "===== error/crash/signing/result lines (with context) ====="
-          grep -n -E "error:|fatal error|Fatal error|Stack dump|Please submit a bug report|Segmentation fault|Assertion failed|SIGABRT|SIGSEGV|swift-frontend|Compiler crashed|Signing Identity|\*\* ARCHIVE" "$RUNNER_TEMP/archive.log" -A 15 -B 2 || echo "(no matching lines found)"
+
+          grep -n -E \
+            "error:|fatal error|Fatal error|Stack dump|Please submit a bug report|Segmentation fault|Assertion failed|SIGABRT|SIGSEGV|swift-frontend|Compiler crashed|Signing Identity|\*\* ARCHIVE" \
+            "$RUNNER_TEMP/archive.log" \
+            -A 15 \
+            -B 2 \
+            || echo "(no matching lines found)"
+
           echo "===== last 150 lines of full log ====="
+
           tail -150 "$RUNNER_TEMP/archive.log"
+
           exit $XC_STATUS
 
-      - name: Upload full archive log (always, for debugging)
+      - name: Upload full archive log (always)
         if: always()
+
         uses: actions/upload-artifact@v4
+
         with:
           name: customerapp-archive-log
           path: ${{ runner.temp }}/archive.log
@@ -139,25 +217,93 @@ jobs:
       - name: Package IPA directly from the signed archive
         run: |
           set -e
-          APP_PATH=$(find "$RUNNER_TEMP/App.xcarchive/Products/Applications" -maxdepth 1 -name "*.app" | head -1)
+
+          APP_PATH=$(
+            find "$RUNNER_TEMP/App.xcarchive/Products/Applications" \
+              -maxdepth 1 \
+              -name "*.app" \
+              | head -1
+          )
+
           if [ -z "$APP_PATH" ]; then
             echo "No .app found inside the archive:"
             find "$RUNNER_TEMP/App.xcarchive" -maxdepth 4
             exit 1
           fi
+
           APP_NAME=$(basename "$APP_PATH" .app)
+
           mkdir -p "$RUNNER_TEMP/export/Payload"
-          cp -r "$APP_PATH" "$RUNNER_TEMP/export/Payload/"
+
+          cp -r "$APP_PATH" \
+            "$RUNNER_TEMP/export/Payload/"
+
           cd "$RUNNER_TEMP/export"
+
           zip -r "$APP_NAME.ipa" Payload
-          ls -la "$RUNNER_TEMP/export"
+
+          echo "===== Generated IPA ====="
+          ls -lah "$RUNNER_TEMP/export"
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
+
         with:
           name: customerapp-ipa
           path: ${{ runner.temp }}/export/*.ipa
 
+      - name: Upload IPA to App Store Connect
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+
+        run: |
+          set -e
+
+          echo "Preparing App Store Connect API key..."
+
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+
+          echo -n "$APP_STORE_CONNECT_API_KEY_BASE64" | \
+            base64 --decode > \
+            "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8"
+
+          chmod 600 \
+            "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8"
+
+          IPA_PATH=$(
+            find "$RUNNER_TEMP/export" \
+              -maxdepth 1 \
+              -name "*.ipa" \
+              | head -1
+          )
+
+          if [ -z "$IPA_PATH" ]; then
+            echo "ERROR: IPA not found."
+            exit 1
+          fi
+
+          echo "IPA found:"
+          echo "$IPA_PATH"
+
+          echo "Starting App Store Connect upload..."
+
+          xcrun iTMSTransporter \
+            -m upload \
+            -assetFile "$IPA_PATH" \
+            -apiKey "$APP_STORE_CONNECT_KEY_ID" \
+            -apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" \
+            -apiKeyType team \
+            -platform ios \
+            -distribution AppStore
+
+          echo "App Store Connect upload completed."
+
+
       - name: Clean up keychain
         if: always()
-        run: security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" || true
+        run: |
+          security delete-keychain \
+            "$RUNNER_TEMP/app-signing.keychain-db" \
+            || true
