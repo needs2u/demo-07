@@ -5,6 +5,7 @@ import { WebView } from 'react-native-webview';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import apiClient, { SOCKET_URL } from '../api/client';
 import { LucideIcon } from '../components/LucideIcon';
+import { useStore } from '../store/useStore';
 
 export const RazorpayCheckoutScreen = () => {
   const navigation = useNavigation<any>();
@@ -49,7 +50,23 @@ export const RazorpayCheckoutScreen = () => {
     ? 'This checkout is not linked to a booking. Please go back and try again.'
     : null;
 
-  const webViewUrl = `${SOCKET_URL}/public/checkout.html?amount=${amount}&bookingId=${bookingId}&key_id=${keyId}`;
+  // Razorpay shows its own "enter your phone number" step before the UPI apps
+  // unless checkout is prefilled with a real contact (the page used to send a
+  // dummy 9999999999, which Razorpay rejects), so pass the signed-in
+  // customer's own details through to checkout.html.
+  const user = useStore((state) => state.user);
+  const phoneDigits = String(user?.phone || '').replace(/\D/g, '');
+  const contact = phoneDigits.length === 10 ? `+91${phoneDigits}` : phoneDigits.length > 10 ? `+${phoneDigits}` : '';
+  const prefillParams = [
+    ['name', user?.name],
+    ['email', user?.email],
+    ['contact', contact],
+  ]
+    .filter(([, value]) => value)
+    .map(([key, value]) => `&${key}=${encodeURIComponent(String(value))}`)
+    .join('');
+
+  const webViewUrl = `${SOCKET_URL}/public/checkout.html?amount=${amount}&bookingId=${bookingId}&key_id=${keyId}${prefillParams}`;
 
   const onMessage = (event: any) => {
     try {

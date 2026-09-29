@@ -54,6 +54,12 @@
         
         if (!key_id) throw new Error("Missing key_id");
 
+        const prefill = {};
+        ['name', 'email', 'contact'].forEach(function (field) {
+          const value = urlParams.get(field);
+          if (value) prefill[field] = value;
+        });
+
         document.getElementById('status').innerText = 'Creating Order...';
 
         // 1. Call Backend to create order
@@ -126,10 +132,20 @@
               notifyApp('payment.cancelled', { error: 'User cancelled payment' });
             }
           },
-          prefill: {
-            name: "Customer",
-            email: "customer@example.com",
-            contact: "9999999999"
+          // Real customer details from the app (see RazorpayCheckoutScreen).
+          // With a valid contact prefilled Razorpay skips its "enter phone
+          // number" step and opens straight on the payment methods; the old
+          // dummy "9999999999" was rejected, so that step always showed.
+          prefill: prefill,
+          // Show UPI (and its installed-app list) first.
+          config: {
+            display: {
+              blocks: {
+                upi: { name: "Pay using UPI", instruments: [{ method: "upi" }] }
+              },
+              sequence: ["block.upi"],
+              preferences: { show_default_blocks: true }
+            }
           },
           theme: {
             color: "#3b82f6"
