@@ -264,8 +264,9 @@ jobs:
           name: customerapp-ipa
           path: ${{ runner.temp }}/export/*.ipa
 
-      # Decode App Store Connect API private key
+      # Prepare App Store Connect API private key
       - name: Prepare App Store Connect API key
+        id: prepare_api_key
         env:
           APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
 
@@ -281,11 +282,15 @@ jobs:
 
           chmod 600 "$API_KEY_PATH"
 
-          {
-            echo "APP_STORE_CONNECT_API_PRIVATE_KEY<<EOF"
-            cat "$API_KEY_PATH"
-            echo "EOF"
-          } >> "$GITHUB_ENV"
+          echo "API private key decoded successfully."
+
+          # Convert the .p8 file into a single-line Base64 value.
+          # This avoids GitHub GITHUB_ENV multiline delimiter issues.
+          API_PRIVATE_KEY_BASE64=$(
+            base64 < "$API_KEY_PATH" | tr -d '\n'
+          )
+
+          echo "api_private_key_base64=$API_PRIVATE_KEY_BASE64" >> "$GITHUB_OUTPUT"
 
           echo "App Store Connect API key prepared."
 
@@ -296,7 +301,7 @@ jobs:
           app-path: ${{ runner.temp }}/export/Needs2U.ipa
           issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           api-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          api-private-key: ${{ env.APP_STORE_CONNECT_API_PRIVATE_KEY }}
+          api-private-key: ${{ steps.prepare_api_key.outputs.api_private_key_base64 }}
           backend: AppStoreAPI
           wait-for-processing: 'false'
 
