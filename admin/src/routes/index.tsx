@@ -78,6 +78,25 @@ function Dashboard() {
                 { name: "target", label: "Target", placeholder: "All cities / Hyderabad" },
                 { name: "note", label: "Note" },
               ]}
+              // Was no onSubmit at all — the dialog still showed "Action
+              // dispatched" and closed regardless, telling the admin
+              // something happened when nothing was sent anywhere. Only
+              // "Broadcast" maps to a real backend action (a push
+              // notification campaign); Surge/Freeze-city have no backend
+              // counterpart anywhere in this codebase, so those are
+              // rejected honestly instead of faking success.
+              onSubmit={async (values) => {
+                const type = (values.type || '').trim().toLowerCase();
+                if (!type.includes('broadcast')) {
+                  throw new Error(`"${values.type}" isn't wired to a real action yet — only Broadcast is currently implemented.`);
+                }
+                await api.createCampaign({
+                  title: 'Admin Broadcast',
+                  message: values.note || `Broadcast to ${values.target || 'all users'}`,
+                  channel: 'Push',
+                  audience: values.target || 'All',
+                });
+              }}
             />
           </>
         }
@@ -172,7 +191,7 @@ function Dashboard() {
                 </BarChart>
               </ResponsiveContainer>
             </div>
-            <div className="grid grid-cols-6 gap-px border-t border-border bg-border">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-px border-t border-border bg-border">
               {cityStats.map((c: any) => (
                 <div key={c.name} className="bg-card p-2 text-center">
                   <div className="text-[10px] uppercase tracking-wider text-muted-foreground truncate">{c.name}</div>

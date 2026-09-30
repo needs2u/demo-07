@@ -1,24 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, Image, StyleSheet, TouchableOpacity, Modal, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, Alert, Linking, FlatList } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, TouchableOpacity, Modal, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, Alert, Linking, FlatList } from 'react-native';
+import { Image } from 'expo-image';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
-import apiClient, { resolveImageUrl } from '../../api/client';
+import apiClient, { resolveImageUrl, resolveThumbnailUrl } from '../../api/client';
+import { useResponsive } from '../../lib/useResponsive';
 
 export default function B2BProfileScreen({ route, navigation }: any) {
-  const { business } = route.params || {};
+  const { business: b } = route.params || {};
+  const { isTablet, layout } = useResponsive();
+  const insets = useSafeAreaInsets();
   const [showQuote, setShowQuote] = useState(false);
   const [showChat, setShowChat] = useState(false);
-
-  // Fallback if accessed without params
-  const b = business || {
-    name: 'Apex Manufacturing',
-    category: 'Industrial Manufacturing',
-    rating: 4.8,
-    reviews: 124,
-    location: 'Mumbai, MH',
-    image: 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?auto=format&fit=crop&q=80&w=1200',
-    isVerified: true
-  };
 
   const [quoteMessage, setQuoteMessage] = useState('');
   const [loadingQuote, setLoadingQuote] = useState(false);
@@ -27,19 +21,47 @@ export default function B2BProfileScreen({ route, navigation }: any) {
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [loadingChat, setLoadingChat] = useState(false);
+  // A failed fetch here previously looked identical to "genuinely no
+  // messages yet" — the empty-state below showed a fake canned "Hi! How can
+  // we help you today?" bubble even when the request itself had errored.
+  const [chatLoadError, setChatLoadError] = useState(false);
 
   useEffect(() => {
-    if (showChat && b.id) {
+    if (showChat && b?.id) {
       fetchChatMessages();
     }
   }, [showChat]);
+
+  // Records a profile view server-side (drives the owner's "Profile Views"
+  // dashboard stat, which was previously always 0 — nothing anywhere ever
+  // incremented it). Fire-and-forget: a failure here shouldn't block or
+  // otherwise affect viewing the profile itself.
+  useEffect(() => {
+    if (b?.id) {
+      apiClient.post(`/b2b/${b.id}/view`).catch(() => {});
+    }
+  }, [b?.id]);
+
+  if (!b) {
+    return (
+      <View style={[globalStyles.container, { alignItems: 'center', justifyContent: 'center', padding: 24 }]}>
+        <LucideIcon name="AlertCircle" size={40} color={colors.textMuted} />
+        <Text style={[globalStyles.heading2, { marginTop: 12, textAlign: 'center' }]}>Business not found</Text>
+        <TouchableOpacity style={[globalStyles.btnPrimary, { marginTop: 20, paddingHorizontal: 24 }]} onPress={() => navigation.goBack()}>
+          <Text style={globalStyles.btnPrimaryText}>Go Back</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   const fetchChatMessages = async () => {
     try {
       const res = await apiClient.get(`/b2b/${b.id}/chat`);
       setChatMessages(res.data);
+      setChatLoadError(false);
     } catch (error) {
       console.error('Error fetching chat:', error);
+      setChatLoadError(true);
     }
   };
 
@@ -60,14 +82,14 @@ export default function B2BProfileScreen({ route, navigation }: any) {
       Alert.alert('Error', 'Cannot request quote for dummy business.');
       return;
     }
-    if (!quoteMessage) {
+    if (!quoteMessage.trim()) {
       Alert.alert('Error', 'Please enter your requirements.');
       return;
     }
 
     setLoadingQuote(true);
     try {
-      await apiClient.post(`/b2b/${b.id}/quote`, { message: quoteMessage });
+      await apiClient.post(`/b2b/${b.id}/quote`, { message: quoteMessage.trim() });
       Alert.alert('Success', 'Your quote request has been sent to the business owner.');
       setShowQuote(false);
       setQuoteMessage('');
@@ -96,7 +118,13 @@ export default function B2BProfileScreen({ route, navigation }: any) {
       return;
     }
     const msg = `Hi ${b.name}, I found your business on the app and would like to connect.`;
-    const url = `whatsapp://send?phone=${b.phone.replace(/\+/g, '')}&text=${encodeURIComponent(msg)}`;
+    // Business phone is stored as a bare 10-digit local number (see
+    // EditB2BBusinessScreen's formatPhone) — WhatsApp's deep link needs the
+    // full international format (country code, no '+') or it silently fails
+    // to resolve the chat instead of opening it.
+    const digits = b.phone.replace(/[^0-9]/g, '');
+    const waNumber = digits.length === 10 ? `91${digits}` : digits;
+    const url = `whatsapp://send?phone=${waNumber}&text=${encodeURIComponent(msg)}`;
     Linking.openURL(url).catch(() => {
       Alert.alert('Error', 'Make sure WhatsApp is installed on your device');
     });
@@ -106,9 +134,12 @@ export default function B2BProfileScreen({ route, navigation }: any) {
     <View style={globalStyles.container}>
       <ScrollView showsVerticalScrollIndicator={false}>
         {/* Banner */}
-        <View style={styles.bannerContainer}>
-          <Image source={{ uri: b.image }} style={styles.banner} />
-          <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
+        <View style={[styles.bannerContainer, isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined]}>
+          {/* Was `b.image` — that field doesn't exist on B2BBusiness at all
+              (the real field is the plural `images` array), so this banner
+              was always blank regardless of what the owner uploaded. */}
+          <Image source={{ uri: resolveImageUrl(b.images?.[0]) || undefined }} style={styles.banner} contentFit="cover" />
+          <TouchableOpacity style={[styles.backBtn, { top: 12 + insets.top }]} onPress={() => navigation.goBack()}>
             <LucideIcon name="ArrowLeft" size={24} color="#fff" />
           </TouchableOpacity>
         </View>
@@ -126,18 +157,32 @@ export default function B2BProfileScreen({ route, navigation }: any) {
           </View>
 
           <View style={styles.statsGrid}>
-            <View style={styles.statItem}>
-              <LucideIcon name="Star" size={20} color={colors.warning} fill={colors.warning} />
-              <Text style={styles.statValue}>{b.rating} <Text style={{fontSize: 12, fontWeight: 'normal'}}>({b.reviews})</Text></Text>
-            </View>
-            <View style={styles.statItem}>
+            {/* Hidden until there's a real review to show — see
+                B2BBusinessCard.tsx for why (no real review system exists,
+                so a fresh listing genuinely has 0 rating / 0 reviews now,
+                not a fabricated 4.5+ default). */}
+            {b.reviews > 0 && (
+              <View style={styles.statItem}>
+                <LucideIcon name="Star" size={20} color={colors.warning} fill={colors.warning} />
+                <Text style={styles.statValue}>{Number(b.rating || 0).toFixed(1)} <Text style={{fontSize: 12, fontWeight: 'normal'}}>({b.reviews})</Text></Text>
+              </View>
+            )}
+            <TouchableOpacity
+              style={styles.statItem}
+              disabled={!b.location}
+              onPress={() => {
+                // Real coordinates when the poster used "Use Current
+                // Location" — falls back to a text search only when they
+                // typed the address manually with no GPS fix behind it.
+                const url = (b.lat != null && b.lng != null)
+                  ? `https://www.google.com/maps/search/?api=1&query=${b.lat},${b.lng}`
+                  : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.location)}`;
+                Linking.openURL(url).catch(() => {});
+              }}
+            >
               <LucideIcon name="MapPin" size={20} color={colors.primary} />
               <Text style={styles.statValue}>{b.location}</Text>
-            </View>
-            <View style={styles.statItem}>
-              <LucideIcon name="Clock" size={20} color={colors.primary} />
-              <Text style={styles.statValue}>Open Now</Text>
-            </View>
+            </TouchableOpacity>
           </View>
 
           <View style={styles.actionRow}>
@@ -247,9 +292,19 @@ export default function B2BProfileScreen({ route, navigation }: any) {
                 );
               }}
               ListEmptyComponent={
-                <View style={[styles.chatBubble, styles.theirChatBubble, { alignSelf: 'center' }]}>
-                  <Text style={[globalStyles.text, { color: colors.textMain }]}>Hi! How can we help you today?</Text>
-                </View>
+                chatLoadError ? (
+                  <TouchableOpacity
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'center', padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA' }}
+                    onPress={fetchChatMessages}
+                  >
+                    <LucideIcon name="AlertTriangle" size={16} color={colors.danger} />
+                    <Text style={{ color: colors.danger, fontSize: 13, fontWeight: '600' }}>Couldn't load messages. Tap to retry.</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <View style={[styles.chatBubble, styles.theirChatBubble, { alignSelf: 'center' }]}>
+                    <Text style={[globalStyles.text, { color: colors.textMain }]}>Hi! How can we help you today?</Text>
+                  </View>
+                )
               }
             />
 

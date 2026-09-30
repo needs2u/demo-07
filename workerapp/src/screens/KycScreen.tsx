@@ -5,38 +5,85 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Image,
   Platform,
   RefreshControl,
   Alert
 } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching, which
+// matters here since this screen shows up to 6 KYC document photos
+// (Aadhaar front/back, PAN front/back, license front/back) at once.
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
+import * as Linking from 'expo-linking';
+import { downscaleImage } from '../lib/imageUtils';
 import { COLORS } from '../theme/colors';
 import { Card, Input, Button, Badge } from '../components/UI';
-import { 
+import {
   CheckCircleIcon,
   ShieldIcon,
-  UploadCloudIcon
+  UploadCloudIcon,
+  FileTextIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getWorkerKyc, updateWorkerKyc, uploadImage, resolveImageUrl } from '../lib/api';
+import { useResponsive } from '../lib/useResponsive';
 
 interface KycScreenProps {
   onBack: () => void;
 }
 
+type KycDocType = 'aadhaar' | 'aadhaarBack' | 'pan' | 'drivingLicense' | 'drivingLicenseBack';
+
+const KYC_DOC_LABELS: Record<KycDocType, string> = {
+  aadhaar: 'Aadhaar Front',
+  aadhaarBack: 'Aadhaar Back',
+  pan: 'PAN Card',
+  drivingLicense: 'Driving License Front',
+  drivingLicenseBack: 'Driving License Back',
+};
+
 export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
-  const { worker, refreshWorker } = useWorkerStore();
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
+  const { worker, refreshWorker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      refreshWorker: state.refreshWorker,
+    }))
+  );
   const [aadhaar, setAadhaar] = useState('');
   const [pan, setPan] = useState('');
   const [aadhaarImage, setAadhaarImage] = useState<string | null>(null);
+  // Was completely missing — the upload box claimed to accept "Aadhaar
+  // front & back" but there was only ever one image slot, so a re-uploaded
+  // "back" photo just silently overwrote the front. The backend's
+  // WorkerKYC.aadhaarBackImage field already existed and was already
+  // accepted by the /kyc route — nothing here ever sent it.
+  const [aadhaarBackImage, setAadhaarBackImage] = useState<string | null>(null);
   const [panImage, setPanImage] = useState<string | null>(null);
+  // Every document worker submits should have both sides captured, same as
+  // Aadhaar — driving license's back carries real info too (vehicle class
+  // endorsements) and was previously never asked for.
+  // Also missing entirely — onboarding's own document step already
+  // collects this (see App.tsx's drivingLicenseUrl), but once onboarding
+  // was done there was no way to view, re-upload, or fix a rejected one.
+  const [drivingLicenseImage, setDrivingLicenseImage] = useState<string | null>(null);
+  const [drivingLicenseBackImage, setDrivingLicenseBackImage] = useState<string | null>(null);
   // A previously-uploaded document can 404 (e.g. backend storage was reset)
   // even though we still have its URL saved — without this, Image just
   // renders a blank/white box with no indication anything's wrong.
   const [aadhaarImageFailed, setAadhaarImageFailed] = useState(false);
+  const [aadhaarBackImageFailed, setAadhaarBackImageFailed] = useState(false);
   const [panImageFailed, setPanImageFailed] = useState(false);
+  const [drivingLicenseImageFailed, setDrivingLicenseImageFailed] = useState(false);
+  const [drivingLicenseBackImageFailed, setDrivingLicenseBackImageFailed] = useState(false);
   const [status, setStatus] = useState('Not Submitted');
+  // Backend now stores why a rejection happened (was only ever emailed
+  // before) — nothing here showed it, so a rejected worker had no idea
+  // what to fix without digging up that email.
+  const [rejectionReason, setRejectionReason] = useState('');
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(true);
 
@@ -48,10 +95,17 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
             setAadhaar(data.aadhaarNumber || '');
             setPan(data.panNumber || '');
             setAadhaarImage(data.aadhaarImage || null);
+            setAadhaarBackImage(data.aadhaarBackImage || null);
             setPanImage(data.panImage || null);
+            setDrivingLicenseImage(data.drivingLicense || null);
+            setDrivingLicenseBackImage(data.drivingLicenseBackImage || null);
             setAadhaarImageFailed(false);
+            setAadhaarBackImageFailed(false);
             setPanImageFailed(false);
+            setDrivingLicenseImageFailed(false);
+            setDrivingLicenseBackImageFailed(false);
             setStatus(data.status);
+            setRejectionReason(data.rejectionReason || '');
           } else {
             setStatus('Not Submitted');
           }
@@ -72,10 +126,17 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
           setAadhaar(data.aadhaarNumber || '');
           setPan(data.panNumber || '');
           setAadhaarImage(data.aadhaarImage || null);
+          setAadhaarBackImage(data.aadhaarBackImage || null);
           setPanImage(data.panImage || null);
+          setDrivingLicenseImage(data.drivingLicense || null);
+          setDrivingLicenseBackImage(data.drivingLicenseBackImage || null);
           setAadhaarImageFailed(false);
+          setAadhaarBackImageFailed(false);
           setPanImageFailed(false);
+          setDrivingLicenseImageFailed(false);
+          setDrivingLicenseBackImageFailed(false);
           setStatus(data.status);
+          setRejectionReason(data.rejectionReason || '');
         } else {
           setStatus('Not Submitted');
         }
@@ -86,20 +147,29 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
     setRefreshing(false);
   }, [refreshWorker, worker?._id]);
 
-  const setImageForType = (type: 'aadhaar' | 'pan', uri: string) => {
+  const setImageForType = (type: KycDocType, uri: string) => {
     if (type === 'aadhaar') {
       setAadhaarImage(uri);
       setAadhaarImageFailed(false);
-    } else {
+    } else if (type === 'aadhaarBack') {
+      setAadhaarBackImage(uri);
+      setAadhaarBackImageFailed(false);
+    } else if (type === 'pan') {
       setPanImage(uri);
       setPanImageFailed(false);
+    } else if (type === 'drivingLicense') {
+      setDrivingLicenseImage(uri);
+      setDrivingLicenseImageFailed(false);
+    } else {
+      setDrivingLicenseBackImage(uri);
+      setDrivingLicenseBackImageFailed(false);
     }
   };
 
   // Rear camera + a card-shaped aspect ratio — this is a document scan, not
   // a selfie, so the front-camera/square-aspect pattern used elsewhere in
   // this app (onboarding profile photo) doesn't fit here.
-  const captureDocumentPhoto = async (type: 'aadhaar' | 'pan') => {
+  const captureDocumentPhoto = async (type: KycDocType) => {
     try {
       const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
       if (!permissionResult.granted) {
@@ -110,10 +180,15 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
         cameraType: ImagePicker.CameraType.back,
         allowsEditing: true,
         aspect: [16, 10],
-        quality: 0.8,
+        // quality: 1 — anything less makes expo-image-picker itself decode
+        // the full-resolution photo unsampled just to compress it (see
+        // imageUtils.ts), which crashed the app on lower-RAM devices right
+        // after scanning a document. downscaleImage() below does the resize
+        // instead, exactly once, at a safe target size.
+        quality: 1,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setImageForType(type, result.assets[0].uri);
+        setImageForType(type, await downscaleImage(result.assets[0].uri));
       }
     } catch (error) {
       console.log('Error scanning document:', error);
@@ -121,20 +196,17 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
     }
   };
 
-  const pickFromGallery = async (type: 'aadhaar' | 'pan') => {
+  const pickFromGallery = async (type: KycDocType) => {
     try {
-      const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permissionResult.granted) {
-        alert('Permission to access media library is required to upload images!');
-        return;
-      }
+      // No permission needed: this opens the system photo picker (Android
+      // Photo Picker / iOS PHPicker). READ_MEDIA_* are blocked in app.json.
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
-        quality: 0.8,
+        quality: 1,
       });
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setImageForType(type, result.assets[0].uri);
+        setImageForType(type, await downscaleImage(result.assets[0].uri));
       }
     } catch (error) {
       console.log('Error picking image:', error);
@@ -142,14 +214,36 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
     }
   };
 
-  const handlePickImage = (type: 'aadhaar' | 'pan') => {
+  // The upload boxes already advertised "JPG/PNG/PDF" as accepted, but
+  // nothing here could actually pick a PDF (only camera/gallery) — a worker
+  // could never fulfil what the hint text promised. Also, a document that
+  // WAS uploaded as a PDF elsewhere (onboarding's own upload step, which now
+  // offers PDF too) would land here as a url ending in .pdf, and the
+  // <Image> preview below would just fail to decode it and show "Couldn't
+  // load this document" — technically uploaded fine, but looked broken.
+  const pickPdfDocument = async (type: KycDocType) => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: 'application/pdf',
+        copyToCacheDirectory: true,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setImageForType(type, result.assets[0].uri);
+      }
+    } catch (error) {
+      console.log('Error picking PDF:', error);
+      alert('Error selecting PDF file');
+    }
+  };
+
+  const handlePickImage = (type: KycDocType) => {
     if (status === 'Verified') return;
 
     if (Platform.OS === 'web') {
       if (typeof document !== 'undefined') {
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = 'image/*';
+        input.accept = 'image/*,.pdf,application/pdf';
         input.onchange = (e: any) => {
           const file = e.target.files?.[0];
           if (file) {
@@ -170,12 +264,26 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
     // "KYC scan" implies a camera-capture option, not only picking an
     // existing gallery photo — offer both, matching the take-photo/
     // choose-from-gallery pattern already used elsewhere in this app.
+    // Android's native alert only reliably renders 3 buttons — "choose an
+    // existing file" is a second-level alert instead of a 4th button here,
+    // same fix as OnboardingScreen.tsx's document upload step.
     Alert.alert(
-      `${type === 'aadhaar' ? 'Aadhaar' : 'PAN'} Document`,
-      'Scan with camera or choose an existing photo',
+      `${KYC_DOC_LABELS[type]} Document`,
+      'Scan with camera or choose an existing file',
       [
         { text: 'Scan with Camera', onPress: () => captureDocumentPhoto(type) },
-        { text: 'Choose from Gallery', onPress: () => pickFromGallery(type) },
+        {
+          text: 'Choose Existing File', onPress: () => Alert.alert(
+            'Choose File Type',
+            'Select a photo or attach a PDF',
+            [
+              { text: 'Photo from Gallery', onPress: () => pickFromGallery(type) },
+              { text: 'PDF Document', onPress: () => pickPdfDocument(type) },
+              { text: 'Cancel', style: 'cancel' },
+            ],
+            { cancelable: true }
+          )
+        },
         { text: 'Cancel', style: 'cancel' },
       ],
       { cancelable: true }
@@ -196,26 +304,50 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
     setLoading(true);
     try {
       let uploadedAadhaar = aadhaarImage;
+      let uploadedAadhaarBack = aadhaarBackImage;
       let uploadedPan = panImage;
+      let uploadedLicense = drivingLicenseImage;
+      let uploadedLicenseBack = drivingLicenseBackImage;
 
-      if (aadhaarImage && (aadhaarImage.startsWith('file://') || aadhaarImage.startsWith('data:image'))) {
+      // Was `data:image` only — a PDF picked on web comes back as a
+      // `data:application/pdf;...` uri, which that check missed, so a
+      // web-picked PDF was treated as "already uploaded" and its raw base64
+      // data was sent straight to the backend as if it were a final URL.
+      const isLocalUri = (uri: string) => uri.startsWith('file://') || uri.startsWith('data:');
+
+      if (aadhaarImage && isLocalUri(aadhaarImage)) {
         uploadedAadhaar = await uploadImage(aadhaarImage);
       }
-      if (panImage && (panImage.startsWith('file://') || panImage.startsWith('data:image'))) {
+      if (aadhaarBackImage && isLocalUri(aadhaarBackImage)) {
+        uploadedAadhaarBack = await uploadImage(aadhaarBackImage);
+      }
+      if (panImage && isLocalUri(panImage)) {
         uploadedPan = await uploadImage(panImage);
+      }
+      if (drivingLicenseImage && isLocalUri(drivingLicenseImage)) {
+        uploadedLicense = await uploadImage(drivingLicenseImage);
+      }
+      if (drivingLicenseBackImage && isLocalUri(drivingLicenseBackImage)) {
+        uploadedLicenseBack = await uploadImage(drivingLicenseBackImage);
       }
 
       await updateWorkerKyc(worker._id, {
         aadhaarNumber: aadhaar.trim(),
         panNumber: pan.trim().toUpperCase(),
         aadhaarImage: uploadedAadhaar,
-        panImage: uploadedPan
+        aadhaarBackImage: uploadedAadhaarBack,
+        panImage: uploadedPan,
+        drivingLicense: uploadedLicense,
+        drivingLicenseBackImage: uploadedLicenseBack
       });
       // Without this, a second save (without touching the image again)
       // would still see a local file:// URI in state and needlessly
       // re-upload the same file — sync local state to what's now saved.
       setAadhaarImage(uploadedAadhaar);
+      setAadhaarBackImage(uploadedAadhaarBack);
       setPanImage(uploadedPan);
+      setDrivingLicenseImage(uploadedLicense);
+      setDrivingLicenseBackImage(uploadedLicenseBack);
       setStatus('Pending'); // After update, status resets to pending for review
       alert('KYC Details submitted successfully!');
     } catch (err) {
@@ -228,10 +360,77 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
 
   const isVerified = status === 'Verified';
 
+  // A PDF url rendered through expo-image's <Image> fires onError (it's not
+  // a decodable image), which fell into the "Couldn't load this document"
+  // branch below — a document that uploaded fine looked like a broken/failed
+  // upload. Checked by extension instead of tracking a separate flag, since
+  // these are plain saved url/local-uri strings with no other metadata.
+  const isPdfUri = (uri: string) => /\.pdf(\?|$)/i.test(uri) || uri.startsWith('data:application/pdf');
+
+  // Shared by all 4 document slots (Aadhaar front, Aadhaar back, PAN,
+  // driving license) — was duplicated per-document before, which is how
+  // the Aadhaar "back" slot ended up missing in the first place (the
+  // front box's copy just said "front & back" while only ever wiring up
+  // one image).
+  const renderDocBox = (
+    type: KycDocType,
+    image: string | null,
+    imageFailed: boolean,
+    setImageFailed: (failed: boolean) => void,
+    uploadHint: string
+  ) => (
+    <TouchableOpacity
+      style={styles.uploadBox}
+      onPress={() => handlePickImage(type)}
+      disabled={isVerified}
+    >
+      {image && isPdfUri(image) ? (
+        <View style={{ width: '100%', alignItems: 'center', paddingVertical: 20 }}>
+          <FileTextIcon color={COLORS.primary} size={36} />
+          <Text style={[styles.uploadText, { marginTop: 8 }]}>PDF Document Uploaded</Text>
+          <TouchableOpacity onPress={() => Linking.openURL(resolveImageUrl(image))} style={{ marginTop: 4 }}>
+            <Text style={{ color: COLORS.primary, fontSize: 12, fontWeight: '700', textDecorationLine: 'underline' }}>View PDF</Text>
+          </TouchableOpacity>
+          {!isVerified && (
+            <View style={[styles.replaceBadge, { position: 'relative', bottom: undefined, marginTop: 10 }]}>
+              <Text style={styles.replaceBadgeText}>Tap to Replace</Text>
+            </View>
+          )}
+        </View>
+      ) : image && !imageFailed ? (
+        <View style={{ width: '100%' }}>
+          <Image
+            source={{ uri: resolveImageUrl(image) }}
+            style={{ width: '100%', height: 180, borderRadius: 8 }}
+            contentFit="contain"
+            onError={() => setImageFailed(true)}
+          />
+          {!isVerified && (
+            <View style={styles.replaceBadge}>
+              <Text style={styles.replaceBadgeText}>Tap to Replace</Text>
+            </View>
+          )}
+        </View>
+      ) : image && imageFailed ? (
+        <>
+          <UploadCloudIcon color={COLORS.danger} size={30} />
+          <Text style={[styles.uploadText, { color: COLORS.danger }]}>Couldn't load this document</Text>
+          <Text style={styles.uploadSub}>Tap to scan or upload it again</Text>
+        </>
+      ) : (
+        <>
+          <UploadCloudIcon color={COLORS.primary} size={30} />
+          <Text style={styles.uploadText}>{uploadHint}</Text>
+          <Text style={styles.uploadSub}>Max size: 5MB (JPG/PNG/PDF)</Text>
+        </>
+      )}
+    </TouchableOpacity>
+  );
+
   return (
     <View style={styles.container}>
       {/* Custom Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, centerOnTablet]}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack}>
           <Text style={{ fontSize: 24, color: COLORS.textPrimary }}>←</Text>
         </TouchableOpacity>
@@ -239,8 +438,8 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
         <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView 
-        style={styles.scroll} 
+      <ScrollView
+        style={[styles.scroll, centerOnTablet]}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
@@ -283,97 +482,53 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
           />
         </Card>
 
+        {status === 'Rejected' && rejectionReason ? (
+          <View style={{ backgroundColor: '#FEF2F2', padding: 12, borderRadius: 10, marginBottom: 16, borderWidth: 1, borderColor: '#FECACA' }}>
+            <Text style={{ color: '#991B1B', fontSize: 12, fontWeight: '700', marginBottom: 2 }}>Rejection reason</Text>
+            <Text style={{ color: '#991B1B', fontSize: 12, fontWeight: '600' }}>{rejectionReason}</Text>
+          </View>
+        ) : null}
+
         {fetching ? (
           <Text style={{ textAlign: 'center', marginTop: 20 }}>Loading details...</Text>
         ) : (
           <>
             <Text style={styles.sectionHeading}>Aadhaar Details</Text>
             <Card style={styles.formCard}>
-              <Input 
-                label="Aadhaar Number" 
-                placeholder="0000 0000 0000" 
-                value={aadhaar} 
-                onChangeText={setAadhaar} 
-                keyboardType="number-pad" 
+              <Input
+                label="Aadhaar Number"
+                placeholder="0000 0000 0000"
+                value={aadhaar}
+                onChangeText={setAadhaar}
+                keyboardType="number-pad"
                 maxLength={12}
                 editable={!isVerified}
               />
-              <TouchableOpacity 
-                style={styles.uploadBox}
-                onPress={() => handlePickImage('aadhaar')}
-                disabled={isVerified}
-              >
-                {aadhaarImage && !aadhaarImageFailed ? (
-                  <View style={{ width: '100%' }}>
-                    <Image
-                      source={{ uri: resolveImageUrl(aadhaarImage) }}
-                      style={{ width: '100%', height: 180, borderRadius: 8, resizeMode: 'contain' }}
-                      onError={() => setAadhaarImageFailed(true)}
-                    />
-                    {!isVerified && (
-                      <View style={styles.replaceBadge}>
-                        <Text style={styles.replaceBadgeText}>Tap to Replace</Text>
-                      </View>
-                    )}
-                  </View>
-                ) : aadhaarImage && aadhaarImageFailed ? (
-                  <>
-                    <UploadCloudIcon color={COLORS.danger} size={30} />
-                    <Text style={[styles.uploadText, { color: COLORS.danger }]}>Couldn't load this document</Text>
-                    <Text style={styles.uploadSub}>Tap to scan or upload it again</Text>
-                  </>
-                ) : (
-                  <>
-                    <UploadCloudIcon color={COLORS.primary} size={30} />
-                    <Text style={styles.uploadText}>Tap to upload Aadhaar front & back</Text>
-                    <Text style={styles.uploadSub}>Max size: 5MB (JPG/PNG/PDF)</Text>
-                  </>
-                )}
-              </TouchableOpacity>
+              <Text style={styles.docSubLabel}>Front Side</Text>
+              {renderDocBox('aadhaar', aadhaarImage, aadhaarImageFailed, setAadhaarImageFailed, 'Tap to upload Aadhaar front')}
+              <Text style={[styles.docSubLabel, { marginTop: 14 }]}>Back Side</Text>
+              {renderDocBox('aadhaarBack', aadhaarBackImage, aadhaarBackImageFailed, setAadhaarBackImageFailed, 'Tap to upload Aadhaar back')}
             </Card>
 
             <Text style={styles.sectionHeading}>PAN Details</Text>
             <Card style={styles.formCard}>
-              <Input 
-                label="PAN Card Number" 
-                placeholder="ABCDE1234F" 
-                value={pan} 
-                onChangeText={setPan} 
+              <Input
+                label="PAN Card Number"
+                placeholder="ABCDE1234F"
+                value={pan}
+                onChangeText={setPan}
                 maxLength={10}
                 editable={!isVerified}
               />
-              <TouchableOpacity 
-                style={styles.uploadBox}
-                onPress={() => handlePickImage('pan')}
-                disabled={isVerified}
-              >
-                {panImage && !panImageFailed ? (
-                  <View style={{ width: '100%' }}>
-                    <Image
-                      source={{ uri: resolveImageUrl(panImage) }}
-                      style={{ width: '100%', height: 180, borderRadius: 8, resizeMode: 'contain' }}
-                      onError={() => setPanImageFailed(true)}
-                    />
-                    {!isVerified && (
-                      <View style={styles.replaceBadge}>
-                        <Text style={styles.replaceBadgeText}>Tap to Replace</Text>
-                      </View>
-                    )}
-                  </View>
-                ) : panImage && panImageFailed ? (
-                  <>
-                    <UploadCloudIcon color={COLORS.danger} size={30} />
-                    <Text style={[styles.uploadText, { color: COLORS.danger }]}>Couldn't load this document</Text>
-                    <Text style={styles.uploadSub}>Tap to scan or upload it again</Text>
-                  </>
-                ) : (
-                  <>
-                    <UploadCloudIcon color={COLORS.primary} size={30} />
-                    <Text style={styles.uploadText}>Tap to upload PAN Card</Text>
-                    <Text style={styles.uploadSub}>Max size: 5MB (JPG/PNG/PDF)</Text>
-                  </>
-                )}
-              </TouchableOpacity>
+              {renderDocBox('pan', panImage, panImageFailed, setPanImageFailed, 'Tap to upload PAN card')}
+            </Card>
+
+            <Text style={styles.sectionHeading}>Driving License (Optional)</Text>
+            <Card style={styles.formCard}>
+              <Text style={styles.docSubLabel}>Front Side</Text>
+              {renderDocBox('drivingLicense', drivingLicenseImage, drivingLicenseImageFailed, setDrivingLicenseImageFailed, 'Tap to upload license front')}
+              <Text style={[styles.docSubLabel, { marginTop: 14 }]}>Back Side</Text>
+              {renderDocBox('drivingLicenseBack', drivingLicenseBackImage, drivingLicenseBackImageFailed, setDrivingLicenseBackImageFailed, 'Tap to upload license back')}
             </Card>
 
             {!isVerified && (
@@ -402,7 +557,7 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   header: {
     flexDirection: 'row',
@@ -470,6 +625,13 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     marginBottom: 8,
     marginLeft: 4,
+  },
+  docSubLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    marginBottom: 4,
+    marginTop: 10,
   },
   formCard: {
     padding: 16,

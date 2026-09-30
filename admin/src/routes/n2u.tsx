@@ -3,9 +3,11 @@ import { createFileRoute } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
+import { Input } from "@/components/ui/input";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, resolveImageUrl } from "@/lib/api";
-import { Plus, Edit, Trash2, FolderOpen, Package, Save, X, Image as ImageIcon } from "lucide-react";
+import { api, resolveImageUrl, downloadImage } from "@/lib/api";
+import { Plus, Edit, Trash2, FolderOpen, Package, Save, X, Image as ImageIcon, Download } from "lucide-react";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/n2u")({
   head: () => ({ meta: [{ title: "N2U Catalog — needs2u Admin" }] }),
@@ -128,8 +130,15 @@ function N2UPage() {
   const uploadMutation = useMutation({
     mutationFn: (file: File) => api.uploadImage(file),
     onSuccess: (data: any) => {
-      const newImages = [...prodForm.images, data.key];
+      const newImages = [...prodForm.images, data.url];
       setProdForm({ ...prodForm, images: newImages, imageKey: newImages[0] });
+    },
+    // uploadImage now throws on failure instead of silently falling back
+    // to a doomed disk-storage URL — this mutation had no onError at all,
+    // so a failure would previously just leave "Uploading..." stuck with
+    // no explanation.
+    onError: () => {
+      toast.error("Failed to upload image. Please try again.");
     }
   });
 
@@ -251,7 +260,7 @@ function N2UPage() {
           <div><label className="text-xs font-semibold">Product Name</label><input value={prodForm.name} onChange={e=>setProdForm({...prodForm, name: e.target.value})} className="w-full mt-1 p-2 border rounded-md text-sm bg-transparent" /></div>
           <div><label className="text-xs font-semibold">Description</label><textarea value={prodForm.description} onChange={e=>setProdForm({...prodForm, description: e.target.value})} className="w-full mt-1 p-2 border rounded-md text-sm bg-transparent h-20 resize-none" /></div>
           <div className="grid grid-cols-2 gap-3">
-            <div><label className="text-xs font-semibold">Price (₹)</label><input type="number" value={prodForm.price} onChange={e=>setProdForm({...prodForm, price: parseFloat(e.target.value) || 0})} className="w-full mt-1 p-2 border rounded-md text-sm bg-transparent" /></div>
+            <div><label className="text-xs font-semibold">Price (₹)</label><Input type="number" value={prodForm.price} onChange={e=>setProdForm({...prodForm, price: parseFloat(e.target.value) || 0})} className="w-full mt-1 p-2 border rounded-md text-sm bg-transparent" /></div>
             <div><label className="text-xs font-semibold">Estimated Time</label><input value={prodForm.estimatedTime} onChange={e=>setProdForm({...prodForm, estimatedTime: e.target.value})} className="w-full mt-1 p-2 border rounded-md text-sm bg-transparent" placeholder="e.g. 1 hr" /></div>
           </div>
           <div><label className="text-xs font-semibold">Icon Name (Lucide)</label><input value={prodForm.icon} onChange={e=>setProdForm({...prodForm, icon: e.target.value})} className="w-full mt-1 p-2 border rounded-md text-sm bg-transparent" /></div>
@@ -264,11 +273,18 @@ function N2UPage() {
               {prodForm.images.map((img, idx) => (
                 <div key={idx} className="relative w-14 h-14 rounded-md border border-border overflow-hidden group">
                   <img src={resolveImageUrl(img)} alt="Preview" className="w-full h-full object-cover" />
-                  <button 
+                  <button
+                    onClick={() => downloadImage(resolveImageUrl(img), `product-image-${idx + 1}.jpg`)}
+                    className="absolute bottom-1 left-1 bg-black/60 text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+                    title="Download"
+                  >
+                    <Download size={12} />
+                  </button>
+                  <button
                     onClick={() => {
                       const newImgs = prodForm.images.filter((_, i) => i !== idx);
                       setProdForm({ ...prodForm, images: newImgs, imageKey: newImgs[0] || '' });
-                    }} 
+                    }}
                     className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
                   >
                     <X size={12} />
@@ -278,8 +294,11 @@ function N2UPage() {
               
               <label className="flex flex-col items-center justify-center w-14 h-14 bg-muted hover:bg-muted/80 rounded-md cursor-pointer border border-dashed border-border transition-colors">
                 <ImageIcon size={16} className="text-muted-foreground mb-1" />
-                <input type="file" className="hidden" accept="image/*" onChange={(e) => {
-                  if (e.target.files && e.target.files[0]) uploadMutation.mutate(e.target.files[0]);
+                <input type="file" className="hidden" accept="image/*" onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  e.target.value = '';
+                  uploadMutation.mutate(file);
                 }} />
               </label>
               
@@ -292,7 +311,6 @@ function N2UPage() {
           </button>
         </div>
       </Modal>
-
     </AdminShell>
   );
 }

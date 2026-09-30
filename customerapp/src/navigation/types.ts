@@ -58,16 +58,16 @@ export type RootStackParamList = {
   Bookings: undefined;
   
   // Rentals Flow - Original screens
-  RentalsHome: undefined;
+  RentalsHome: { activeCategory?: string } | undefined;
   RentalsSearch: { openFilters?: string } | undefined;
-  RentalsListing: undefined;
+  RentalsListing: { selectedType?: string } | undefined;
   RentalsPropertyDetail: { id?: string } | undefined;
   RentalsPost: undefined;
   RentalsMyProperties: undefined;
   RentalsEditProperty: { property: any } | { id: string } | undefined;
   RentalsSchedule: { id?: string } | undefined;
   RentalsSaved: undefined;
-  RentalsChats: undefined;
+  RentalsChats: { propertyId?: string } | undefined;
   RentalsChatRoom: { chatId: string; property?: any; otherUser?: any } | undefined;
   RentalsAmenities: { id?: string } | undefined;
   RentalsApply: { id?: string } | undefined;
@@ -81,6 +81,8 @@ export type RootStackParamList = {
   MyB2BBusinesses: undefined;
   EditB2BBusiness: { business: any } | undefined;
   MyB2BQuotes: undefined;
+  MyB2BChats: undefined;
+  B2BChatRoom: { businessId: string; businessName?: string; customerId: string; customerName?: string };
   RazorpayCheckout: { amount: number; bookingId: string };
 };
 
@@ -90,7 +92,7 @@ export type MainTabParamList = {
   HelpTab: undefined;
   ServicesTab: undefined;
   ProfileTab: undefined;
-  RentalsHome: undefined;
+  RentalsHome: { activeCategory?: string } | undefined;
   B2BMain: undefined;
   B2BSearch: { category?: string } | undefined;
   B2BDashboard: undefined;

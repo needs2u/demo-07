@@ -4,12 +4,17 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { LucideIcon } from '../components/LucideIcon';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../api/client';
 import { RootStackScreenProps } from '../navigation/types';
+import { useResponsive } from '../lib/useResponsive';
 
 export default function RewardsScreen() {
+  const { isTablet, layout } = useResponsive();
   const navigation = useNavigation<RootStackScreenProps<'Rewards'>['navigation']>();
-  const { user } = useStore();
+  const { user } = useStore(
+    useShallow((state) => ({ user: state.user }))
+  );
   const [milestones, setMilestones] = useState<any[]>([]);
   const [userMilestones, setUserMilestones] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -48,7 +53,7 @@ export default function RewardsScreen() {
         <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView style={styles.content}>
+      <ScrollView style={[styles.content, isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined]}>
         <View style={styles.coinBalanceCard}>
           <View style={styles.coinIconContainer}>
             <LucideIcon name="Coins" size={32} color="#fbbf24" />

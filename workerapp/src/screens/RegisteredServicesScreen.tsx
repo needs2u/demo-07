@@ -1,11 +1,16 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, RefreshControl, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, RefreshControl, ActivityIndicator, Platform } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { COLORS } from '../theme/colors';
 import { Card, Button } from '../components/UI';
 import { ChevronLeftIcon, WrenchIcon, SearchIcon, MicIcon, XCircleIcon, ZapIcon, SnowflakeIcon, HammerIcon, BrushIcon, UserIcon, CheckIcon } from '../components/CustomIcons';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getCategories, getSubcategories, updateWorkerProfile } from '../lib/api';
+import { useTranslation } from '../constants/translations';
+import { useDynamicTexts } from '../lib/useDynamicTranslation';
+import { useResponsive } from '../lib/useResponsive';
 
 const mapDatabaseIdsToUiIds = (ids: string[]): string[] => {
   const result = new Set<string>(ids);
@@ -67,7 +72,15 @@ interface RegisteredServicesScreenProps {
 }
 
 export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> = ({ onBack }) => {
-  const { worker, refreshWorker } = useWorkerStore();
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
+  const { worker, refreshWorker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      refreshWorker: state.refreshWorker,
+    }))
+  );
+  const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
@@ -90,7 +103,12 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
           getSubcategories()
         ]);
         if (cats) {
-          const filteredCats = cats.filter((cat: any) => cat.id !== 'b2b' && !cat.id.startsWith('b2b-'));
+          // Matches OnboardingScreen.tsx Step 2's exact exclusion — B2B, Rentals,
+          // and Apartment & Community are temporarily hidden from registration,
+          // so the profile's editable services picker shouldn't let a worker
+          // add them here either (this used to still show Apartment & Community
+          // as a full selectable tab, including synthetic subcategories below).
+          const filteredCats = cats.filter((cat: any) => cat.id !== 'b2b' && !cat.id.startsWith('b2b-') && cat.id !== 'rentals' && cat.id !== 'apartment-community');
           setAllCategories(filteredCats);
           if (filteredCats.length > 0) {
             setSelectedCatTab(filteredCats[0].id || filteredCats[0]._id);
@@ -179,6 +197,20 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
               price: 499
             });
           }
+
+          // The backend can independently return more than one live row for the
+          // same subcategory name within a category (e.g. a migration that added
+          // a new id for a subcategory that already existed under a different
+          // id, or one of the fallback pushes above duplicating a real row) —
+          // collapse those before they show up as duplicate list entries.
+          const seenSubKeys = new Set<string>();
+          processedSubs = processedSubs.filter((s: any) => {
+            const key = `${s.categoryId}_${s.name}`;
+            if (seenSubKeys.has(key)) return false;
+            seenSubKeys.add(key);
+            return true;
+          });
+
           setAllSubcategories(processedSubs);
         }
       } catch (err) {
@@ -225,10 +257,10 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
         subcategories: mapUiIdsToDatabaseIds(selectedSubIds)
       });
       await refreshWorker();
-      Alert.alert('Saved', 'Your registered services have been updated.');
+      Alert.alert(t('regservices_saved_title'), t('regservices_saved_body'));
     } catch (err) {
       console.error('Failed to update services:', err);
-      Alert.alert('Error', 'Could not save your services. Please try again.');
+      Alert.alert(t('error'), t('regservices_save_error'));
     } finally {
       setSavingServices(false);
     }
@@ -240,34 +272,52 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
     await refreshWorker();
     setRefreshing(false);
   }, [refreshWorker]);
-  
+
+  // Category titles and subcategory names/descriptions come straight from
+  // the admin-managed catalog — translate them on demand since they have
+  // no static translation key (see useDynamicTranslation.ts).
+  const translatedCatTitles = useDynamicTexts(allCategories.map((c) => c.title));
+  const translatedSubNames = useDynamicTexts(allSubcategories.map((s) => s.name));
+  const translatedSubDescs = useDynamicTexts(allSubcategories.map((s) => s.description));
+  const catTitleMap: Record<string, string> = {};
+  allCategories.forEach((c, i) => { catTitleMap[c.id || c._id] = translatedCatTitles[i]; });
+  const subNameMap: Record<string, string> = {};
+  const subDescMap: Record<string, string> = {};
+  allSubcategories.forEach((s, i) => {
+    const id = s.id || s._id;
+    subNameMap[id] = translatedSubNames[i];
+    subDescMap[id] = translatedSubDescs[i];
+  });
+
   return (
     <View style={styles.container}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, centerOnTablet]}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack}>
           <ChevronLeftIcon color={COLORS.textPrimary} size={24} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>My Services</Text>
+        <Text style={styles.headerTitle}>{t('regservices_title')}</Text>
         <View style={{ width: 40 }} />
       </View>
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <ScrollView
-        style={styles.scroll}
+      <KeyboardAwareScrollView
+        style={[styles.scroll, centerOnTablet]}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
         }
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={20}
       >
 
         <View style={styles.heroSection}>
           <View style={styles.heroIconCircle}>
             <WrenchIcon color={COLORS.primary} size={32} />
           </View>
-          <Text style={styles.heroTitle}>Registered Services</Text>
+          <Text style={styles.heroTitle}>{t('regservices_hero_title')}</Text>
           <Text style={styles.heroSub}>
-            These are the categories you will receive job alerts for. Keep your services updated to get more bookings.
+            {t('regservices_hero_sub')}
           </Text>
         </View>
 
@@ -276,7 +326,7 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
           <SearchIcon color={COLORS.textMuted} size={18} />
           <TextInput
             style={{ flex: 1, fontSize: 13, fontWeight: '600', color: COLORS.textPrimary, marginLeft: 10 }}
-            placeholder="Search your registered services..."
+            placeholder={t('regservices_search_placeholder')}
             placeholderTextColor={COLORS.textMuted}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -295,14 +345,14 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
           visible={voiceModalOpen}
           onClose={() => setVoiceModalOpen(false)}
           onSpeechResult={(result) => setSearchQuery(result)}
-          placeholderHint="Say service name e.g. Cleaning"
+          placeholderHint={t('regservices_voice_hint')}
         />
 
         {/* My Services & Specialties — same editable tabs + checkbox picker
             as EditProfileScreen, so services can be added/removed directly
             here instead of only through a request that never actually
             reached anyone. */}
-        <Text style={styles.sectionHeading}>My Services & Specialties</Text>
+        <Text style={styles.sectionHeading}>{t('editprofile_services_section')}</Text>
         {allCategories.length === 0 ? (
           <ActivityIndicator color={COLORS.primary} size="small" style={{ marginVertical: 20 }} />
         ) : (
@@ -323,7 +373,7 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
                     onPress={() => setSelectedCatTab(catId)}
                   >
                     <Text style={[styles.tabButtonText, isSelected ? styles.tabButtonTextActive : null]}>
-                      {cat.title}
+                      {catTitleMap[catId] || cat.title}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -341,7 +391,7 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
               if (categorySubcats.length === 0) {
                 return (
                   <Text style={styles.noServicesText}>
-                    {q ? 'No services match your search in this category.' : 'No services available for this category.'}
+                    {q ? t('regservices_no_match') : t('regservices_no_services')}
                   </Text>
                 );
               }
@@ -350,12 +400,13 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
                 <View style={{ marginTop: 8 }}>
                   <Card style={styles.formCard}>
                     {categorySubcats.map((sub) => {
-                      const isSelected = selectedSubIds.includes(sub.id || sub._id);
+                      const subId = sub.id || sub._id;
+                      const isSelected = selectedSubIds.includes(subId);
                       return (
                         <TouchableOpacity
-                          key={sub.id || sub._id}
+                          key={subId}
                           style={[styles.checkboxRow, isSelected ? styles.checkboxRowActive : null]}
-                          onPress={() => toggleSubcategory(sub.id || sub._id)}
+                          onPress={() => toggleSubcategory(subId)}
                         >
                           <View style={styles.checkboxLeft}>
                             <View style={styles.iconContainer}>
@@ -363,10 +414,10 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
                             </View>
                             <View style={{ flex: 1, paddingRight: 8 }}>
                               <Text style={[styles.categoryLabel, isSelected ? styles.categoryLabelActive : null]}>
-                                {sub.name}
+                                {subNameMap[subId] || sub.name}
                               </Text>
                               <Text style={styles.subcategoryDesc} numberOfLines={1}>
-                                {sub.description}
+                                {subDescMap[subId] || sub.description}
                               </Text>
                             </View>
                           </View>
@@ -384,7 +435,7 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
         )}
 
         <Button
-          title={savingServices ? 'Saving...' : 'Save Services'}
+          title={savingServices ? t('regservices_saving') : t('regservices_save')}
           onPress={handleSaveServices}
           variant="primary"
           size="lg"
@@ -392,8 +443,7 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
           style={{ marginTop: 20 }}
         />
 
-      </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
 
     </View>
   );
@@ -402,7 +452,7 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   header: {
     flexDirection: 'row',

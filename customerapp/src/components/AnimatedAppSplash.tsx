@@ -1,84 +1,57 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, Dimensions, View, Image } from 'react-native';
-import Reanimated, { 
-  useSharedValue, 
-  useAnimatedStyle, 
-  withTiming, 
-  withSpring, 
-  withSequence, 
-  withDelay, 
-  runOnJS 
+import React, { useEffect, useRef, useState } from 'react';
+import { StyleSheet, View, Image } from 'react-native';
+import Reanimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
 } from 'react-native-reanimated';
-
-const { width, height } = Dimensions.get('window');
+import { useStore } from '../store/useStore';
 
 interface AnimatedAppSplashProps {
   children: React.ReactNode;
 }
 
+// Previously an elaborate entrance-bounce + pulse + zoom-out sequence (~800ms)
+// that played unconditionally on every mount, regardless of whether auth was
+// already resolved by the time this mounted — since App.tsx now keeps the
+// native splash up until auth is actually ready (see App.tsx's isFullyReady
+// gate), this component almost never needs to visibly show anything at all
+// anymore. What's left here is just a safety net for the one thing App.tsx
+// can't see from outside AppNavigator: its brief (millisecond-scale) local
+// nav-state-restoration read, during which AppNavigator renders null. A
+// static cover (same logo/background as the native splash, no motion) that
+// fades out fast once ready reads as a continuation of the native splash,
+// not a second, separate, animated splash screen.
 export const AnimatedAppSplash: React.FC<AnimatedAppSplashProps> = ({ children }) => {
-  const [isAnimationComplete, setIsAnimationComplete] = useState(false);
-
-  // Animation values
-  const logoScale = useSharedValue(0);
-  const logoOpacity = useSharedValue(0);
-  const bgScale = useSharedValue(1);
-  const bgOpacity = useSharedValue(1);
-  const contentOpacity = useSharedValue(0);
+  const isAuthLoading = useStore((s) => s.isAuthLoading);
+  const [isHidden, setIsHidden] = useState(false);
+  const hasHiddenRef = useRef(false);
+  const overlayOpacity = useSharedValue(1);
 
   useEffect(() => {
-    // 1. Spring in the logo
-    logoOpacity.value = withTiming(1, { duration: 400 });
-    logoScale.value = withSequence(
-      withSpring(1.1, { damping: 10, stiffness: 100 }), // Overshoot
-      withSpring(1.0, { damping: 15, stiffness: 150 }), // Settle
-      withDelay(400, withTiming(1.05, { duration: 400 })), // Gentle Pulse up
-      withTiming(1.0, { duration: 400 }), // Gentle Pulse down
-      withDelay(200, withTiming(0, { duration: 400 })) // Zoom out to disappear
-    );
+    if (isAuthLoading || hasHiddenRef.current) return;
+    hasHiddenRef.current = true;
 
-    // 2. Expand/Fade Background after logo is done
-    bgScale.value = withDelay(1800, withTiming(10, { duration: 600 }));
-    bgOpacity.value = withDelay(1800, withTiming(0, { duration: 600 }));
+    overlayOpacity.value = withTiming(0, { duration: 150 });
+    const timer = setTimeout(() => setIsHidden(true), 150);
+    return () => clearTimeout(timer);
+  }, [isAuthLoading]);
 
-    // 3. Reveal Content
-    contentOpacity.value = withDelay(1800, withTiming(1, { duration: 500 }));
-
-    // 4. Cleanup overlay
-    setTimeout(() => {
-      setIsAnimationComplete(true);
-    }, 2400); // Remove from DOM after all animations complete
-  }, []);
-
-  const logoAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: logoOpacity.value,
-    transform: [{ scale: logoScale.value }],
-  }));
-
-  const bgAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: bgOpacity.value,
-    transform: [{ scale: bgScale.value }],
-  }));
-
-  const contentAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: contentOpacity.value,
+  const overlayAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: overlayOpacity.value,
   }));
 
   return (
     <View style={{ flex: 1 }}>
-      <Reanimated.View style={[styles.contentContainer, contentAnimatedStyle]}>
-        {children}
-      </Reanimated.View>
+      {children}
 
-      {!isAnimationComplete && (
-        <Reanimated.View style={[styles.overlay, bgAnimatedStyle]} pointerEvents="none">
-          <Reanimated.View style={[styles.logoContainer, logoAnimatedStyle]}>
-            <Image
-              source={require('../../assets/n2pics/logo-full-color.png')}
-              style={styles.logoImage}
-              resizeMode="contain"
-            />
-          </Reanimated.View>
+      {!isHidden && (
+        <Reanimated.View style={[styles.overlay, overlayAnimatedStyle]} pointerEvents="none">
+          <Image
+            source={require('../../assets/n2pics/logo-full-color.png')}
+            style={styles.logoImage}
+            resizeMode="contain"
+          />
         </Reanimated.View>
       )}
     </View>
@@ -86,19 +59,12 @@ export const AnimatedAppSplash: React.FC<AnimatedAppSplashProps> = ({ children }
 };
 
 const styles = StyleSheet.create({
-  contentContainer: {
-    flex: 1,
-  },
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: '#ffffff',
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 9999,
-  },
-  logoContainer: {
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   logoImage: {
     width: 200,

@@ -4,7 +4,11 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
+  Navigate,
 } from "@tanstack/react-router";
+import { ADMIN_PAGES, pageForPath } from "../lib/adminPages";
+import { AccessRestricted } from "../components/admin/RequirePermission";
 
 import { AuthProvider, useAuth } from "../lib/auth";
 import appCss from "../styles.css?url";
@@ -100,5 +104,23 @@ function AuthGuard() {
     return <Login />;
   }
 
-  return <Outlet />;
+  return <PageAccessGuard />;
+}
+
+// Every admin page is checked here, before the page itself loads (so it
+// never fetches data it isn't allowed to): pages the role doesn't include
+// show the lock screen. An admin without Dashboard access who lands on "/"
+// (e.g. right after login) is taken to their first allowed page instead.
+function PageAccessGuard() {
+  const { hasPermission } = useAuth();
+  const pathname = useRouterState({ select: (r) => r.location.pathname });
+  const page = pageForPath(pathname);
+
+  if (!page || hasPermission(page.key)) return <Outlet />;
+
+  if (page.url === "/") {
+    const firstAllowed = ADMIN_PAGES.find((p) => hasPermission(p.key));
+    if (firstAllowed) return <Navigate to={firstAllowed.url as any} replace />;
+  }
+  return <AccessRestricted pageTitle={page.title} />;
 }

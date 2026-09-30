@@ -12,6 +12,7 @@ import {
 import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
@@ -20,6 +21,9 @@ import { Subcategory } from '../types';
 import { getServiceIcon } from '../constants/ServiceIcons';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { resolveThumbnailUrl } from '../api/client';
+import { useDynamicTexts } from '../lib/useDynamicTranslation';
+import { TOP_CATEGORIES_DATA } from './HomeScreen';
+import { BENTO_CONFIG } from './ServicesScreen';
 const SERVICE_IMAGES: Record<string, any> = {
   hourly_bookings: require('../../assets/withnobg/householdhelper.png'),
   bathroom_cleaning: require('../../assets/withnobg/bathcleaning.png'),
@@ -162,36 +166,35 @@ const getServiceImage = (subcat: Subcategory) => {
   return SERVICE_IMAGES[key] || { uri: getServiceIcon(subcat.id) };
 };
 
-const truncateText = (text: string, maxLength = 15) => {
-  if (text.length <= maxLength) return text;
-  return text.substring(0, maxLength - 3) + '...';
-};
-
 const getCategoryImage = (categoryId: string) => {
-  const mapping: Record<string, any> = {
-    'house-workers': require('../../assets/picsn/hou.png'),
-    'skilled-professionals': require('../../assets/picsn/skill.png'),
-    'daily-workers': require('../../assets/n2pics/dailymain.png'),
-    'apartment-community': require('../../assets/picsn/aprt.png'),
-    'rentals': require('../../assets/n2pics/rent.png'),
-    'delivery-logistics': require('../../assets/picsn/del.png'),
-    'b2b': require('../../assets/n2pics/b2b.jpeg'),
-  };
-  return mapping[categoryId];
+  return BENTO_CONFIG[categoryId]?.image;
 };
 
 export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const insets = useSafeAreaInsets();
-  const { width: screenWidth, spacing, layout, isTablet } = useResponsive();
+  const { width: screenWidth, spacing, layout, isTablet, gridColumns } = useResponsive();
+  // Grid cells were a fixed 3-per-row (33.33%) no matter the screen size,
+  // with a fixed-size card centered inside — on a tablet that meant the
+  // same 3 columns just got huge empty gutters around an unchanged-size
+  // card instead of actually using the extra width. gridColumns scales
+  // with device class (2/3/4), and the card itself now fills its cell
+  // (same aspect ratio) instead of staying pinned at a fixed pixel size.
+  const catGridColumns = gridColumns;
+  const catCellWidthPercent = 100 / catGridColumns;
+  const catCardWidth = Math.floor(screenWidth / catGridColumns) - 24;
+  const catCardImageHeight = catCardWidth;
+  // +38 over the image+name height accommodates the price/strikeout row
+  // and the Book Now pill added below the name.
+  const catCardHeight = Math.round(catCardWidth * (148 / 104)) + 38;
 
   // ==========================================
   // --- MANUAL COLOR CONFIGURATION ---
   // Change these hex codes to adjust text/background colors
-  const headerBgColor = '#57df6dff';       // Header background color
-  const activeTextColor = '#479237';     // Text color of the active chip (on white background)
-  const inactiveTextColor = '#1e1c1cff';   // Text color of inactive chips
-  const micIconColor = '#479237';        // Color of the search Mic icon
-  const exploreTextColor = '#479237';    // Color of the "Explore" link text
+  const headerBgColor = '#D9FBEA';       // Header background color
+  const activeTextColor = '#083281';     // Text color of the active chip (on white background)
+  const inactiveTextColor = '#334155';   // Text color of inactive chips
+  const micIconColor = '#083281';        // Color of the search Mic icon
+  const exploreTextColor = '#083281';    // Color of the "Explore" link text
   // ==========================================
   const {
     categories,
@@ -200,23 +203,35 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     setSelectedSubcategory,
     loadCategories,
     loadAllSubcategories,
-  } = useStore();
+  } = useStore(
+    useShallow((state) => ({
+      categories: state.categories,
+      subcategories: state.subcategories,
+      setSelectedCategory: state.setSelectedCategory,
+      setSelectedSubcategory: state.setSelectedSubcategory,
+      loadCategories: state.loadCategories,
+      loadAllSubcategories: state.loadAllSubcategories,
+    }))
+  );
 
   const { t, language } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [activeFilter, setActiveFilter] = useState('all');
   const filterScrollViewRef = useRef<ScrollView>(null);
+  // Which chip is highlighted — normally mirrors activeFilter (set together
+  // whenever a chip is tapped), but while activeFilter is 'all' (every
+  // category section rendered and scrollable together) this instead tracks
+  // whichever section the user has scrolled to, so the chip bar highlights
+  // wherever they actually are on the page.
+  const [visibleFilter, setVisibleFilter] = useState('all');
+  const sectionOffsetsRef = useRef<Record<string, number>>({});
 
-  const categoryOrder = [
-    'house-workers',
-    'skilled-professionals',
-    'daily-workers',
-    'apartment-community',
-    'rentals',
-    'delivery-logistics',
-    'b2b'
-  ];
+  // Previously a separate hardcoded copy of the same ids/order as Home's
+  // "Top Services" section (TOP_CATEGORIES_DATA) — kept in sync by hand,
+  // so this page could silently drift out of step with what Home actually
+  // shows whenever that list changed. Derive it directly instead.
+  const categoryOrder = TOP_CATEGORIES_DATA.map((cat) => cat.id);
 
   const sortedCategories = [...categories]
     .filter(cat => categoryOrder.includes(cat.id))
@@ -229,21 +244,56 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
       return idxA - idxB;
     });
 
+  // Category/subcategory names are admin-entered — a manually-curated
+  // static translation exists for a fixed set of known ids (see
+  // translations.ts), but anything the admin adds or renames later has no
+  // such entry. For those, fall back to the backend's on-demand translation
+  // (useDynamicTexts) instead of silently staying in English.
+  const untranslatedCategoryTitles = sortedCategories
+    .filter((c) => t(c.id) === c.id)
+    .map((c) => c.title);
+  const untranslatedSubcatNames = subcategories
+    .filter((s: any) => t(s.id) === s.id)
+    .map((s: any) => s.name);
+  const dynamicSourceTexts = [...untranslatedCategoryTitles, ...untranslatedSubcatNames];
+  const dynamicTranslated = useDynamicTexts(dynamicSourceTexts);
+  const dynamicMap: Record<string, string> = {};
+  dynamicSourceTexts.forEach((text, i) => { dynamicMap[text] = dynamicTranslated[i]; });
+
+  const resolveCategoryTitle = (cat: any) => {
+    if (language === 'en') return cat.title;
+    const trans = t(cat.id);
+    if (trans !== cat.id) return trans;
+    return dynamicMap[cat.title] || cat.title;
+  };
+  const resolveSubcatName = (subcat: any) => {
+    if (language === 'en') return subcat.name;
+    const trans = t(subcat.id);
+    if (trans !== subcat.id) return trans;
+    return dynamicMap[subcat.name] || subcat.name;
+  };
+
   const filterOptions = [
     { id: 'all', title: 'All' },
-    ...sortedCategories.map(c => {
-      const trans = t(c.id);
-      const title = trans === c.id ? c.title : trans;
-      return { id: c.id, title: language === 'en' ? c.title : title };
-    })
+    ...sortedCategories.map(c => ({ id: c.id, title: resolveCategoryTitle(c) }))
   ];
 
+  // Chip bar auto-scroll is only animated when triggered by an explicit tap
+  // — a scroll-spy update (see handleCategoriesScroll below) fires on every
+  // scroll frame, and queuing an animated scrollTo on each one made the chip
+  // bar visibly hop through every intermediate chip instead of tracking the
+  // scroll smoothly, especially on a fast fling. This ref lets the same
+  // effect know which kind of update just happened without splitting it in
+  // two and duplicating the offset math.
+  const animateChipScrollRef = useRef(true);
+
   useEffect(() => {
-    if (activeFilter === 'all') {
-      filterScrollViewRef.current?.scrollTo({ x: 0, animated: true });
+    const animated = animateChipScrollRef.current;
+    if (visibleFilter === 'all') {
+      filterScrollViewRef.current?.scrollTo({ x: 0, animated });
       return;
     }
-    const index = filterOptions.findIndex(f => f.id === activeFilter);
+    const index = filterOptions.findIndex(f => f.id === visibleFilter);
     if (index !== -1) {
       let offset = 0;
       for (let i = 0; i < index; i++) {
@@ -252,14 +302,49 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
         const estimatedWidth = 40 + (titleLength * 7.5) + 12;
         offset += estimatedWidth;
       }
-      filterScrollViewRef.current?.scrollTo({ x: Math.max(0, offset - 20), animated: true });
+      filterScrollViewRef.current?.scrollTo({ x: Math.max(0, offset - 20), animated });
     }
-  }, [activeFilter, filterOptions]);
+  }, [visibleFilter, filterOptions]);
 
+  const handleSelectFilter = (id: string) => {
+    animateChipScrollRef.current = true;
+    setActiveFilter(id);
+    setVisibleFilter(id);
+  };
+
+  // Fires as the user scrolls through the stacked "All" view — highlights
+  // whichever category section's header has scrolled up to (or past) the
+  // top, same idea as a scrollspy nav. Only meaningful in 'all' mode since
+  // tapping a specific chip filters the list down to one section anyway.
+  const handleCategoriesScroll = (e: any) => {
+    if (activeFilter !== 'all') return;
+    const scrollY = e.nativeEvent.contentOffset.y;
+    const offsets = sectionOffsetsRef.current;
+    let current = 'all';
+    let bestOffset = -Infinity;
+    for (const cat of sortedCategories) {
+      const offset = offsets[cat.id];
+      if (offset === undefined) continue;
+      if (offset <= scrollY + 60 && offset > bestOffset) {
+        bestOffset = offset;
+        current = cat.id;
+      }
+    }
+    animateChipScrollRef.current = false;
+    setVisibleFilter(prev => (prev === current ? prev : current));
+  };
+
+  // Previously gated behind `.length === 0`, so once loaded these never
+  // refreshed again — an admin edit (price, image, add/remove a service)
+  // never showed up here until the app was force-closed and reopened.
+  // Refetch on every focus instead.
   useEffect(() => {
-    if (categories.length === 0) loadCategories();
-    if (subcategories.length === 0) loadAllSubcategories();
-  }, []);
+    const unsubscribe = navigation.addListener('focus', () => {
+      loadCategories();
+      loadAllSubcategories();
+    });
+    return unsubscribe;
+  }, [navigation]);
 
   const handleSubcategoryBook = (subcat: Subcategory) => {
     if (subcat.categoryId === 'rentals') {
@@ -318,23 +403,23 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
 
   return (
     <SafeAreaView className="flex-1 bg-white" edges={['left', 'right']}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
 
       {/* HEADER SECTION - Solid Green Theme */}
       <View style={{ backgroundColor: headerBgColor, paddingTop: insets.top + 8 }} className="px-5 pb-4 z-10">
         <View className="flex-row items-center justify-between mb-4">
-          <View className="bg-white flex-row items-center flex-1 px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
-            <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
+          <View className="bg-white flex-row items-center flex-1 px-3.5 py-1.5 rounded-[20px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
+            <LucideIcon name="Search" size={14} color="#94a3b8" className="mr-2" />
             <TextInput
               placeholder="Search for services..."
               placeholderTextColor="#94a3b8"
-              className="flex-1 text-slate-800 font-bold text-xs p-0 h-8"
+              className="flex-1 text-slate-800 font-bold text-xs p-0 h-6"
               value={searchQuery}
               onChangeText={setSearchQuery}
             />
             {searchQuery.length > 0 ? (
               <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1 ml-1">
-                <LucideIcon name="X" size={15} color="#94a3b8" />
+                <LucideIcon name="X" size={13} color="#94a3b8" />
               </TouchableOpacity>
             ) : null}
             {/* Mic (voice search) button disabled — kept commented, not deleted.
@@ -362,10 +447,10 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
           {filterOptions.map((chip) => (
             <TouchableOpacity
               key={chip.id}
-              onPress={() => setActiveFilter(chip.id)}
-              className={`mr-3 px-5 py-2 rounded-full border ${activeFilter === chip.id ? 'bg-white border-white' : 'bg-transparent border-white/40'}`}
+              onPress={() => handleSelectFilter(chip.id)}
+              className={`mr-3 px-5 py-2 rounded-full border ${visibleFilter === chip.id ? 'bg-white border-white' : 'bg-transparent border-slate-400/50'}`}
             >
-              <Text className="text-[11px] font-bold" style={activeFilter === chip.id ? { color: activeTextColor } : { color: inactiveTextColor }}>
+              <Text className="text-[11px] font-bold" style={visibleFilter === chip.id ? { color: activeTextColor } : { color: inactiveTextColor }}>
                 {chip.title}
               </Text>
             </TouchableOpacity>
@@ -374,18 +459,41 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
       </View>
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <ScrollView className="flex-1 -mt-4 pt-8" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 100 }}>
+      <ScrollView
+        className="flex-1 -mt-4 pt-8"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 100 }}
+        onScroll={handleCategoriesScroll}
+        scrollEventThrottle={16}
+      >
+        {searchQuery.trim().length > 0 && !subcategories.some(s =>
+          s.id !== 'roadside-helper' && s.id !== 'appliance-repair' &&
+          resolveSubcatName(s).toLowerCase().includes(searchQuery.trim().toLowerCase())
+        ) && (
+          <View className="items-center py-16 px-6">
+            <LucideIcon name="SearchX" size={36} color="#cbd5e1" />
+            <Text className="text-slate-400 font-bold text-sm mt-3 text-center">No services found for "{searchQuery}"</Text>
+          </View>
+        )}
 
         {sortedCategories.filter(cat => activeFilter === 'all' || cat.id === activeFilter).map((cat) => {
-          const catSubcats = subcategories.filter(s => s.categoryId === cat.id && s.id !== 'roadside-helper');
-          
+          const normalizedQuery = searchQuery.trim().toLowerCase();
+          const catSubcats = subcategories
+            .filter(s => s.categoryId === cat.id && s.id !== 'roadside-helper' && s.id !== 'appliance-repair')
+            .filter(s => !normalizedQuery || resolveSubcatName(s).toLowerCase().includes(normalizedQuery))
+            .sort((a, b) => resolveSubcatName(a).localeCompare(resolveSubcatName(b)));
+
           if (catSubcats.length === 0) return null;
 
           return (
-            <View key={cat.id} className="mb-8">
+            <View
+              key={cat.id}
+              className="mb-8"
+              onLayout={(e) => { sectionOffsetsRef.current[cat.id] = e.nativeEvent.layout.y; }}
+            >
               <View className="flex-row justify-between items-center mb-5 px-5">
                 <Text className="text-slate-900 text-lg font-bold capitalize flex-1 pr-4">
-                  {language === 'en' ? cat.title : (t(cat.id) === cat.id ? cat.title : t(cat.id))}
+                  {resolveCategoryTitle(cat)}
                 </Text>
                 <TouchableOpacity onPress={() => handleCategoryNavigation(cat)}>
                   <Text style={{ color: exploreTextColor }} className="text-[11px] font-bold uppercase tracking-wider">
@@ -396,47 +504,97 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
 
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
                 {catSubcats.map((subcat, index) => {
-                  const rawName = t(subcat.id);
-                  const nameResolved = rawName === subcat.id ? subcat.name : rawName;
-                  const displayName = truncateText(nameResolved, 15);
+                  const nameResolved = resolveSubcatName(subcat);
+
+                  // Same base/discount/strikeout convention as ServicesScreen's
+                  // renderSubcatCard and BookingScreen's actual charge calc —
+                  // subcat.price is the base price, discount applied on top.
+                  const cardBasePrice = subcat.price || 299;
+                  const cardDiscountAmount = subcat.discount
+                    ? (subcat.discountType === 'flat' ? subcat.discount : (cardBasePrice * subcat.discount) / 100)
+                    : 0;
+                  const cardCurrentPrice = Math.max(0, cardBasePrice - cardDiscountAmount);
+                  const cardOriginalPrice = (subcat.strikeoutPrice && subcat.strikeoutPrice > cardCurrentPrice) ? subcat.strikeoutPrice : cardBasePrice;
+                  const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
+                  const isHouseHelper = subcat.categoryId === 'house-workers' || cat.id === 'house-workers';
 
                   return (
                     <TouchableOpacity
                       key={subcat.id}
                       activeOpacity={0.7}
                       className="items-center justify-start p-0 mb-6"
-                      style={{ width: '33.33%' }}
+                      style={{ width: `${catCellWidthPercent}%` }}
                       onPress={() => handleSubcategoryBook(subcat)}
                     >
-                      <View 
-                        className="mb-2 bg-white items-center justify-start" 
-                        style={{ 
-                          width: 104, 
-                          height: 124,
+                      <View
+                        className="mb-2 bg-white items-center justify-start"
+                        style={{
+                          width: catCardWidth,
+                          height: catCardHeight,
                           borderRadius: 18,
-                          borderWidth: 1.5,
-                          borderBottomWidth: 5,
-                          borderColor: '#cbd5e1',
-                          borderBottomColor: '#94a3b8',
-                          shadowColor: '#0f172a',
-                          shadowOffset: { width: 0, height: 4 },
-                          shadowOpacity: 0.12,
-                          shadowRadius: 6,
-                          elevation: 5,
-                          overflow: Platform.OS === 'ios' ? 'visible' : 'hidden',
+                          overflow: 'hidden',
+                          borderWidth: 1,
+                          borderColor: '#94a3b8',
                         }}
                       >
-                        <View style={{ width: '100%', height: 86, overflow: 'hidden', padding: 0 }}>
-                          <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%', marginTop: -6 }} contentFit="contain" />
+                        <View style={{ width: '100%', height: catCardImageHeight, overflow: 'hidden', padding: 0, position: 'relative' }}>
+                          <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+                          {isHouseHelper && (
+                            <View
+                              style={{
+                                position: 'absolute',
+                                top: 4,
+                                left: 4,
+                                backgroundColor: '#FEF3C7',
+                                borderColor: '#F59E0B',
+                                borderWidth: 0.8,
+                                borderRadius: 8,
+                                paddingHorizontal: 4,
+                                paddingVertical: 1.5,
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                zIndex: 10,
+                                elevation: 2,
+                              }}
+                            >
+                              <LucideIcon name="Zap" size={8} color="#D97706" fill="#F59E0B" style={{ marginRight: 2 }} />
+                              <Text style={{ fontSize: 7.5, color: '#B45309', fontWeight: '900' }}>
+                                {t('Instant') || 'Instant'}
+                              </Text>
+                            </View>
+                          )}
                         </View>
-                        <View className="flex-1 justify-center items-center px-1.5 w-full">
-                          <Text 
-                            style={{ fontSize: 9.5, lineHeight: 11 }} 
+                        <View className="flex-1 justify-start items-center px-1.5 w-full pt-1">
+                          <Text
+                            style={{ fontSize: 9.5, lineHeight: 11 }}
                             className="text-slate-800 font-extrabold text-center uppercase tracking-wide"
                             numberOfLines={2}
+                            ellipsizeMode="tail"
                           >
-                            {displayName}
+                            {nameResolved}
                           </Text>
+
+                          <View className="flex-row items-baseline justify-center mt-1">
+                            <Text style={{ fontSize: 8.5 }} className="text-slate-400 font-semibold mr-0.5">
+                              {t('starts_at') || 'Starts'}
+                            </Text>
+                            <Text style={{ fontSize: 10.5 }} className="text-primary-600 font-extrabold">
+                              ₹{cardCurrentPrice.toFixed(0)}
+                            </Text>
+                            {cardHasDiscount && (
+                              <Text style={{ fontSize: 8.5 }} className="font-medium text-neutral-400 line-through ml-1">
+                                ₹{cardOriginalPrice.toFixed(0)}
+                              </Text>
+                            )}
+                          </View>
+
+                          <View className="w-full px-1 pb-1 mt-1">
+                            <View className="bg-[#5BAF93] rounded-full py-1 items-center justify-center">
+                              <Text style={{ fontSize: 8.5 }} className="text-white font-extrabold uppercase tracking-wide">
+                                Book Now
+                              </Text>
+                            </View>
+                          </View>
                         </View>
                       </View>
                     </TouchableOpacity>

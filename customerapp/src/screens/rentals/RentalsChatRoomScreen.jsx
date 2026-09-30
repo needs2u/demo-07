@@ -16,10 +16,13 @@ import { StatusBar } from 'expo-status-bar';
 import { io } from 'socket.io-client';
 import apiClient, { SOCKET_URL } from '../../api/client';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
+import { useTranslation } from '../../constants/translations';
 
 export default function RentalsChatRoomScreen({ navigation, route }) {
   const { chatId, property, otherUser } = route.params || {};
-  const { user } = useStore();
+  const { user } = useStore(useShallow((state) => ({ user: state.user })));
+  const { t } = useTranslation();
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -68,16 +71,23 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
       loadMessages();
     }, 4000);
 
+    // Server only ever emits 'receive_property_message' (see
+    // server.ts/chat.ts) — the other event names below were never actually
+    // sent by anything, dead listeners kept "just in case". The auth token
+    // is passed at connect time so the server can attribute this socket to
+    // a real user (see server.ts's io.use middleware) instead of trusting
+    // whatever senderId a message payload claims.
+    const authHeader = apiClient.defaults.headers.common['Authorization'];
+    const token = typeof authHeader === 'string' ? authHeader.replace(/^Bearer\s+/i, '') : undefined;
     const socket = io(SOCKET_URL, {
       transports: ['polling', 'websocket'],
+      auth: token ? { token } : undefined,
     });
     socketRef.current = socket;
 
     socket.on('connect', () => {
       setIsConnected(true);
       socket.emit('join_property_chat', chatId);
-      socket.emit('join_room', chatId);
-      socket.emit('join', chatId);
     });
 
     socket.on('disconnect', () => setIsConnected(false));
@@ -101,9 +111,6 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
     };
 
     socket.on('receive_property_message', handleIncomingMessage);
-    socket.on('property_message', handleIncomingMessage);
-    socket.on('new_property_message', handleIncomingMessage);
-    socket.on('message', handleIncomingMessage);
 
     return () => {
       clearInterval(interval);
@@ -133,51 +140,30 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
     setMessages((prev) => [...prev, optimistic]);
     scrollToBottom();
 
-    const payload = {
-      chatId,
-      roomId: chatId,
-      senderId: myId,
-      userId: myId,
-      text,
-      message: text,
-      timestamp: nowIso,
-      createdAt: nowIso,
-    };
-
+    // Sent over REST only now — this used to ALSO emit over the socket
+    // (send_property_message), and both paths independently created their
+    // own PropertyMessage row + broadcast, so every message sent showed up
+    // twice (the sender's optimistic bubble reconciled with whichever
+    // broadcast arrived first, and the second — a different message id —
+    // landed as a brand-new duplicate). The socket connection is still
+    // used for *receiving* the other party's messages in real time
+    // (receive_property_message above); sending only ever needs one path,
+    // and REST is the one the backend actually authenticates/validates
+    // chat membership on (see routes/chat.ts).
     try {
-      // 1. Emit to Socket.IO using standard property chat event names
-      if (socketRef.current) {
-        socketRef.current.emit('send_property_message', payload);
-        socketRef.current.emit('property_message', payload);
-        socketRef.current.emit('send_message', payload);
-      }
-
-      // 2. Multi-route HTTP REST fallback (silent background persistence)
-      const postRoutes = [
-        `/chat/property/send`,
-        `/chat/property/messages`,
-        `/chat/property/${chatId}/message`,
-        `/chat/property/${chatId}/messages`,
-      ];
-
-      for (const routePath of postRoutes) {
-        try {
-          const res = await apiClient.post(routePath, payload);
-          if (res.data) {
-            const confirmedMsg = typeof res.data === 'object' ? res.data : null;
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === optimisticId ? { ...(confirmedMsg || m), _optimistic: false } : m
-              )
-            );
-            break;
-          }
-        } catch (_) {
-          // Silent fallback attempt
-        }
-      }
+      const res = await apiClient.post('/chat/property/send', { chatId, text });
+      const confirmedMsg = res.data && typeof res.data === 'object' ? res.data : null;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === optimisticId ? { ...(confirmedMsg || m), _optimistic: false } : m
+        )
+      );
     } catch (err) {
-      console.warn('[Chat] Socket emit error:', err?.message);
+      console.warn('[Chat] Failed to send message:', err?.response?.data || err?.message);
+      // Drop the optimistic bubble rather than leaving a message that
+      // looks sent but never actually reached the other party.
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+      Alert.alert(t('error') || 'Error', err?.response?.data?.message || 'Could not send message. Please try again.');
     } finally {
       setIsSending(false);
     }
@@ -235,21 +221,21 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
 
   if (!chatId) {
     return (
-      <SafeAreaView style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F8FAFC' }}>
+      <SafeAreaView style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' }}>
         <Ionicons name="chatbubble-ellipses-outline" size={56} color="#CBD5E1" />
-        <Text style={{ color: '#94A3B8', marginTop: 16, fontWeight: '600' }}>Chat unavailable</Text>
+        <Text style={{ color: '#94A3B8', marginTop: 16, fontWeight: '600' }}>{t('rentalschatroom_unavailable')}</Text>
         <TouchableOpacity
           onPress={() => navigation.goBack()}
           style={{ marginTop: 20, paddingHorizontal: 24, paddingVertical: 10, backgroundColor: '#083281', borderRadius: 12 }}
         >
-          <Text style={{ color: '#fff', fontWeight: '700' }}>Go Back</Text>
+          <Text style={{ color: '#fff', fontWeight: '700' }}>{t('rentalsdetail_go_back')}</Text>
         </TouchableOpacity>
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
       <StatusBar style="dark" />
 
       {/* Header */}
@@ -269,10 +255,10 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
 
         <View style={{ flex: 1 }}>
           <Text style={{ fontWeight: '700', fontSize: 15, color: '#1E293B' }} numberOfLines={1}>
-            {otherUser?.name || 'Property Owner'}
+            {otherUser?.name || t('rentalschatroom_owner_fallback')}
           </Text>
           <Text style={{ fontSize: 12, color: '#083281', fontWeight: '600', marginTop: 1 }} numberOfLines={1}>
-            {property?.title || 'Property Inquiry'}
+            {property?.title || t('rentalschats_property_inquiry_fallback')}
           </Text>
         </View>
 
@@ -282,13 +268,13 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
             backgroundColor: '#22C55E',
             marginRight: 5,
           }} />
-          <Text style={{ fontSize: 11, fontWeight: '700', color: '#15803D' }}>Active</Text>
+          <Text style={{ fontSize: 11, fontWeight: '700', color: '#15803D' }}>{t('rentalschatroom_active')}</Text>
         </View>
       </View>
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
       >
         {isLoading ? (
@@ -309,9 +295,9 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
                 <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: '#EEF2FF', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
                   <Ionicons name="chatbubble-ellipses-outline" size={36} color="#083281" />
                 </View>
-                <Text style={{ color: '#64748B', fontWeight: '600', fontSize: 15 }}>Start the Conversation</Text>
+                <Text style={{ color: '#64748B', fontWeight: '600', fontSize: 15 }}>{t('rentalschatroom_start_conversation')}</Text>
                 <Text style={{ color: '#94A3B8', fontSize: 13, marginTop: 6, textAlign: 'center', paddingHorizontal: 32 }}>
-                  Introduce yourself and ask about the property
+                  {t('rentalschatroom_start_conversation_body')}
                 </Text>
               </View>
             }
@@ -335,7 +321,7 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
             <TextInput
               value={inputText}
               onChangeText={setInputText}
-              placeholder="Type a message..."
+              placeholder={t('rentalschatroom_type_message')}
               placeholderTextColor="#94A3B8"
               style={{ flex: 1, fontSize: 14, color: '#1E293B', maxHeight: 100 }}
               multiline

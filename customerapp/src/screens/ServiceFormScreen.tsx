@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Modal, Image, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Modal, Alert, ActivityIndicator, TextInput } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
-import { useSubServiceOptions, getEffectiveSubServiceCategoryId } from '../lib/subServiceCatalog';
+import { useSubServiceOptions, getEffectiveSubServiceCategoryId, resolveEffectivePricing } from '../lib/subServiceCatalog';
 import { resolveThumbnailUrl } from '../api/client';
 
 interface CustomFilterOption {
@@ -922,16 +924,31 @@ const FORM_TRANSLATIONS: Record<string, Record<string, string>> = {
 };
 
 export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = ({ route, navigation }) => {
-  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const { width: screenWidth, spacing, layout, typography, isTablet, gridColumns } = useResponsive();
   const { subcategoryId } = route.params;
-  const { subcategories, cart, addToCart, removeFromCart, updateCartQuantity, setSelectedSubcategory } = useStore();
+  const { subcategories, cart, addToCart, removeFromCart, updateCartQuantity, setSelectedSubcategory } = useStore(
+    useShallow((state) => ({
+      subcategories: state.subcategories,
+      cart: state.cart,
+      addToCart: state.addToCart,
+      removeFromCart: state.removeFromCart,
+      updateCartQuantity: state.updateCartQuantity,
+      setSelectedSubcategory: state.setSelectedSubcategory,
+    }))
+  );
   const { t, language } = useTranslation();
 
   const translateFormText = (text: string): string => {
+    if (!text || typeof text !== 'string') return '';
     if (language && FORM_TRANSLATIONS[language] && FORM_TRANSLATIONS[language][text]) {
       return FORM_TRANSLATIONS[language][text];
     }
-    return t(text) || text;
+    const res = t(text);
+    if (res && res !== text) return res;
+    if (text.includes('_')) {
+      return text.replace(/[_-]+/g, ' ').trim().replace(/\b\w/g, c => c.toUpperCase());
+    }
+    return res || text;
   };
 
   const subcat = subcategories.find((s) => s.id === subcategoryId);
@@ -963,6 +980,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
     }
     return activeFilter.options.length > 0 ? [activeFilter.options[0]] : [];
   });
+  const [subServiceSearch, setSubServiceSearch] = useState('');
 
   // Fan Installation Multi-Step Modal States
   const [fanModalVisible, setFanModalVisible] = useState(false);
@@ -972,22 +990,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
   const [selectedIssue, setSelectedIssue] = useState<string>('');
 
 
-
-  const getSelectedFanImage = () => {
-    if (selectedFanType === 'Ceiling Fan') {
-      return 'https://i.pinimg.com/736x/b9/11/44/b911449fa17bf13be4224b9002f3ec41.jpg';
-    }
-    if (selectedFanType === 'Exhaust Fan') {
-      return 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRYkq_x1Hkis8XNCRqK6gKMQI-E_zrmxIdpQFq8GBsRzi7siMmPNwYZYCc&s=10';
-    }
-    if (selectedFanType === 'Pedestal Fan') {
-      return 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ-U-QMZfICdWr0bLOsG8yY2_2742AxrUAo4mGPYmmEig&s=10';
-    }
-    if (selectedFanType === 'Tower Fan (Cooler)') {
-      return 'https://5.imimg.com/data5/SELLER/Default/2021/3/HW/VJ/MQ/1707145/tower-fan.png';
-    }
-    return require('../../assets/n2pics/fanclean.png');
-  };
 
   const handleOptionPress = (opt: string) => {
     if (opt === 'Fan Installation' || opt === 'Fan') {
@@ -1053,39 +1055,65 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50">
+    <SafeAreaView className="flex-1 bg-white">
       <StatusBar style="dark" />
 
       {/* Header */}
-      <View className="bg-white px-6 py-4 border-b border-slate-100/60 flex-row items-center justify-between shadow-sm shadow-slate-100/40">
-        <View className="flex-row items-center flex-1">
-          <TouchableOpacity
-            className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95"
-            onPress={() => navigation.goBack()}
-          >
-            <LucideIcon name="ArrowLeft" size={18} color="#334155" />
-          </TouchableOpacity>
-          <View className="flex-1">
-            <Text className="text-slate-800 font-extrabold text-lg">
-              {t(subcat?.id || '') || subcat?.name || 'Service'}
-            </Text>
+      <View className="bg-white px-6 py-4 border-b border-slate-100/60 shadow-sm shadow-slate-100/40">
+        <View className="flex-row items-center justify-between">
+          <View className="flex-row items-center flex-1">
+            <TouchableOpacity
+              className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95"
+              onPress={() => navigation.goBack()}
+            >
+              <LucideIcon name="ArrowLeft" size={18} color="#334155" />
+            </TouchableOpacity>
+            <View className="flex-1">
+              <Text className="text-slate-800 font-extrabold text-lg">
+                {t(subcat?.id || '') || subcat?.name || 'Service'}
+              </Text>
+            </View>
           </View>
+
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Cart')}
+            className="p-2.5 rounded-full relative active:scale-95 ml-2"
+            style={{ backgroundColor: '#1D4ED8' }}
+          >
+            <LucideIcon name="ShoppingCart" size={18} color="#FFFFFF" />
+            {cart.length > 0 && (
+              <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+                <Text className="text-white text-[9px] font-black">{cart.length}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
         </View>
 
-        <TouchableOpacity
-          onPress={() => navigation.navigate('Cart')}
-          className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95 ml-2"
-        >
-          <LucideIcon name="ShoppingCart" size={18} color="#334155" />
-          {cart.length > 0 && (
-            <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
-              <Text className="text-white text-[9px] font-black">{cart.length}</Text>
+        {/* Search Bar — only for the nested sub-services list (e.g. Fan
+            Installation, Switch Board Repair under Electrician), which has
+            no other way to filter a potentially long list of options. */}
+        {!isDelivery && !isHouseWorkersDefault && activeFilter.options.length > 1 && (
+          <View className="pt-3">
+            <View className="bg-white flex-row items-center px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
+              <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
+              <TextInput
+                placeholder="Search sub-services..."
+                placeholderTextColor="#94a3b8"
+                value={subServiceSearch}
+                onChangeText={setSubServiceSearch}
+                className="flex-1 text-slate-800 text-sm font-bold p-0"
+              />
+              {subServiceSearch.length > 0 ? (
+                <TouchableOpacity onPress={() => setSubServiceSearch('')} className="p-1">
+                  <LucideIcon name="X" size={15} color="#94a3b8" />
+                </TouchableOpacity>
+              ) : null}
             </View>
-          )}
-        </TouchableOpacity>
+          </View>
+        )}
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-5">
+      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-5" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
 
         {isDelivery ? (
           <View className="flex-1">
@@ -1326,8 +1354,15 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
               </View>
             ) : !isHouseWorkersDefault && (
               <View className="mb-5">
+                {subServiceSearch.trim().length > 0 && !activeFilter.options.some((opt) => translateFormText(opt).toLowerCase().includes(subServiceSearch.trim().toLowerCase())) && (
+                  <View className="items-center py-10">
+                    <LucideIcon name="SearchX" size={32} color="#cbd5e1" />
+                    <Text className="text-slate-400 font-bold text-xs mt-2.5 text-center">No sub-services found for "{subServiceSearch}"</Text>
+                  </View>
+                )}
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
                 {[...activeFilter.options]
+                  .filter((opt) => translateFormText(opt).toLowerCase().includes(subServiceSearch.trim().toLowerCase()))
                   .sort((a, b) => {
                     const isAFirst = a.toLowerCase().includes('advisor');
                     const isBFirst = b.toLowerCase().includes('advisor');
@@ -1359,15 +1394,45 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                     };
                     const subcatImage = getSubcatImage();
 
+                    // Same source getSubcatImage() reads, but kept as the raw
+                    // URL string CartScreen's own resolver expects in
+                    // imageKey — the addToCart call below used to omit this
+                    // entirely, so the admin's actual uploaded photo (shown
+                    // correctly right here on this card) silently turned into
+                    // a generic bundled icon once the item reached the cart.
+                    const subcatImageKey = (() => {
+                      const img = subServiceCatalog.imagesByName[opt];
+                      if (typeof img === 'string' && (img.startsWith('http') || img.startsWith('https'))) {
+                        return img;
+                      }
+                      return subcat?.imageKey;
+                    })();
+
                     // Generate custom ID/name for cart tracking
                     const customId = `${subcat?.id || 'service'}-${opt.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
                     const isInCart = cart.some(x => x.id === customId);
+
+                    // Resolves the specific sub-service's own price, discount, and strikeout price
+                    // from subServiceCatalog (falling back to parent subcat if not specifically overridden),
+                    // matching the exact calculation in HouseWorkerDetailsScreen.
+                    const optRow = subServiceCatalog.rowsByName[opt.trim().toLowerCase()];
+                    const optPricing = resolveEffectivePricing(optRow, subcat);
+                    const cardBasePrice = optPricing?.price || 299;
+                    const cardDiscountAmount = optPricing?.discount
+                      ? (optPricing.discountType === 'flat' ? optPricing.discount : (cardBasePrice * optPricing.discount) / 100)
+                      : 0;
+                    const cardCurrentPrice = Math.max(0, cardBasePrice - cardDiscountAmount);
+                    // A directly admin-entered strikeout price (no discount
+                    // math needed on their end) takes priority over the
+                    // discount-derived one when set.
+                    const cardOriginalPrice = (optPricing?.strikeoutPrice && optPricing.strikeoutPrice > cardCurrentPrice) ? optPricing.strikeoutPrice : cardBasePrice;
+                    const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
 
                     const metadata = {
                       rating: '4.8',
                       reviews: '1.2K',
                       duration: subcat?.estimatedTime || '1 - 2 Hours',
-                      price: `₹${subcat?.price || 299}`,
+                      price: `₹${cardCurrentPrice.toFixed(0)}`,
                       iconName: 'Grid',
                       iconColor: '#083281',
                       iconBg: '#EEF2FF',
@@ -1377,18 +1442,24 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                     const handleBookOption = () => {
                       if (!isInCart) {
                         addToCart({
+                          ...optPricing,
                           id: customId,
                           categoryId: subcat?.categoryId || '',
                           name: `${subcat?.name || 'Service'} - ${translateFormText(opt)}`,
                           description: subcat?.description || '',
                           icon: subcat?.icon || 'Settings',
-                          price: subcat?.price || 299,
+                          price: cardCurrentPrice,
                           estimatedTime: metadata.duration,
+                          imageKey: subcatImageKey,
                         });
                       }
                     };
 
-                    const cardWidth = isTablet ? (screenWidth - spacing.lg * 2 - spacing.md * 2 - spacing.md) / 2 : '100__pct__';
+                    // gridColumns scales with actual device class (2/3/4)
+                    // instead of a fixed 2, so a large tablet/desktop gets
+                    // more columns instead of the same 2 wide cards.
+                    const svcColumns = isTablet ? gridColumns : 1;
+                    const cardWidth = isTablet ? (screenWidth - spacing.lg * 2 - spacing.md * (svcColumns - 1)) / svcColumns : '100__pct__';
 
                     const subcatSub = 'Professional • Reliable • Quick Service';
 
@@ -1405,17 +1476,17 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                           }
                         }}
                         style={{ width: cardWidth === '100__pct__' ? '100%' : (cardWidth as any), marginBottom: spacing.md }}
-                        className="bg-white rounded-[24px] border border-slate-100/80 flex-row items-stretch shadow-sm shadow-slate-100/20 overflow-hidden"
+                        className="bg-white rounded-[24px] border border-slate-400 flex-row items-stretch shadow-sm shadow-slate-100/20 overflow-hidden"
                       >
                         {/* Left side Service Cover Image (Stretched dynamically with NO padding) */}
                         <Image
                           source={metadata.image}
                           style={{ width: 120, height: '100%', minHeight: 130 }}
-                          resizeMode="cover"
+                          contentFit="cover"
                         />
 
                         {/* Right side Details layout with Arrow */}
-                        <View className="flex-1 flex-row items-center p-3.5 pr-4">
+                        <View className="flex-1 flex-row items-center pl-2 pr-4 py-3.5">
                           <View className="flex-1 justify-between pr-2">
                             <View>
                               {/* Title */}
@@ -1457,11 +1528,13 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                             <View className="flex-row justify-between items-center mt-2 pt-2 border-t border-slate-100/60">
                               <View className="flex-row items-baseline">
                                 <Text className="text-[#083281] font-black text-[17px] leading-5 mr-2">
-                                  ₹{Number(subcat?.price || 299).toFixed(2)}
+                                  ₹{cardCurrentPrice.toFixed(0)}
                                 </Text>
-                                <Text style={{ textDecorationLine: 'line-through' }} className="text-slate-400 text-xs font-bold">
-                                  ₹{((subcat?.price || 299) * 1.8).toFixed(2)}
-                                </Text>
+                                {cardHasDiscount && (
+                                  <Text style={{ textDecorationLine: 'line-through' }} className="text-slate-400 text-xs font-bold">
+                                    ₹{cardOriginalPrice.toFixed(0)}
+                                  </Text>
+                                )}
                               </View>
                             </View>
                           </View>
@@ -1623,19 +1696,19 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
             {false && (
               <View className="bg-white rounded-[28px] p-5.5 mb-8 border border-slate-100/80 shadow-md shadow-slate-100/30">
                 <Text className="text-slate-800 font-black text-sm uppercase tracking-wider mb-1">
-                  {translateFormText('number_of_workers') || 'Number of Workers'}
+                  {translateFormText('number_of_workers') || 'Number of Helpers'}
                 </Text>
                 <Text className="text-slate-400 text-xs font-bold mb-4">
-                  {translateFormText('select_workers_desc') || 'Select how many workers are needed for the service'}
+                  {translateFormText('select_workers_desc') || 'Select how many helpers are needed for the service'}
                 </Text>
 
                 <View className="flex-row justify-between items-center bg-slate-50 rounded-[20px] p-4 border border-slate-100/80">
                   <View className="flex-1 pr-2">
                     <Text className="text-slate-800 font-extrabold text-sm">
-                      {translateFormText('total_workers') || 'Total Workers'}
+                      {translateFormText('total_workers') || 'Total Helpers'}
                     </Text>
                     <Text className="text-slate-400 text-[10px] font-bold mt-0.5">
-                      {translateFormText('worker_charge_info') || 'Scale labor count (1 to 10 workers)'}
+                      {translateFormText('worker_charge_info') || 'Scale labor count (1 to 10 helpers)'}
                     </Text>
                   </View>
                   <View className="flex-row items-center bg-white rounded-2xl p-1.5 border border-slate-200/80">
@@ -1739,6 +1812,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                       <Image
                         source={typeof item.image === 'string' ? { uri: item.image } : item.image}
                         style={styles.cardImage}
+                        contentFit="cover"
                       />
                       <View className="flex-1 justify-center items-center px-2 py-1 bg-white">
                         <Text className="text-slate-800 font-extrabold text-xs text-center">
@@ -1758,14 +1832,10 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                 </Text> */}
                 <View className="flex-row flex-wrap justify-between">
                   {[
-                    // TODO: Replace 'fanclean.png' with your manual image for Installation
-                    { name: 'Installation', image: require('../../assets/n2pics/fanclean.png') },
-                    // TODO: Replace 'fanclean.png' with your manual image for Uninstallation
-                    { name: 'Uninstallation', image: require('../../assets/n2pics/fanclean.png') },
-                    // TODO: Replace 'fanclean.png' with your manual image for Replacement
-                    { name: 'Replacement', image: require('../../assets/n2pics/fanclean.png') },
-                    // TODO: Replace 'fanclean.png' with your manual image for Repair
-                    { name: 'Repair', image: require('../../assets/n2pics/fanclean.png') },
+                    { name: 'Installation', icon: 'Wrench' },
+                    { name: 'Uninstallation', icon: 'Unplug' },
+                    { name: 'Replacement', icon: 'RefreshCw' },
+                    { name: 'Repair', icon: 'Settings' },
                   ].map((item) => (
                     <TouchableOpacity
                       key={item.name}
@@ -1791,10 +1861,15 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                       style={{ width: '48%', height: 150 }}
                       className="bg-white border border-slate-150 rounded-2xl overflow-hidden mb-4 shadow-sm active:bg-primary-50/50 active:border-[#083281]"
                     >
-                      <Image
-                        source={typeof getSelectedFanImage() === 'string' ? { uri: getSelectedFanImage() } : getSelectedFanImage()}
-                        style={styles.cardImage}
-                      />
+                      {/* Was rendering getSelectedFanImage() here instead of
+                          a per-option image — every card in this step showed
+                          the identical fan-type photo from Step 1 regardless
+                          of which action it represented. No real per-action
+                          photography exists, so a distinct icon per option
+                          replaces the misleading repeated photo. */}
+                      <View className="bg-primary-50/60 items-center justify-center" style={styles.cardImage}>
+                        <LucideIcon name={item.icon as any} size={40} color="#083281" />
+                      </View>
                       <View className="flex-1 justify-center items-center px-2 py-1 bg-white">
                         <Text className="text-slate-800 font-extrabold text-xs text-center">
                           {item.name}
@@ -1813,12 +1888,9 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                 </Text> */}
                 <View className="flex-row flex-wrap justify-between">
                   {[
-                    // TODO: Replace 'fanclean.png' with your manual image for Noise
-                    { label: 'Noise', image: require('../../assets/n2pics/fanclean.png') },
-                    // TODO: Replace 'fanclean.png' with your manual image for Slow Speed
-                    { label: 'Slow Speed', image: require('../../assets/n2pics/fanclean.png') },
-                    // TODO: Replace 'fanclean.png' with your manual image for Not Working
-                    { label: 'Not Working', image: require('../../assets/n2pics/fanclean.png') },
+                    { label: 'Noise', icon: 'Volume2' },
+                    { label: 'Slow Speed', icon: 'Gauge' },
+                    { label: 'Not Working', icon: 'XCircle' },
                   ].map((item) => (
                     <TouchableOpacity
                       key={item.label}
@@ -1839,10 +1911,12 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                       style={{ width: '48%', height: 150 }}
                       className="bg-white border border-slate-150 rounded-2xl overflow-hidden mb-4 shadow-sm active:bg-primary-50/50 active:border-[#083281]"
                     >
-                      <Image
-                        source={typeof getSelectedFanImage() === 'string' ? { uri: getSelectedFanImage() } : getSelectedFanImage()}
-                        style={styles.cardImage}
-                      />
+                      {/* Was rendering getSelectedFanImage() — same
+                          identical-image bug as Step 2. Distinct icon per
+                          issue instead of a misleading repeated photo. */}
+                      <View className="bg-primary-50/60 items-center justify-center" style={styles.cardImage}>
+                        <LucideIcon name={item.icon as any} size={40} color="#083281" />
+                      </View>
                       <View className="flex-1 justify-center items-center px-2 py-1 bg-white">
                         <Text className="text-slate-800 font-extrabold text-xs text-center">
                           {item.label}
@@ -1888,7 +1962,6 @@ const styles = StyleSheet.create({
   cardImage: {
     width: '100%',
     height: 115,
-    resizeMode: 'cover',
   },
 });
 

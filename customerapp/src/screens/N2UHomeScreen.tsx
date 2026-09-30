@@ -1,16 +1,26 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Dimensions, Image } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../components/LucideIcon';
 import { getServiceIcon } from '../constants/ServiceIcons';
 import { MainTabScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../api/client';
-
-const { width } = Dimensions.get('window');
+import { useResponsive } from '../lib/useResponsive';
 
 export default function N2UHomeScreen({ navigation }: MainTabScreenProps<'N2UTab'>) {
-  const { cart } = useStore();
+  const { cart } = useStore(
+    useShallow((state) => ({ cart: state.cart }))
+  );
+  // Card width used to come from a module-scope Dimensions.get('window')
+  // snapshot baked into a fixed 3-column StyleSheet width — stale on
+  // rotation/fold and always 3 columns even on a tablet. useResponsive()
+  // re-renders on resize and widens the grid on larger screens instead.
+  const { width: screenWidth, isTablet, isLargeTablet } = useResponsive();
+  const n2uGridColumns = isLargeTablet ? 5 : isTablet ? 4 : 3;
+  const n2uCardWidth = (screenWidth - 40 - (n2uGridColumns - 1) * 12) / n2uGridColumns;
   const [activeTab, setActiveTab] = useState('all');
   const [b2bCategories, setB2bCategories] = useState<any[]>([]);
   const [loadingCats, setLoadingCats] = useState(true);
@@ -69,7 +79,7 @@ export default function N2UHomeScreen({ navigation }: MainTabScreenProps<'N2UTab
           onPress={() => navigation.navigate('Cart')}
           style={styles.cartButton}
         >
-          <LucideIcon name="ShoppingCart" size={20} color="#0f172a" />
+          <LucideIcon name="ShoppingCart" size={20} color="#FFFFFF" />
           {cart && cart.length > 0 && (
             <View style={styles.cartBadge}>
               <Text style={styles.cartBadgeText}>{cart.length}</Text>
@@ -117,13 +127,13 @@ export default function N2UHomeScreen({ navigation }: MainTabScreenProps<'N2UTab
           <View style={styles.grid}>
             {displayedCategories.map((cat) => (
               <TouchableOpacity 
-                key={cat.id} 
-                style={styles.card}
+                key={cat.id}
+                style={[styles.card, { width: n2uCardWidth }]}
                 onPress={() => handleCategoryPress(cat)}
                 activeOpacity={0.8}
               >
                 <View style={styles.iconCircle}>
-                  <Image source={{ uri: getServiceIcon(cat.id) }} style={{ width: 28, height: 28 }} resizeMode="contain" />
+                  <Image source={{ uri: getServiceIcon(cat.id) }} style={{ width: 28, height: 28 }} contentFit="contain" />
                 </View>
                 <Text style={styles.cardText} numberOfLines={2}>
                   {cat.name}
@@ -159,7 +169,7 @@ const styles = StyleSheet.create({
   },
   cartButton: {
     padding: 8,
-    backgroundColor: '#f1f5f9',
+    backgroundColor: '#1D4ED8',
     borderRadius: 20,
     position: 'relative',
   },
@@ -242,7 +252,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   card: {
-    width: (width - 40 - 24) / 3, // 3 columns
     backgroundColor: '#ffffff',
     borderRadius: 16,
     padding: 15,

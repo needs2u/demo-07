@@ -1,21 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Image, RefreshControl, Alert, TextInput, ImageBackground, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, RefreshControl, Alert, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { Subcategory } from '../types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useTranslation } from '../constants/translations';
-import { resolveImageUrl, resolveThumbnailUrl } from '../api/client';
+import { resolveThumbnailUrl } from '../api/client';
+import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
-
-// Utility to fix localhost image URLs for physical devices
-const getImageUrl = (url?: string) => {
-  return resolveImageUrl(url);
-};
 
 const getIconColorSettings = (subcatId: string) => {
   const mapping: Record<string, { bg: string; color: string }> = {
@@ -70,9 +68,22 @@ const getIconColorSettings = (subcatId: string) => {
 
 export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = ({ route, navigation }) => {
   const { categoryId } = route.params;
-  const { categories, subcategories, setSelectedCategory, setSelectedSubcategory, loadAllSubcategories, loadSubcategories, cart, addToCart, removeFromCart, updateCartQuantity } = useStore();
+  const { categories, subcategories, setSelectedCategory, setSelectedSubcategory, loadAllSubcategories, loadSubcategories, cart, addToCart, removeFromCart, updateCartQuantity } = useStore(
+    useShallow((state) => ({
+      categories: state.categories,
+      subcategories: state.subcategories,
+      setSelectedCategory: state.setSelectedCategory,
+      setSelectedSubcategory: state.setSelectedSubcategory,
+      loadAllSubcategories: state.loadAllSubcategories,
+      loadSubcategories: state.loadSubcategories,
+      cart: state.cart,
+      addToCart: state.addToCart,
+      removeFromCart: state.removeFromCart,
+      updateCartQuantity: state.updateCartQuantity,
+    }))
+  );
   const { t } = useTranslation();
-  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const { width: screenWidth, spacing, layout, typography, isTablet, gridColumns } = useResponsive();
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
@@ -80,10 +91,20 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
   useEffect(() => {
     if (categoryId === 'b2b') {
       navigation.replace('B2BMain');
-    } else {
-      loadSubcategories(categoryId);
     }
   }, [categoryId]);
+
+  // Previously only refetched when categoryId itself changed, so revisiting
+  // the same category (e.g. Skilled -> back -> Skilled again) kept showing
+  // whatever was fetched the first time — an admin price/image/service edit
+  // never appeared without a full app reload. Refetch on every focus too.
+  useEffect(() => {
+    if (categoryId === 'b2b') return;
+    const unsubscribe = navigation.addListener('focus', () => {
+      loadSubcategories(categoryId);
+    });
+    return unsubscribe;
+  }, [navigation, categoryId]);
 
 
 
@@ -97,10 +118,21 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
   // t() returns the key itself when no translation exists, so it's never
   // falsy — `t(s.id) || s.name` would always keep the (possibly untranslated,
   // raw-id) result and never actually reach s.name. Only fall through to the
-  // translation when it's genuinely different from the key.
+  // translation when it's genuinely different from the key. Anything admin
+  // added/renamed with no manually-curated static entry falls through again
+  // to the backend's on-demand translation (useDynamicTexts) instead of
+  // silently staying in English.
+  const untranslatedSubcatNames = subcategories
+    .filter((s) => s.categoryId === categoryId && t(s.id) === s.id)
+    .map((s) => s.name);
+  const dynamicTranslatedNames = useDynamicTexts(untranslatedSubcatNames);
+  const dynamicNameMap: Record<string, string> = {};
+  untranslatedSubcatNames.forEach((name, i) => { dynamicNameMap[name] = dynamicTranslatedNames[i]; });
+
   const resolvedName = (s: Subcategory) => {
     const translated = t(s.id);
-    return translated === s.id ? s.name : translated;
+    if (translated !== s.id) return translated;
+    return dynamicNameMap[s.name] || s.name;
   };
   const filteredSubcategories = subcategories
     .filter((s) => s.categoryId === categoryId)
@@ -130,57 +162,60 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
 
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50">
+    <SafeAreaView className="flex-1 bg-white">
       <StatusBar style="dark" />
  
       {/* Header */}
-      <View className="bg-white px-6 py-4 border-b border-slate-100/60 flex-row items-center justify-between shadow-sm shadow-slate-100/40">
-        <View className="flex-row items-center flex-1">
+      <View className="bg-white px-6 py-4 border-b border-slate-100/60 shadow-sm shadow-slate-100/40">
+        <View className="flex-row items-center justify-between">
+          <View className="flex-row items-center flex-1">
+            <TouchableOpacity
+              className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95"
+              onPress={() => navigation.goBack()}
+            >
+              <LucideIcon name="ArrowLeft" size={18} color="#334155" />
+            </TouchableOpacity>
+            <Text className="text-slate-800 font-extrabold text-lg">
+              {t(currentCategory?.id || '') || currentCategory?.title || t('subcategories')}
+            </Text>
+          </View>
+
           <TouchableOpacity
-            className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95"
-            onPress={() => navigation.goBack()}
+            onPress={() => navigation.navigate('Cart')}
+            className="p-2.5 rounded-full relative active:scale-95"
+            style={{ backgroundColor: '#1D4ED8' }}
           >
-            <LucideIcon name="ArrowLeft" size={18} color="#334155" />
+            <LucideIcon name="ShoppingCart" size={18} color="#FFFFFF" />
+            {cart.length > 0 && (
+              <View className="absolute -top-1 -right-1 bg-primary-600 w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+                <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
+              </View>
+            )}
           </TouchableOpacity>
-          <Text className="text-slate-800 font-extrabold text-lg">
-            {t(currentCategory?.id || '') || currentCategory?.title || t('subcategories')}
-          </Text>
         </View>
 
-        <TouchableOpacity 
-          onPress={() => navigation.navigate('Cart')}
-          className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95"
-        >
-          <LucideIcon name="ShoppingCart" size={18} color="#334155" />
-          {cart.length > 0 && (
-            <View className="absolute -top-1 -right-1 bg-primary-600 w-5 h-5 rounded-full items-center justify-center border-2 border-white">
-              <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
-            </View>
-          )}
-        </TouchableOpacity>
-      </View>
-
-      {/* Search Bar */}
-      <View className="px-5 py-3 bg-white border-b border-slate-100/60">
-        <View className="bg-white flex-row items-center px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
-          <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
-          <TextInput
-            placeholder="Search services..."
-            placeholderTextColor="#94a3b8"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            className="flex-1 text-slate-800 text-sm font-bold p-0"
-          />
-          {searchQuery.length > 0 ? (
-            <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1">
-              <LucideIcon name="X" size={15} color="#94a3b8" />
+        {/* Search Bar — inside the header, below the title row */}
+        <View className="pt-3">
+          <View className="bg-white flex-row items-center px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
+            <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
+            <TextInput
+              placeholder="Search services..."
+              placeholderTextColor="#94a3b8"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              className="flex-1 text-slate-800 text-sm font-bold p-0"
+            />
+            {searchQuery.length > 0 ? (
+              <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1">
+                <LucideIcon name="X" size={15} color="#94a3b8" />
+              </TouchableOpacity>
+            ) : null}
+            {/* Mic (voice search) button disabled — kept commented, not deleted.
+            <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 active:scale-90">
+                <LucideIcon name="Mic" size={16} color="#083281" />
             </TouchableOpacity>
-          ) : null}
-          {/* Mic (voice search) button disabled — kept commented, not deleted.
-          <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 active:scale-90">
-              <LucideIcon name="Mic" size={16} color="#083281" />
-          </TouchableOpacity>
-          */}
+            */}
+          </View>
         </View>
       </View>
       {/*
@@ -197,6 +232,13 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
         className="flex-1 px-5 pt-4"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#4f46e5" />}
       >
+
+        {searchQuery.trim().length > 0 && filteredSubcategories.length === 0 && (
+          <View className="items-center py-16">
+            <LucideIcon name="SearchX" size={36} color="#cbd5e1" />
+            <Text className="text-slate-400 font-bold text-sm mt-3 text-center">No services found for "{searchQuery}"</Text>
+          </View>
+        )}
 
         {/* Subcategory List View */}
         <View style={isTablet ? { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' } : {}} className="mb-6">
@@ -225,6 +267,24 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
               iconColor: '#063970',
               iconBg: '#EEF2FF'
             };
+            // subcat.price is the base/original price; discount is applied
+            // on top of it (same convention as BookingScreen.tsx, which
+            // uses this exact calculation for what actually gets charged)
+            // to get the current price — this card used to show the base
+            // price as the prominent figure and a hardcoded "₹999"
+            // strikethrough above it, regardless of the real price or
+            // whether any discount was even configured.
+            const cardBasePrice = subcat.price || 299;
+            const cardDiscountAmount = subcat.discount
+              ? (subcat.discountType === 'flat' ? subcat.discount : (cardBasePrice * subcat.discount) / 100)
+              : 0;
+            const cardCurrentPrice = Math.max(0, cardBasePrice - cardDiscountAmount);
+            // A directly admin-entered strikeout price (no discount math
+            // needed on their end) takes priority over the discount-derived
+            // one when set.
+            const cardOriginalPrice = (subcat.strikeoutPrice && subcat.strikeoutPrice > cardCurrentPrice) ? subcat.strikeoutPrice : cardBasePrice;
+            const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
+
             const isInCart = cart.some(x => x.id === subcat.id);
             const needsForm = subcat.categoryId === 'house-workers' ||
                               subcat.categoryId === 'skilled-professionals' ||
@@ -278,6 +338,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                                       categoryId === 'daily-workers' ||
                                       (categoryId === 'apartment-community' && 
                                        !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcat.id));
+             const isHouseHelper = categoryId === 'house-workers' || subcat.categoryId === 'house-workers';
              const CardContainer = TouchableOpacity;
              const containerProps = {
                onPress: () => {
@@ -293,7 +354,10 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
               activeOpacity: 0.9
             };
 
-            const cardWidth = isTablet ? (screenWidth - spacing.lg * 2 - spacing.md) / 2 : '100%';
+            // Kept single-column (one card per row) even on tablet — this
+            // list's row-style cards (wide image + text) are meant to stay
+            // one per row, not reflow into a multi-column grid.
+            const cardWidth = '100%';
             const imageWidth = isTablet ? 140 : (screenWidth < 360 ? 110 : 125);
 
             return (
@@ -301,21 +365,52 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                 key={subcat.id}
                 {...containerProps}
                 style={{ width: cardWidth === '100%' ? '100%' : (cardWidth as any), marginBottom: spacing.md }}
-                className="bg-white rounded-[24px] border border-slate-100/80 flex-row items-stretch shadow-sm shadow-slate-100/20 overflow-hidden"
+                className="bg-white rounded-[24px] border border-slate-400 flex-row items-stretch shadow-sm shadow-slate-100/20 overflow-hidden"
               >
                 {/* Left side Service Cover Image (Stretched dynamically with NO padding) */}
-                <ImageBackground
-                  source={finalImage}
-                  style={{ width: imageWidth, height: '100%', overflow: 'hidden' }}
-                  resizeMode="cover"
-                />
+                <View style={{ width: imageWidth, height: '100%', position: 'relative', overflow: 'hidden' }}>
+                  <Image
+                    source={finalImage}
+                    style={{ width: '100%', height: '100%' }}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                  />
+                  {isHouseHelper && (
+                    <View
+                      style={{
+                        position: 'absolute',
+                        top: 8,
+                        left: 8,
+                        backgroundColor: '#FEF3C7',
+                        borderColor: '#F59E0B',
+                        borderWidth: 1,
+                        borderRadius: 12,
+                        paddingHorizontal: 7,
+                        paddingVertical: 2.5,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        shadowColor: '#000',
+                        shadowOffset: { width: 0, height: 1 },
+                        shadowOpacity: 0.15,
+                        shadowRadius: 2,
+                        elevation: 3,
+                        zIndex: 10,
+                      }}
+                    >
+                      <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
+                      <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
+                        {t('Instant') || 'Instant'}
+                      </Text>
+                    </View>
+                  )}
+                </View>
 
                 {/* Right side Details layout */}
-                <View className="flex-1 justify-between p-3.5 pr-4">
+                <View className="flex-1 justify-between pl-2 pr-4 py-3.5">
                   <View>
                     {/* Title */}
                     <Text className="text-slate-800 font-extrabold leading-5" style={{ fontSize: typography.headline + 1 }} numberOfLines={1}>
-                      {t(subcat.id) === subcat.id ? subcat.name : t(subcat.id)}
+                      {resolvedName(subcat)}
                     </Text>
 
                     {/* Subtitle */}
@@ -339,12 +434,20 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
 
                     {/* Verified & Experts / Warranty Badge */}
                     {isDirectToDetails ? (
-                      <View className="flex-row items-center mt-2 space-x-1.5">
-                        <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30">
+                      <View className="flex-row items-center mt-2 space-x-1.5 flex-wrap">
+                        {isHouseHelper && (
+                          <View className="bg-amber-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-amber-200/80 mr-1 mb-1">
+                            <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" className="mr-1" />
+                            <Text className="text-amber-800 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>
+                              {t('Instant') || 'Instant'}
+                            </Text>
+                          </View>
+                        )}
+                        <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30 mb-1">
                           <LucideIcon name="ShieldCheck" size={11} color="#10B981" className="mr-1" />
                           <Text className="text-emerald-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Verified</Text>
                         </View>
-                        <View className="bg-blue-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-blue-100/30">
+                        <View className="bg-blue-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-blue-100/30 mb-1">
                           <LucideIcon name="Award" size={11} color="#3B82F6" className="mr-1" />
                           <Text className="text-blue-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Experts</Text>
                         </View>
@@ -367,11 +470,13 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                       </Text>
                       <View className="flex-row items-baseline">
                         <Text className="text-primary-600 font-bold leading-5" style={{ fontSize: typography.body + 2 }}>
-                          ₹{Number(subcat.price || metadata.price.replace('₹', '') || 0).toFixed(2)}
+                          ₹{cardCurrentPrice.toFixed(0)}
                         </Text>
-                        <Text className="font-medium text-neutral-500 line-through ml-1.5" style={{ fontSize: typography.small + 2 }}>
-                          ₹999
-                        </Text>
+                        {cardHasDiscount && (
+                          <Text className="font-medium text-neutral-500 line-through ml-1.5" style={{ fontSize: typography.small + 2 }}>
+                            ₹{cardOriginalPrice.toFixed(0)}
+                          </Text>
+                        )}
                       </View>
                     </View>
 

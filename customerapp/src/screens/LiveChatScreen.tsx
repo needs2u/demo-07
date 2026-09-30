@@ -7,6 +7,8 @@ import { StatusBar } from 'expo-status-bar';
 import { io, Socket } from 'socket.io-client';
 import apiClient, { SOCKET_URL } from '../api/client';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
+import { useResponsive } from '../lib/useResponsive';
 
 type Message = {
   id: string;
@@ -17,7 +19,10 @@ type Message = {
 };
 
 export const LiveChatScreen: React.FC<RootStackScreenProps<'LiveChat'>> = ({ navigation }) => {
-  const { user } = useStore();
+  const { isTablet, layout } = useResponsive();
+  const { user } = useStore(
+    useShallow((state) => ({ user: state.user }))
+  );
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -104,11 +109,11 @@ export const LiveChatScreen: React.FC<RootStackScreenProps<'LiveChat'>> = ({ nav
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50">
+    <SafeAreaView className="flex-1 bg-white">
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="flex-row items-center px-5 py-4 border-b border-slate-100 shadow-sm z-10 bg-white">
+      <View className="flex-row items-center px-5 py-4 border-b border-slate-100 shadow-sm z-10 bg-white" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <TouchableOpacity onPress={() => navigation.goBack()} className="mr-4 p-2 -ml-2 rounded-full active:bg-slate-50">
           <LucideIcon name="ArrowLeft" size={24} color="#1e293b" />
         </TouchableOpacity>
@@ -126,8 +131,8 @@ export const LiveChatScreen: React.FC<RootStackScreenProps<'LiveChat'>> = ({ nav
         </View>
       </View>
 
-      <KeyboardAvoidingView 
-        style={{ flex: 1 }} 
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'padding'}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
       >
@@ -142,6 +147,7 @@ export const LiveChatScreen: React.FC<RootStackScreenProps<'LiveChat'>> = ({ nav
             keyExtractor={(item, index) => item.id || `local-${index}`}
             renderItem={renderMessage}
             contentContainerStyle={{ padding: 20, paddingBottom: 10 }}
+            style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
             showsVerticalScrollIndicator={false}
             ListEmptyComponent={
               <View className="items-center mt-10">
@@ -152,10 +158,7 @@ export const LiveChatScreen: React.FC<RootStackScreenProps<'LiveChat'>> = ({ nav
         )}
 
         {/* Input Area */}
-        <View className="bg-white px-5 py-3 border-t border-slate-100 flex-row items-center shadow-lg">
-          <TouchableOpacity className="p-2 mr-1">
-            <LucideIcon name="Paperclip" size={20} color="#94a3b8" />
-          </TouchableOpacity>
+        <View className="bg-white px-5 py-3 border-t border-slate-100 flex-row items-center shadow-lg" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
           <View className="flex-1 bg-slate-50 border border-slate-200 rounded-full px-4 py-1.5 flex-row items-center">
             <TextInput
               value={inputText}

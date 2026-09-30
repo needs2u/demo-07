@@ -16,19 +16,35 @@ import {
   WalletIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getWorkerBankInfo, updateWorkerBankInfo } from '../lib/api';
+import { useResponsive } from '../lib/useResponsive';
 
 interface BankInfoScreenProps {
   onBack: () => void;
 }
 
 export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
-  const { worker, refreshWorker } = useWorkerStore();
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
+  const { worker, refreshWorker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      refreshWorker: state.refreshWorker,
+    }))
+  );
+  // Was missing entirely on this screen too — same gap as onboarding's
+  // submit handler (now fixed), just here it means a worker EDITING their
+  // bank details later had no way to set/see this field either.
+  const [accountHolderName, setAccountHolderName] = useState('');
   const [bankName, setBankName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [ifscCode, setIfscCode] = useState('');
   const [upiId, setUpiId] = useState('');
   const [status, setStatus] = useState('Pending');
+  // Backend now stores why a rejection happened — nothing here showed it,
+  // so a rejected worker had no idea what to fix.
+  const [rejectionReason, setRejectionReason] = useState('');
   
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -39,11 +55,13 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
       getWorkerBankInfo(worker._id)
         .then(data => {
           if (data) {
+            setAccountHolderName(data.accountHolderName || '');
             setBankName(data.bankName || '');
             setAccountNumber(data.accountNumber || '');
             setIfscCode(data.ifscCode || '');
             setUpiId(data.upiId || '');
             setStatus(data.status || 'Pending');
+            setRejectionReason(data.rejectionReason || '');
             // If no bank name is saved yet, open directly in edit mode
             if (!data.bankName) {
               setIsEditing(true);
@@ -63,11 +81,13 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
       try {
         const data = await getWorkerBankInfo(worker._id);
         if (data) {
+          setAccountHolderName(data.accountHolderName || '');
           setBankName(data.bankName || '');
           setAccountNumber(data.accountNumber || '');
           setIfscCode(data.ifscCode || '');
           setUpiId(data.upiId || '');
           setStatus(data.status || 'Pending');
+          setRejectionReason(data.rejectionReason || '');
         }
       } catch (err) {
         console.log('Error refreshing Bank Info:', err);
@@ -78,13 +98,13 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
 
   const handleSave = async () => {
     if (!worker?._id) return;
-    if (!bankName.trim() || !accountNumber.trim() || !ifscCode.trim()) {
-      alert('Please fill in your Bank Name, Account Number, and IFSC Code.');
+    if (!accountHolderName.trim() || !bankName.trim() || !accountNumber.trim() || !ifscCode.trim()) {
+      alert('Please fill in Account Holder Name, Bank Name, Account Number, and IFSC Code.');
       return;
     }
     setLoading(true);
     try {
-      await updateWorkerBankInfo(worker._id, { bankName, accountNumber, ifscCode, upiId });
+      await updateWorkerBankInfo(worker._id, { accountHolderName, bankName, accountNumber, ifscCode, upiId });
       setStatus('Pending'); // Switch to pending validation after an update
       await refreshWorker();
       setIsEditing(false);
@@ -101,7 +121,7 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
   return (
     <View style={styles.container}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, centerOnTablet]}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack}>
           <Text style={{ fontSize: 24, color: COLORS.textPrimary }}>←</Text>
         </TouchableOpacity>
@@ -116,8 +136,8 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
         </TouchableOpacity>
       </View>
 
-      <ScrollView 
-        style={styles.scroll} 
+      <ScrollView
+        style={[styles.scroll, centerOnTablet]}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
@@ -169,14 +189,28 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
             {isEditing && (
               <View style={{ backgroundColor: '#FEF3C7', padding: 12, borderRadius: 10, marginBottom: 12, borderWidth: 1, borderColor: '#F59E0B' }}>
                 <Text style={{ color: '#92400E', fontSize: 12, fontWeight: '600' }}>
-                  ℹ️ Note: Saving changes will update your registered account for Razorpay X payouts.
+                  ℹ️ Note: Saving changes will update your registered account for Needs2u payouts.
                 </Text>
               </View>
             )}
 
+            {status === 'Rejected' && rejectionReason ? (
+              <View style={{ backgroundColor: '#FEF2F2', padding: 12, borderRadius: 10, marginBottom: 12, borderWidth: 1, borderColor: '#FECACA' }}>
+                <Text style={{ color: '#991B1B', fontSize: 12, fontWeight: '700', marginBottom: 2 }}>Rejection reason</Text>
+                <Text style={{ color: '#991B1B', fontSize: 12, fontWeight: '600' }}>{rejectionReason}</Text>
+              </View>
+            ) : null}
+
             <Card style={styles.formCard}>
-              <Input 
-                label="Bank Name" 
+              <Input
+                label="Account Holder Name"
+                placeholder="As per bank records"
+                value={accountHolderName}
+                onChangeText={setAccountHolderName}
+                editable={isEditable}
+              />
+              <Input
+                label="Bank Name"
                 placeholder="e.g. State Bank of India" 
                 value={bankName} 
                 onChangeText={setBankName} 
@@ -232,7 +266,7 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
             <Card style={styles.infoBanner}>
               <ShieldIcon color={COLORS.textSecondary} size={20} />
               <Text style={styles.infoBannerText}>
-                Needs2U uses 256-bit encryption. Your bank details are strictly used for your daily payouts and are never shared.
+                 Your bank details are strictly used for your daily payouts and are never shared.
               </Text>
             </Card>
           </>
@@ -245,7 +279,7 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   header: {
     flexDirection: 'row',

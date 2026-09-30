@@ -17,6 +17,8 @@ expo-env.d.ts
 *.p12
 *.key
 *.mobileprovision
+android/app/release.keystore
+android/app/keystore.properties
 
 # Metro
 .metro-health-check*
@@ -31,6 +33,8 @@ yarn-error.*
 *.pem
 
 # local env files
+.env
+.env.*
 .env*.local
 
 # Firebase credentials — service account private keys must never be

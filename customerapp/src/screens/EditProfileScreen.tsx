@@ -1,30 +1,120 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Platform } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching for the
+// remote avatar photo, consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
+import { downscaleImage } from '../lib/imagePicker';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { TRANSLATIONS } from '../constants/translations';
 import { StatusBar } from 'expo-status-bar';
+import { uploadImage, resolveImageUrl } from '../api/client';
+import { useResponsive } from '../lib/useResponsive';
 
 export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = ({ navigation }) => {
-  const { user, updateUser, language } = useStore();
+  const { isTablet, layout } = useResponsive();
+  const { user, updateUser, language } = useStore(
+    useShallow((state) => ({
+      user: state.user,
+      updateUser: state.updateUser,
+      language: state.language,
+    }))
+  );
   const t = TRANSLATIONS[language] || TRANSLATIONS.en;
 
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
   const [phone, setPhone] = useState(user?.phone || '');
+  // The avatar circle had a camera badge that looked tappable but nothing
+  // was wired to it — no picker, no upload, no way to ever set a photo.
+  const [avatar, setAvatar] = useState(user?.avatar || '');
   const [isLoading, setIsLoading] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+
+  const handlePickAvatar = async () => {
+    const pickFromGallery = async () => {
+      try {
+        // No permission needed: this opens the system photo picker (Android
+        // Photo Picker / iOS PHPicker). READ_MEDIA_* are blocked in app.json.
+        // quality: 1 — anything less makes expo-image-picker itself decode
+        // the full-resolution photo unsampled just to compress it (see
+        // imagePicker.ts), which crashed the app on lower-RAM devices right
+        // after picking/taking a profile photo. downscaleImage() below does
+        // the resize instead, exactly once, at a safe target size.
+        const result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          allowsEditing: true,
+          aspect: [1, 1],
+          quality: 1,
+        });
+        if (!result.canceled && result.assets && result.assets.length > 0) {
+          await uploadAndSetAvatar(await downscaleImage(result.assets[0].uri, 0.8, result.assets[0]));
+        }
+      } catch (error) {
+        console.log('Error picking avatar:', error);
+      }
+    };
+
+    const captureFromCamera = async () => {
+      try {
+        const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permissionResult.granted) {
+          Alert.alert('Permission needed', 'Please allow camera access to take a profile photo.');
+          return;
+        }
+        const result = await ImagePicker.launchCameraAsync({
+          cameraType: ImagePicker.CameraType.front,
+          allowsEditing: true,
+          aspect: [1, 1],
+          quality: 1,
+        });
+        if (!result.canceled && result.assets && result.assets.length > 0) {
+          await uploadAndSetAvatar(await downscaleImage(result.assets[0].uri, 0.8, result.assets[0]));
+        }
+      } catch (error) {
+        console.log('Error capturing avatar:', error);
+      }
+    };
+
+    Alert.alert(
+      'Update Profile Photo',
+      'Take a new photo or choose one from your gallery',
+      [
+        { text: 'Take Photo', onPress: captureFromCamera },
+        { text: 'Choose from Gallery', onPress: pickFromGallery },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+      { cancelable: true }
+    );
+  };
+
+  const uploadAndSetAvatar = async (localUri: string) => {
+    setIsUploadingAvatar(true);
+    try {
+      const uploadedUrl = await uploadImage(localUri);
+      setAvatar(uploadedUrl);
+    } catch (error) {
+      console.log('Avatar upload failed:', error);
+      Alert.alert('Upload Failed', 'Could not upload your photo. Please try again.');
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
 
   const handleSave = async () => {
     if (!name.trim()) {
       Alert.alert('Error', 'Name cannot be empty');
       return;
     }
-    
+
     setIsLoading(true);
     try {
-      await updateUser({ name, email, phone });
+      await updateUser({ name, email, phone, avatar });
       Alert.alert('Success', 'Profile updated successfully!');
       navigation.goBack();
     } catch (error: any) {
@@ -39,22 +129,37 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="flex-row items-center px-5 py-4 border-b border-slate-100">
+      <View className="flex-row items-center px-5 py-4 border-b border-slate-100" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <TouchableOpacity onPress={() => navigation.goBack()} className="mr-4 p-2 -ml-2 rounded-full active:bg-slate-50">
           <LucideIcon name="ArrowLeft" size={24} color="#1e293b" />
         </TouchableOpacity>
         <Text className="text-slate-800 font-extrabold text-lg flex-1">Edit Profile</Text>
       </View>
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <ScrollView className="flex-1 px-5 pt-6">
+      <KeyboardAwareScrollView
+        className="flex-1 px-5 pt-6"
+        style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={20}
+      >
         <View className="items-center mb-8">
-          <View className="bg-primary-50 w-24 h-24 rounded-full items-center justify-center border border-[#083281] shadow-inner relative">
-            <LucideIcon name="User" size={40} color="#063970" />
+          <TouchableOpacity
+            onPress={handlePickAvatar}
+            disabled={isUploadingAvatar}
+            className="bg-primary-50 w-24 h-24 rounded-full items-center justify-center border border-[#083281] shadow-inner relative"
+          >
+            {isUploadingAvatar ? (
+              <ActivityIndicator color="#063970" size="small" />
+            ) : avatar ? (
+              <Image source={{ uri: resolveImageUrl(avatar) || undefined }} className="w-24 h-24 rounded-full" />
+            ) : (
+              <LucideIcon name="User" size={40} color="#063970" />
+            )}
             <View className="absolute bottom-0 right-0 bg-primary-brand w-8 h-8 rounded-full items-center justify-center border-2 border-white">
               <LucideIcon name="Camera" size={14} color="#ffffff" />
             </View>
-          </View>
+          </TouchableOpacity>
         </View>
 
         <View className="space-y-4">
@@ -129,7 +234,7 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
               </View>
               <Text className="text-slate-600 font-bold text-xs">Wallet Balance</Text>
             </View>
-            <Text className="text-slate-800 font-extrabold text-sm">₹{Number(user?.walletBalance || 0).toFixed(2)}</Text>
+            <Text className="text-slate-800 font-extrabold text-sm">₹{Number(user?.walletBalance || 0).toFixed(0)}</Text>
           </View>
 
           <View className="flex-row items-center justify-between bg-slate-50 border border-slate-100 rounded-2xl p-4">
@@ -158,8 +263,7 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
             )}
           </TouchableOpacity>
         </View>
-      </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
     </SafeAreaView>
   );
 };

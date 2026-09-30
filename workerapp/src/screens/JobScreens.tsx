@@ -1,7 +1,8 @@
-import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { ActivityIndicator, Alert, AppState } from 'react-native';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
+import { downscaleImage } from '../lib/imageUtils';
 import io from 'socket.io-client';
 import { 
   View, 
@@ -19,12 +20,16 @@ import {
   KeyboardAvoidingView,
   Platform
 } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import MapViewDirections from 'react-native-maps-directions';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge, Input } from '../components/UI';
 import { API_URL, api } from '../lib/api';
+import { useResponsive } from '../lib/useResponsive';
+import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
+import { OtpBoxInput } from '../components/OtpBoxInput';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { 
   MapPinIcon, 
@@ -45,13 +50,16 @@ import {
   UserIcon,
   WrenchIcon,
   MicIcon,
-  XCircleIcon
+  XCircleIcon,
+  ClockIcon
 } from '../components/CustomIcons';
 import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import { useWorkerStore, Booking } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-import { updateBookingStatus, acceptJob, uploadImage, resolveImageUrl, getNetWorkerPayout, toFiniteNumber } from '../lib/api';
+import { updateBookingStatus, acceptJob, cancelJob, uploadImage, resolveImageUrl, getNetWorkerPayout, toFiniteNumber } from '../lib/api';
 import SupportTicketModal from '../components/SupportTicketModal';
+import { CancelJobModal } from '../components/CancelJobModal';
 // In-app calling disabled — Phone icons now open the native dialer instead. See InAppCallScreen.tsx.
 // import InAppCallScreen from './InAppCallScreen';
 
@@ -68,11 +76,14 @@ export interface Job {
   customerName: string;
   customerPhone?: string;
   duration: string;
+  scheduledDate: string;
+  scheduledTime: string;
   notes: string;
   checklist: string[];
   rawBooking?: any;
   status?: string;
   distanceKm?: number | null;
+  user?: any;
 }
 
 const { width, height } = Dimensions.get('window');
@@ -80,119 +91,53 @@ const { width, height } = Dimensions.get('window');
 interface JobScreensProps {
   isOnline: boolean;
   onNavigateTo: (screen: string) => void;
-  activeJob: Job | null;
   setActiveJob: (job: Job | null) => void;
+  launchJob: Job | null;
+  onLaunchConsumed: () => void;
 }
 
 export const JobScreens: React.FC<JobScreensProps> = ({
   isOnline,
   onNavigateTo,
-  activeJob,
-  setActiveJob
+  setActiveJob,
+  launchJob,
+  onLaunchConsumed
 }) => {
   // Navigation inside the Job screens:
   // 'list' -> 'details' -> 'accepted' -> 'navigation' -> 'start' -> 'wip' -> 'complete' -> 'success'
   const [jobFlowStep, setJobFlowStep] = useState<'list' | 'details' | 'accepted' | 'navigation' | 'start' | 'wip' | 'complete' | 'success'>('list');
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [activeFilter, setActiveFilter] = useState<'Nearby' | 'Urgent' | 'Highest Pay' | 'Latest'>('Nearby');
-  
-  // Guards the auto-redirect-into-flow logic below so it only fires once per
-  // newly-active job, not on every `bookings` refresh (socket/poll updates
-  // fire constantly). Without this, a worker with one ongoing job could
-  // never stay on the list to see other upcoming/available jobs — every
-  // background refresh would yank them straight back into the ongoing
-  // job's flow screen, even after they'd manually navigated back to 'list'.
-  const lastAutoRoutedJobIdRef = useRef<string | null>(null);
-  const hasRestoredOnMountRef = useRef(false);
+  const { isTablet, gridColumns } = useResponsive();
+  const travelColumns = isTablet ? gridColumns : 2;
+  const travelCallBtnWidthPercent = 100 / travelColumns - 2;
 
-  // Sync selectedJob with activeJob prop or persistent store when JobScreens mounts or updates
+  // This tab always opens on the available-jobs list — an active/accepted
+  // job's status and progress live entirely on the separate Active Jobs
+  // screens (Dashboard's "Upcoming Job Request" list, or the full Active
+  // Jobs screen), not here. The only way into a specific job's flow step is
+  // an explicit `launchJob` handed down from App.tsx — set right before
+  // navigating here from: accepting a job (below), accepting an incoming
+  // job push, or picking a job from the Active Jobs list.
   useEffect(() => {
-    if (activeJob) {
-      const jobId = activeJob.id || (activeJob as any)._id;
-      if (jobId && jobId === lastAutoRoutedJobIdRef.current) {
-        // Same active job as last time this effect ran — keep its data
-        // fresh (status may have changed) without forcing the screen away
-        // from wherever the worker currently is (e.g. back on 'list').
-        setSelectedJob(prev => (prev && (prev.id === jobId || (prev as any)._id === jobId) ? activeJob : prev));
-        return;
-      }
-      lastAutoRoutedJobIdRef.current = jobId || null;
-      setSelectedJob(activeJob);
-      if (activeJob.status === 'Accepted' || activeJob.status === 'Enroute') {
-        setJobFlowStep('navigation');
-      } else if (activeJob.status === 'Arrived') {
-        setJobFlowStep('start');
-      } else if (activeJob.status === 'InProgress') {
-        setJobFlowStep('wip');
-      } else if (activeJob.status === 'PaymentPending') {
-        setJobFlowStep('complete');
-      } else {
-        setJobFlowStep('details');
-      }
-      return;
+    if (!launchJob) return;
+    setSelectedJob(launchJob);
+    if (launchJob.status === 'Accepted' || launchJob.status === 'Enroute') {
+      // Land on the job-summary card, not the live map — the map only
+      // opens when the worker taps "Start Navigation" on that card.
+      setJobFlowStep('accepted');
+    } else if (launchJob.status === 'Arrived') {
+      setJobFlowStep('start');
+    } else if (launchJob.status === 'InProgress') {
+      setJobFlowStep('wip');
+    } else if (launchJob.status === 'PaymentPending') {
+      setJobFlowStep('complete');
+    } else {
+      setJobFlowStep('details');
     }
+    onLaunchConsumed();
+  }, [launchJob]);
 
-    // Auto-detect & restore active job from persistent store if app was
-    // closed & reopened — only on the very first run (cold start), not on
-    // every subsequent bookings refresh. Once shown, the worker can freely
-    // navigate to the list (where the active job still appears as a
-    // resumable card) without being pulled back automatically.
-    if (!hasRestoredOnMountRef.current) {
-      hasRestoredOnMountRef.current = true;
-      const activeBooking = bookings.find(b =>
-        ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status)
-      );
-
-      if (activeBooking) {
-        const restoredJob: Job = {
-          id: activeBooking._id || (activeBooking as any).id,
-          tag: 'Active Service',
-          amount: getNetWorkerPayout(activeBooking),
-          priorityFee: activeBooking.priorityFee || 0,
-          serviceType: tName(activeBooking.subcategory?.id, activeBooking.subcategory?.name || activeBooking.serviceName || 'General Service') + ((activeBooking.quantity || 1) > 1 ? ` × ${activeBooking.quantity}` : ''),
-          address: typeof activeBooking.address === 'object' ? `${activeBooking.address.street || ''}, ${activeBooking.address.city || ''}` : (activeBooking.address || 'Customer Location'),
-          eta: '15 mins',
-          distance: '3.2 km',
-          customerName: activeBooking.user?.name || 'Customer',
-          customerPhone: activeBooking.user?.phone || activeBooking.user?.phoneNumber || '1234567890',
-          duration: activeBooking.subcategory?.estimatedTime || '1 hr',
-          notes: 'Active ongoing service',
-          checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
-          rawBooking: activeBooking,
-          status: activeBooking.status
-        };
-
-        lastAutoRoutedJobIdRef.current = restoredJob.id;
-        setSelectedJob(restoredJob);
-        setActiveJob(restoredJob);
-
-        if (activeBooking.status === 'Accepted' || activeBooking.status === 'Enroute') {
-          setJobFlowStep('navigation');
-        } else if (activeBooking.status === 'Arrived') {
-          setJobFlowStep('start');
-        } else if (activeBooking.status === 'InProgress') {
-          setJobFlowStep('wip');
-        } else if (activeBooking.status === 'PaymentPending') {
-          setJobFlowStep('complete');
-        }
-        return;
-      }
-    }
-
-    // We were showing an active job but it's no longer active (e.g. cleared
-    // by App.tsx after a customer cancellation received while this screen
-    // wasn't mounted, or while sitting on the post-accept screen before
-    // starting navigation) and there's nothing to restore — drop back to
-    // the list instead of leaving stale job details on screen. Scoped to
-    // the active-job flow steps only, so this doesn't clobber a worker
-    // who's just browsing an unaccepted job's details (jobFlowStep
-    // 'details').
-    if (['accepted', 'navigation', 'start', 'wip', 'complete'].includes(jobFlowStep)) {
-      setSelectedJob(null);
-      setJobFlowStep('list');
-    }
-  }, [activeJob, bookings]);
-  
   // Interaction States
   const [customerRating, setCustomerRating] = useState(5);
   const [otpValue, setOtpValue] = useState('');
@@ -222,21 +167,33 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'],
         allowsEditing: false,
-        quality: 0.7,
+        // quality: 1 — anything less makes expo-image-picker itself decode
+        // the full-resolution photo unsampled just to compress it (see
+        // imageUtils.ts), which crashed the app on lower-RAM devices right
+        // after taking a before/after job photo. downscaleImage() below
+        // does the resize instead, exactly once, at a safe target size.
+        quality: 1,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
         setIsUploadingPhoto(true);
-        const url = await uploadImage(result.assets[0].uri);
+        const downscaledUri = await downscaleImage(result.assets[0].uri);
+        const url = await uploadImage(downscaledUri);
         if (type === 'before') {
           setBeforePhoto(url);
         } else {
           setAfterPhoto(url);
         }
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error('Camera error', e);
-      alert(t('jobs_photo_capture_upload_error'));
+      // Was always this one fixed string — since Start/End-Service hard-
+      // block progress without a photo, a Supabase Storage quota/billing
+      // outage (which this project has hit before) would silently stop
+      // every worker from starting or completing any job platform-wide,
+      // with nothing in the message to tell support or the worker why.
+      const serverMsg = e?.response?.data?.message || e?.message;
+      alert(serverMsg ? `${t('jobs_photo_capture_upload_error')} (${serverMsg})` : t('jobs_photo_capture_upload_error'));
     } finally {
       setIsUploadingPhoto(false);
     }
@@ -261,9 +218,42 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [issueModalVisible, setIssueModalVisible] = useState(false);
   const [supportOptionsVisible, setSupportOptionsVisible] = useState(false);
   const [ticketModalVisible, setTicketModalVisible] = useState(false);
+  const [cancelJobModalVisible, setCancelJobModalVisible] = useState(false);
+  const [isCancellingJob, setIsCancellingJob] = useState(false);
 
-  const { worker, bookings, setBookings, refreshWorker } = useWorkerStore();
+  const { worker, bookings, setBookings, refreshWorker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      bookings: state.bookings,
+      setBookings: state.setBookings,
+      refreshWorker: state.refreshWorker,
+    }))
+  );
   const { t, tName } = useTranslation();
+
+  // A worker can only back out before actually starting the job (OTP-verified
+  // start) — same cutoff the backend enforces in workers.ts. Past that point
+  // it needs a real refund/dispute flow, not a self-serve cancel.
+  const handleConfirmCancelJob = async (reason: string) => {
+    if (!worker || !selectedJob) return;
+    setIsCancellingJob(true);
+    try {
+      await cancelJob(worker._id, selectedJob.id, reason);
+      if (socketRef.current) {
+        socketRef.current.emit('update_booking_status', { bookingId: selectedJob.id, status: 'Cancelled', cancelReason: reason });
+      }
+      setBookings(bookings.filter(b => (b as any)._id !== selectedJob.id && (b as any).id !== selectedJob.id));
+      setCancelJobModalVisible(false);
+      setActiveJob(null);
+      setJobFlowStep('list');
+      Alert.alert('Job Cancelled', 'The customer has been notified.');
+    } catch (e: any) {
+      console.error('Failed to cancel job', e);
+      Alert.alert(t('error'), e?.response?.data?.message || 'Could not cancel this job. Please try again.');
+    } finally {
+      setIsCancellingJob(false);
+    }
+  };
 
   // Job "tag" (Urgent/Nearby/Highest Pay/Latest/Assigned/Active Service) and
   // filter pill values are compared by strict equality all over this file,
@@ -357,7 +347,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     socketRef.current = io(API_URL, { transports: ['polling', 'websocket'] });
     const socket = socketRef.current;
 
-    let pollInterval: NodeJS.Timeout | null = null;
+    let pollInterval: ReturnType<typeof setInterval> | null = null;
     
     const sendLocationUpdate = async () => {
       try {
@@ -443,11 +433,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       sendLocationUpdate();
     });
 
-    socket.on(`customer_location_${selectedJob.id}`, (data: { lat: number, lng: number }) => {
-      if (data.lat && data.lng) {
-        setCustomerLocation({ latitude: data.lat, longitude: data.lng });
-      }
-    });
+    // Deliberately NOT wired to setCustomerLocation. This event is the
+    // customer's own live GPS position (sent while they have Live Tracking
+    // open), which is not necessarily where the booked service is — for a
+    // home service, the worker needs to navigate to the booked address
+    // (seeded from rawBooking.lat/lng above), not wherever the customer
+    // happens to be standing right now. Kept as a no-op listener rather than
+    // removed entirely so a future delivery/meet-up flow that genuinely
+    // wants to follow the customer can hook back in here explicitly.
+    socket.on(`customer_location_${selectedJob.id}`, () => {});
 
     socket.on('receive_booking_message', (message: any) => {
       setChatMessages(prev => [...prev, message]);
@@ -483,18 +477,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     }
   }, [workerLocation, customerLocation, jobFlowStep]);
 
-  // Calculate actual distance between two coordinates
-  const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number) => {
-    const R = 6371; // Radius of the earth in km
-    const dLat = (lat2 - lat1) * Math.PI / 180;  
-    const dLon = (lon2 - lon1) * Math.PI / 180; 
-    const a = 
-      Math.sin(dLat/2) * Math.sin(dLat/2) +
-      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * 
-      Math.sin(dLon/2) * Math.sin(dLon/2); 
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)); 
-    return R * c; // Distance in km
-  };
 
   // Dynamic Distance and ETA
   const computedDistance = useMemo(() => {
@@ -533,14 +515,17 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       tag: (b.priorityFee && b.priorityFee > 0) ? 'Urgent' : 'Nearby',
       amount: getNetWorkerPayout(b),
       priorityFee: b.priorityFee || 0,
-      serviceType: tName(b.subcategory?.id, b.subcategory?.name || b.serviceName || 'General Service') + ((b.quantity || 1) > 1 ? ` × ${b.quantity}` : ''),
+      serviceType: tName(b.subcategory?.id, b.subcategory?.name || b.serviceName || 'General Service') + (b.subServicePreference ? ` - ${b.subServicePreference}` : '') + ((b.quantity || 1) > 1 ? ` × ${b.quantity}` : ''),
       address: b.address,
-      eta: distanceKm !== null ? `${Math.max(1, Math.round((distanceKm / 20) * 60))} mins` : '—',
+      eta: distanceKm !== null ? `${estimateEtaMinutes(distanceKm)} mins` : '—',
       distance: distanceKm !== null ? `${distanceKm.toFixed(1)} km` : '—',
       customerName: b.user?.name || 'Customer',
-      customerPhone: b.user?.phone || b.user?.phoneNumber || '1234567890',
+      // Was '1234567890' — see ActiveJobsScreen.tsx's identical fix.
+      customerPhone: b.user?.phone || b.user?.phoneNumber || '',
       duration: b.subcategory?.estimatedTime || '1 hr',
-      notes: 'Please call when you reach the gate.',
+      scheduledDate: b.date || '',
+      scheduledTime: b.time || '',
+      notes: b.notes || '',
       checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
       rawBooking: b,
       status: b.status,
@@ -614,7 +599,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       await acceptJob(worker._id, job.id);
       setActiveJob(job);
       setSelectedJob(job);
-      setJobFlowStep('navigation');
+      setJobFlowStep('accepted');
 
       // Update local store status
       const updatedBookings = bookings.map(b => b._id === job.id ? { ...b, status: 'Accepted' } : b);
@@ -758,13 +743,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           1. AVAILABLE JOBS LIST SCREEN
           ========================================== */}
       {jobFlowStep === 'list' && (
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-        <ScrollView
+        <KeyboardAwareScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
           }
+          enableOnAndroid
+          keyboardShouldPersistTaps="handled"
+          extraScrollHeight={20}
         >
           <Text style={styles.screenHeading}>{t('jobs_available_jobs')}</Text>
           <Text style={styles.screenSub}>{t('jobs_available_jobs_sub')}</Text>
@@ -796,70 +783,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             placeholderHint={t('jobs_voice_hint')}
             sampleSuggestions={['Cleaning', 'Electrician', 'Plumber', 'AC Service', 'Madhapur']}
           />
-
-          {/* Active Ongoing Job Card */}
-          {(() => {
-            const activeB = bookings.find(b => ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status));
-            if (!activeB) return null;
-            const statusLabel = activeB.status === 'Arrived'
-              ? t('jobs_status_arrived')
-              : activeB.status === 'InProgress'
-                ? t('jobs_status_inprogress')
-                : activeB.status === 'PaymentPending'
-                  ? t('jobs_status_payment_pending')
-                  : t('jobs_status_enroute');
-
-            const buttonLabel = activeB.status === 'PaymentPending' ? t('jobs_collect_payment_btn') : t('jobs_resume_active_btn');
-            return (
-              <Card style={{ backgroundColor: '#0f172a', borderRadius: 16, padding: 16, marginBottom: 16, borderLeftWidth: 4, borderLeftColor: activeB.status === 'PaymentPending' ? '#f59e0b' : '#10b981' }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: activeB.status === 'PaymentPending' ? '#f59e0b' : '#10b981', marginRight: 6 }} />
-                    <Text style={{ color: activeB.status === 'PaymentPending' ? '#f59e0b' : '#10b981', fontSize: 11, fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase' }}>
-                      {statusLabel}
-                    </Text>
-                  </View>
-                  <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800' }}>₹{Number(getNetWorkerPayout(activeB) || 0).toFixed(2)}</Text>
-                </View>
-                <Text style={{ color: '#ffffff', fontSize: 16, fontWeight: '800', marginBottom: 4 }}>
-                  {tName(activeB.subcategory?.id, activeB.subcategory?.name || activeB.serviceName || t('dash_service_fallback'))}
-                </Text>
-                <Text style={{ color: '#94a3b8', fontSize: 12, marginBottom: 12 }} numberOfLines={1}>
-                  {t('dash_customer_prefix')} {activeB.user?.name || t('dash_customer_fallback')} • {typeof activeB.address === 'object' ? `${activeB.address.street || ''}, ${activeB.address.city || ''}` : (activeB.address || 'Customer Location')}
-                </Text>
-                <TouchableOpacity
-                  onPress={() => {
-                    const restoredJob: Job = {
-                      id: activeB._id || (activeB as any).id,
-                      tag: 'Active Service',
-                      amount: getNetWorkerPayout(activeB),
-                      priorityFee: activeB.priorityFee || 0,
-                      serviceType: tName(activeB.subcategory?.id, activeB.subcategory?.name || activeB.serviceName || 'General Service') + ((activeB.quantity || 1) > 1 ? ` × ${activeB.quantity}` : ''),
-                      address: typeof activeB.address === 'object' ? `${activeB.address.street || ''}, ${activeB.address.city || ''}` : (activeB.address || 'Customer Location'),
-                      eta: '15 mins',
-                      distance: '3.2 km',
-                      customerName: activeB.user?.name || 'Customer',
-                      customerPhone: activeB.user?.phone || activeB.user?.phoneNumber || '1234567890',
-                      duration: activeB.subcategory?.estimatedTime || '1 hr',
-                      notes: 'Active ongoing service',
-                      checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
-                      rawBooking: activeB,
-                      status: activeB.status
-                    };
-                    setSelectedJob(restoredJob);
-                    setActiveJob(restoredJob);
-                    if (activeB.status === 'Arrived') setJobFlowStep('start');
-                    else if (activeB.status === 'InProgress') setJobFlowStep('wip');
-                    else if (activeB.status === 'PaymentPending') setJobFlowStep('complete');
-                    else setJobFlowStep('navigation');
-                  }}
-                  style={{ backgroundColor: activeB.status === 'PaymentPending' ? '#d97706' : '#2563eb', paddingVertical: 10, borderRadius: 10, alignItems: 'center' }}
-                >
-                  <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '800' }}>{buttonLabel}</Text>
-                </TouchableOpacity>
-              </Card>
-            );
-          })()}
 
           {/* Filter Pills */}
           <View style={styles.filterContainer}>
@@ -936,8 +859,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <Text style={styles.emptyDesc}>{t('jobs_offline_desc')}</Text>
             </Card>
           )}
-        </ScrollView>
-        </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
       )}
 
       {/* ==========================================
@@ -957,6 +879,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
             <Text style={styles.detailTitle}>{selectedJob.serviceType}</Text>
             <Text style={styles.detailMetaText}>{t('jobs_est_duration_prefix')} {selectedJob.duration}  •  {t('jobs_distance_prefix')} {selectedJob.distance}</Text>
+            {!!(selectedJob.scheduledDate || selectedJob.scheduledTime) && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6 }}>
+                <ClockIcon color={COLORS.textSecondary} size={16} />
+                <Text style={[styles.detailMetaText, { marginLeft: 6 }]}>
+                  {[selectedJob.scheduledDate, selectedJob.scheduledTime].filter(Boolean).join(' • ')}
+                </Text>
+              </View>
+            )}
 
             <View style={styles.divider} />
 
@@ -968,6 +898,19 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <MapPinIcon color={COLORS.primary} size={18} />
               <Text style={styles.detailAddressText}>{selectedJob.address}</Text>
             </View>
+
+            {/* Delivery/logistics jobs only — pickup and drop-off are
+                different places, so the worker needs the destination shown
+                explicitly, not just the pickup address above. */}
+            {!!selectedJob.rawBooking?.dropAddress && (
+              <>
+                <Text style={[styles.detailSectionLabel, { marginTop: 12 }]}>{t('jobs_dropoff_location_address')}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
+                  <MapPinIcon color={COLORS.danger} size={18} />
+                  <Text style={styles.detailAddressText}>{selectedJob.rawBooking.dropAddress}</Text>
+                </View>
+              </>
+            )}
 
             {/* Service Location Map Preview — real map centered on the
                 customer's actual coordinates, widened to include the
@@ -993,6 +936,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 <Marker coordinate={customerLocation} anchor={{ x: 0.5, y: 1.0 }}>
                   <MapCustomerMarker label={t('jobs_service_location_label')} type="customer" size={20} />
                 </Marker>
+                {selectedJob.rawBooking?.dropLat != null && selectedJob.rawBooking?.dropLng != null && (
+                  <Marker
+                    coordinate={{ latitude: selectedJob.rawBooking.dropLat, longitude: selectedJob.rawBooking.dropLng }}
+                    anchor={{ x: 0.5, y: 1.0 }}
+                  >
+                    <MapCustomerMarker label={t('jobs_dropoff_location_label')} type="customer" size={20} />
+                  </Marker>
+                )}
                 {worker?.lat != null && worker?.lng != null && (
                   <Marker coordinate={{ latitude: worker.lat, longitude: worker.lng }} anchor={{ x: 0.5, y: 1.0 }}>
                     <MapWorkerMarker serviceName={selectedJob.serviceType} categoryName={selectedJob.tag} size={32} />
@@ -1015,10 +966,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               </>
             )}
 
-            <Text style={styles.detailSectionLabel}>{t('jobs_additional_notes')}</Text>
-            <View style={styles.notesBox}>
-              <Text style={styles.notesText}>"{selectedJob.notes}"</Text>
-            </View>
+            {!!selectedJob.notes && (
+              <>
+                <Text style={styles.detailSectionLabel}>{t('jobs_additional_notes')}</Text>
+                <View style={styles.notesBox}>
+                  <Text style={styles.notesText}>"{selectedJob.notes}"</Text>
+                </View>
+              </>
+            )}
 
             <View style={styles.detailsActionRow}>
               <Button
@@ -1071,13 +1026,13 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
             <View style={styles.travelActions}>
               <TouchableOpacity
-                style={styles.travelCallBtn}
+                style={[styles.travelCallBtn, { width: `${travelCallBtnWidthPercent}%` }]}
                 onPress={handleCallCustomer}
               >
                 <PhoneIcon color="#083281" size={18} />
                 <Text style={styles.travelCallText}>{t('accepted_call_customer')}</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.travelCallBtn} onPress={() => setChatModalVisible(true)}>
+              <TouchableOpacity style={[styles.travelCallBtn, { width: `${travelCallBtnWidthPercent}%` }]} onPress={() => setChatModalVisible(true)}>
                 <MessageSquareIcon color="#083281" size={20} />
                 <Text style={[styles.travelCallText, { color: '#083281' }]}>{t('accepted_chat')}</Text>
               </TouchableOpacity>
@@ -1090,6 +1045,13 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               size="lg"
               style={{ width: '100%', marginTop: 20 }}
             />
+
+            <TouchableOpacity
+              style={{ paddingVertical: 12, alignItems: 'center', marginTop: 8 }}
+              onPress={() => setCancelJobModalVisible(true)}
+            >
+              <Text style={{ color: COLORS.danger, fontWeight: '600', fontSize: 13 }}>Cancel Job</Text>
+            </TouchableOpacity>
           </Card>
         </View>
       )}
@@ -1101,7 +1063,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         <View style={styles.navigationFullContainer}>
           {workerLocation ? (
             <MapView
-              style={StyleSheet.absoluteFillObject}
+              style={StyleSheet.absoluteFill}
               initialRegion={{
                 latitude: workerLocation.latitude,
                 longitude: workerLocation.longitude,
@@ -1229,7 +1191,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
           <Modal visible={supportOptionsVisible} animationType="fade" transparent={true} onRequestClose={() => setSupportOptionsVisible(false)}>
             <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.6)', justifyContent: 'center', alignItems: 'center' }}>
-              <View style={{ backgroundColor: COLORS.surface, borderRadius: 16, width: '85%', overflow: 'hidden' }}>
+              <View style={{ backgroundColor: COLORS.surface, borderRadius: 16, width: '85%', maxWidth: 420, overflow: 'hidden' }}>
                 <View style={{ backgroundColor: COLORS.background, paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: COLORS.borderLight, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text style={{ color: COLORS.textPrimary, fontWeight: '800', fontSize: 18 }}>{t('support_modal_title')}</Text>
                   <TouchableOpacity onPress={() => setSupportOptionsVisible(false)} style={{ padding: 4, borderRadius: 20, backgroundColor: COLORS.border }}>
@@ -1268,6 +1230,22 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                       <Text style={{ color: COLORS.textSecondary, fontWeight: '500', fontSize: 12 }}>{t('support_modal_raise_ticket_sub')}</Text>
                     </View>
                   </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.dangerLight, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: COLORS.danger, marginTop: 12 }}
+                    onPress={() => {
+                      setSupportOptionsVisible(false);
+                      setCancelJobModalVisible(true);
+                    }}
+                  >
+                    <View style={{ backgroundColor: COLORS.danger, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginRight: 16 }}>
+                      <XCircleIcon color="#fff" size={20} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: COLORS.textPrimary, fontWeight: '800', fontSize: 14, marginBottom: 2 }}>Cancel This Job</Text>
+                      <Text style={{ color: COLORS.textSecondary, fontWeight: '500', fontSize: 12 }}>Notify the customer you can't complete this job</Text>
+                    </View>
+                  </TouchableOpacity>
                 </View>
               </View>
             </View>
@@ -1280,8 +1258,13 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           5. START WORK SCREEN (OTP & PHOTOS)
           ========================================== */}
       {jobFlowStep === 'start' && selectedJob && (
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        <KeyboardAwareScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          enableOnAndroid
+          keyboardShouldPersistTaps="handled"
+          extraScrollHeight={20}
+        >
           <Text style={styles.screenHeading}>{t('start_title')}</Text>
           <Text style={styles.screenSub}>{t('start_sub')}</Text>
 
@@ -1291,14 +1274,10 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             <Text style={styles.inputSectionSub}>{t('start_otp_step_sub')}</Text>
 
             <View style={styles.otpVerifyContainer}>
-              <TextInput
-                style={styles.otpVerifyInput}
-                placeholder={t('start_otp_placeholder')}
-                placeholderTextColor={COLORS.textMuted}
-                maxLength={4}
+              <OtpBoxInput
+                length={4}
                 value={otpValue}
                 onChangeText={setOtpValue}
-                keyboardType="number-pad"
               />
             </View>
             {otpError ? <Text style={styles.otpErrorMsg}>{otpError}</Text> : null}
@@ -1393,9 +1372,15 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               size="lg"
               style={{ width: '100%', marginTop: 24 }}
             />
+
+            <TouchableOpacity
+              style={{ paddingVertical: 12, alignItems: 'center', marginTop: 8 }}
+              onPress={() => setCancelJobModalVisible(true)}
+            >
+              <Text style={{ color: COLORS.danger, fontWeight: '600', fontSize: 13 }}>Cancel Job</Text>
+            </TouchableOpacity>
           </Card>
-        </ScrollView>
-        </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
       )}
 
       {/* ==========================================
@@ -1563,38 +1548,64 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           7. COMPLETE JOB SCREEN (INVOICE GENERATOR)
           ========================================== */}
       {jobFlowStep === 'complete' && selectedJob && (
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        <KeyboardAwareScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          enableOnAndroid
+          keyboardShouldPersistTaps="handled"
+          extraScrollHeight={20}
+        >
           <Text style={styles.screenHeading}>{t('complete_title')}</Text>
           <Text style={styles.screenSub}>{t('complete_sub')}</Text>
 
           <Card style={styles.flowCard}>
             <Text style={styles.invoiceTitle}>{t('complete_invoice_title')}</Text>
 
-            <View style={styles.invoiceRow}>
-              <Text style={styles.invoiceLabel}>{t('invoice_total_payment')}</Text>
-              <Text style={styles.invoiceVal}>₹{Number(selectedJob.amount || 0).toFixed(2)}</Text>
-            </View>
-
             {(() => {
+              // selectedJob.amount is already the NET payout (computed by
+              // getNetWorkerPayout when the job list was built — gross minus
+              // GST/convenience/insurance/platform fee, see lib/api.ts). This
+              // card used to treat it as the GROSS amount and subtract those
+              // same fees a second time, showing the worker a "Total
+              // Earnings" figure 20-40% lower than what they're actually
+              // paid, right at the moment they confirm completion. Now shows
+              // the real gross (bookingObj.totalAmount) at top, the real
+              // stored fee amounts as line items, and the net total as
+              // selectedJob.amount + additionalCharges with no re-subtraction.
               const bookingObj = selectedJob?.rawBooking || {};
-              const subcatObj = bookingObj.subcategory || {};
 
-              const gstRate = toFiniteNumber(subcatObj.gstRate !== undefined ? subcatObj.gstRate : bookingObj.gstRate, 0);
-              const convenienceRate = toFiniteNumber(subcatObj.convenienceRate !== undefined ? subcatObj.convenienceRate : bookingObj.convenienceRate, 0);
-
-              const baseAmt = toFiniteNumber(selectedJob?.amount, 0) + (parseInt(addCharges) || 0);
-
-              const gstAmount = toFiniteNumber(bookingObj.gstAmount !== undefined ? bookingObj.gstAmount : baseAmt * (gstRate / 100), 0);
-              const convenienceAmount = toFiniteNumber(bookingObj.convenienceFee !== undefined ? bookingObj.convenienceFee : baseAmt * (convenienceRate / 100), 0);
+              const grossAmt = toFiniteNumber(bookingObj.totalAmount !== undefined ? bookingObj.totalAmount : selectedJob?.amount, 0);
+              const gstAmount = toFiniteNumber(bookingObj.gstAmount, 0);
+              const convenienceAmount = toFiniteNumber(bookingObj.convenienceFee, 0);
               const insuranceAmount = toFiniteNumber(bookingObj.insuranceFee, 0);
+              const platformFeeAmount = toFiniteNumber(bookingObj.platformFee, 0);
+              const gstRate = toFiniteNumber(bookingObj.subcategory?.gstRate, 0);
+              const convenienceRate = toFiniteNumber(bookingObj.subcategory?.convenienceRate, 0);
 
               return (
                 <>
-                  {(gstAmount + convenienceAmount) > 0 && (
+                  <View style={styles.invoiceRow}>
+                    <Text style={styles.invoiceLabel}>{t('invoice_total_payment')}</Text>
+                    <Text style={styles.invoiceVal}>₹{grossAmt.toFixed(2)}</Text>
+                  </View>
+                  {gstAmount > 0 && (
                     <View style={styles.invoiceRow}>
-                      <Text style={styles.invoiceLabel}>{t('invoice_taxes_fees_label')} ({gstRate}% + {convenienceRate}%)</Text>
-                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{(gstAmount + convenienceAmount).toFixed(2)}</Text>
+                      <Text style={styles.invoiceLabel}>GST ({gstRate}%)</Text>
+                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{gstAmount.toFixed(2)}</Text>
+                    </View>
+                  )}
+
+                  {platformFeeAmount > 0 && (
+                    <View style={styles.invoiceRow}>
+                      <Text style={styles.invoiceLabel}>Platform Fee</Text>
+                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{platformFeeAmount.toFixed(2)}</Text>
+                    </View>
+                  )}
+
+                  {convenienceAmount > 0 && (
+                    <View style={styles.invoiceRow}>
+                      <Text style={styles.invoiceLabel}>Convenience Fee ({convenienceRate}%)</Text>
+                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{convenienceAmount.toFixed(2)}</Text>
                     </View>
                   )}
 
@@ -1624,22 +1635,11 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             <View style={styles.invoiceTotalRow}>
               <Text style={styles.invoiceTotalLabel}>{t('invoice_total_earnings')}</Text>
               <Text style={styles.invoiceTotalVal}>
-                ₹{(() => {
-                  const bookingObj = selectedJob?.rawBooking || {};
-                  const subcatObj = bookingObj.subcategory || {};
-
-                  const gstRate = toFiniteNumber(subcatObj.gstRate !== undefined ? subcatObj.gstRate : bookingObj.gstRate, 0);
-                  const convenienceRate = toFiniteNumber(subcatObj.convenienceRate !== undefined ? subcatObj.convenienceRate : bookingObj.convenienceRate, 0);
-
-                  const baseAmt = toFiniteNumber(selectedJob?.amount, 0) + (parseInt(addCharges) || 0);
-
-                  const gst = toFiniteNumber(bookingObj.gstAmount !== undefined ? bookingObj.gstAmount : baseAmt * (gstRate / 100), 0);
-                  const conv = toFiniteNumber(bookingObj.convenienceFee !== undefined ? bookingObj.convenienceFee : baseAmt * (convenienceRate / 100), 0);
-                  const ins = toFiniteNumber(bookingObj.insuranceFee, 0);
-
-                  const net = baseAmt - gst - conv - ins;
-                  return Math.max(0, Number.isFinite(net) ? net : baseAmt).toFixed(2);
-                })()}
+                {/* selectedJob.amount is already net (fees already
+                    subtracted) — the only genuinely new adjustment here is
+                    additionalCharges, which getNetWorkerPayout can't have
+                    included yet since it's still being typed. */}
+                ₹{Math.max(0, toFiniteNumber(selectedJob?.amount, 0) + (parseInt(addCharges, 10) || 0)).toFixed(2)}
               </Text>
             </View>
 
@@ -1716,8 +1716,11 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 if (worker && selectedJob) {
                   setIsCompletingJob(true);
                   try {
-                    // Pass customerRating to updateBookingStatus
-                    await updateBookingStatus(worker._id, selectedJob.id, 'Completed', undefined, undefined, undefined, undefined, customerRating);
+                    // addCharges/addNotes were being computed into the
+                    // invoice shown here but never actually sent — the
+                    // worker saw a bigger "Total Earnings" number on this
+                    // screen than what the backend ever recorded.
+                    await updateBookingStatus(worker._id, selectedJob.id, 'Completed', undefined, undefined, undefined, undefined, customerRating, parseInt(addCharges, 10) || 0, addNotes.trim() || undefined);
                     if (socketRef.current) {
                       socketRef.current.emit('update_booking_status', { bookingId: selectedJob.id, status: 'Completed', customerRating });
                     }
@@ -1737,8 +1740,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               style={{ width: '100%' }}
             />
           </Card>
-        </ScrollView>
-        </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
       )}
 
       {/* ==========================================
@@ -1759,20 +1761,12 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             <View style={styles.summaryStatsRow}>
               <View style={styles.summaryStatItem}>
                 <Text style={styles.summaryStatLabel}>{t('success_total_earned')}</Text>
-                <Text style={styles.summaryStatVal}>₹{(() => {
-                  const amt = toFiniteNumber(selectedJob.amount, 0) + (parseInt(addCharges) || 0);
-                  const gst = toFiniteNumber(
-                    selectedJob.rawBooking?.gstAmount !== undefined ? selectedJob.rawBooking.gstAmount : amt * (toFiniteNumber(selectedJob.rawBooking?.subcategory?.gstRate, 18) / 100),
-                    0
-                  );
-                  const conv = toFiniteNumber(
-                    selectedJob.rawBooking?.convenienceFee !== undefined ? selectedJob.rawBooking.convenienceFee : amt * (toFiniteNumber(selectedJob.rawBooking?.subcategory?.convenienceRate, 10) / 100),
-                    0
-                  );
-                  const ins = toFiniteNumber(selectedJob.rawBooking?.insuranceFee, 0);
-                  const net = amt - gst - conv - ins;
-                  return (Number.isFinite(net) ? net : amt).toFixed(2);
-                })()}</Text>
+                {/* selectedJob.amount is already the net payout (see
+                    getNetWorkerPayout in lib/api.ts) — this used to
+                    subtract GST/convenience/insurance/platform fee AGAIN
+                    from it, showing a "Total Earned" figure well below
+                    what the worker actually gets credited. */}
+                <Text style={styles.summaryStatVal}>₹{Math.max(0, toFiniteNumber(selectedJob.amount, 0) + (parseInt(addCharges, 10) || 0)).toFixed(2)}</Text>
                 <Text style={styles.summaryStatSub}>{t('success_credited')}</Text>
               </View>
               <View style={styles.summaryStatItem}>
@@ -1801,9 +1795,12 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
       {/* Booking Chat Modal */}
       <Modal visible={chatModalVisible} animationType="slide" transparent={true}>
-        <KeyboardAvoidingView 
+        {/* behavior was undefined on Android, which makes KeyboardAvoidingView a
+            complete no-op there — the keyboard just overlapped the input/messages
+            instead of the panel shrinking to stay above it. 'height' fixes that. */}
+        <KeyboardAvoidingView
           style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View style={styles.chatModalContainer}>
             <View style={styles.chatModalHeader}>
@@ -1941,9 +1938,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         animationType="slide"
         onRequestClose={() => setIssueModalVisible(false)}
       >
-        <KeyboardAvoidingView 
-          style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.4)', justifyContent: 'flex-end' }} 
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.4)', justifyContent: 'flex-end' }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View style={styles.chatModalContainer}>
             <View style={styles.chatModalHeader}>
@@ -1967,10 +1964,17 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         </KeyboardAvoidingView>
       </Modal>
       
-      <SupportTicketModal 
+      <SupportTicketModal
         visible={ticketModalVisible}
         onClose={() => setTicketModalVisible(false)}
         workerId={worker?._id}
+      />
+
+      <CancelJobModal
+        visible={cancelJobModalVisible}
+        onClose={() => setCancelJobModalVisible(false)}
+        onConfirm={handleConfirmCancelJob}
+        isLoading={isCancellingJob}
       />
     </View>
   );
@@ -1979,7 +1983,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   scroll: {
     flex: 1,
@@ -2353,7 +2357,6 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     borderRadius: 10,
     height: 44,
-    width: '48%',
   },
   travelCallText: {
     fontSize: 13,
@@ -2562,19 +2565,7 @@ const styles = StyleSheet.create({
   otpVerifyContainer: {
     flexDirection: 'row',
     width: '100%',
-    height: 48,
     marginVertical: 6,
-  },
-  otpVerifyInput: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
   },
   otpVerifyBtn: {
     width: 90,

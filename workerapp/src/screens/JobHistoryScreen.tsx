@@ -5,7 +5,6 @@ import {
   StyleSheet, 
   ScrollView, 
   TouchableOpacity,
-  Dimensions,
   Image,
   Alert
 } from 'react-native';
@@ -22,17 +21,23 @@ import {
   StarIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { getNetWorkerPayout } from '../lib/api';
-
-const { width } = Dimensions.get('window');
+import { useResponsive } from '../lib/useResponsive';
 
 interface JobHistoryScreenProps {
   onNavigateTo: (screen: string) => void;
 }
 
 export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo }) => {
-  const { bookings } = useWorkerStore();
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
+  const { bookings } = useWorkerStore(
+    useShallow((state) => ({
+      bookings: state.bookings,
+    }))
+  );
   const { tName } = useTranslation();
   const [activeTab, setActiveTab] = useState<'completed' | 'cancelled'>('completed');
 
@@ -50,12 +55,14 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
     try {
       const gstRate = job.subcategory?.gstRate ?? 18;
       const convenienceRate = job.subcategory?.convenienceRate ?? 10;
+      const platformFeeRate = job.subcategory?.platformFee ?? 0;
       const total = job.totalAmount;
       const gstAmount = job.gstAmount !== undefined ? job.gstAmount.toFixed(2) : (total * (gstRate / 100)).toFixed(2);
       const convenienceAmount = job.convenienceFee !== undefined ? job.convenienceFee.toFixed(2) : (total * (convenienceRate / 100)).toFixed(2);
       const insuranceAmount = job.insuranceFee !== undefined ? job.insuranceFee.toFixed(2) : "0.00";
-      const totalDeductions = (Number(gstAmount) + Number(convenienceAmount) + Number(insuranceAmount)).toFixed(2);
-      const finalPayout = (total - Number(gstAmount) - Number(convenienceAmount) - Number(insuranceAmount)).toFixed(2);
+      const platformFeeAmount = job.platformFee !== undefined ? job.platformFee.toFixed(2) : (total * (platformFeeRate / 100)).toFixed(2);
+      const totalDeductions = (Number(gstAmount) + Number(convenienceAmount) + Number(insuranceAmount) + Number(platformFeeAmount)).toFixed(2);
+      const finalPayout = (total - Number(gstAmount) - Number(convenienceAmount) - Number(insuranceAmount) - Number(platformFeeAmount)).toFixed(2);
       
       const hasTracking = job.workerStartLat && job.lat;
       const mapUrl = hasTracking 
@@ -80,7 +87,7 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
         </div>
       ` : '';
 
-      const isCash = !job.paymentMethod || job.paymentMethod === 'Cash';
+      const isCash = !job.paymentMethod || job.paymentMethod === 'Cash' || job.paymentMethod === 'COD';
 
       const htmlContent = `
         <html>
@@ -110,13 +117,23 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
 
               <h3 style="margin-top: 25px;">Earnings Breakdown</h3>
               <div class="row">
-                <span>Amount Collected from Customer</span>
+                <span>Base Rate (Amount Collected from Customer)</span>
                 <span>₹${Number(total || 0).toFixed(2)}</span>
               </div>
               <div class="row deduction">
-                <span>Taxes and Fees (${gstRate}% + ${convenienceRate}%)</span>
-                <span>- ₹${(Number(gstAmount) + Number(convenienceAmount)).toFixed(2)}</span>
+                <span>GST (${gstRate}%)</span>
+                <span>- ₹${gstAmount}</span>
               </div>
+              <div class="row deduction">
+                <span>Convenience Fee (${convenienceRate}%)</span>
+                <span>- ₹${convenienceAmount}</span>
+              </div>
+              ${Number(platformFeeAmount) > 0 ? `
+              <div class="row deduction">
+                <span>Platform Fee</span>
+                <span>- ₹${platformFeeAmount}</span>
+              </div>
+              ` : ''}
               ${Number(insuranceAmount) > 0 ? `
               <div class="row deduction">
                 <span>Insurance Fee Deduction</span>
@@ -164,7 +181,7 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
       />
 
       {/* Tabs */}
-      <View style={styles.tabContainer}>
+      <View style={[styles.tabContainer, centerOnTablet]}>
         <TouchableOpacity
           style={[styles.tabBtn, activeTab === 'completed' && styles.tabBtnActive]}
           onPress={() => setActiveTab('completed')}
@@ -184,8 +201,8 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
         </TouchableOpacity>
       </View>
 
-      <ScrollView 
-        style={styles.scroll} 
+      <ScrollView
+        style={[styles.scroll, centerOnTablet]}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
@@ -244,11 +261,21 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
                 <View style={styles.ratingBox}>
                   <View style={styles.ratingStars}>
                     <StarIcon color={COLORS.warning} size={14} />
-                    <Text style={styles.ratingScore}>{job.rating}.0 Rating</Text>
+                    <Text style={styles.ratingScore}>{Number(job.rating || 0).toFixed(1)} Rating</Text>
                   </View>
                   {job.review && (
                     <Text style={styles.ratingReview} numberOfLines={2}>"{job.review}"</Text>
                   )}
+                </View>
+              )}
+
+              {job.status === 'Cancelled' && job.cancelReason && (
+                <View style={styles.cancelReasonBox}>
+                  <View style={styles.ratingStars}>
+                    <XCircleIcon color={COLORS.danger} size={14} />
+                    <Text style={styles.cancelReasonLabel}>Cancellation Reason</Text>
+                  </View>
+                  <Text style={styles.cancelReasonText} numberOfLines={3}>{job.cancelReason}</Text>
                 </View>
               )}
 
@@ -271,7 +298,7 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   scroll: {
     flex: 1,
@@ -406,5 +433,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#cc9900',
     fontStyle: 'italic',
+  },
+  cancelReasonBox: {
+    marginTop: 12,
+    padding: 12,
+    backgroundColor: COLORS.dangerLight,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.danger + '40',
+  },
+  cancelReasonLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.danger,
+    marginLeft: 6,
+  },
+  cancelReasonText: {
+    fontSize: 12,
+    color: COLORS.danger,
+    marginTop: 4,
   }
 });

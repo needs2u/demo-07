@@ -16,12 +16,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import { apiClient } from "@/lib/api";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/complaints")({
   component: ComplaintsPage,
 });
-
-const API_URL = "https://backend-production-e4c3.up.railway.app/api";
 
 function ComplaintsPage() {
   const [complaints, setComplaints] = useState<any[]>([]);
@@ -30,9 +30,8 @@ function ComplaintsPage() {
   const [statusUpdating, setStatusUpdating] = useState(false);
 
   const fetchTickets = () => {
-    fetch(`${API_URL}/tickets`)
-      .then(res => res.json())
-      .then(data => {
+    apiClient.get('/tickets')
+      .then(({ data }) => {
         const mappedData = data.map((ticket: any) => ({
           ...ticket,
           displayId: ticket.id.substring(0, 8).toUpperCase(),
@@ -45,18 +44,20 @@ function ComplaintsPage() {
   };
 
   useEffect(() => {
+    // Was a one-shot fetch on mount only — a new complaint filed while this
+    // page was already open never showed up until a manual reload.
     fetchTickets();
+    const intervalId = setInterval(fetchTickets, 30_000);
+    window.addEventListener('focus', fetchTickets);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', fetchTickets);
+    };
   }, []);
 
   const handleUpdateStatus = (id: string, newStatus: string) => {
     setStatusUpdating(true);
-    fetch(`${API_URL}/tickets/${id}`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ status: newStatus })
-    }).then(() => {
+    apiClient.patch(`/tickets/${id}`, { status: newStatus }).then(() => {
       fetchTickets();
       if (selectedTicket) {
         setSelectedTicket({ ...selectedTicket, status: newStatus });
@@ -68,6 +69,33 @@ function ComplaintsPage() {
   const openTicketDetails = (ticket: any) => {
     setSelectedTicket(ticket);
     setIsModalOpen(true);
+  };
+
+  // Was a bare <button> with no onClick at all — the ticket data it needs is
+  // already loaded client-side (`complaints`), so this builds a real CSV
+  // rather than needing a new backend endpoint.
+  const handleExportLogs = () => {
+    if (complaints.length === 0) {
+      toast.error("No tickets to export");
+      return;
+    }
+    const headers = ["Ticket ID", "Subject", "Category", "Customer", "Priority", "Date Created", "Status", "Description"];
+    const escapeCsv = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = complaints.map((c) => [
+      c.displayId, c.subject, c.issueType, c.customerName, c.priority, c.date, c.status, c.description
+    ].map(escapeCsv).join(","));
+    const csv = [headers.map(escapeCsv).join(","), ...rows].join("\n");
+
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `support-tickets-${format(new Date(), "yyyy-MM-dd")}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${complaints.length} tickets`);
   };
 
   const cols: Column<any>[] = [
@@ -98,7 +126,7 @@ function ComplaintsPage() {
         title="Complaints & Support"
         description="Manage customer escalations, view ticket descriptions, and update statuses."
         actions={
-          <button className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-3 py-1.5 text-xs hover:bg-accent"><Download className="h-3.5 w-3.5" /> Export logs</button>
+          <button onClick={handleExportLogs} className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-3 py-1.5 text-xs hover:bg-accent"><Download className="h-3.5 w-3.5" /> Export logs</button>
         }
       />
       <div className="p-6">

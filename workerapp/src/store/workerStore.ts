@@ -1,7 +1,19 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getWorkerProfile, getWorkerBookings, getAvailableJobs } from '../lib/api';
+import { getWorkerProfile, getWorkerBookings, getAvailableJobs, api, setAuthToken } from '../lib/api';
+
+// preferences.language stores the full English language name (see
+// SettingsScreen.tsx) — the backend's shared /api/translate endpoint (also
+// used by the customer app) expects an ISO 639-1 code instead.
+const LANGUAGE_TO_ISO: Record<string, string> = {
+  English: 'en',
+  Hindi: 'hi',
+  Telugu: 'te',
+  Tamil: 'ta',
+  Kannada: 'kn',
+  Malayalam: 'ml',
+};
 
 export interface Worker {
   _id: string;
@@ -22,21 +34,42 @@ export interface Worker {
   qrCode?: string;
   lat?: number;
   lng?: number;
+  dob?: string;
+  gender?: string;
+  languages?: string[];
+  prefArea?: string;
+  // Already included by the backend's GET /workers/:id (`include: { kyc: true }`
+  // for a worker's own token) but was never typed here, so nothing in the app
+  // surfaced "Rejected" distinctly from "still Pending" outside KycScreen's
+  // own separate fetch.
+  kyc?: { status?: string; rejectionReason?: string };
+  // Same reasoning as kyc above — already returned by GET /workers/:id
+  // (`include: { bankInfo: true }`) but never typed here, so nothing
+  // outside BankInfoScreen's own separate fetch could show a worker their
+  // bank verification status (e.g. the Profile menu subtitle, which just
+  // showed a static "Manage bank details" regardless of Pending/Rejected).
+  bankInfo?: { status?: string; rejectionReason?: string };
+  // Same again — used by ApplicationStatusScreen to show vehicle
+  // verification alongside KYC/Bank without a separate fetch.
+  vehicles?: { id: string; type: string; status?: string; rejectionReason?: string }[];
 }
 
 export interface Booking {
   _id: string;
+  id?: string;
   userId: string;
   workerId: string;
   status: string;
   date: string;
   time: string;
   address: string;
+  notes?: string;
   totalAmount: number;
   user: any;
   subcategory: any;
   rating?: number;
   review?: string;
+  cancelReason?: string;
   startedAt?: string;
   completedAt?: string;
   createdAt?: string;
@@ -58,6 +91,10 @@ export interface Booking {
 
 interface WorkerState {
   worker: Worker | null;
+  // Every worker route except registration/login/OTP now requires this —
+  // previously there was no auth at all, so nothing needed a token.
+  // Persisted alongside `worker` so a relaunch doesn't need a fresh login.
+  token: string | null;
   isOnline: boolean;
   bookings: Booking[];
   isLoading: boolean;
@@ -69,18 +106,25 @@ interface WorkerState {
     language: string;
   };
   setWorker: (worker: Worker | null) => void;
+  setToken: (token: string | null) => void;
   setOnlineStatus: (status: boolean) => void;
   setBookings: (bookings: Booking[]) => void;
   setLoading: (loading: boolean) => void;
   setPreferences: (prefs: Partial<WorkerState['preferences']>) => void;
   refreshWorker: () => Promise<void>;
   logout: () => void;
+  // Admin-entered content (subcategory names/descriptions, etc.) translated
+  // on demand via the backend's cached MyMemory-backed /api/translate —
+  // mirrors customerapp/src/store/useStore.ts's identical mechanism.
+  dynamicTranslations: Record<string, string>;
+  translateTexts: (texts: string[]) => Promise<string[]>;
 }
 
 export const useWorkerStore = create<WorkerState>()(
   persist(
     (set, get) => ({
       worker: null,
+      token: null,
       isOnline: false,
       bookings: [],
       isLoading: false,
@@ -92,6 +136,10 @@ export const useWorkerStore = create<WorkerState>()(
         language: 'English',
       },
       setWorker: (worker) => set({ worker, isOnline: worker?.isAvailable || false }),
+      setToken: (token) => {
+        setAuthToken(token);
+        set({ token });
+      },
       setOnlineStatus: (status) => set({ isOnline: status }),
       setBookings: (bookings) => set({ bookings }),
       setLoading: (loading) => set({ isLoading: loading }),
@@ -133,7 +181,55 @@ export const useWorkerStore = create<WorkerState>()(
           }
         }
       },
-      logout: () => set({ worker: null, isOnline: false, bookings: [] }),
+      logout: () => {
+        setAuthToken(null);
+        set({ worker: null, token: null, isOnline: false, bookings: [] });
+      },
+
+      dynamicTranslations: {},
+      translateTexts: async (texts) => {
+        const state = get();
+        const isoLang = LANGUAGE_TO_ISO[state.preferences.language] || 'en';
+        if (isoLang === 'en' || texts.length === 0) return texts;
+
+        const cache = state.dynamicTranslations;
+        const results: string[] = new Array(texts.length);
+        const missing: { index: number; text: string }[] = [];
+
+        texts.forEach((text, i) => {
+          if (!text || !text.trim()) {
+            results[i] = text;
+            return;
+          }
+          const key = `${isoLang}:${text}`;
+          if (cache[key] !== undefined) {
+            results[i] = cache[key];
+          } else {
+            missing.push({ index: i, text });
+          }
+        });
+
+        if (missing.length === 0) return results;
+
+        try {
+          const res = await api.post('/translate', {
+            texts: missing.map((m) => m.text),
+            targetLang: isoLang,
+          });
+          const translated: string[] = res.data?.translations || [];
+          const newCacheEntries: Record<string, string> = {};
+          missing.forEach(({ index, text }, i) => {
+            const value = translated[i] || text;
+            results[index] = value;
+            newCacheEntries[`${isoLang}:${text}`] = value;
+          });
+          set((s) => ({ dynamicTranslations: { ...s.dynamicTranslations, ...newCacheEntries } }));
+        } catch (err) {
+          missing.forEach(({ index, text }) => { results[index] = text; });
+        }
+
+        return results;
+      },
     }),
     {
       name: 'worker-storage',
@@ -149,6 +245,14 @@ export const useWorkerStore = create<WorkerState>()(
           ...persisted,
           preferences: { ...currentState.preferences, ...(persisted.preferences || {}) },
         };
+      },
+      // api.ts's Authorization interceptor reads from its own module-level
+      // variable (not this store, to avoid a circular import), which only
+      // this store's actions keep in sync — so on a fresh app launch,
+      // before any action runs, it would otherwise stay null even though a
+      // token was already persisted from a previous session.
+      onRehydrateStorage: () => (state) => {
+        setAuthToken(state?.token || null);
       },
     }
   )

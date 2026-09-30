@@ -4,13 +4,14 @@ import {
   Text, 
   StyleSheet, 
   ScrollView, 
-  TouchableOpacity, 
-  Dimensions,
+  TouchableOpacity,
   RefreshControl,
-  Image,
   Alert,
   Linking
 } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching,
+// consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Line, Polyline } from 'react-native-svg';
@@ -37,10 +38,12 @@ import {
   WrenchIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { updateWorkerAvailability, resolveImageUrl, getNetWorkerPayout } from '../lib/api';
 import * as Location from 'expo-location';
-const { width } = Dimensions.get('window');
+import { useResponsive } from '../lib/useResponsive';
+import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
 
 interface DashboardScreenProps {
   isOnline: boolean;
@@ -52,7 +55,19 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onNavigateTo
 }) => {
   const insets = useSafeAreaInsets();
-  const { worker, isOnline, setOnlineStatus, bookings, refreshWorker } = useWorkerStore();
+  const { isTablet, isLargeTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
+  const statColumns = isLargeTablet ? 4 : isTablet ? 3 : 2;
+  const statCardWidthPercent = statColumns === 2 ? 48 : 100 / statColumns - 1.5;
+  const { worker, isOnline, setOnlineStatus, bookings, refreshWorker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      isOnline: state.isOnline,
+      setOnlineStatus: state.setOnlineStatus,
+      bookings: state.bookings,
+      refreshWorker: state.refreshWorker,
+    }))
+  );
   const { t, tName } = useTranslation();
 
   useEffect(() => {
@@ -99,19 +114,36 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     setIsTogglingOnline(true);
     try {
       const newStatus = !isOnline;
+      // Was awaiting a live GPS fix (Location.getCurrentPositionAsync,
+      // routinely several seconds — much longer indoors or with a cold GPS)
+      // before the toggle even sent, so flipping online/offline sat blocked
+      // on a location fix the worker never asked for. getLastKnownPositionAsync
+      // returns instantly (cached, no GPS wait, undefined if none cached
+      // yet) — send the toggle with whatever's already available, then
+      // refresh with a real fix afterward in the background, same
+      // fire-and-forget shape as this screen's own initial-mount location
+      // update further below.
       let lat: number | undefined;
       let lng: number | undefined;
       if (newStatus) {
         try {
-          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-          lat = loc.coords.latitude;
-          lng = loc.coords.longitude;
+          const cached = await Location.getLastKnownPositionAsync();
+          if (cached?.coords) {
+            lat = cached.coords.latitude;
+            lng = cached.coords.longitude;
+          }
         } catch (locErr) {
-          console.log('Could not get location while going online:', locErr);
+          console.log('Could not get cached location while going online:', locErr);
         }
       }
       await updateWorkerAvailability(worker._id, newStatus, lat, lng);
       setOnlineStatus(newStatus);
+
+      if (newStatus) {
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+          .then((loc) => updateWorkerAvailability(worker._id, true, loc.coords.latitude, loc.coords.longitude).catch(() => {}))
+          .catch((err) => console.log('Could not get fresh location after going online:', err));
+      }
     } catch (error: any) {
       alert(t('dash_toggle_online_error') + (error?.response?.data?.message || error.message));
       console.error('Error toggling online status:', error);
@@ -122,10 +154,23 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
   const completedBookings = bookings.filter(b => b.status === 'Completed');
   const totalEarnings = completedBookings.reduce((sum, b) => sum + getNetWorkerPayout(b), 0);
-  const activeJob = bookings.find(b => ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status));
-  const activeBookingsCount = bookings.filter(b => ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status)).length;
-  const upcomingJobs = bookings.filter(b => b.status === 'Pending' || b.status === 'Assigned' || b.status === 'Accepted').slice(0, 2);
+  const activeBookings = bookings.filter(b => ['Accepted', 'Enroute', 'Arrived', 'InProgress', 'PaymentPending'].includes(b.status));
+  const activeJob = activeBookings[0];
+  const activeBookingsCount = activeBookings.length;
+  // "Upcoming Job Request" now shows every active/accepted job, not just a
+  // 2-item preview of a different (Pending/Assigned) status set — the
+  // horizontal scroll handles however many there are.
+  const upcomingJobs = activeBookings;
   const recentJobs = bookings.filter(b => b.status === 'Completed').slice(0, 3);
+
+  const getEtaAndDistance = (job: any) => {
+    const hasCoords = worker?.lat != null && worker?.lng != null && job?.lat != null && job?.lng != null;
+    const distanceKm = hasCoords ? calculateDistance(worker!.lat!, worker!.lng!, job.lat, job.lng) : null;
+    return {
+      eta: distanceKm !== null ? `${estimateEtaMinutes(distanceKm)} mins` : '—',
+      distance: distanceKm !== null ? `${distanceKm.toFixed(1)} km` : '—',
+    };
+  };
 
   const stats = [
     {
@@ -182,7 +227,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         end={{ x: 1, y: 1 }}
         style={[styles.gradientHeader, { paddingTop: insets.top + 10 }]}
       >
-        <View style={styles.headerSafeArea}>
+        <View style={[styles.headerSafeArea, centerOnTablet]}>
           <View style={styles.headerRow}>
             <Text style={styles.headerTitleText}>
               Needs2U <Text style={styles.headerTitleSub}>Partner</Text>
@@ -200,7 +245,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 style={styles.notificationBtn}
                 onPress={() => onNavigateTo('Notifications')}
               >
-                <BellIcon color="#ffffff" size={22} />
+                <BellIcon color="#000000" size={20} />
                 <View style={styles.headerBellBadge} />
               </TouchableOpacity>
             </View>
@@ -210,16 +255,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {/* END: Header */}
 
       {/* BEGIN: Main Content Area */}
-      <View style={styles.mainContainer}>
+      <View style={[styles.mainContainer, centerOnTablet]}>
         {/* BEGIN: Profile Card */}
         <View style={styles.profileCard}>
           <View style={styles.profileRow}>
             <TouchableOpacity onPress={() => onNavigateTo('Profile')} style={styles.avatarWrapper}>
               {worker?.avatar && (worker.avatar.startsWith('http') || worker.avatar.startsWith('file') || worker.avatar.startsWith('data:') || worker.avatar.includes('uploads') || worker.avatar.includes('.') || worker.avatar.length > 5) ? (
-                <Image 
-                  source={{ uri: resolveImageUrl(worker.avatar) }} 
+                <Image
+                  source={{ uri: resolveImageUrl(worker.avatar) }}
                   style={{ width: 64, height: 64, borderRadius: 32 }}
-                  resizeMode="cover"
+                  contentFit="cover"
                 />
               ) : (
                 <View style={{ alignItems: 'center', justifyContent: 'center' }}>
@@ -266,6 +311,47 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         </View>
         {/* END: Profile Card */}
 
+      {/* KYC VERIFICATION STATUS BANNER — previously nothing on this screen
+          told a worker whether their KYC was still pending, or actually
+          rejected (vs just "pending"), even though the backend and KycScreen
+          both already carry that distinction. */}
+      {!worker?.isVerified && (
+        <TouchableOpacity
+          style={{
+            backgroundColor: worker?.kyc?.status === 'Rejected' ? '#FEF2F2' : '#FFFBEB',
+            borderWidth: 1.5,
+            borderColor: worker?.kyc?.status === 'Rejected' ? '#FCA5A5' : '#FDE68A',
+            borderRadius: 16,
+            padding: 14,
+            marginBottom: 20,
+            flexDirection: 'row',
+            alignItems: 'center',
+          }}
+          onPress={() => onNavigateTo('ApplicationStatus')}
+          activeOpacity={0.8}
+        >
+          <View style={{
+            width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginRight: 12,
+            backgroundColor: worker?.kyc?.status === 'Rejected' ? '#FEE2E2' : '#FEF3C7',
+          }}>
+            <Text style={{ fontSize: 18 }}>{worker?.kyc?.status === 'Rejected' ? '⚠️' : '⏳'}</Text>
+          </View>
+          <Text style={{
+            flex: 1,
+            fontSize: 12.5,
+            fontWeight: '700',
+            color: worker?.kyc?.status === 'Rejected' ? '#991B1B' : '#92400E',
+          }}>
+            {worker?.kyc?.status === 'Rejected'
+              ? t('dash_kyc_banner_rejected')
+              : worker?.kyc?.status
+              ? t('dash_kyc_banner_pending')
+              : t('dash_kyc_banner_not_submitted')}
+          </Text>
+          <ChevronRightIcon color={worker?.kyc?.status === 'Rejected' ? '#991B1B' : '#92400E'} size={16} />
+        </TouchableOpacity>
+      )}
+
       {/* 2.5 ACTIVE ONGOING JOB RECOVERY BANNER */}
       {activeJob && (
         <TouchableOpacity 
@@ -283,6 +369,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             shadowRadius: 8,
           }}
           onPress={() => {
+            // With more than one active booking there's no single job to jump
+            // into — send the worker to the full list instead so they can
+            // pick which one to resume (previously this always opened
+            // whichever booking happened to be first in the array, with no
+            // way to reach the others).
+            if (activeBookingsCount > 1) {
+              onNavigateTo('ActiveJobs');
+              return;
+            }
             const formattedJob = {
               id: activeJob._id,
               tag: 'Nearby',
@@ -290,12 +385,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               priorityFee: activeJob.priorityFee || 0,
               serviceType: tName(activeJob.subcategory?.id, activeJob.subcategory?.name || activeJob.serviceName || 'General Service') + ((activeJob.quantity || 1) > 1 ? ` × ${activeJob.quantity}` : ''),
               address: activeJob.address,
-              eta: '15 mins',
-              distance: '3.2 km',
+              ...getEtaAndDistance(activeJob),
               customerName: activeJob.user?.name || 'Customer',
-              customerPhone: activeJob.user?.phone || activeJob.user?.phoneNumber || '1234567890',
+              // Was '1234567890' — see ActiveJobsScreen.tsx's identical fix.
+              customerPhone: activeJob.user?.phone || activeJob.user?.phoneNumber || '',
               duration: activeJob.subcategory?.estimatedTime || '1 hr',
-              notes: 'Please call when you reach the gate.',
+              scheduledDate: activeJob.date || '',
+              scheduledTime: activeJob.time || '',
+              notes: activeJob.notes || '',
               checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
               rawBooking: activeJob,
               status: activeJob.status
@@ -309,10 +406,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ color: '#ffffff', fontWeight: '900', fontSize: 14, marginBottom: 2 }}>
-                {t('dash_active_job_prefix')} {activeJob.status}
+                {activeBookingsCount > 1 ? `${activeBookingsCount} Active Jobs` : `${t('dash_active_job_prefix')} ${activeJob.status}`}
               </Text>
               <Text style={{ color: 'rgba(255,255,255,0.9)', fontSize: 12, fontWeight: '600' }} numberOfLines={1}>
-                {tName(activeJob.subcategory?.id, activeJob.subcategory?.name || t('dash_service_fallback'))} • {t('dash_tap_to_resume')}
+                {activeBookingsCount > 1
+                  ? 'Tap to view all'
+                  : `${tName(activeJob.subcategory?.id, activeJob.subcategory?.name || t('dash_service_fallback'))} • ${t('dash_tap_to_resume')}`}
               </Text>
             </View>
           </View>
@@ -324,12 +423,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       <Text style={styles.sectionTitle}>{t('dash_performance_overview')}</Text>
       <View style={styles.statsGrid}>
         {stats.map((s, idx) => (
-          <TouchableOpacity 
-            key={idx} 
-            style={[styles.statCard, { borderLeftColor: s.accentColor }]}
+          <TouchableOpacity
+            key={idx}
+            style={[styles.statCard, { borderLeftColor: s.accentColor, width: `${statCardWidthPercent}%` }]}
             activeOpacity={0.8}
             onPress={() => {
-              if (s.screen) onNavigateTo(s.screen);
+              if (s.screen === 'Jobs' && activeBookingsCount > 1) {
+                onNavigateTo('ActiveJobs');
+              } else if (s.screen) {
+                onNavigateTo(s.screen);
+              }
             }}
           >
             <View style={styles.statCardHeader}>
@@ -372,58 +475,64 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {/* 5. ACTIVE / UPCOMING JOB SCHEDULED */}
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>{t('dash_upcoming_job_request')}</Text>
-        <TouchableOpacity onPress={() => onNavigateTo('Jobs')}>
+        <TouchableOpacity onPress={() => onNavigateTo('ActiveJobs')}>
           <Text style={styles.seeAllText}>{t('view_all')}</Text>
         </TouchableOpacity>
       </View>
 
       {isOnline ? (
-        upcomingJobs.length > 0 ? upcomingJobs.map((job) => (
-          <Card key={job._id || Math.random().toString()} style={styles.jobCard} onPress={() => {
-            const formattedJob = {
-              id: job._id,
-              tag: 'Nearby',
-              amount: getNetWorkerPayout(job),
-              priorityFee: job.priorityFee || 0,
-              serviceType: tName(job.subcategory?.id, job.subcategory?.name || job.serviceName || 'General Service') + ((job.quantity || 1) > 1 ? ` × ${job.quantity}` : ''),
-              address: job.address,
-              eta: '15 mins',
-              distance: '3.2 km',
-              customerName: job.user?.name || 'Customer',
-              customerPhone: job.user?.phone || job.user?.phoneNumber || '1234567890',
-              duration: job.subcategory?.estimatedTime || '1 hr',
-              notes: 'Please call when you reach the gate.',
-              checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
-              rawBooking: job,
-              status: job.status
-            };
-            onNavigateTo('JobDetails', { job: formattedJob });
-          }}>
-            <View style={styles.jobCardHeader}>
-              <Badge label={job.status} type={job.status === 'Assigned' ? 'success' : 'warning'} />
-              <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, justifyContent: 'flex-end' }}>
-                {(job.priorityFee || 0) > 0 ? (
-                  <View style={{ backgroundColor: '#f3e8ff', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginRight: 8, borderWidth: 1, borderColor: '#7C3AED', flexShrink: 1 }}>
-                    <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#5b21b6' }} numberOfLines={1}>⚡ +₹{Number(job.priorityFee || 0).toFixed(2)} Tip</Text>
+        upcomingJobs.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+            {upcomingJobs.map((job) => (
+              <Card key={job._id || Math.random().toString()} style={styles.jobCard} onPress={() => {
+                const formattedJob = {
+                  id: job._id,
+                  tag: 'Nearby',
+                  amount: getNetWorkerPayout(job),
+                  priorityFee: job.priorityFee || 0,
+                  serviceType: tName(job.subcategory?.id, job.subcategory?.name || job.serviceName || 'General Service') + ((job.quantity || 1) > 1 ? ` × ${job.quantity}` : ''),
+                  address: job.address,
+                  ...getEtaAndDistance(job),
+                  customerName: job.user?.name || 'Customer',
+                  // Was '1234567890' — see ActiveJobsScreen.tsx's identical fix.
+                  customerPhone: job.user?.phone || job.user?.phoneNumber || '',
+                  duration: job.subcategory?.estimatedTime || '1 hr',
+                  scheduledDate: job.date || '',
+                  scheduledTime: job.time || '',
+                  notes: job.notes || '',
+                  checklist: ['Verify customer name', 'Check equipment', 'Wear safety gear', 'Confirm service details', 'Clean up workspace'],
+                  rawBooking: job,
+                  status: job.status
+                };
+                onNavigateTo('JobDetails', { job: formattedJob });
+              }}>
+                <View style={styles.jobCardHeader}>
+                  <Badge label={job.status} type={job.status === 'PaymentPending' ? 'warning' : job.status === 'Arrived' ? 'warning' : 'success'} />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, justifyContent: 'flex-end' }}>
+                    {(job.priorityFee || 0) > 0 ? (
+                      <View style={{ backgroundColor: '#f3e8ff', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginRight: 8, borderWidth: 1, borderColor: '#7C3AED', flexShrink: 1 }}>
+                        <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#5b21b6' }} numberOfLines={1}>⚡ +₹{Number(job.priorityFee || 0).toFixed(2)} Tip</Text>
+                      </View>
+                    ) : null}
+                    <Text style={styles.jobAmount}>₹{Number(getNetWorkerPayout(job) || 0).toFixed(2)}</Text>
                   </View>
-                ) : null}
-                <Text style={styles.jobAmount}>₹{Number(getNetWorkerPayout(job) || 0).toFixed(2)}</Text>
-              </View>
-            </View>
-            <Text style={styles.jobServiceTitle} numberOfLines={1}>{tName(job.subcategory?.id, job.subcategory?.name || t('dash_service_fallback'))}</Text>
-            <View style={styles.jobDetailRow}>
-              <MapPinIcon color={COLORS.textMuted} size={15} />
-              <Text style={styles.jobDetailText} numberOfLines={1}>{job.address}</Text>
-            </View>
-            <View style={styles.jobFooterRow}>
-              <Text style={[styles.jobFooterLeft, { flex: 1 }]} numberOfLines={1}>{t('dash_customer_prefix')} {job.user?.name || t('dash_customer_fallback')}</Text>
-              <View style={[styles.jobFooterRight, { flexShrink: 1, marginLeft: 8 }]}>
-                <Text style={styles.jobFooterEta} numberOfLines={1}>{job.date} - {job.time}</Text>
-                <ChevronRightIcon color={COLORS.textSecondary} size={18} />
-              </View>
-            </View>
-          </Card>
-        )) : (
+                </View>
+                <Text style={styles.jobServiceTitle} numberOfLines={1}>{tName(job.subcategory?.id, job.subcategory?.name || t('dash_service_fallback'))}</Text>
+                <View style={styles.jobDetailRow}>
+                  <MapPinIcon color={COLORS.textMuted} size={15} />
+                  <Text style={styles.jobDetailText} numberOfLines={1}>{job.address}</Text>
+                </View>
+                <View style={styles.jobFooterRow}>
+                  <Text style={[styles.jobFooterLeft, { flex: 1 }]} numberOfLines={1}>{t('dash_customer_prefix')} {job.user?.name || t('dash_customer_fallback')}</Text>
+                  <View style={[styles.jobFooterRight, { flexShrink: 1, marginLeft: 8 }]}>
+                    <Text style={styles.jobFooterEta} numberOfLines={1}>{job.date} - {job.time}</Text>
+                    <ChevronRightIcon color={COLORS.textSecondary} size={18} />
+                  </View>
+                </View>
+              </Card>
+            ))}
+          </ScrollView>
+        ) : (
           <Card style={styles.emptyCard}>
             <Text style={styles.emptyCardTitle}>{t('dash_no_upcoming_jobs')}</Text>
             <Text style={styles.emptyCardSub}>{t('dash_no_upcoming_jobs_desc')}</Text>
@@ -446,7 +555,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <View key={job._id} style={[styles.activityRow, idx < recentJobs.length - 1 ? styles.activityDivider : null]}>
             <View style={styles.activityLeft}>
               <View style={styles.activityDetails}>
-                <Text style={styles.activityTitle}>{tName(job.subcategory?.id, job.subcategory?.name || t('dash_service_fallback'))}</Text>
+                <Text style={styles.activityTitle}>{tName(job.subcategory?.id, job.subcategory?.name || job.serviceName || job.subServicePreference || t('dash_service_fallback'))}</Text>
                 <Text style={styles.activityTime}>{job.date}</Text>
               </View>
             </View>
@@ -468,7 +577,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   contentContainer: {
     paddingBottom: 30,
@@ -518,7 +627,14 @@ const styles = StyleSheet.create({
   },
   notificationBtn: {
     position: 'relative',
-    padding: 4,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#ffffff',
+    borderWidth: 1.5,
+    borderColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerBellBadge: {
     position: 'absolute',
@@ -667,7 +783,6 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   statCard: {
-    width: '48%',
     backgroundColor: '#ffffff',
     borderRadius: 20,
     padding: 16,
@@ -762,7 +877,8 @@ const styles = StyleSheet.create({
   jobCard: {
     padding: 16,
     borderRadius: 16,
-    marginBottom: 12,
+    width: 280,
+    marginRight: 12,
   },
   jobCardHeader: {
     flexDirection: 'row',

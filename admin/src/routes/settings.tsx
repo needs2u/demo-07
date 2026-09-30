@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { api } from "@/lib/api";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { RequirePermission } from "@/components/admin/RequirePermission";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,7 @@ import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import {
   Building2, CreditCard, Flag, ShieldCheck, Webhook, FileText, Save, RefreshCw,
-  Copy, Plus, Trash2, KeyRound, Coins, Truck,
+  Copy, Plus, Trash2, KeyRound, Coins, Truck, Banknote,
 } from "lucide-react";
 
 export const Route = createFileRoute("/settings")({
@@ -36,6 +37,12 @@ function SettingsPage() {
   });
   const [payments, setPayments] = useState({
     razorpay: true, stripe: false, commission: 18, payoutCycle: "daily", minPayout: 500, autoRefund: true,
+  });
+
+  // Cash on Delivery
+  const [codSettings, setCodSettings] = useState({
+    enabled: true,
+    fee: 20,
   });
 
   // Rewards
@@ -88,6 +95,12 @@ function SettingsPage() {
       const mapped: Record<string, string> = {};
       data.forEach((s: any) => mapped[s.key] = s.value);
       
+      if (mapped.MAINTENANCE_MODE !== undefined) {
+        setPlatform(prev => ({ ...prev, maintenance: mapped.MAINTENANCE_MODE === 'true' }));
+      }
+      if (mapped.PLATFORM_COMMISSION_PERCENT) {
+        setPayments(prev => ({ ...prev, commission: Number(mapped.PLATFORM_COMMISSION_PERCENT) }));
+      }
       if (mapped.SETTLEMENT_HOLD_HOURS) {
         setSettlementHoldHours(Number(mapped.SETTLEMENT_HOLD_HOURS));
         localStorage.setItem('SETTLEMENT_HOLD_HOURS', mapped.SETTLEMENT_HOLD_HOURS);
@@ -105,6 +118,12 @@ function SettingsPage() {
       if (mapped.REWARD_MAX_BURN_LIMIT) {
         setRewards(prev => ({ ...prev, maxBurn: Number(mapped.REWARD_MAX_BURN_LIMIT) }));
       }
+      if (mapped.COD_FEE !== undefined) {
+        setCodSettings(prev => ({ ...prev, fee: Number(mapped.COD_FEE) || 0 }));
+      }
+      if (mapped.COD_ENABLED !== undefined) {
+        setCodSettings(prev => ({ ...prev, enabled: mapped.COD_ENABLED !== 'false' }));
+      }
       if (mapped.DELIVERY_BASE_KM) setDeliveryPricing(p => ({ ...p, baseKm: Number(mapped.DELIVERY_BASE_KM) }));
       if (mapped.DELIVERY_BIKE_BASE_PRICE) setDeliveryPricing(p => ({ ...p, bikeBase: Number(mapped.DELIVERY_BIKE_BASE_PRICE) }));
       if (mapped.DELIVERY_BIKE_PER_KM) setDeliveryPricing(p => ({ ...p, bikePerKm: Number(mapped.DELIVERY_BIKE_PER_KM) }));
@@ -120,8 +139,14 @@ function SettingsPage() {
     }
   };
 
+  // Was a hardcoded "Connected" badge regardless of actual backend config —
+  // getPayoutSettings already reports whether Razorpay credentials are
+  // actually present in the backend's environment.
+  const [razorpayXConnected, setRazorpayXConnected] = useState(false);
+
   useEffect(() => {
     loadSettings();
+    api.getPayoutSettings().then((s: any) => setRazorpayXConnected(!!s.razorpayXConnected)).catch(() => {});
   }, []);
 
   const rotateKey = () => toast.success("API key rotated", { description: "hk_live_" + Math.random().toString(36).slice(2, 14) });
@@ -154,9 +179,11 @@ function SettingsPage() {
         await api.updateSettings([
           { key: "SETTLEMENT_HOLD_HOURS", value: settlementHoldHours.toString() },
           { key: "MIN_PAYOUT_AMOUNT", value: payments.minPayout.toString() },
-          { key: "PLATFORM_COMMISSION_PERCENT", value: payments.commission.toString() }
+          { key: "PLATFORM_COMMISSION_PERCENT", value: payments.commission.toString() },
+          { key: "COD_FEE", value: codSettings.fee.toString(), description: "Cash on delivery extra fee in INR" },
+          { key: "COD_ENABLED", value: codSettings.enabled ? "true" : "false", description: "Enable or disable Cash on Delivery" }
         ]).catch(() => {});
-        toast.success("Payout Settings Saved", { description: `Settlement Hold: ${settlementHoldHours} Hours • Min Payout: ₹${payments.minPayout}` });
+        toast.success("Payment & COD Settings Saved", { description: `COD Extra Fee: ₹${codSettings.fee} • Settlement Hold: ${settlementHoldHours} Hours • Min Payout: ₹${payments.minPayout}` });
       } catch (error) {
         toast.error(`Error saving Payments settings`);
       }
@@ -179,6 +206,7 @@ function SettingsPage() {
   };
 
   return (
+    <RequirePermission permission="page.settings">
     <AdminShell>
       <PageHeader
         title="Platform Settings"
@@ -227,7 +255,16 @@ function SettingsPage() {
                   <div className="text-sm font-medium">Maintenance mode</div>
                   <div className="text-xs text-muted-foreground">Suspend new bookings across all apps.</div>
                 </div>
-                <Switch checked={platform.maintenance} onCheckedChange={(v) => { setPlatform({ ...platform, maintenance: v }); toast[v ? "warning" : "success"](v ? "Maintenance ON" : "Maintenance OFF"); }} />
+                <Switch checked={platform.maintenance} onCheckedChange={async (v) => {
+                  setPlatform({ ...platform, maintenance: v });
+                  try {
+                    await api.updateSettings([{ key: "MAINTENANCE_MODE", value: v.toString() }]);
+                    toast[v ? "warning" : "success"](v ? "Maintenance ON — new bookings are now blocked" : "Maintenance OFF");
+                  } catch {
+                    setPlatform({ ...platform, maintenance: !v });
+                    toast.error("Failed to update maintenance mode");
+                  }
+                }} />
               </div>
               <div className="mt-4 flex justify-end"><Button size="sm" onClick={() => save("Platform")}><Save className="h-4 w-4 mr-1.5" />Save</Button></div>
             </SectionCard>
@@ -380,6 +417,35 @@ function SettingsPage() {
               </Row>
             </SectionCard>
 
+            <SectionCard title="Cash on Delivery (COD)" desc="Configure universal flat COD extra charge and availability across all services.">
+              <div className="space-y-4">
+                <Row label="Enable Cash on Delivery" desc="Allow customers to select Cash on Delivery at checkout for bookings">
+                  <Switch checked={codSettings.enabled} onCheckedChange={(v) => setCodSettings({ ...codSettings, enabled: v })} />
+                </Row>
+                <div className="pt-2">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <Field label="COD Charge / Extra Fee (₹)">
+                      <div className="relative">
+                        <Input
+                          type="number"
+                          min={0}
+                          className="font-bold text-base"
+                          value={codSettings.fee}
+                          onChange={(e) => setCodSettings({ ...codSettings, fee: Math.max(0, Number(e.target.value)) })}
+                        />
+                      </div>
+                      <p className="text-[11px] text-muted-foreground mt-1">One universal flat charge added to all Cash on Delivery orders (Default: ₹20).</p>
+                    </Field>
+                  </div>
+                </div>
+                <div className="flex justify-end pt-2">
+                  <Button size="sm" onClick={() => save("Payments")}>
+                    <Save className="h-4 w-4 mr-1.5" />Save COD Settings
+                  </Button>
+                </div>
+              </div>
+            </SectionCard>
+
             <SectionCard title="Worker Settlement & Bank Payout Controls" desc="Configure settlement holding periods, automated Razorpay X transfers, and minimum withdrawal thresholds for workers.">
               <div className="space-y-5">
                 <div>
@@ -413,12 +479,12 @@ function SettingsPage() {
                       <div className="text-sm font-bold text-emerald-800 dark:text-emerald-300">Razorpay X Bank Transfer Engine</div>
                       <div className="text-xs text-emerald-700 dark:text-emerald-400">Direct IMPS / NEFT / UPI disbursal to worker bank accounts & UPI IDs.</div>
                     </div>
-                    <StatusBadge status="Connected" type="success" />
+                    <StatusBadge value={razorpayXConnected ? "Connected" : "Not Configured"} />
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
                     <div>
                       <Label className="text-xs">Razorpay X Account Number / Fund ID</Label>
-                      <Input className="h-8 text-xs font-mono" defaultValue="23344556677890" readOnly />
+                      <Input className="h-8 text-xs font-mono" value={razorpayXConnected ? "•••• configured in backend .env" : "Not set — add RAZORPAY_X_ACCOUNT_NUMBER"} readOnly />
                     </div>
                     <div>
                       <Label className="text-xs">Payout Mode</Label>
@@ -566,6 +632,7 @@ function SettingsPage() {
         </Tabs>
       </div>
     </AdminShell>
+    </RequirePermission>
   );
 }
 

@@ -5,31 +5,38 @@ import {
   StyleSheet, 
   ScrollView, 
   TouchableOpacity, 
-  TextInput, 
-  Dimensions 
+  TextInput
 } from 'react-native';
 import { Card, Badge, Button, Input } from '../components/UI';
 import { useWorkerStore } from '../store/workerStore';
-import { api, getWorkerNotifications, createWorkerTicket, getWorkerTickets } from '../lib/api';
+import { useShallow } from 'zustand/react/shallow';
+import { api, getWorkerNotifications, markAllWorkerNotificationsRead, createWorkerTicket, getWorkerTickets } from '../lib/api';
 import { Linking, FlatList, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { PhoneIcon, MessageSquareIcon, CheckCircleIcon, ArrowLeftIcon, SendIcon } from '../components/CustomIcons';
 import { COLORS } from '../theme/colors';
+import { useResponsive } from '../lib/useResponsive';
 
 const FAQS = [
   { q: 'How do I withdraw earnings?', a: 'Go to the Wallet section and tap Withdraw.' },
   { q: 'What happens if a customer cancels?', a: 'You will receive a small cancellation fee if you have already started traveling.' },
 ];
 
-const { width } = Dimensions.get('window');
-
 interface UtilityScreensProps {
   activeModule: 'notifications' | 'support';
 }
 
 export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) => {
-  const { worker } = useWorkerStore();
+  const { worker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+    }))
+  );
   // Notifications State
   const [notifications, setNotifications] = useState<any[]>([]);
+  const { isTablet, gridColumns } = useResponsive();
+  const contactColumns = isTablet ? gridColumns : 2;
+  const contactBtnWidthPercent = 100 / contactColumns - 2;
 
   React.useEffect(() => {
     if (activeModule === 'notifications' && worker?._id) {
@@ -100,8 +107,18 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
     }
   }, [activeModule, worker]);
 
-  const handleMarkAllRead = () => {
-    setNotifications(notifications.map(n => ({ ...n, read: true })));
+  const handleMarkAllRead = async () => {
+    // Was local-only — reopening this screen (or the badge count elsewhere,
+    // if one is ever added) would show every notification as unread again
+    // since nothing was ever persisted.
+    setNotifications(notifications.map(n => ({ ...n, isRead: true })));
+    if (worker?._id) {
+      try {
+        await markAllWorkerNotificationsRead(worker._id);
+      } catch (err) {
+        console.log('Error marking notifications as read:', err);
+      }
+    }
   };
 
   const handleToggleFaq = (idx: number) => {
@@ -170,24 +187,34 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
             </TouchableOpacity>
           </View>
 
-          {notifications.map((n) => (
-            <Card key={n.id} style={[styles.notiCard, !n.read ? styles.notiCardUnread : null]}>
-              <View style={styles.notiHeader}>
-                <Badge 
-                  label={n.type} 
-                  type={
-                    n.type === 'New Job' ? 'info' : 
-                    n.type === 'Payment Received' ? 'success' : 
-                    n.type === 'Approval Updates' ? 'warning' : 'neutral'
-                  } 
-                />
-                <Text style={styles.notiTime}>{n.time}</Text>
-              </View>
-              <Text style={[styles.notiTitle, !n.read ? styles.notiTitleUnread : null]}>{n.title}</Text>
-              <Text style={styles.notiBody}>{n.body}</Text>
-              {!n.read && <View style={styles.unreadDot} />}
-            </Card>
-          ))}
+          {notifications.length === 0 && (
+            <Text style={{ textAlign: 'center', color: COLORS.textMuted, marginTop: 30 }}>No notifications yet.</Text>
+          )}
+          {notifications.map((n) => {
+            // Real rows from GET /api/notifications/worker/:id are
+            // {title, message, type, isRead, createdAt} — this was reading
+            // n.body/n.time/n.read (all undefined) and comparing n.type
+            // against display strings ("New Job", "Payment Received") that
+            // never match the actual stored values ('system'/'booking'/
+            // 'promo'), so every notification rendered with an empty body,
+            // no time, and always looked unread regardless of real state.
+            const badgeInfo = n.type === 'booking'
+              ? { label: 'Booking', type: 'info' as const }
+              : n.type === 'promo'
+              ? { label: 'Promotion', type: 'warning' as const }
+              : { label: 'Update', type: 'neutral' as const };
+            return (
+              <Card key={n.id} style={[styles.notiCard, !n.isRead ? styles.notiCardUnread : null]}>
+                <View style={styles.notiHeader}>
+                  <Badge label={badgeInfo.label} type={badgeInfo.type} />
+                  <Text style={styles.notiTime}>{n.createdAt ? new Date(n.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</Text>
+                </View>
+                <Text style={[styles.notiTitle, !n.isRead ? styles.notiTitleUnread : null]}>{n.title}</Text>
+                <Text style={styles.notiBody}>{n.message}</Text>
+                {!n.isRead && <View style={styles.unreadDot} />}
+              </Card>
+            );
+          })}
         </ScrollView>
       )}
 
@@ -247,8 +274,13 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
             </View>
           </KeyboardAvoidingView>
         ) : (
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        <KeyboardAwareScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          enableOnAndroid
+          keyboardShouldPersistTaps="handled"
+          extraScrollHeight={20}
+        >
           <Text style={styles.screenHeading}>Help & Support Desk</Text>
           <Text style={styles.screenSub}>Collapsible FAQs, ticket raising, and live agent helpline</Text>
 
@@ -258,14 +290,14 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
             <Text style={styles.contactCardSub}>Get immediate assistance for active booking issues</Text>
             
             <View style={styles.contactRow}>
-              <TouchableOpacity style={styles.contactBtn} onPress={handleCall}>
+              <TouchableOpacity style={[styles.contactBtn, { width: `${contactBtnWidthPercent}%` }]} onPress={handleCall}>
                 <PhoneIcon color={COLORS.primary} size={18} />
                 <View style={styles.contactBtnDetails}>
                   <Text style={styles.contactBtnLabel}>Call Partner Support</Text>
                   <Text style={styles.contactBtnMeta}>Toll-free • Available 24/7</Text>
                 </View>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.contactBtn} onPress={() => setShowChat(true)}>
+              <TouchableOpacity style={[styles.contactBtn, { width: `${contactBtnWidthPercent}%` }]} onPress={() => setShowChat(true)}>
                 <MessageSquareIcon color="#083281" size={18} />
                 <View style={styles.contactBtnDetails}>
                   <Text style={[styles.contactBtnLabel, { color: '#083281' }]}>Chat in App</Text>
@@ -361,8 +393,7 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
             </View>
           )}
 
-        </ScrollView>
-        </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
         )
       )}
 
@@ -373,7 +404,7 @@ export const UtilityScreens: React.FC<UtilityScreensProps> = ({ activeModule }) 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   scroll: {
     flex: 1,
@@ -487,7 +518,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   contactBtn: {
-    width: '48%',
     backgroundColor: COLORS.background,
     borderRadius: 10,
     padding: 10,

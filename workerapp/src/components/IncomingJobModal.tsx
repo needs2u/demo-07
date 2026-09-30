@@ -1,12 +1,12 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Modal, TouchableOpacity, Animated, Easing, Dimensions } from 'react-native';
-import { Audio } from 'expo-av';
+import { View, Text, StyleSheet, Modal, TouchableOpacity, Animated, Easing, useWindowDimensions } from 'react-native';
+import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import { COLORS } from '../theme/colors';
 import { MapPinIcon, CalendarIcon, WalletIcon, ZapIcon, CompassIcon } from './CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-
-const { width, height } = Dimensions.get('window');
+import { calculateDistance as calculateDistanceKm } from '../lib/distance';
 
 interface IncomingJobModalProps {
   jobData: any;
@@ -14,28 +14,26 @@ interface IncomingJobModalProps {
   onDecline: () => void;
 }
 
-// Haversine distance in km — same formula used in JobScreens.tsx/
-// DashboardScreen.tsx for consistency across the app.
-const calculateDistanceKm = (lat1: number, lon1: number, lat2: number, lon2: number) => {
-  const R = 6371;
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-    Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-};
-
 export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onAccept, onDecline }) => {
+  // Was a module-scope Dimensions.get('window') snapshot baked into the
+  // card's fixed StyleSheet width — stale on rotation/fold, and on a tablet
+  // stretched to a huge 90%-width card. useWindowDimensions() re-renders
+  // live and the width is capped so it doesn't blow up on larger screens.
+  const { width: screenWidth } = useWindowDimensions();
+  const cardWidth = Math.min(screenWidth * 0.9, 420);
   const pulseAnim = useRef(new Animated.Value(1)).current;
-  const sound = useRef<Audio.Sound | null>(null);
-  const { preferences, worker } = useWorkerStore();
+  const sound = useRef<AudioPlayer | null>(null);
+  const { preferences, worker } = useWorkerStore(
+    useShallow((state) => ({
+      preferences: state.preferences,
+      worker: state.worker,
+    }))
+  );
   const { t } = useTranslation();
 
   const customerLat = jobData?.lat ?? jobData?.rawBooking?.lat;
   const customerLng = jobData?.lng ?? jobData?.rawBooking?.lng;
+  const quantity = jobData?.quantity ?? jobData?.rawBooking?.quantity ?? 1;
   const distanceKm = (worker?.lat != null && worker?.lng != null && customerLat != null && customerLng != null)
     ? calculateDistanceKm(worker.lat, worker.lng, customerLat, customerLng)
     : null;
@@ -65,12 +63,10 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
     const playSound = async () => {
       if (!preferences.alarmSound) return;
       try {
-        await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
-        const { sound: audioSound } = await Audio.Sound.createAsync(
-          require('../../assets/ringtone.mp3'),
-          { shouldPlay: true, isLooping: false }
-        );
-        sound.current = audioSound;
+        await setAudioModeAsync({ playsInSilentMode: true });
+        const player = createAudioPlayer(require('../../assets/ringtone.mp3'));
+        sound.current = player;
+        player.play();
       } catch (error) {
         // Sound failed – silently ignore; don't block the job flow
       }
@@ -78,28 +74,26 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
     playSound();
 
     return () => {
-      (async () => {
-        try {
-          if (sound.current) {
-            await sound.current.stopAsync();
-            await sound.current.unloadAsync();
-            sound.current = null;
-          }
-        } catch {
-          // Ignore cleanup errors
+      try {
+        if (sound.current) {
+          sound.current.pause();
+          sound.current.remove();
+          sound.current = null;
         }
-      })();
+      } catch {
+        // Ignore cleanup errors
+      }
     };
   }, [jobData]);
 
   if (!jobData) return null;
 
   return (
-    <View style={StyleSheet.absoluteFillObject} pointerEvents="auto">
+    <View style={StyleSheet.absoluteFill} pointerEvents="auto">
       <View style={styles.container}>
         <View style={styles.overlay} />
-        
-        <View style={styles.content}>
+
+        <View style={[styles.content, { width: cardWidth }]}>
           <Animated.View style={[styles.pulseCircle, { transform: [{ scale: pulseAnim }] }]} />
           
           <View style={styles.iconContainer}>
@@ -110,7 +104,9 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
           <Text style={styles.subtitle}>A customer nearby requested your service</Text>
           
           <View style={styles.card}>
-            <Text style={styles.serviceName}>{jobData.serviceName || 'Requested Service'}</Text>
+            <Text style={styles.serviceName}>
+              {jobData.serviceName || 'Requested Service'}{jobData.subServicePreference ? ` - ${jobData.subServicePreference}` : ''}{quantity > 1 ? ` × ${quantity}` : ''}
+            </Text>
             
             <View style={styles.detailRow}>
               <MapPinIcon color={COLORS.primary} size={20} />
@@ -159,11 +155,10 @@ const styles = StyleSheet.create({
     elevation: 99999,
   },
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.85)',
   },
   content: {
-    width: width * 0.9,
     backgroundColor: '#1E293B',
     borderRadius: 24,
     padding: 30,

@@ -4,65 +4,23 @@ import {
   Text, 
   StyleSheet, 
   ScrollView, 
-  TouchableOpacity, 
-  TextInput, 
-  Dimensions, 
-  Image,
+  TouchableOpacity,
+  TextInput,
   ActivityIndicator,
   Platform,
-  KeyboardAvoidingView,
   Alert
 } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching and
+// lazy/progressive loading, which matters here since the document review
+// steps render a thumbnail per uploaded document in a list.
+import { Image } from 'expo-image';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
 import * as Location from 'expo-location';
+import { downscaleImage } from '../lib/imageUtils';
 import { COLORS } from '../theme/colors';
-
-// Real Webcam Preview Component for Web Viewport
-const WebCameraView: React.FC = () => {
-  const videoRef = React.useRef<HTMLVideoElement | null>(null);
-
-  React.useEffect(() => {
-    let stream: MediaStream | null = null;
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.mediaDevices) {
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 220, height: 220 } })
-        .then(s => {
-          stream = s;
-          if (videoRef.current) {
-            videoRef.current.srcObject = s;
-          }
-        })
-        .catch(err => {
-          console.log("Webcam access error:", err);
-        });
-    }
-    return () => {
-      if (stream) {
-        stream.getTracks().forEach(track => track.stop());
-      }
-    };
-  }, []);
-
-  if (Platform.OS !== 'web') {
-    return null;
-  }
-
-  return (
-    <video 
-      ref={videoRef} 
-      autoPlay 
-      playsInline 
-      muted 
-      style={{ 
-        width: 180, 
-        height: 180, 
-        objectFit: 'cover', 
-        borderRadius: 90, 
-        borderWidth: 2, 
-        borderColor: COLORS.primary 
-      }} 
-    />
-  );
-};
+import { useResponsive } from '../lib/useResponsive';
 
 // Web Image Picker Helper
 const pickImageWeb = (callback: (uri: string) => void) => {
@@ -86,24 +44,24 @@ const pickImageWeb = (callback: (uri: string) => void) => {
   }
 };
 
+// All three mobile helpers below pass quality: 1 to the picker itself —
+// anything less makes expo-image-picker decode the full-resolution photo
+// unsampled just to compress it (see imageUtils.ts), which crashed the app
+// on lower-RAM devices right after a capture. downscaleImage() does the
+// resize instead, exactly once, at a safe target size.
 // Mobile Device Image Picker Helper
 const pickImageMobile = async (callback: (uri: string) => void) => {
   try {
-    const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    
-    if (!permissionResult.granted) {
-      alert("Permission to access media library is required to upload images!");
-      return;
-    }
-
+    // No permission needed: this opens the system photo picker (Android
+    // Photo Picker / iOS PHPicker). READ_MEDIA_* are blocked in app.json.
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true,
-      quality: 0.8,
+      quality: 1,
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      callback(result.assets[0].uri);
+      callback(await downscaleImage(result.assets[0].uri));
     }
   } catch (error) {
     console.log("Error picking image:", error);
@@ -111,11 +69,12 @@ const pickImageMobile = async (callback: (uri: string) => void) => {
   }
 };
 
-// Mobile Device Camera Capture Helper
+// Mobile Device Camera Capture Helper — front camera + square crop, for the
+// profile/passport photo step specifically.
 const capturePhotoMobile = async (callback: (uri: string) => void) => {
   try {
     const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
-    
+
     if (!permissionResult.granted) {
       alert("Permission to access camera is required to take a selfie!");
       return;
@@ -125,15 +84,85 @@ const capturePhotoMobile = async (callback: (uri: string) => void) => {
       cameraType: ImagePicker.CameraType.front,
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.8,
+      quality: 1,
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      callback(result.assets[0].uri);
+      callback(await downscaleImage(result.assets[0].uri));
     }
   } catch (error) {
     console.log("Error capturing photo:", error);
     alert("Error capturing photo from camera");
+  }
+};
+
+// Rear camera + a document-shaped aspect ratio — for scanning ID/vehicle
+// documents (Aadhaar, PAN, license, RC, vehicle photo), as opposed to the
+// front-camera selfie helper above. The document upload step used to only
+// offer picking an existing gallery photo for these, with no way to
+// actually scan the document live with the camera.
+const captureDocumentPhotoMobile = async (callback: (uri: string) => void) => {
+  try {
+    const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
+
+    if (!permissionResult.granted) {
+      alert("Camera access is required to scan this document.");
+      return;
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      cameraType: ImagePicker.CameraType.back,
+      allowsEditing: true,
+      aspect: [16, 10],
+      quality: 1,
+    });
+
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      callback(await downscaleImage(result.assets[0].uri));
+    }
+  } catch (error) {
+    console.log("Error scanning document:", error);
+    alert("Could not open the camera to scan this document.");
+  }
+};
+
+// Documents (Aadhaar/PAN/license/RC) previously could only be uploaded as
+// photos, even for workers who already had a scanned PDF of the document —
+// they had to photograph a printout or their screen instead of just
+// attaching the file they had.
+const pickPdfMobile = async (callback: (uri: string) => void) => {
+  try {
+    const result = await DocumentPicker.getDocumentAsync({
+      type: 'application/pdf',
+      copyToCacheDirectory: true,
+    });
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      callback(result.assets[0].uri);
+    }
+  } catch (error) {
+    console.log("Error picking PDF:", error);
+    alert("Error selecting PDF file");
+  }
+};
+
+const pickPdfWeb = (callback: (uri: string) => void) => {
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/pdf';
+    input.onchange = (e: any) => {
+      const file = e.target.files?.[0];
+      if (file) {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          if (event.target?.result) {
+            callback(event.target.result as string);
+          }
+        };
+        reader.readAsDataURL(file);
+      }
+    };
+    input.click();
   }
 };
 
@@ -173,18 +202,27 @@ const WORKER_CATEGORIES: ServiceCategory[] = [
 ];
 
 // "Apartment & Community" duplicates several House Workers / Skilled Professionals
-// services under apartment-specific names (e.g. "Babysitter" -> "Babysitter & Elder Care").
+// services under apartment-specific names (e.g. "Maid Service" -> "Maid Services").
 // When a worker selects one of these source services, auto-select its apartment
 // equivalent too, so they don't have to separately re-pick a service they already offer.
 const APARTMENT_CATEGORY_ID = 'apartment-community';
 const APARTMENT_SERVICE_SYNC_MAP: { sourceCategoryId: string; sourceName: string; targetName: string }[] = [
   { sourceCategoryId: 'house-workers', sourceName: 'General Service', targetName: 'Maid Services' },
+  { sourceCategoryId: 'house-workers', sourceName: 'Maid Service', targetName: 'Maid Services' },
   { sourceCategoryId: 'house-workers', sourceName: 'Sweeping & Mopping', targetName: 'Housekeeping Staff' },
   { sourceCategoryId: 'house-workers', sourceName: 'Dusting & Wiping', targetName: 'Housekeeping Staff' },
   { sourceCategoryId: 'house-workers', sourceName: 'Laundry', targetName: 'Laundry Pickup & Delivery' },
   { sourceCategoryId: 'house-workers', sourceName: 'Car Surface Cleaning', targetName: 'Car Wash Services' },
-  { sourceCategoryId: 'house-workers', sourceName: 'Babysitter', targetName: 'Babysitter & Elder Care' },
-  { sourceCategoryId: 'house-workers', sourceName: 'Adult Care', targetName: 'Babysitter & Elder Care' },
+  // Apartment & Community used to offer one combined "Babysitter & Elder Care"
+  // service (id apt-care), but the block below now filters that out in favor
+  // of two separate apt-babysitter/apt-adult-care entries — keep these target
+  // names in sync with the `name:` fields on those two pushes. The house-workers
+  // childcare subcategory itself is admin-editable and has been renamed from
+  // "Babysitter" to "Baby Care" server-side — list both so the sync still fires
+  // whichever name the backend is currently returning.
+  { sourceCategoryId: 'house-workers', sourceName: 'Babysitter', targetName: 'Babysitter' },
+  { sourceCategoryId: 'house-workers', sourceName: 'Baby Care', targetName: 'Babysitter' },
+  { sourceCategoryId: 'house-workers', sourceName: 'Adult Care', targetName: 'Adult Care' },
   { sourceCategoryId: 'skilled-professionals', sourceName: 'Plumbing Services', targetName: 'Plumbing Services' },
   { sourceCategoryId: 'skilled-professionals', sourceName: 'Electrician Services', targetName: 'Electrician Services' },
   { sourceCategoryId: 'skilled-professionals', sourceName: 'AC & Cooling Services', targetName: 'AC Repair' },
@@ -201,7 +239,6 @@ import {
   CheckCircleIcon,
   ChevronRightIcon,
   UploadCloudIcon,
-  UserIcon,
   BriefcaseIcon,
   WalletIcon,
   MapPinIcon,
@@ -217,8 +254,6 @@ import {
   ChevronDownIcon
 } from '../components/CustomIcons';
 
-const { width } = Dimensions.get('window');
-
 interface OnboardingScreenProps {
   onComplete: (data?: any) => void;
   onBackToWelcome: () => void;
@@ -226,7 +261,10 @@ interface OnboardingScreenProps {
 
 export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, onBackToWelcome }) => {
   const [currentStep, setCurrentStep] = useState(1);
-  const totalSteps = 7; // Steps 1 to 7, Step 8 is the final Success screen!
+  const totalSteps = 6; // Steps 1 to 6, Step 7 is the final Success screen!
+  const { isTablet, gridColumns } = useResponsive();
+  const catColumns = isTablet ? gridColumns : 2;
+  const catCardWidthPercent = 100 / catColumns - 2;
 
   const [categoriesList, setCategoriesList] = useState<ServiceCategory[]>(WORKER_CATEGORIES);
 
@@ -319,7 +357,25 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
             });
           }
 
-          const filteredCats = cats.filter((cat: any) => cat.id !== 'b2b' && !cat.id.startsWith('b2b-'));
+          // The backend can independently return more than one live row for the
+          // same subcategory name within a category (e.g. a migration that added
+          // a new id for a subcategory that already existed under a different
+          // id, or one of the fallback pushes above duplicating a real row) —
+          // collapse those before they become duplicate list entries / keys.
+          const seenSubKeys = new Set<string>();
+          processedSubs = processedSubs.filter((s: any) => {
+            const key = `${s.categoryId}_${s.name}`;
+            if (seenSubKeys.has(key)) return false;
+            seenSubKeys.add(key);
+            return true;
+          });
+
+          const filteredCats = cats.filter((cat: any) =>
+            cat.id !== 'b2b' && !cat.id.startsWith('b2b-')
+            // Rentals and Apartment & Community temporarily hidden from Step 2
+            // worker-category selection — uncomment to bring them back.
+            && cat.id !== 'rentals' && cat.id !== 'apartment-community'
+          );
           const mapped: ServiceCategory[] = filteredCats.map((cat: any) => {
             const catSubcats = processedSubs.filter((s: any) => s.categoryId === cat.id);
             return {
@@ -355,6 +411,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   const [profilePic, setProfilePic] = useState<string | null>(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [isCheckingStep1, setIsCheckingStep1] = useState(false);
+  // "Enter App Sandbox Dashboard" had no loading/disabled state at all —
+  // nothing stopped a worker from tapping it more than once while the
+  // registration+upload flow was still running, firing a second concurrent
+  // onComplete() (a second registerWorker() call, extra duplicate uploads,
+  // overlapping "Registration failed!" alerts once the first one's phone-
+  // already-exists check kicked in).
+  const [isSubmittingApplication, setIsSubmittingApplication] = useState(false);
   const [selDay, setSelDay] = useState(() => {
     const today = new Date();
     return String(today.getDate()).padStart(2, '0');
@@ -375,6 +438,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   const [languages, setLanguages] = useState<string[]>([]);
   const [prefArea, setPrefArea] = useState('');
   const [vehicleNumber, setVehicleNumber] = useState('');
+  // Previously not collected at all — onboarding's submit handler in
+  // App.tsx hardcoded every delivery worker's vehicle as "Motorcycle" /
+  // "Honda Activa 6G" / "Up to 20 kg" regardless of what they actually
+  // drive. Same 4 options + capacity mapping VehicleScreen.tsx already
+  // uses post-onboarding, so a delivery worker's real vehicle is
+  // registered from day one instead of a placeholder.
+  const [vehicleType, setVehicleType] = useState('Motorcycle');
   const [langDropdownOpen, setLangDropdownOpen] = useState(false);
 
   // Step 3: Address
@@ -384,28 +454,33 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   const [pincode, setPincode] = useState('');
   const [detectingLocation, setDetectingLocation] = useState(false);
 
-  // Step 5: Bank
+  // Step 4: Bank
   const [accHolder, setAccHolder] = useState('');
   const [bankName, setBankName] = useState('');
   const [accNumber, setAccNumber] = useState('');
   const [ifsc, setIfsc] = useState('');
 
-  // Step 6: Documents Uploads
+  // Step 5: Documents Uploads
+  // Onboarding used to only collect document photos, never the actual
+  // Aadhaar/PAN numbers — a worker had to separately open the KYC screen
+  // after registration just to type in numbers they could have entered
+  // right here, and admin saw document images with blank number fields
+  // until then.
+  const [aadhaarNumber, setAadhaarNumber] = useState('');
+  const [panNumber, setPanNumber] = useState('');
   const [docs, setDocs] = useState<{
-    [key: string]: { uploaded: boolean; progress: number; uri?: string };
+    [key: string]: { uploaded: boolean; progress: number; uri?: string; isPdf?: boolean };
   }>({
     aadhaarFront: { uploaded: false, progress: 0 },
     aadhaarBack: { uploaded: false, progress: 0 },
     panCard: { uploaded: false, progress: 0 },
     profilePhoto: { uploaded: false, progress: 0 },
     drivingLicense: { uploaded: false, progress: 0 },
+    drivingLicenseBack: { uploaded: false, progress: 0 },
     vehicleRc: { uploaded: false, progress: 0 },
+    vehicleRcBack: { uploaded: false, progress: 0 },
     vehiclePhoto: { uploaded: false, progress: 0 }
   });
-
-  // Step 7: Face Verification
-  const [selfieCaptured, setSelfieCaptured] = useState(false);
-  const [isVerifyingFace, setIsVerifyingFace] = useState(false);
 
   // Helper getters
   const activeCategories = categoriesList.filter(c => selectedCatIds.includes(c.id));
@@ -426,8 +501,10 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     { label: 'PAN Card Front', key: 'panCard' },
     { label: 'Passport Profile Photo', key: 'profilePhoto' },
     ...(isDeliverySelected ? [
-      { label: 'Driving License', key: 'drivingLicense' as const },
-      { label: 'Vehicle RC (Registration)', key: 'vehicleRc' as const },
+      { label: 'Driving License Front', key: 'drivingLicense' as const },
+      { label: 'Driving License Back', key: 'drivingLicenseBack' as const },
+      { label: 'Vehicle RC Front (Registration)', key: 'vehicleRc' as const },
+      { label: 'Vehicle RC Back (Registration)', key: 'vehicleRcBack' as const },
       { label: 'Vehicle Photo', key: 'vehiclePhoto' as const }
     ] : [])
   ];
@@ -470,6 +547,28 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         alert('Please fill in all required fields.');
         return;
       }
+      // Was only checked for non-empty — "abc" passed straight through to
+      // registration with no format validation at all.
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        alert('Please enter a valid email address.');
+        return;
+      }
+      // The photo circle is labelled "required" but nothing here ever
+      // enforced it — a worker could skip it entirely and only get caught
+      // later by Step 5's blanket documentFields check, well after they'd
+      // already filled in everything else on this step.
+      if (!profilePic) {
+        alert('Please upload your profile photo to continue.');
+        return;
+      }
+      // isAgeEligible/dobAge were already computed and shown ("You are not
+      // eligible for work") but never actually blocked continuing — an
+      // underage applicant could freely proceed and submit the full
+      // application anyway.
+      if (!isAgeEligible) {
+        alert('You must be at least 18 years old to register as a partner.');
+        return;
+      }
       setIsCheckingStep1(true);
       try {
         const { emailExists, phoneExists } = await checkWorkerExists(email.trim(), phoneNumber.trim());
@@ -498,8 +597,8 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         alert('Please select at least one primary subcategory.');
         return;
       }
-      if (!experience.trim()) {
-        alert('Please enter your experience.');
+      if (!experience.trim() || !/^\d+$/.test(experience.trim())) {
+        alert('Please enter a valid number of years of experience.');
         return;
       }
       if (languages.length === 0) {
@@ -508,10 +607,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
       }
       if (!prefArea.trim()) {
         alert('Please enter your preferred work location area.');
-        return;
-      }
-      if (isDeliverySelected && !vehicleNumber.trim()) {
-        alert('Please enter your vehicle registration number.');
         return;
       }
     }
@@ -528,6 +623,14 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
       }
     }
     if (currentStep === 5) {
+      if (!/^\d{12}$/.test(aadhaarNumber.trim())) {
+        alert('Please enter a valid 12-digit Aadhaar number.');
+        return;
+      }
+      if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(panNumber.trim())) {
+        alert('Please enter a valid 10-character PAN number (e.g. ABCDE1234F).');
+        return;
+      }
       if (documentFields.some(d => !docs[d.key].uploaded)) {
         alert('Please upload all required documents.');
         return;
@@ -536,47 +639,24 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         alert('Please enter your vehicle registration number.');
         return;
       }
-    }
-    if (currentStep === 6) {
-      if (!selfieCaptured) {
-        alert('Please capture your face profile to continue.');
+      if (isDeliverySelected && !vehicleType) {
+        alert('Please select your vehicle type.');
         return;
       }
     }
-    if (currentStep < 8) {
-      if (currentStep === 7) {
-        Alert.alert(
-          "Application Submitted",
-          "After verification, you will receive an email about the verification result."
-        );
-      }
-      setCurrentStep(currentStep + 1);
-    } else {
-      onComplete({
-        fullName,
-        email,
-        dob,
-        gender,
-        profilePic,
-        selectedCatIds,
-        selectedSubs,
-        experience,
-        languages,
-        prefArea,
-        vehicleNumber,
-        address,
-        city,
-        state,
-        pincode,
-        bankInfo: {
-          accHolder,
-          bankName,
-          accNumber,
-          ifsc
-        },
-        docs
-      });
+    // The button that calls this handler is unmounted once currentStep
+    // reaches 7 (see the `{currentStep < 7 && (...)}` guard around it
+    // further down) — this function can never actually run with
+    // currentStep >= 7, so there used to be an unreachable `else` branch
+    // here that duplicated (and had drifted from) the real completion
+    // trigger, the dedicated submit button on the step-7 Success screen.
+    if (currentStep === 6) {
+      Alert.alert(
+        "Application Submitted",
+        "After verification, you will receive an email about the verification result."
+      );
     }
+    setCurrentStep(currentStep + 1);
   };
 
   const handlePrevStep = () => {
@@ -587,23 +667,23 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     }
   };
 
-  const applyUploadedUri = (key: keyof typeof docs, uri: string, midDelay: number, doneDelay: number) => {
+  const applyUploadedUri = (key: keyof typeof docs, uri: string, midDelay: number, doneDelay: number, isPdf: boolean = false) => {
     setDocs(prev => ({
       ...prev,
-      [key]: { uploaded: false, progress: 20, uri }
+      [key]: { uploaded: false, progress: 20, uri, isPdf }
     }));
 
     setTimeout(() => {
       setDocs(prev => ({
         ...prev,
-        [key]: { uploaded: false, progress: 60, uri }
+        [key]: { uploaded: false, progress: 60, uri, isPdf }
       }));
     }, midDelay);
 
     setTimeout(() => {
       setDocs(prev => ({
         ...prev,
-        [key]: { uploaded: true, progress: 100, uri }
+        [key]: { uploaded: true, progress: 100, uri, isPdf }
       }));
       if (key === 'profilePhoto') {
         setProfilePic(uri);
@@ -612,9 +692,12 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   };
 
   const handleUploadDoc = (key: keyof typeof docs) => {
-    if (Platform.OS === 'web') {
-      pickImageWeb((uri) => applyUploadedUri(key, uri, 200, 500));
-    } else if (key === 'profilePhoto') {
+    if (key === 'profilePhoto') {
+      // Profile photo must stay a real photo of the person — no PDF option.
+      if (Platform.OS === 'web') {
+        pickImageWeb((uri) => applyUploadedUri(key, uri, 200, 500));
+        return;
+      }
       Alert.alert(
         'Upload Photo',
         'Take a new photo or choose one from your gallery',
@@ -625,37 +708,50 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         ],
         { cancelable: true }
       );
-    } else {
-      pickImageMobile((uri) => applyUploadedUri(key, uri, 300, 800));
+      return;
     }
-  };
 
-  const triggerFaceVerify = () => {
+    // Aadhaar/PAN/license/RC/vehicle photo — a document scan, plus the
+    // option to attach an existing PDF scan instead of re-photographing it
+    // (e.g. a worker who already has a scanned copy of their Aadhaar/PAN).
     if (Platform.OS === 'web') {
-      setIsVerifyingFace(true);
-      setTimeout(() => {
-        setIsVerifyingFace(false);
-        setSelfieCaptured(true);
-        setProfilePic('https://images.unsplash.com/photo-1540569014015-19a7be504e3a?w=120&auto=format&fit=crop');
-        setDocs(prev => ({
-          ...prev,
-          profilePhoto: { uploaded: true, progress: 100 }
-        }));
-      }, 2000);
-    } else {
-      capturePhotoMobile((uri) => {
-        setIsVerifyingFace(true);
-        setTimeout(() => {
-          setIsVerifyingFace(false);
-          setSelfieCaptured(true);
-          setProfilePic(uri);
-          setDocs(prev => ({
-            ...prev,
-            profilePhoto: { uploaded: true, progress: 100, uri }
-          }));
-        }, 1500); // Analysis simulation
-      });
+      Alert.alert(
+        'Upload Document',
+        'Choose an image or attach a PDF',
+        [
+          { text: 'Choose Image', onPress: () => pickImageWeb((uri) => applyUploadedUri(key, uri, 200, 500)) },
+          { text: 'Attach PDF', onPress: () => pickPdfWeb((uri) => applyUploadedUri(key, uri, 200, 500, true)) },
+          { text: 'Cancel', style: 'cancel' },
+        ],
+        { cancelable: true }
+      );
+      return;
     }
+    // Android's native alert dialog only reliably renders 3 buttons — a
+    // 4th (Scan/Gallery/PDF/Cancel all at once) gets silently dropped on
+    // some devices, so "choose an existing file" is a second-level alert
+    // instead of a 4th button on this one.
+    Alert.alert(
+      'Upload Document',
+      'Scan with camera or choose an existing file',
+      [
+        { text: 'Scan with Camera', onPress: () => captureDocumentPhotoMobile((uri) => applyUploadedUri(key, uri, 300, 800)) },
+        {
+          text: 'Choose Existing File', onPress: () => Alert.alert(
+            'Choose File Type',
+            'Select a photo or attach a PDF',
+            [
+              { text: 'Photo from Gallery', onPress: () => pickImageMobile((uri) => applyUploadedUri(key, uri, 300, 800)) },
+              { text: 'PDF Document', onPress: () => pickPdfMobile((uri) => applyUploadedUri(key, uri, 300, 800, true)) },
+              { text: 'Cancel', style: 'cancel' },
+            ],
+            { cancelable: true }
+          )
+        },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+      { cancelable: true }
+    );
   };
 
   const handleAutoDetectLocation = async () => {
@@ -720,14 +816,10 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
 
 
   return (
-    <KeyboardAvoidingView 
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
-      style={{ flex: 1 }}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
-    >
+    <View style={{ flex: 1 }}>
       <View style={styles.container}>
       {/* Header with back button */}
-      {currentStep < 8 && (
+      {currentStep < 7 && (
         <View style={styles.header}>
           <TouchableOpacity onPress={handlePrevStep} style={styles.backBtn} activeOpacity={0.7}>
             <ArrowLeftIcon size={18} color={COLORS.primaryDark} />
@@ -738,7 +830,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
       )}
 
       {/* Step Progress Bar */}
-      {currentStep < 8 && (
+      {currentStep < 7 && (
         <View style={styles.progressContainer}>
           <ProgressBar 
             progress={currentStep / totalSteps} 
@@ -748,7 +840,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         </View>
       )}
 
-      <ScrollView contentContainerStyle={styles.scrollContent} style={styles.scroll}>
+      <KeyboardAwareScrollView
+        contentContainerStyle={styles.scrollContent}
+        style={styles.scroll}
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={20}
+      >
         
         {/* ==========================================
             STEP 1: PERSONAL INFORMATION
@@ -778,7 +876,16 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
               </View>
 
               <Input label="Full Name (as in Aadhaar)" required placeholder="Enter full name" value={fullName} onChangeText={setFullName} />
-              <Input label="Email Address" required placeholder="Enter email" value={email} onChangeText={setEmail} keyboardType="email-address" />
+              <Input
+                label="Email Address"
+                required
+                placeholder="Enter email"
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                error={email.trim().length > 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? 'Enter a valid email address' : undefined}
+              />
               <Input label="Phone Number" required placeholder="Enter 10-digit mobile number" value={phoneNumber} onChangeText={setPhoneNumber} keyboardType="phone-pad" maxLength={10} />
               <View style={[styles.row, { alignItems: 'flex-start' }]}>
                 <View style={{ flex: 1, marginRight: 8 }}>
@@ -901,7 +1008,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                   return (
                     <TouchableOpacity
                       key={cat.id}
-                      style={[styles.catCard, isSelected ? styles.catCardActive : null]}
+                      style={[styles.catCard, { width: `${catCardWidthPercent}%` }, isSelected ? styles.catCardActive : null]}
                       activeOpacity={0.85}
                       onPress={() => {
                         if (isSelected) {
@@ -996,7 +1103,14 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
 
               <View style={styles.row}>
                 <View style={{ flex: 1, marginRight: 8 }}>
-                  <Input label="Experience (Years)" required placeholder="e.g. 5 Years" value={experience} onChangeText={setExperience} />
+                  <Input
+                    label="Experience (Years)"
+                    required
+                    placeholder="e.g. 5"
+                    value={experience}
+                    onChangeText={(text) => setExperience(text.replace(/[^0-9]/g, ''))}
+                    keyboardType="number-pad"
+                  />
                 </View>
                 <View style={{ flex: 1, marginLeft: 8 }}>
                   <Text style={styles.dropdownLabel}>Languages Known<Text style={styles.requiredAsterisk}> *</Text></Text>
@@ -1041,7 +1155,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
               )}
 
               <View style={{ position: 'relative', marginBottom: 15 }}>
-                <Input label="Preferred Work Location Areas" required placeholder="e.g. Sector 4, Whitefield" value={prefArea} onChangeText={setPrefArea} style={{ paddingRight: 130 }} />
+                <Input label="Preferred Work Location Areas" required placeholder="e.g. Sector 4, Whitefield" value={prefArea} onChangeText={setPrefArea} wrapperStyle={{ paddingRight: 130 }} />
                 <TouchableOpacity
                   style={[styles.inlineDetectBtn, { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }]}
                   onPress={handleAutoDetectLocation}
@@ -1051,16 +1165,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 </TouchableOpacity>
               </View>
 
-              {isDeliverySelected && (
-                <Input
-                  label="Vehicle Registration Number"
-                  required
-                  placeholder="e.g. KA-03-HA-1234"
-                  value={vehicleNumber}
-                  onChangeText={(text) => setVehicleNumber(text.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-                  autoCapitalize="characters"
-                />
-              )}
             </Card>
           </View>
         )}
@@ -1144,6 +1248,22 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
             <Text style={styles.stepDesc}>Please upload clear photos of official documents. Payouts require successful verification.</Text>
             <Card style={styles.formCard}>
               {isDeliverySelected && (
+                <>
+                  <Text style={[styles.dropdownLabel, { marginBottom: 8 }]}>Vehicle Type<Text style={styles.requiredAsterisk}> *</Text></Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 16 }}>
+                    {['Motorcycle', 'Scooty', 'Tata Ace (Open)', 'Pickup Truck (Open)'].map((type) => (
+                      <TouchableOpacity
+                        key={type}
+                        style={[styles.vehicleTypePill, vehicleType === type ? styles.vehicleTypePillActive : null]}
+                        onPress={() => setVehicleType(type)}
+                      >
+                        <Text style={[styles.vehicleTypePillText, vehicleType === type ? styles.vehicleTypePillTextActive : null]}>{type}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </>
+              )}
+              {isDeliverySelected && (
                 <Input
                   label="Vehicle Registration Number"
                   required
@@ -1154,6 +1274,26 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                   style={{ marginBottom: 16 }}
                 />
               )}
+              <Input
+                label="Aadhaar Number"
+                required
+                placeholder="0000 0000 0000"
+                value={aadhaarNumber}
+                onChangeText={(text) => setAadhaarNumber(text.replace(/[^0-9]/g, '').slice(0, 12))}
+                keyboardType="number-pad"
+                maxLength={12}
+                style={{ marginBottom: 16 }}
+              />
+              <Input
+                label="PAN Number"
+                required
+                placeholder="ABCDE1234F"
+                value={panNumber}
+                onChangeText={(text) => setPanNumber(text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))}
+                autoCapitalize="characters"
+                maxLength={10}
+                style={{ marginBottom: 16 }}
+              />
               {documentFields.map((doc) => {
                 const isUploaded = docs[doc.key].uploaded;
                 const progress = docs[doc.key].progress;
@@ -1182,10 +1322,17 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                           </>
                         )}
                         {isUploaded && docs[doc.key].uri && (
-                          <Image 
-                            source={{ uri: docs[doc.key].uri }} 
-                            style={styles.miniDocThumbnail} 
-                          />
+                          docs[doc.key].isPdf ? (
+                            <View style={[styles.miniDocThumbnail, styles.miniDocPdfBadge]}>
+                              <FileTextIcon size={14} color={COLORS.primaryDark} />
+                            </View>
+                          ) : (
+                            <Image
+                              source={{ uri: docs[doc.key].uri }}
+                              style={styles.miniDocThumbnail}
+                              recyclingKey={String(doc.key)}
+                            />
+                          )
                         )}
                       </View>
                       {progress > 0 && progress < 100 && (
@@ -1222,67 +1369,9 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         )}
 
         {/* ==========================================
-            STEP 6: FACE VERIFICATION
+            STEP 6: REVIEW & SUBMIT APPLICATION
             ========================================== */}
         {currentStep === 6 && (
-          <View>
-            <Text style={styles.stepTitle}>Face Verification</Text>
-            <Text style={styles.stepDesc}>Verify your identity using our instant face scan to activate your profile.</Text>
-            
-            <Card style={styles.cameraFrameCard}>
-              <View style={styles.cameraViewfinder}>
-                {selfieCaptured ? (
-                  <View style={styles.selfieResult}>
-                    {profilePic ? (
-                      <Image source={{ uri: resolveImageUrl(profilePic) || profilePic }} style={{ width: 120, height: 120, borderRadius: 60 }} />
-                    ) : (
-                      <UserIcon color={COLORS.primary} size={60} />
-                    )}
-                    <View style={styles.successBadgeCircle}>
-                      <CheckIcon size={16} color="#fff" strokeWidth={3} />
-                    </View>
-                  </View>
-                ) : (
-                  <View style={{ width: '100%', height: '100%', position: 'relative', justifyContent: 'center', alignItems: 'center' }}>
-                    {Platform.OS === 'web' && !isVerifyingFace && <WebCameraView />}
-                    
-                    <View style={styles.cameraOverlay}>
-                      {isVerifyingFace ? (
-                        <View style={{ alignItems: 'center' }}>
-                          <Text style={styles.cameraText}>Verifying Face Profile...</Text>
-                          <Text style={styles.cameraSubtext}>Don't close or look away</Text>
-                        </View>
-                      ) : (
-                        <View style={styles.faceOutline} />
-                      )}
-                    </View>
-                  </View>
-                )}
-              </View>
-
-              <View style={styles.cameraInstructions}>
-                <Text style={styles.instructionHeadline}>Selfie Instructions:</Text>
-                <Text style={styles.instructionBullet}>• Place your face inside the oval frame above.</Text>
-                <Text style={styles.instructionBullet}>• Ensure there is proper lighting in the room.</Text>
-                <Text style={styles.instructionBullet}>• Do not wear caps, hats, or dark sunglasses.</Text>
-              </View>
-
-              <Button
-                title={selfieCaptured ? "Face Profile Match: 99.4%" : isVerifyingFace ? "Analyzing..." : "Capture Face Profile"}
-                onPress={triggerFaceVerify}
-                variant={selfieCaptured ? "success" : "primary"}
-                size="md"
-                disabled={isVerifyingFace}
-                style={{ marginTop: 10 }}
-              />
-            </Card>
-          </View>
-        )}
-
-        {/* ==========================================
-            STEP 7: REVIEW & SUBMIT APPLICATION
-            ========================================== */}
-        {currentStep === 7 && (
           <View>
             <Text style={styles.stepTitle}>Review & Submit</Text>
             <Text style={styles.stepDesc}>Check all details carefully. Once submitted, profile verification takes 4 hours.</Text>
@@ -1297,9 +1386,27 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
               </View>
               <View style={styles.summaryBody}>
                 <Text style={styles.summaryText}>Name: <Text style={styles.summaryVal}>{fullName}</Text></Text>
+                <Text style={styles.summaryText}>Phone: <Text style={styles.summaryVal}>{phoneNumber}</Text></Text>
                 <Text style={styles.summaryText}>Gender: <Text style={styles.summaryVal}>{gender}</Text></Text>
                 <Text style={styles.summaryText}>Date of Birth: <Text style={styles.summaryVal}>{dob}</Text></Text>
                 <Text style={styles.summaryText}>Email: <Text style={styles.summaryVal}>{email}</Text></Text>
+              </View>
+            </Card>
+
+            {/* Address Card */}
+            <Card style={styles.summaryCard}>
+              <View style={styles.summaryHeader}>
+                <Text style={styles.summaryTitle}>Address</Text>
+                <TouchableOpacity onPress={() => setCurrentStep(3)}>
+                  <Text style={styles.editBtn}>Edit</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.summaryBody}>
+                <Text style={styles.summaryText}>
+                  <Text style={styles.summaryVal}>
+                    {[address, city, state, pincode].filter(Boolean).join(', ') || 'Not Entered'}
+                  </Text>
+                </Text>
               </View>
             </Card>
 
@@ -1351,10 +1458,15 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 {documentFields.map((doc) => {
                   const isUploaded = docs[doc.key].uploaded;
                   const uri = docs[doc.key].uri;
+                  const isPdf = docs[doc.key].isPdf;
                   return (
                     <View key={doc.key} style={styles.reviewDocRow}>
-                      {uri ? (
-                        <Image source={{ uri }} style={styles.reviewDocThumbnail} />
+                      {uri && !isPdf ? (
+                        <Image source={{ uri }} style={styles.reviewDocThumbnail} recyclingKey={String(doc.key)} />
+                      ) : uri && isPdf ? (
+                        <View style={[styles.reviewDocThumbnail, styles.miniDocPdfBadge]}>
+                          <FileTextIcon size={16} color={COLORS.primaryDark} />
+                        </View>
                       ) : (
                         <View style={[styles.reviewDocThumbnail, styles.reviewDocThumbnailEmpty]}>
                           <FileTextIcon size={16} color={COLORS.textMuted} />
@@ -1379,20 +1491,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                     </View>
                   );
                 })}
-                <View style={[styles.reviewDocRow, { borderTopWidth: 1, borderTopColor: COLORS.borderLight, paddingTop: 10, marginTop: 4 }]}>
-                  <Text style={{ fontSize: 13, color: COLORS.textSecondary, flex: 1 }}>Face selfie profile</Text>
-                  {selfieCaptured ? (
-                    <>
-                      <CheckCircleIcon size={14} color={COLORS.primaryDark} />
-                      <Text style={[styles.summaryValSuccess, { marginLeft: 4 }]}>99.4% Match</Text>
-                    </>
-                  ) : (
-                    <>
-                      <AlertTriangleIcon size={14} color={COLORS.warning} />
-                      <Text style={[styles.summaryValPending, { marginLeft: 4 }]}>Not Captured</Text>
-                    </>
-                  )}
-                </View>
               </View>
             </Card>
 
@@ -1407,7 +1505,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         {/* ==========================================
             STEP 8: SUCCESS / APPLICATION SUBMITTED
             ========================================== */}
-        {currentStep === 8 && (
+        {currentStep === 7 && (
           <View style={styles.successScreen}>
             <View style={styles.successBadge}>
               <AwardIcon color={COLORS.success} size={40} />
@@ -1451,45 +1549,62 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
               ))}
             </View>
 
-            <Button 
-              title="Enter App Sandbox Dashboard" 
-              onPress={() => onComplete({
-                fullName,
-                email,
-                phoneNumber,
-                dob,
-                gender,
-                profilePic,
-                selectedCatIds,
-                selectedSubs,
-                experience,
-                languages,
-                prefArea,
-                vehicleNumber,
-                address,
-                city,
-                state,
-                pincode,
-                bankInfo: {
-                  accHolder,
-                  bankName,
-                  accNumber,
-                  ifsc
-                },
-                docs
-              })} 
-              variant="primary" 
-              size="lg" 
+            <Button
+              title={isSubmittingApplication ? "Submitting..." : "Enter App Sandbox Dashboard"}
+              onPress={async () => {
+                if (isSubmittingApplication) return;
+                setIsSubmittingApplication(true);
+                try {
+                  await onComplete({
+                    fullName,
+                    email,
+                    phoneNumber,
+                    dob,
+                    gender,
+                    profilePic,
+                    selectedCatIds,
+                    selectedSubs,
+                    experience,
+                    languages,
+                    prefArea,
+                    vehicleNumber,
+                    vehicleType,
+                    address,
+                    city,
+                    state,
+                    pincode,
+                    aadhaarNumber,
+                    panNumber,
+                    bankInfo: {
+                      accHolder,
+                      bankName,
+                      accNumber,
+                      ifsc
+                    },
+                    docs
+                  });
+                } finally {
+                  // Only reaches here if onComplete failed and stayed on this
+                  // screen (success navigates to Dashboard, unmounting this
+                  // screen first) — re-enable the button so the worker can
+                  // retry instead of being stuck on "Submitting...".
+                  setIsSubmittingApplication(false);
+                }
+              }}
+              variant="primary"
+              size="lg"
+              loading={isSubmittingApplication}
+              disabled={isSubmittingApplication}
               style={{ width: '100%', marginTop: 20 }}
             />
           </View>
         )}
 
         {/* Standard flow actions (Continue / Next) */}
-        {currentStep < 8 && (
+        {currentStep < 7 && (
           <View style={styles.actionRow}>
             <Button
-              title={isCheckingStep1 ? "Checking..." : currentStep === 7 ? "Submit Application" : "Save & Continue"}
+              title={isCheckingStep1 ? "Checking..." : currentStep === 6 ? "Submit Application" : "Save & Continue"}
               onPress={handleNextStep}
               variant="primary"
               size="lg"
@@ -1500,16 +1615,16 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
           </View>
         )}
 
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   header: {
     flexDirection: 'row',
@@ -1629,6 +1744,29 @@ const styles = StyleSheet.create({
     color: COLORS.danger,
     fontWeight: '700',
   },
+  vehicleTypePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: COLORS.background,
+    marginRight: 6,
+    marginBottom: 6,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  vehicleTypePillActive: {
+    backgroundColor: COLORS.primaryLight,
+    borderColor: COLORS.primary,
+  },
+  vehicleTypePillText: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+  vehicleTypePillTextActive: {
+    color: COLORS.primaryDark,
+    fontWeight: '700',
+  },
   eligibilityText: {
     fontSize: 11,
     fontWeight: '700',
@@ -1680,7 +1818,6 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   catCard: {
-    width: '48%',
     backgroundColor: '#F8FAFC',
     borderRadius: 18,
     padding: 14,
@@ -1890,7 +2027,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
 
-  // Step 5: Bank
+  // Step 4: Bank
   bankSecurityBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1908,7 +2045,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
-  // Step 6: Documents
+  // Step 5: Documents
   uploadRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1955,82 +2092,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
 
-  // Step 7: Face Verification Selfie Frame
-  cameraFrameCard: {
-    alignItems: 'center',
-    padding: 16,
-  },
-  cameraViewfinder: {
-    width: '100%',
-    height: 240,
-    backgroundColor: '#0F172A',
-    borderRadius: 16,
-    overflow: 'hidden',
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cameraOverlay: {
-    flex: 1,
-    width: '100%',
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.4)',
-  },
-  faceOutline: {
-    width: 140,
-    height: 180,
-    borderRadius: 70,
-    borderWidth: 2,
-    borderColor: COLORS.primary,
-    borderStyle: 'dashed',
-  },
-  cameraText: {
-    color: COLORS.textOnPrimary,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  cameraSubtext: {
-    color: COLORS.primaryLight,
-    fontSize: 12,
-    marginTop: 4,
-  },
-  selfieResult: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  successBadgeCircle: {
-    position: 'absolute',
-    bottom: -5,
-    right: -5,
-    backgroundColor: COLORS.primary,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#0F172A',
-  },
-  cameraInstructions: {
-    width: '100%',
-    marginVertical: 14,
-  },
-  instructionHeadline: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    marginBottom: 6,
-  },
-  instructionBullet: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    lineHeight: 18,
-  },
-
-  // Step 8: Review & Submit
+  // Step 7: Review & Submit
   summaryCard: {
     padding: 14,
     borderRadius: 14,
@@ -2086,7 +2148,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 
-  // Step 9: Application Submitted Timeline
+  // Step 8: Application Submitted Timeline
   successScreen: {
     alignItems: 'center',
     paddingVertical: 10,
@@ -2396,6 +2458,11 @@ const styles = StyleSheet.create({
     marginLeft: 8,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
+  },
+  miniDocPdfBadge: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primaryLight,
   },
   reviewDocRow: {
     flexDirection: 'row',

@@ -1,7 +1,31 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
+import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 
 const router = express.Router();
+
+// Admin ticket list/update — Emergency, Live Operations and Complaints pages.
+function requireAdminAuth(req: Request, res: Response, next: () => void) {
+  authenticateToken(req as AuthRequest, res, () => requirePermission(P.emergency, P.liveOps, P.complaints)(req as AuthRequest, res, next));
+}
+
+// The ticket's own userId/workerId (a route param here) belongs to the
+// caller, or the caller is an admin — GET /user/:userId and
+// GET /worker/:workerId previously had no auth at all, so any caller who
+// knew/guessed an id could read that person's full support ticket history.
+function requireOwnerOrAdmin(paramName: string) {
+  return (req: Request, res: Response, next: () => void) => {
+    authenticateToken(req as AuthRequest, res, () => {
+      const authedReq = req as AuthRequest;
+      if (authedReq.user?.role === 'admin' || authedReq.user?.id === req.params[paramName]) {
+        next();
+        return;
+      }
+      res.status(403).json({ message: 'Forbidden: not your account.' });
+    });
+  };
+}
 
 
 // Create a new ticket
@@ -94,10 +118,13 @@ const getWorkerTickets: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
-router.post('/', createTicket);
-router.get('/', getTickets);
-router.get('/user/:userId', getUserTickets);
-router.get('/worker/:workerId', getWorkerTickets);
-router.patch('/:id', updateTicket);
+// Previously all five routes had zero auth — any caller could read every
+// ticket (names/emails included), silently change a ticket's status, or
+// read a specific person's ticket history by guessing their id.
+router.post('/', authenticateToken as RequestHandler, createTicket);
+router.get('/', requireAdminAuth, getTickets);
+router.get('/user/:userId', requireOwnerOrAdmin('userId'), getUserTickets);
+router.get('/worker/:workerId', requireOwnerOrAdmin('workerId'), getWorkerTickets);
+router.patch('/:id', requireAdminAuth, updateTicket);
 
 export default router;

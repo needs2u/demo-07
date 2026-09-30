@@ -14,12 +14,25 @@ model User {
   email          String   @unique
   passwordHash   String
   phone          String?
+  // The Edit Profile screen showed a camera-badge avatar circle that
+  // looked tappable but had no picker/upload wired to it at all — there
+  // was nowhere on the User model to even save one.
+  avatar         String?
   role           String   @default("customer")
   walletBalance  Float    @default(0)
   rewardCoins    Float    @default(0)
   expoPushToken  String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+  // Account deletion — soft delete pending admin approval. isDeleted blocks
+  // login/access immediately once approved; the row itself (and every
+  // relation below) is kept intact for permanentDeleteAt's 30-day window
+  // so booking/financial history isn't lost, then a scheduled sweep (see
+  // server.ts) permanently removes it. See AccountDeletionRequest and
+  // DeletedAccount below for the request/archive trail.
+  isDeleted         Boolean   @default(false)
+  deletedAt         DateTime?
+  permanentDeleteAt DateTime?
   bookings       Booking[]
   messages       Message[]
   tickets        Ticket[]
@@ -32,6 +45,7 @@ model User {
   b2bQuotes      B2BQuote[]
   milestones     UserMilestone[]
   cartItems      CartItem[]
+  favorites      Favorite[]
 }
 
 model Ticket {
@@ -68,6 +82,7 @@ model Category {
   subtitle    String?
   icon        String
   image       String?
+  active      Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   subcategories Subcategory[]
@@ -84,18 +99,35 @@ model Subcategory {
   images        String[] @default([])
   features      String[] @default([])
   estimatedTime String?  @default("1 hr")
+  active        Boolean  @default(true)
   categoryId    String
   category      Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   discount      Float?   @default(0)
   discountType  String?  @default("percent") // percent or flat
+  // A directly admin-entered "was ₹X" marketing price, independent of
+  // discount/discountType — those still drive what's actually charged
+  // (see BookingScreen.tsx), but require doing percent/flat math to land on
+  // a specific strikethrough number. This lets admin just type the number
+  // they want shown crossed out, with no math involved. Only used for
+  // display when set and greater than the real price.
+  strikeoutPrice Float?
   gstRate       Float?   @default(18)
+  gstType       String?  @default("percent") // percent or flat — mirrors insuranceType below
   convenienceRate Float? @default(10)
+  convenienceType String? @default("percent") // percent or flat
   insuranceFee  Float?   @default(0)
   insuranceType String?  @default("flat") // percent or flat
+  // Customer-facing "Platform Fee" line item, separate from the unused
+  // platformCommission field below (which nothing in the app reads —
+  // kept as-is, not repurposed, since it isn't what this drives).
+  platformFee     Float?  @default(0)
+  platformFeeType String? @default("flat") // percent or flat
+  visitationFee   Float?  @default(0)
   chargesType   String?  @default("Inclusive") // Inclusive or Exclusive
   platformCommission Float? @default(18)
   freeVisitsPerUser  Int?   @default(0)
   isTrending    Boolean  @default(false)
+  isRecommended Boolean  @default(false)
   whatsIncluded      String[] @default([])
   whatsNotIncluded   String[] @default([])
   whyChooseUs        String[] @default([])
@@ -126,14 +158,27 @@ model SubService {
   price         Float?
   discount      Float?
   discountType  String?  // percent or flat
+  strikeoutPrice Float?  // see Subcategory.strikeoutPrice — same inherit-if-null behavior
   gstRate       Float?
+  gstType       String?  // percent or flat
   convenienceRate Float?
+  convenienceType String? // percent or flat
   insuranceFee  Float?
   insuranceType String?  // percent or flat
+  platformFee     Float?  // see Subcategory.platformFee — same inherit-if-null behavior
+  platformFeeType String? // percent or flat
+  visitationFee   Float?  // inherits parent Subcategory visitationFee if null
   chargesType   String?  // Inclusive or Exclusive
   estimatedTime String?
   serviceCode   String?  @unique
   isTrending    Boolean  @default(false)
+  isRecommended Boolean  @default(false)
+  // Own default rather than inherit-from-parent (unlike the pricing fields
+  // above) — Postgres backfills existing rows with this default the moment
+  // the column is added, so every pre-existing sub-service ends up
+  // "Direct Worker" rather than picking up whatever its parent happens to
+  // be set to.
+  serviceRequestType String? @default("Direct Worker") // "Direct Worker" | "Our Team"
   whatsIncluded      String[] @default([])
   whatsNotIncluded   String[] @default([])
   whyChooseUs        String[] @default([])
@@ -172,6 +217,10 @@ model Worker {
   expoPushToken  String?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
+  // Same soft-delete flow as User — see the comment there.
+  isDeleted         Boolean   @default(false)
+  deletedAt         DateTime?
+  permanentDeleteAt DateTime?
   subcategories  Subcategory[]
   bookings       Booking[]
   vehicles       Vehicle[]
@@ -181,6 +230,8 @@ model Worker {
   kyc            WorkerKYC?
   bankInfo       WorkerBankInfo?
   messages       Message[]
+  loanApplications       LoanApplication[]
+  insuranceApplications  InsuranceApplication[]
 }
 
 model Vehicle {
@@ -192,10 +243,12 @@ model Vehicle {
   plate           String
   capacity        String?
   rcImage         String?       @default("")
+  rcBackImage     String?       @default("")
   vehicleImage    String?       @default("")
   rcStatus        String   @default("Pending") // Pending, Verified, Rejected
   insuranceStatus String   @default("Pending") // Pending, Active, Expired
   status          String   @default("Pending") // Pending, Approved, Rejected
+  rejectionReason String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 }
@@ -207,20 +260,38 @@ model Booking {
   workerId       String?
   worker         Worker?  @relation(fields: [workerId], references: [id])
   propertyId     String?
-  property       Property? @relation(fields: [propertyId], references: [id])
+  // SetNull, not Cascade — a booking is a financial/audit record (wallet
+  // deduction, dates, amounts); deleting the listing it was for shouldn't
+  // erase that history, just detach it.
+  property       Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
   propertyOwnerId String?
   propertyOwner  User?     @relation("PropertyOwnerBookings", fields: [propertyOwnerId], references: [id])
   subcategoryId  String?
   subcategory    Subcategory? @relation(fields: [subcategoryId], references: [id])
   status         String   @default("Pending")
+  // Admin's post-completion QA outcome ("Verified" / "Quality Issue") — kept
+  // separate from `status` on purpose. The admin panel used to write these
+  // values straight into `status` itself, which silently moved a Completed
+  // booking out of every "Completed" count (worker's completedJobs/earnings
+  // history, customer's Completed tab, admin's own Completed KPI tile) the
+  // moment a QA reviewer approved it.
+  qualityStatus  String?
   date           String
   time           String
   address        String
+  // Delivery/logistics bookings only — where the pickup should be dropped
+  // off. Nullable since every other booking type has no destination beyond
+  // `address` (the customer's own location).
+  dropAddress    String?
+  dropLat        Float?
+  dropLng        Float?
   totalAmount    Float
   baseAmount     Float?   @default(0)
   gstAmount      Float?   @default(0)
   convenienceFee Float?   @default(0)
   insuranceFee   Float?   @default(0)
+  platformFee    Float?   @default(0)
+  visitationFee  Float?   @default(0)
   chargesType    String?  @default("Inclusive")
   paymentMethod  String   @default("UPI")
   // paymentMethod records intent at booking time (chosen before an online
@@ -234,7 +305,15 @@ model Booking {
   coinsUsed      Float?   @default(0)
   finalAmount    Float?
   priorityFee    Float?   @default(0)
+  // Entered by the worker on the Complete-Job screen ("Additional Material
+  // Charges") — was computed into the invoice shown to the worker but never
+  // actually sent to the backend at all, so it never affected the real
+  // totalAmount, what the customer's invoice recorded, or the worker's
+  // payout. Added on completion, not booking creation.
+  additionalCharges Float? @default(0)
+  additionalChargesNote String?
   subServicePreference String?
+  notes          String?
   lat            Float?
   lng            Float?
   rating         Int?
@@ -276,6 +355,11 @@ model Transaction {
   amount    Float
   type      String
   status    String
+  // Set only for wallet recharges credited off a real Razorpay payment.
+  // razorpayPaymentId is unique so the same payment can never credit the
+  // wallet twice (a retried/replayed verify-recharge call is a no-op).
+  razorpayOrderId   String?
+  razorpayPaymentId String?  @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -303,31 +387,100 @@ model WorkerKYC {
   aadhaarImage   String?
   aadhaarBackImage String?       @default("")
   panImage       String?
+  panBackImage   String?       @default("")
   drivingLicense String?       @default("")
+  drivingLicenseBackImage String? @default("")
   status         String   @default("Pending") // Pending, Verified, Rejected
+  // Was only ever emailed to the worker, never actually saved — no way to
+  // see it again in-app after the email arrived (or if it never did).
+  rejectionReason String?
+  // Set the first time status becomes 'Verified' — the reference point for
+  // the Loan/Insurance facilitation "6 months active tenure" eligibility
+  // rule (see LoanApplication/InsuranceApplication below). Not touched on
+  // later re-verifications, so a worker's tenure clock doesn't reset just
+  // because an admin re-approves an already-verified KYC.
+  verifiedAt     DateTime?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+}
+
+// A Partner's submission of the Loan Facilitation Service form (see the
+// Partner Loan & Insurance Facilitation Privacy Policy / T&C shown in-app).
+// Needs2U is a lead-generation bridge only here — this record is the lead
+// data handed to a Lending Partner, not a loan itself.
+model LoanApplication {
+  id                String   @id @default(uuid())
+  workerId          String
+  worker            Worker   @relation(fields: [workerId], references: [id])
+  loanType          String   // e.g. Personal, Vehicle, Business
+  desiredAmount     Float
+  tenurePreferenceMonths Int?
+  monthlyIncome     Float?
+  existingLoansEmi  Float?   @default(0)
+  bankAccountHolderName String?
+  bankName          String?
+  accountNumber     String?
+  ifscCode          String?
+  // Free-text, since the eligibility rule/lender needs may change without a
+  // schema change — status is a lightweight lead-tracking field for admin,
+  // not a workflow the app enforces.
+  status            String   @default("Submitted") // Submitted, Shared with Lender, Closed
+  consentAcceptedAt DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+// A Partner's submission of the Insurance Facilitation Service form. Per
+// the policy's Section 2.2(c): no Insurance Partner is onboarded yet, so
+// this is intent-registration only — no per-booking deduction or data
+// sharing happens until Needs2U activates the feature and the Partner
+// gives fresh consent at that time.
+model InsuranceApplication {
+  id                String   @id @default(uuid())
+  workerId          String
+  worker            Worker   @relation(fields: [workerId], references: [id])
+  insuranceType     String   // e.g. Personal Accident/Health, Vehicle
+  nomineeName       String?
+  nomineeRelation   String?
+  nomineePhone      String?
+  // Loosely-typed on purpose — the actual proposal form fields depend on
+  // which insurer/policy type is eventually tied up, which doesn't exist
+  // yet (see policy Section 2.2(c)). This captures whatever the Partner
+  // declared at intent-registration time.
+  declarationNotes  String?
+  status            String   @default("Submitted") // Submitted, Shared with Insurer, Closed
+  consentAcceptedAt DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 }
 
 model WorkerBankInfo {
-  id             String   @id @default(uuid())
-  workerId       String   @unique
-  worker         Worker   @relation(fields: [workerId], references: [id])
-  bankName       String?
-  accountNumber  String?
-  ifscCode       String?
-  upiId          String?
-  status         String   @default("Pending") // Pending, Verified, Rejected
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                String   @id @default(uuid())
+  workerId          String   @unique
+  worker            Worker   @relation(fields: [workerId], references: [id])
+  accountHolderName String?
+  bankName          String?
+  accountNumber     String?
+  ifscCode          String?
+  upiId             String?
+  status            String   @default("Pending") // Pending, Verified, Rejected
+  rejectionReason   String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 }
 
+// Was phone-keyed and entirely unreferenced by any route — the actual OTP
+// login flow (backend/src/lib/twilioVerify.ts) kept its own in-memory Map
+// instead, which loses every outstanding OTP on a restart/redeploy (Railway
+// recycles the process on every deploy), rejecting a correctly-entered code
+// with no way to tell that apart from a genuinely wrong one. Repurposed this
+// existing-but-dead model as that store instead, keyed by email or phone.
 model OtpRequest {
-  id        String   @id @default(uuid())
-  phone     String   @unique
-  otp       String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+  id         String   @id @default(uuid())
+  identifier String   @unique
+  otp        String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
 }
 
 model Role {
@@ -350,6 +503,25 @@ model AdminUser {
   category     Category? @relation(fields: [categoryId], references: [id])
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+}
+
+// Roles & Access changes (role/permission edits, admin account
+// create/delete) previously happened with no record of who did what or
+// when — no way to answer "who gave this role finance access" after the
+// fact. No relation to AdminUser on purpose: actorName is a snapshot of
+// who did it at the time, so a log entry stays readable even after that
+// admin account is later deleted (a relation with onDelete: SetNull would
+// leave a blank "someone did this" entry instead).
+model AuditLog {
+  id          String   @id @default(uuid())
+  actorId     String?
+  actorName   String
+  action      String
+  targetType  String
+  targetId    String?
+  targetLabel String?
+  details     Json?
+  createdAt   DateTime @default(now())
 }
 
 model SubscriptionPlan {
@@ -380,15 +552,64 @@ model Property {
   id          String   @id @default(uuid())
   title       String
   location    String
+  locationLink String?
+  // Was nothing here at all — "View on Map" had to text-search the free-
+  // form `location` string, which fails or lands on the wrong spot for
+  // anything but a clean, well-formatted address. Captured from the same
+  // GPS fix the "Use Current Location" button already gets when available.
+  lat         Float?
+  lng         Float?
   price       Float
   area        String?
   furnishing  String?
   rating      Float?   @default(0)
   bedrooms    Int?
   bathrooms   Int?
+  // PG/Hostel's bathroom concept is Common vs Attached (a category, not a
+  // count) — was being forced into the numeric `bathrooms` field above via
+  // the string 'Common'/'Attached', which the frontend's own parseInt-based
+  // handling then always turned into a fabricated 1. Given its own field so
+  // `bathrooms` stays a real count for every type that actually has one.
+  bathroomType String? // 'Common' | 'Attached' — PG/Hostel only
+  // PG/Hostel's "Sharing Capacity" multi-select (e.g. a listing can offer
+  // both 2-sharing and 3-sharing rooms) — was collected in the post form
+  // and silently discarded with nowhere to save it at all, which also broke
+  // RentalsSearchScreen's Sharing filter (it had nothing real to check
+  // against and fell back to comparing against `bedrooms` instead).
+  sharing     String[] @default([])
   type        String   // House, Apartment, PG/Hostel, etc.
+  // Coworking-only seat count, and Rent vs Sale — both were collected in
+  // the post form and silently discarded before reaching here, so a
+  // Coworking listing's seat count was never saved and every listing was
+  // indistinguishable as "Rent" regardless of what the poster picked.
+  seats       Int?
+  purpose     String?  @default("Rent") // Rent, Sale
+  // Backs RentalsSearchScreen's Tenants Type / Availability filters — both
+  // used to be filter-only UI with no field here to actually store what a
+  // poster picked, so selecting either changed zero search results.
+  tenantPreference String? // Family, Bachelor Boys, Bachelor Girls
+  availability     String? // Immediate, Within 7 Days, Within 30 Days
   verified    Boolean  @default(false)
+  // Admin explicitly declined this listing (distinct from just not-yet-
+  // reviewed) — still excluded from public browsing same as unverified, but
+  // lets the owner's own "My Properties" view tell Pending apart from
+  // Rejected instead of showing everything not-yet-verified as "Pending".
+  rejected    Boolean  @default(false)
   noBrokerage Boolean  @default(false)
+  // Set automatically at creation when the poster's account role is
+  // 'agent' — keeps the listing out of that agent's own "My Properties"
+  // view (they're posting on the platform's behalf, not as a personal
+  // listing) and routes it into its own review section in admin instead
+  // of the regular owner-submitted queue. Chat is also disabled for these
+  // (see PropertyChat routes) since ownerId points at the agent's account,
+  // not a real point of contact for the listing.
+  postedByAgent Boolean @default(false)
+  // Contact details shown for this specific listing — lets the poster list
+  // on behalf of someone else, or give a dedicated enquiry number, instead
+  // of always exposing their own account's name/phone. Falls back to the
+  // owner relation's own details when not set.
+  ownerName   String?
+  ownerPhone  String?
   images      String[]
   description String?
   amenities   String[]
@@ -398,14 +619,28 @@ model Property {
   owner       User     @relation("UserProperties", fields: [ownerId], references: [id])
   bookings    Booking[]
   chats       PropertyChat[]
+  favorites   Favorite[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+model Favorite {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, propertyId])
 }
 
 model PropertyChat {
   id         String   @id @default(uuid())
   propertyId String
-  property   Property @relation(fields: [propertyId], references: [id])
+  // Cascade — a chat (and its messages, cascaded further below) has no
+  // standalone value once the listing it was about no longer exists.
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   enquirerId String
   enquirer   User     @relation("EnquirerChats", fields: [enquirerId], references: [id])
   ownerId    String
@@ -431,13 +666,21 @@ model B2BBusiness {
   name        String
   category    String
   location    String
-  email       String
+  locationLink String?
+  lat         Float?
+  lng         Float?
+  // Was non-nullable, forcing every listing to have an email — relaxed so
+  // an 'agent' account (see Property.postedByAgent's same pattern) can post
+  // on the platform's behalf without needing a dedicated contact email per
+  // listing. Still required for a regular customer's own listing (enforced
+  // in the route, not the schema, since that's role-dependent).
+  email       String?
   phone       String?
   description String?
   images      String[]
   brochure    String?
-  rating      Float    @default(4.5)
-  reviews     Int      @default(1)
+  rating      Float    @default(0)
+  reviews     Int      @default(0)
   views       Int      @default(0)
   isSponsored Boolean  @default(false)
   isVerified  Boolean  @default(false)
@@ -544,4 +787,102 @@ model CartItem {
   updatedAt     DateTime @updatedAt
 
   @@unique([userId, itemKey])
+}
+
+// Caches admin-entered content (category/subcategory names, descriptions,
+// "what's included" bullets, etc.) translated on demand via a translation
+// API — keyed by a hash of the source text + target language, since the
+// source text itself has no natural stable id and can be arbitrarily long.
+// Once a given string has been translated for a language, every later
+// customer/worker viewing it in that language gets an instant cache hit
+// instead of a fresh API call.
+model TranslationCache {
+  id             String   @id @default(uuid())
+  sourceHash     String
+  targetLang     String
+  sourceText     String
+  translatedText String
+  createdAt      DateTime @default(now())
+
+  @@unique([sourceHash, targetLang])
+}
+
+// A customer's or worker's self-service "Delete Account" request, pending
+// admin review. accountType/accountId is a polymorphic reference (User or
+// Worker are separate tables, and a real FK can't point at either) rather
+// than a real relation — resolved manually wherever this is read alongside
+// the account's own name/phone. Approving one soft-deletes the account
+// (see User.isDeleted / Worker.isDeleted) and snapshots it into
+// DeletedAccount below; rejecting just closes the request with no changes
+// to the account.
+model AccountDeletionRequest {
+  id          String    @id @default(uuid())
+  accountType String    // "user" | "worker"
+  accountId   String
+  reason      String?
+  status      String    @default("Pending") // Pending | Approved | Rejected
+  requestedAt DateTime  @default(now())
+  reviewedAt  DateTime?
+  reviewedBy  String?   // admin User.id who approved/rejected it
+
+  @@index([accountType, accountId])
+}
+
+// Archive snapshot created the moment an AccountDeletionRequest is
+// approved — the account row itself stays in User/Worker (flagged
+// isDeleted) so its booking/financial history and every FK relation to it
+// survive the 30-day window, but this table is the durable record of who
+// was deleted, when, and why, independent of that live row. The scheduled
+// sweep in server.ts permanently deletes both the live row and this
+// archive row once permanentDeleteAt passes.
+model DeletedAccount {
+  id                String    @id @default(uuid())
+  accountType       String    // "user" | "worker"
+  originalAccountId String
+
+  // Fields present on both User and Worker
+  name              String
+  email             String?
+  phone             String?
+  walletBalance     Float     @default(0)
+  expoPushToken     String?
+  originalCreatedAt DateTime?
+  originalUpdatedAt DateTime?
+  // passwordHash is intentionally NOT archived — keeping a deleted
+  // account's password hash around past the owner's control is a
+  // liability with no legitimate use once the account can't log in again.
+
+  // User-only fields
+  role              String?   // User.role
+  rewardCoins       Float     @default(0)
+
+  // Worker-only fields
+  isVerified        Boolean?
+  onlineStatus      Boolean?
+  rating            Float?
+  reviews           Int?
+  completedJobs     Int?
+  isAvailable       Boolean?
+  avatar            String?
+  qrCode            String?
+  lat               Float?
+  lng               Float?
+  address           String?
+  experienceYears   Int?
+  about             String?
+  skills            String[] @default([])
+  dob               String?
+  gender            String?
+  languages         String[] @default([])
+  prefArea          String?
+
+  // Deletion request/approval trail
+  reason            String?
+  requestedAt       DateTime?
+  approvedAt        DateTime  @default(now())
+  approvedBy        String?   // admin User.id
+  permanentDeleteAt DateTime
+
+  @@index([originalAccountId])
+  @@index([permanentDeleteAt])
 }

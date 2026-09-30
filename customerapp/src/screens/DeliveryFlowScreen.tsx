@@ -7,23 +7,30 @@ import {
   TextInput,
   StyleSheet,
   Alert,
-  KeyboardAvoidingView,
   Platform,
-  Image,
   Modal,
   Animated,
-  ActivityIndicator
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Linking
 } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching and
+// lazy/progressive loading, which matters here since the vehicle picker
+// renders one card per vehicle in a list.
+import { Image } from 'expo-image';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
 import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from 'react-native-maps';
-import { loadAddressesFromStorage, saveOrUpdateAddress, AddressItem } from '../utils/addressManager';
+import { loadAddressesFromStorage, saveOrUpdateAddress, AddressItem, formatGeocodedAddress } from '../utils/addressManager';
+import { resolveFeeAmount } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
@@ -34,7 +41,7 @@ function calculateDistanceKm(
   lat1?: number, lon1?: number,
   lat2?: number, lon2?: number
 ): number {
-  if (!lat1 || !lon1 || !lat2 || !lon2) return 5;
+  if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) return 5;
   const R = 6371; // Earth radius in KM
   const dLat = (lat2 - lat1) * (Math.PI / 180);
   const dLon = (lon2 - lon1) * (Math.PI / 180);
@@ -167,7 +174,17 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const { cart, user, location: storeLocation, userCoordinates, addBooking, walletBalance, subcategories } = useStore();
+  const { cart, user, location: storeLocation, userCoordinates, addBooking, walletBalance, subcategories } = useStore(
+    useShallow((state) => ({
+      cart: state.cart,
+      user: state.user,
+      location: state.location,
+      userCoordinates: state.userCoordinates,
+      addBooking: state.addBooking,
+      walletBalance: state.walletBalance,
+      subcategories: state.subcategories
+    }))
+  );
 
   // 6 Steps: 1. Vehicle, 2. Address, 3. Date & Time, 4. Details, 5. Review, 6. Payment
   const [step, setStep] = useState<number>(1);
@@ -246,12 +263,21 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     const initializePickupLocation = async () => {
       try {
         setIsLocating(true);
-        // 1. Check if location permission is granted & fetch live GPS location
-        const { status } = await Location.requestForegroundPermissionsAsync();
+        // 1. Check if location permission is granted & fetch live GPS
+        // location — checks only, never prompts. This used to call
+        // requestForegroundPermissionsAsync() here, which pops the native
+        // OS permission dialog unprompted on mount, before the user has
+        // done anything. Deny that and the real "Use Current Location"
+        // button below breaks permanently, since the OS won't show its
+        // dialog again — it just returns "denied" immediately from then on.
+        const { status } = await Location.getForegroundPermissionsAsync();
         if (status === 'granted') {
-          const loc = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
-          });
+          // A recent cached fix from the OS returns near-instantly; only
+          // fall back to a brand new GPS fix (can take several seconds)
+          // when there's no cache at all.
+          let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+          if (!loc) loc = await Location.getLastKnownPositionAsync({});
+          if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
           if (isMounted && loc?.coords) {
             const currentCoords = {
               latitude: loc.coords.latitude,
@@ -263,11 +289,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             const geocode = await Location.reverseGeocodeAsync(currentCoords);
             if (isMounted && geocode && geocode.length > 0) {
               const item = geocode[0];
-              const streetPart = [item.name, item.street, item.subregion || item.district]
-                .filter(Boolean)
-                .join(', ');
-              const cityPart = [item.city, item.postalCode].filter(Boolean).join(' - ');
-              const fullAddr = [streetPart, cityPart].filter(Boolean).join(', ');
+              const fullAddr = formatGeocodedAddress(item);
 
               if (fullAddr && fullAddr.trim().length > 0) {
                 setPickupAddress(fullAddr);
@@ -327,7 +349,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const handleUseCurrentLocation = async () => {
     try {
       setIsLocating(true);
-      let { status } = await Location.requestForegroundPermissionsAsync();
+      let { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
         // Fallback to default saved address
         const saved = await AsyncStorage.getItem('saved_addresses');
@@ -348,6 +370,19 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
           if (userCoordinates) {
             setPickupCoords(userCoordinates);
           }
+        } else if (!canAskAgain) {
+          // Once denied, the OS never shows its permission dialog again —
+          // requesting it just returns "denied" immediately. Send the user
+          // to Settings instead of repeating an error this button could
+          // otherwise never recover from.
+          Alert.alert(
+            'Location Access Needed',
+            'Location access is turned off for this app. Please enable it in your phone\'s Settings to use this feature.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ]
+          );
         } else {
           Alert.alert('Permission Denied', 'Please grant location permission to fetch GPS location.');
         }
@@ -355,17 +390,25 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         return;
       }
 
-      let loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      // A recent cached fix from the OS returns near-instantly; only fall
+      // back to a brand new GPS fix (can take several seconds) when there's
+      // no cache at all.
+      let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+      if (!loc) loc = await Location.getLastKnownPositionAsync({});
+      if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const coords = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
       setPickupCoords(coords);
 
       let geocode = await Location.reverseGeocodeAsync(coords);
       if (geocode.length > 0) {
         const item = geocode[0];
-        const formatted = `${item.name || ''} ${item.street || ''}, ${item.city || item.district || ''}, ${item.postalCode || ''}`.trim();
-        setPickupAddress(formatted || storeLocation || 'Madhapur, Hyderabad');
+        const formatted = formatGeocodedAddress(item);
+        // pickupCoords is already the real GPS position regardless of
+        // whether reverse geocoding produced readable text — label it
+        // generically rather than a fabricated, unrelated city name.
+        setPickupAddress(formatted || storeLocation || 'Current Location');
       } else {
-        setPickupAddress(storeLocation || 'Madhapur, Hyderabad');
+        setPickupAddress(storeLocation || 'Current Location');
       }
     } catch (e) {
       console.log('Error getting current location:', e);
@@ -393,7 +436,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const [dropSuggestions, setDropSuggestions] = useState<LocationSuggestion[]>([]);
   const [isSearchingDrop, setIsSearchingDrop] = useState<boolean>(false);
   const [showDropDropdown, setShowDropDropdown] = useState<boolean>(false);
-  const dropSearchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const dropSearchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Guards against an older in-flight fetch (a debounce timeout already fired
   // before the user kept typing) resolving after a newer one and merging in
   // stale/duplicate results — only the response matching the latest query is applied.
@@ -403,7 +446,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const [pickupSuggestions, setPickupSuggestions] = useState<LocationSuggestion[]>([]);
   const [isSearchingPickup, setIsSearchingPickup] = useState<boolean>(false);
   const [showPickupDropdown, setShowPickupDropdown] = useState<boolean>(false);
-  const pickupSearchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const pickupSearchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestPickupQueryRef = useRef<string>('');
 
   // Interactive Map Pin Picker state
@@ -417,7 +460,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   });
   const [pickerAddressText, setPickerAddressText] = useState<string>('');
   const [isGeocodingPin, setIsGeocodingPin] = useState<boolean>(false);
-  const pinGeocodeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const pinGeocodeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Session Token ref for Google Places billing optimization
   const googleSessionTokenRef = useRef<string>(Math.random().toString(36).substring(2, 15));
@@ -543,13 +586,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         const geocode = await Location.reverseGeocodeAsync({ latitude, longitude });
         if (geocode && geocode.length > 0) {
           const item = geocode[0];
-          const parts = [
-            item.name,
-            item.street,
-            item.subregion || item.city || item.district,
-            item.postalCode
-          ].filter(Boolean);
-          const formatted = parts.join(', ');
+          const formatted = formatGeocodedAddress(item);
           setPickerAddressText(formatted || `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`);
         } else {
           setPickerAddressText(`${latitude.toFixed(4)}, ${longitude.toFixed(4)}`);
@@ -614,6 +651,40 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       }
     } catch (err) {
       console.log('Error fetching Google Place Details:', err);
+    }
+    return null;
+  };
+
+  // A selected suggestion's own `latitude`/`longitude` are only real for
+  // 'saved' and non-Google 'search' results (LocationIQ/OSM already resolve
+  // real coordinates). A Google Places suggestion is given a fixed
+  // placeholder coordinate purely so it has *something* to satisfy the
+  // LocationSuggestion type before selection — using it as a fallback here
+  // previously meant any Place Details failure (bad/missing API key,
+  // network blip, quota) silently placed the pin at that same fixed point
+  // while still showing the correct address text, with no indication
+  // anything went wrong. This resolves the real coordinates properly (via
+  // Place Details, then the device's own geocoder as a second attempt) and
+  // returns null — never the placeholder — if both fail, so the caller can
+  // tell the user to pin the location manually instead of silently booking
+  // the wrong spot.
+  const resolveCoordsForSuggestion = async (
+    item: LocationSuggestion
+  ): Promise<{ latitude: number; longitude: number; formattedAddress?: string } | null> => {
+    if (!item.isGooglePlace) {
+      return { latitude: item.latitude, longitude: item.longitude };
+    }
+    if (item.placeId) {
+      const details = await fetchGooglePlaceDetails(item.placeId);
+      if (details) return details;
+    }
+    try {
+      const geocoded = await Location.geocodeAsync(item.subtitle);
+      if (geocoded && geocoded.length > 0) {
+        return { latitude: geocoded[0].latitude, longitude: geocoded[0].longitude };
+      }
+    } catch (err) {
+      console.log('Device geocoder fallback failed:', err);
     }
     return null;
   };
@@ -798,21 +869,27 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     setDropAddress(item.subtitle);
     setShowDropDropdown(false);
     setDropSuggestions([]);
+    setIsSearchingDrop(true);
+    const resolved = await resolveCoordsForSuggestion(item);
+    setIsSearchingDrop(false);
 
-    if (item.isGooglePlace && item.placeId) {
-      setIsSearchingDrop(true);
-      const details = await fetchGooglePlaceDetails(item.placeId);
-      setIsSearchingDrop(false);
-      if (details) {
-        setDropoffCoords({ latitude: details.latitude, longitude: details.longitude });
-        if (details.formattedAddress) {
-          setDropAddress(details.formattedAddress);
-        }
-        return;
+    if (resolved) {
+      setDropoffCoords({ latitude: resolved.latitude, longitude: resolved.longitude });
+      if (resolved.formattedAddress) {
+        setDropAddress(resolved.formattedAddress);
       }
+    } else {
+      // Never fall back to the suggestion's own coordinates here for a
+      // Google Place — those are a fixed placeholder, not a real position.
+      // Leaving dropoffCoords unset (rather than wrong) means the booking
+      // can't proceed with a silently incorrect location; "Pin on Map" is
+      // the reliable way to set it exactly.
+      setDropoffCoords(null);
+      Alert.alert(
+        'Could not confirm exact location',
+        'We couldn\'t pinpoint this address precisely. Please use "Pin on Map" to set the drop-off location exactly.'
+      );
     }
-
-    setDropoffCoords({ latitude: item.latitude, longitude: item.longitude });
   };
 
   // Handler for Pickup Address TextInput Change
@@ -885,21 +962,22 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     setPickupAddress(item.subtitle);
     setShowPickupDropdown(false);
     setPickupSuggestions([]);
+    setIsSearchingPickup(true);
+    const resolved = await resolveCoordsForSuggestion(item);
+    setIsSearchingPickup(false);
 
-    if (item.isGooglePlace && item.placeId) {
-      setIsSearchingPickup(true);
-      const details = await fetchGooglePlaceDetails(item.placeId);
-      setIsSearchingPickup(false);
-      if (details) {
-        setPickupCoords({ latitude: details.latitude, longitude: details.longitude });
-        if (details.formattedAddress) {
-          setPickupAddress(details.formattedAddress);
-        }
-        return;
+    if (resolved) {
+      setPickupCoords({ latitude: resolved.latitude, longitude: resolved.longitude });
+      if (resolved.formattedAddress) {
+        setPickupAddress(resolved.formattedAddress);
       }
+    } else {
+      setPickupCoords(null);
+      Alert.alert(
+        'Could not confirm exact location',
+        'We couldn\'t pinpoint this address precisely. Please use "Pin on Map" to set the pickup location exactly.'
+      );
     }
-
-    setPickupCoords({ latitude: item.latitude, longitude: item.longitude });
   };
 
   useEffect(() => {
@@ -917,15 +995,12 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       try {
         const results = await fetchOnlineAddressSuggestions(dropAddress);
         if (results.length === 0) return;
-        const top = results[0];
-        if (top.isGooglePlace && top.placeId) {
-          const details = await fetchGooglePlaceDetails(top.placeId);
-          if (details) {
-            setDropoffCoords({ latitude: details.latitude, longitude: details.longitude });
-            return;
-          }
+        const resolved = await resolveCoordsForSuggestion(results[0]);
+        // Leave dropoffCoords unset (not a placeholder) if resolution fails —
+        // "Pin on Map" or picking an actual suggestion remain available.
+        if (resolved) {
+          setDropoffCoords({ latitude: resolved.latitude, longitude: resolved.longitude });
         }
-        setDropoffCoords({ latitude: top.latitude, longitude: top.longitude });
       } catch (err) {
         console.log('Error geocoding typed dropoff address:', err);
       }
@@ -1079,37 +1154,42 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   };
 
   const handleFinalizeBooking = async () => {
+    // Previously fell back to a hardcoded Madhapur, Hyderabad coordinate
+    // when GPS/geocoding never resolved, silently submitting the wrong
+    // pickup location under whatever address text happened to be showing.
+    // Block submission instead — the user needs to actually set a real
+    // pickup point (GPS, search, or Pin on Map) before a booking is created.
+    const resolvedPickupCoords = pickupCoords || userCoordinates;
+    if (!resolvedPickupCoords) {
+      Alert.alert(
+        'Pickup Location Required',
+        'We could not determine your pickup location. Please use "Pin on Map" or search for your pickup address before continuing.'
+      );
+      return;
+    }
+    if (!dropoffCoords) {
+      Alert.alert(
+        'Drop-off Location Required',
+        'Please set an exact drop-off location (search or "Pin on Map") before continuing — it\'s needed for the delivery to reach the right place.'
+      );
+      return;
+    }
+
     // Wallet balance must be checked client-side too: the backend only rejects
     // insufficient balance when paymentMethod is exactly 'Wallet' (see mapping below).
     if (paymentMethod === 'wallet' && walletBalance < calculatePrice()) {
       Alert.alert(
         'Insufficient Wallet Balance',
-        `Your wallet balance (₹${Number(walletBalance || 0).toFixed(2)}) is less than the booking amount (₹${Number(calculatePrice() || 0).toFixed(2)}). Please add funds or choose another payment method.`
+        `Your wallet balance (₹${Number(walletBalance || 0).toFixed(0)}) is less than the booking amount (₹${Number(calculatePrice() || 0).toFixed(0)}). Please add funds or choose another payment method.`
       );
       return;
     }
 
-    // 'delivery-bike'/'delivery-auto'/'delivery-trolley' are the legacy seed
-    // slugs, not guaranteed DB ids — subcategories created/edited via the admin
-    // panel get real UUIDs, and the admin panel has no way to set imageKey to a
-    // plain slug (it's only ever set from an uploaded image's URL), so matching
-    // by imageKey/id only ever worked for the 3 originally-seeded vehicles.
-    // Every other vehicle tier (tata-ace/bolero-pickup/eicher-14ft/container-20ft
-    // — 4 of the 6 shown here) silently fell through to the same 'delivery-trolley'
-    // id, so those bookings were actually created and priced as Mini Trolley
-    // Delivery regardless of what the customer picked, and admin had nothing
-    // separate to see/configure for them. Match by the subcategory's name
-    // instead — the one identifying field the admin panel actually lets you
-    // set freely for every category, including Delivery & Logistics.
-    const VEHICLE_SUBCAT_NAMES: Record<string, string> = {
-      'bike': 'Bike Delivery',
-      'auto': 'Auto Delivery',
-      'tata-ace': 'Mini Truck Delivery',
-      'bolero-pickup': 'Truck Delivery',
-      'eicher-14ft': '14ft Truck Delivery',
-      'container-20ft': 'Container Delivery',
-    };
-    const expectedName = (selectedVehicle && VEHICLE_SUBCAT_NAMES[selectedVehicle]) || '';
+    // Match by the vehicle's own display name — the admin panel gives these
+    // subcategories real UUIDs (no stable slug to key off), and it's the
+    // name the admin keeps in sync with what's shown here, so it's the only
+    // reliable link back to the real subcategory row.
+    const expectedName = (selectedVehicle && VEHICLES.find(v => v.id === selectedVehicle)?.name) || '';
     const resolvedVehicleSubcat = subcategories.find(
       (s: any) => (s.name || '').trim().toLowerCase() === expectedName.toLowerCase()
     );
@@ -1121,10 +1201,15 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     setIsProcessingPayment(true);
     setPaymentStep('init');
 
-    // Create the booking in backend
-    let createdId = '';
-    let bookingCreationFailed = false;
-    try {
+    // Creates the actual booking — called immediately for Wallet/Cash, or
+    // only after a real Razorpay success for UPI/Card (see below). Was
+    // previously called unconditionally BEFORE any Razorpay interaction,
+    // which made UPI booking always fail outright (the backend rejects any
+    // non-zero UPI booking with no signed payment proof attached) and left
+    // Card bookings permanently stuck at paymentStatus 'Pending' even after
+    // a real successful charge, since nothing ever reported the proof back.
+    const createDeliveryBooking = async (proof?: { orderId?: string; paymentId?: string; signature?: string }): Promise<string | null> => {
+     try {
       const vehicleSubcatId = resolvedVehicleSubcat.id;
       // Backend only special-cases the exact string 'Wallet' for balance validation/deduction
       // (see backend/src/routes/bookings.ts). Any other casing silently skips payment.
@@ -1141,9 +1226,19 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       // else.
       const totalPrice = calculatePrice();
       const gstRate = resolvedVehicleSubcat.gstRate ?? 18;
+      const gstType = resolvedVehicleSubcat.gstType ?? 'percent';
       const convenienceRate = resolvedVehicleSubcat.convenienceRate ?? 10;
-      const gstAmount = Math.round(totalPrice * (gstRate / 100));
-      const convenienceFee = Math.round(totalPrice * (convenienceRate / 100));
+      const convenienceType = resolvedVehicleSubcat.convenienceType ?? 'percent';
+      const platformFeeRate = resolvedVehicleSubcat.platformFee ?? 0;
+      const platformFeeType = resolvedVehicleSubcat.platformFeeType ?? 'flat';
+      // Same "Inclusive" convention as every other category (chargesType
+      // below) — GST/convenience/platform fee are computed as a share of the
+      // quoted total rather than added on top of it, then baseAmount is
+      // whatever's left, so the customer's total never moves when a rate
+      // changes admin-side; only how it's broken down does.
+      const gstAmount = Math.round(resolveFeeAmount(gstRate, gstType, totalPrice));
+      const convenienceFee = Math.round(resolveFeeAmount(convenienceRate, convenienceType, totalPrice));
+      const platformFee = Math.round(resolveFeeAmount(platformFeeRate, platformFeeType, totalPrice));
       const newBooking = {
         subcategoryId: vehicleSubcatId,
         workerId: null, // Let the system assign one or show assignment loader
@@ -1151,60 +1246,84 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         time: deliveryTimeSlot,
         address: pickupAddress,
         totalAmount: totalPrice,
-        baseAmount: totalPrice - gstAmount - convenienceFee,
+        baseAmount: totalPrice - gstAmount - convenienceFee - platformFee,
         gstAmount,
         convenienceFee,
+        platformFee,
         insuranceFee: 0,
         chargesType: 'Inclusive',
         priorityFee: 0,
-        lat: pickupCoords?.latitude || userCoordinates?.latitude || 17.4483,
-        lng: pickupCoords?.longitude || userCoordinates?.longitude || 78.3915,
+        lat: resolvedPickupCoords.latitude,
+        lng: resolvedPickupCoords.longitude,
         dropAddress: dropAddress || undefined,
-        dropLat: dropoffCoords?.latitude,
-        dropLng: dropoffCoords?.longitude,
+        dropLat: dropoffCoords.latitude,
+        dropLng: dropoffCoords.longitude,
         paymentMethod: backendPaymentMethod,
+        razorpayOrderId: proof?.orderId,
+        razorpayPaymentId: proof?.paymentId,
+        razorpaySignature: proof?.signature,
       };
 
       const created = await addBooking(newBooking);
-      if (created) {
-        createdId = created.id;
-      } else {
-        bookingCreationFailed = true;
+      if (!created) {
+        setIsProcessingPayment(false);
+        setPaymentStep('');
+        Alert.alert('Booking Failed', 'We could not create your booking. Please try again.');
+        return null;
       }
-    } catch (e: any) {
+      return created.id;
+     } catch (e: any) {
       console.log('Error creating logistics booking:', e);
-      bookingCreationFailed = true;
       setIsProcessingPayment(false);
       setPaymentStep('');
       Alert.alert(
         'Booking Failed',
         e?.response?.data?.message || 'We could not create your booking. Please check your details and try again.'
       );
-      return;
-    }
-
-    if (bookingCreationFailed || !createdId) {
-      setIsProcessingPayment(false);
-      setPaymentStep('');
-      Alert.alert('Booking Failed', 'We could not create your booking. Please try again.');
-      return;
-    }
-
-    const finalId = createdId;
+      return null;
+     }
+    };
 
     if (paymentMethod === 'upi' || paymentMethod === 'card') {
-      const subscription = import('react-native').then(({ DeviceEventEmitter }) => {
-        const sub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${finalId}`, (paymentId: string) => {
-          navigation.navigate('LiveTracking', { bookingId: finalId });
-          sub.remove();
+      // Booking is only ever created AFTER Razorpay reports a real success
+      // (see the listener below) — the order id here is purely a
+      // client-side correlation id for the checkout session, not a real
+      // booking yet, matching the same pattern Cart/Booking use.
+      const orderId = `delivery_${Date.now()}`;
+      import('react-native').then(({ DeviceEventEmitter }) => {
+        const cleanup = () => {
+          successSub.remove();
+          failSub.remove();
+          cancelSub.remove();
+        };
+        const successSub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${orderId}`, async (proof: any) => {
+          cleanup();
+          const finalId = await createDeliveryBooking({ orderId: proof?.orderId, paymentId: proof?.paymentId, signature: proof?.signature });
+          if (finalId) {
+            setIsProcessingPayment(false);
+            navigation.navigate('LiveTracking', { bookingId: finalId });
+          }
+        });
+        const failSub = DeviceEventEmitter.addListener(`PAYMENT_FAILED_${orderId}`, () => {
+          cleanup();
+          setIsProcessingPayment(false);
+          setPaymentStep('');
+        });
+        const cancelSub = DeviceEventEmitter.addListener(`PAYMENT_CANCELLED_${orderId}`, () => {
+          cleanup();
+          setIsProcessingPayment(false);
+          setPaymentStep('');
         });
       });
-      
+
       navigation.navigate('RazorpayCheckout', {
         amount: calculatePrice() * 100,
-        bookingId: finalId,
+        bookingId: orderId,
       });
     } else {
+      const finalId = await createDeliveryBooking();
+      if (!finalId) return;
+
       setTimeout(() => {
         setPaymentStep('processing');
         setTimeout(() => {
@@ -1336,8 +1455,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
               style={{
                 width: 125,
                 height: 125,
-                resizeMode: 'contain',
               }}
+              contentFit="contain"
             />
           </View>
         </LinearGradient>
@@ -1356,10 +1475,27 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     );
   };
 
-  const displayedVehicles = showAllVehicles ? VEHICLES : VEHICLES.slice(0, 4);
+  // Overlay whatever image/description the admin has actually set on the
+  // matching subcategory, so uploading a new photo or editing the copy in
+  // the admin panel shows up here instead of always showing the bundled
+  // launch-time placeholders.
+  const vehiclesWithAdminData = VEHICLES.map((v) => {
+    const subcat: any = subcategories.find(
+      (s: any) => (s.name || '').trim().toLowerCase() === v.name.trim().toLowerCase()
+    );
+    if (!subcat) return v;
+
+    const rawImg = (subcat.images && subcat.images.length > 0) ? subcat.images[0] : subcat.imageKey;
+    const image = rawImg && rawImg.startsWith('http') ? { uri: rawImg } : v.image;
+    const subtitle = subcat.description || v.subtitle;
+
+    return { ...v, image, subtitle };
+  });
+
+  const displayedVehicles = showAllVehicles ? vehiclesWithAdminData : vehiclesWithAdminData.slice(0, 4);
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F7F9FC]">
+    <SafeAreaView className="flex-1 bg-white">
       <StatusBar style="dark" />
 
       {/* Header */}
@@ -1390,9 +1526,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
           </TouchableOpacity>
           <TouchableOpacity 
             onPress={() => navigation.navigate('Cart')}
-            className="p-2 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95"
+            className="p-2 rounded-full relative active:scale-95"
+            style={{ backgroundColor: '#1D4ED8' }}
           >
-            <LucideIcon name="ShoppingCart" size={20} color="#0F172A" />
+            <LucideIcon name="ShoppingCart" size={20} color="#FFFFFF" />
             {cart.length > 0 && (
               <View className="absolute -top-0.5 -right-0.5 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
                 <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
@@ -1403,13 +1540,17 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       </View>
 
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
       >
-        <ScrollView
+        <KeyboardAwareScrollView
           showsVerticalScrollIndicator={false}
           className="flex-1 px-5 pt-4"
+          style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
           contentContainerStyle={{ paddingBottom: selectedVehicle ? 220 : 80 }}
+          enableOnAndroid
+          keyboardShouldPersistTaps="handled"
+          extraScrollHeight={20}
         >
           {renderProgressBar()}
 
@@ -1485,61 +1626,64 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                           shadowRadius: 6,
                           elevation: isSelected ? 3 : 1,
                         }}
-                        className={`rounded-[24px] border p-3.5 flex-row items-center justify-between ${isSelected ? 'border-[#2CA01C] border-2 bg-white' : 'border-slate-100 bg-white'
+                        className={`rounded-[24px] border overflow-hidden flex-row items-center ${isSelected ? 'border-[#2CA01C] border-2 bg-white' : 'border-slate-100 bg-white'
                           }`}
                       >
-                        {/* Left Side: Larger Vehicle Image */}
+                        {/* Left Side: Vehicle Image — flush against the card edges, no gap */}
                         <Image
                           source={vehicle.image}
-                          style={{ width: 88, height: 60, marginRight: 12 }}
-                          resizeMode="contain"
+                          style={{ width: 100, alignSelf: 'stretch' }}
+                          contentFit="cover"
+                          recyclingKey={vehicle.id}
                         />
 
-                        {/* Center Column: Vehicle Information */}
-                        <View className="flex-1 pr-2 justify-center">
-                          {/* Title & Badge */}
-                          <View className="flex-row flex-wrap items-center gap-1.5 mb-0.5">
-                            <Text className="text-slate-800 font-extrabold text-[15px] leading-5">
-                              {vehicle.name}
-                            </Text>
-                            <View className="bg-[#eaf5e8] border border-[#2CA01C]/30 px-1.5 py-0.5 rounded-full">
-                              <Text className="text-[#2CA01C] text-[8.5px] font-bold">
-                                {vehicle.capacity}
+                        <View className="flex-1 flex-row items-center justify-between p-3.5">
+                          {/* Center Column: Vehicle Information */}
+                          <View className="flex-1 pr-2 justify-center">
+                            {/* Title & Badge */}
+                            <View className="flex-row flex-wrap items-center gap-1.5 mb-0.5">
+                              <Text className="text-slate-800 font-extrabold text-[15px] leading-5">
+                                {vehicle.name}
                               </Text>
+                              <View className="bg-[#eaf5e8] border border-[#2CA01C]/30 px-1.5 py-0.5 rounded-full">
+                                <Text className="text-[#2CA01C] text-[8.5px] font-bold">
+                                  {vehicle.capacity}
+                                </Text>
+                              </View>
+                            </View>
+
+                            {/* Subtitle */}
+                            <Text className="text-slate-400 text-[11px] font-medium leading-4" numberOfLines={2}>
+                              {vehicle.subtitle}
+                            </Text>
+
+                            {/* ETA Badge */}
+                            <View className="flex-row items-center mt-2 bg-slate-50 border border-slate-100 self-start px-2 py-0.5 rounded-md">
+                              <LucideIcon name="Clock" size={10} color="#64748B" className="mr-1" />
+                              <Text className="text-slate-500 text-[9px] font-bold">ETA: {vehicle.time}</Text>
                             </View>
                           </View>
 
-                          {/* Subtitle */}
-                          <Text className="text-slate-400 text-[11px] font-medium leading-4" numberOfLines={2}>
-                            {vehicle.subtitle}
-                          </Text>
+                          {/* Right Column: Pricing & Radio Button */}
+                          <View className="items-end justify-between self-stretch py-0.5 pl-1 min-w-[65px]">
+                            <View className="items-end">
+                              <Text className="text-[#2CA01C] font-black text-[17px] leading-5">
+                                ₹{Number(calculatedFare || 0).toFixed(0)}
+                              </Text>
+                              <Text className="text-slate-400 text-[10px] font-bold tracking-wider mt-0.5">
+                                {pickupCoords && dropoffCoords ? `${calculatedDistance} km` : 'Distance Price'}
+                              </Text>
+                            </View>
 
-                          {/* ETA Badge */}
-                          <View className="flex-row items-center mt-2 bg-slate-50 border border-slate-100 self-start px-2 py-0.5 rounded-md">
-                            <LucideIcon name="Clock" size={10} color="#64748B" className="mr-1" />
-                            <Text className="text-slate-500 text-[9px] font-bold">ETA: {vehicle.time}</Text>
-                          </View>
-                        </View>
-
-                        {/* Right Column: Pricing & Radio Button */}
-                        <View className="items-end justify-between self-stretch py-0.5 pl-1 min-w-[65px]">
-                          <View className="items-end">
-                            <Text className="text-[#2CA01C] font-black text-[17px] leading-5">
-                              ₹{Number(calculatedFare || 0).toFixed(2)}
-                            </Text>
-                            <Text className="text-slate-400 text-[10px] font-bold tracking-wider mt-0.5">
-                              {pickupCoords && dropoffCoords ? `${calculatedDistance} km` : 'Distance Price'}
-                            </Text>
-                          </View>
-
-                          {/* Radio Button Custom Selector */}
-                          <View
-                            className={`w-5 h-5 rounded-full border items-center justify-center mt-2 ${isSelected ? 'border-[#2CA01C] bg-[#2CA01C]' : 'border-slate-300 bg-white'
-                              }`}
-                          >
-                            {isSelected && (
-                              <View className="w-2 h-2 rounded-full bg-white" />
-                            )}
+                            {/* Radio Button Custom Selector */}
+                            <View
+                              className={`w-5 h-5 rounded-full border items-center justify-center mt-2 ${isSelected ? 'border-[#2CA01C] bg-[#2CA01C]' : 'border-slate-300 bg-white'
+                                }`}
+                            >
+                              {isSelected && (
+                                <View className="w-2 h-2 rounded-full bg-white" />
+                              )}
+                            </View>
                           </View>
                         </View>
                       </TouchableOpacity>
@@ -1561,7 +1705,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     <Image
                       source={require('../../assets/n2pics/packunpack.png')}
                       style={{ width: '100%', height: 75 }}
-                      resizeMode="contain"
+                      contentFit="contain"
                     />
                     <View className="mt-3">
                       <Text className="text-slate-800 font-bold" style={{ fontSize: 14, fontWeight: '600' }}>
@@ -1814,7 +1958,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                           }}
                           className="bg-white border border-slate-200 px-3 py-2 rounded-full mr-2 flex-row items-center shadow-xs active:scale-95"
                         >
-                          <LucideIcon name={addr.type === 'home' ? 'Home' : addr.type === 'work' ? 'Briefcase' : 'MapPin'} size={12} color="#083281" className="mr-1.5" />
+                          <LucideIcon name={addr.type === 'home' ? 'Home' : addr.type === 'work' ? 'Briefcase' : addr.type === 'friend' ? 'Users' : 'MapPin'} size={12} color="#083281" className="mr-1.5" />
                           <Text className="text-[#083281] font-bold text-xs mr-1">{addr.title}:</Text>
                           <Text className="text-slate-600 font-semibold text-xs max-w-[140px]" numberOfLines={1}>{addr.subtitle}</Text>
                         </TouchableOpacity>
@@ -1880,7 +2024,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                                 <Text className="text-slate-800 font-bold text-xs" numberOfLines={1}>
                                   {item.title}
                                 </Text>
-                                <Text className="text-slate-500 text-[11px]" numberOfLines={1}>
+                                <Text className="text-slate-500 text-[11px]">
                                   {item.subtitle}
                                 </Text>
                               </View>
@@ -1979,7 +2123,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                                 <Text className="text-slate-800 font-bold text-xs" numberOfLines={1}>
                                   {item.title}
                                 </Text>
-                                <Text className="text-slate-500 text-[11px]" numberOfLines={1}>
+                                <Text className="text-slate-500 text-[11px]">
                                   {item.subtitle}
                                 </Text>
                               </View>
@@ -2007,7 +2151,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 </View>
 
                 {/* Map View Section */}
-                <View className="bg-white border border-slate-100 shadow-sm rounded-[24px] overflow-hidden mb-6 relative" style={{ height: 260 }}>
+                <View className="bg-white border border-slate-100 shadow-sm rounded-[24px] overflow-hidden mb-6 relative" style={{ height: isTablet ? Math.min(260, layout.maxContentWidth * 0.5) : 260 }}>
                   <MapView
                     ref={previewMapRef}
                     provider={PROVIDER_DEFAULT}
@@ -2397,7 +2541,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     <View className="flex-row justify-between items-center mb-3">
                       <Text className="text-slate-800 font-bold text-sm">Shifting Helpers</Text>
                       <View className="bg-[#eaf5e8] border border-[#2CA01C] px-2 py-0.5 rounded-full">
-                        <Text className="text-[#2CA01C] text-[9px] font-bold">₹500 / Worker</Text>
+                        <Text className="text-[#2CA01C] text-[9px] font-bold">₹500 / Helper</Text>
                       </View>
                     </View>
                     <Text className="text-slate-400 text-xs leading-4 mb-4">
@@ -2432,7 +2576,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       </View>
 
                       <Text className="text-[#2CA01C] font-bold text-sm">
-                        ₹{(numWorkers * 500).toFixed(2)}
+                        ₹{(numWorkers * 500).toFixed(0)}
                       </Text>
                     </View>
                   </View>
@@ -2454,7 +2598,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 <View className="bg-[#2CA01C] rounded-[24px] p-5 mb-5 shadow-sm shadow-emerald-100 relative overflow-hidden">
                   <Text className="text-emerald-50 text-xs font-bold tracking-wider">TOTAL AMOUNT</Text>
                   <View className="flex-row items-baseline mt-1">
-                    <Text className="text-white font-bold text-3xl">₹{Number(calculatePrice() || 0).toFixed(2)}</Text>
+                    <Text className="text-white font-bold text-3xl">₹{Number(calculatePrice() || 0).toFixed(0)}</Text>
                     <Text className="text-emerald-50 text-s font-semibold ml-2">All Inclusive</Text>
                   </View>
                   <View className="h-[1px] bg-white/30 my-3.5" />
@@ -2473,10 +2617,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     </View>
                     <View className="flex-1">
                       <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">DELIVERY ROUTE</Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1" numberOfLines={2}>
+                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
                         <Text className="text-[#2CA01C] font-bold">From: </Text>{pickupAddress}
                       </Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1" numberOfLines={2}>
+                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
                         <Text className="text-red-500 font-bold">To: </Text>{dropAddress}
                       </Text>
                     </View>
@@ -2525,7 +2669,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         {goodsType === 'Others' ? customMaterialName : goodsType}
                       </Text>
                       <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">
-                        {weight} kg • {packages} {packages === 1 ? 'package' : 'packages'} • Declared Value: ₹{Number(goodsValue || 0).toFixed(2)}
+                        {weight} kg • {packages} {packages === 1 ? 'package' : 'packages'} • Declared Value: ₹{Number(goodsValue || 0).toFixed(0)}
                       </Text>
                     </View>
                   </View>
@@ -2555,7 +2699,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         <View className="flex-1">
                           <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">SHIFTING HELPERS</Text>
                           <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                            {numWorkers} Helpers selected (₹{(numWorkers * 500).toFixed(2)})
+                            {numWorkers} Helpers selected (₹{(numWorkers * 500).toFixed(0)})
                           </Text>
                         </View>
                       </View>
@@ -2627,7 +2771,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
               </View>
             )}
           </Animated.View>
-        </ScrollView>
+        </KeyboardAwareScrollView>
 
         {/* Floating Bottom Booking Summary (if vehicle is selected, styled as a premium drawer) */}
         {selectedVehicle && (
@@ -2651,7 +2795,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                   <Image
                     source={getVehicleImage(selectedVehicle)}
                     style={{ width: 44, height: 30, marginRight: 10 }}
-                    resizeMode="contain"
+                    contentFit="contain"
                   />
                   <View>
                     <Text className="text-slate-800 font-bold text-xs">
@@ -2664,7 +2808,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 </View>
                 <View className="items-end">
                   <Text className="text-[#2CA01C] font-extrabold text-sm">
-                    ₹{Number(calculatePrice() || 0).toFixed(2)}
+                    ₹{Number(calculatePrice() || 0).toFixed(0)}
                   </Text>
                   <Text className="text-slate-400 text-[8px] font-bold uppercase tracking-wider">Est. Price</Text>
                 </View>
@@ -2784,7 +2928,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             </View>
 
             {/* Header Bar Overlay */}
-            <View className="absolute top-4 left-4 right-4 flex-row items-center justify-between z-40">
+            <View style={{ top: 16 + insets.top }} className="absolute left-4 right-4 flex-row items-center justify-between z-40">
               <TouchableOpacity
                 onPress={() => setIsMapPickerOpen(false)}
                 className="w-10 h-10 bg-white rounded-full items-center justify-center shadow-lg border border-slate-200"
@@ -2800,7 +2944,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             </View>
 
             {/* Bottom Address Confirmation Card */}
-            <View className="absolute bottom-6 left-4 right-4 bg-white rounded-[24px] p-5 shadow-2xl border border-slate-100 z-40">
+            <View style={{ bottom: 24 + Math.max(insets.bottom, 20) }} className="absolute left-4 right-4 bg-white rounded-[24px] p-5 shadow-2xl border border-slate-100 z-40">
               <View className="flex-row items-center mb-3.5">
                 <View className={`w-9 h-9 rounded-full items-center justify-center mr-3 ${
                   mapPickerTarget === 'dropoff' ? 'bg-red-50' : 'bg-emerald-50'
@@ -2818,7 +2962,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                   {isGeocodingPin ? (
                     <ActivityIndicator size="small" color="#083281" className="self-start mt-1" />
                   ) : (
-                    <Text className="text-slate-800 font-extrabold text-xs mt-0.5" numberOfLines={2}>
+                    <Text className="text-slate-800 font-extrabold text-xs mt-0.5">
                       {pickerAddressText}
                     </Text>
                   )}

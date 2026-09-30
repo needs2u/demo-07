@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Dimensions, Image, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, useWindowDimensions, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
+import { Image } from 'expo-image';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -10,11 +11,18 @@ import { VoiceSearchModal } from '../components/VoiceSearchModal';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'N2UCategories'>;
 
-const { width } = Dimensions.get('window');
-
 export default function N2UCategoriesScreen({ route, navigation }: Props) {
   const { categoryId, categoryName } = route.params || {};
-  
+  // Was a module-scope Dimensions.get('window') snapshot baked into a fixed
+  // 3-column StyleSheet width — never updated on rotation/fold, and never
+  // added more columns on a tablet. useWindowDimensions() re-renders live,
+  // and the column count now scales with the actual space left after the
+  // 90px sidebar + 40px content padding.
+  const { width } = useWindowDimensions();
+  const mainAreaWidth = width - 90 - 40;
+  const n2uColumns = mainAreaWidth >= 700 ? 5 : mainAreaWidth >= 500 ? 4 : 3;
+  const n2uGridItemWidth = (mainAreaWidth - 10 * (n2uColumns - 1)) / n2uColumns;
+
   const [b2bCategories, setB2bCategories] = useState<any[]>([]);
   const [selectedCatId, setSelectedCatId] = useState(categoryId || '');
   const [searchQuery, setSearchQuery] = useState('');
@@ -161,7 +169,7 @@ export default function N2UCategoriesScreen({ route, navigation }: Props) {
                     {filteredProducts.map((sub) => (
                       <TouchableOpacity
                         key={sub._id}
-                        style={styles.gridItem}
+                        style={[styles.gridItem, { width: n2uGridItemWidth }]}
                         onPress={() => navigation.navigate('N2UProduct' as any, { product: sub })}
                       >
                         <View style={styles.gridIconContainer}>
@@ -169,13 +177,14 @@ export default function N2UCategoriesScreen({ route, navigation }: Props) {
                             <Image
                               source={{ uri: resolveImageUrl(sub.images && sub.images.length > 0 ? sub.images[0] : sub.imageKey) || '' }}
                               style={styles.productImage}
+                              contentFit="cover"
                             />
                           ) : (
                             <LucideIcon name={(sub.icon as any) || 'Package'} size={24} color="#083281" />
                           )}
                         </View>
                         <Text style={styles.gridItemText} numberOfLines={2}>{sub.name}</Text>
-                        <Text style={styles.priceText}>₹{Number(sub.price || 0).toFixed(2)}</Text>
+                        <Text style={styles.priceText}>₹{Number(sub.price || 0).toFixed(0)}</Text>
                       </TouchableOpacity>
                     ))}
                     {filteredProducts.length === 0 && (
@@ -307,7 +316,6 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   gridItem: {
-    width: (width - 90 - 40 - 20) / 3, // fit 3 in a row
     alignItems: 'center',
     marginBottom: 20,
   },
@@ -326,7 +334,6 @@ const styles = StyleSheet.create({
   productImage: {
     width: '100%',
     height: '100%',
-    resizeMode: 'cover',
   },
   gridItemText: {
     fontSize: 11,

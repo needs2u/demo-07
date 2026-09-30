@@ -1,14 +1,26 @@
 import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, TextInput, StyleSheet, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, StyleSheet, Alert, Platform, DeviceEventEmitter } from 'react-native';
+import { KeyboardAwareFlatList } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
+import { useResponsive } from '../lib/useResponsive';
 
 export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigation }) => {
-  const { walletBalance, transactions, addWalletFunds, fetchTransactions, cart } = useStore();
+  const { isTablet, layout } = useResponsive();
+  const { walletBalance, transactions, addWalletFunds, fetchTransactions, cart } = useStore(
+    useShallow((state) => ({
+      walletBalance: state.walletBalance,
+      transactions: state.transactions,
+      addWalletFunds: state.addWalletFunds,
+      fetchTransactions: state.fetchTransactions,
+      cart: state.cart,
+    }))
+  );
   const [rechargeAmount, setRechargeAmount] = useState('');
   const { t } = useTranslation();
 
@@ -16,13 +28,40 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
     fetchTransactions();
   }, [fetchTransactions]);
 
+  // Opens a real Razorpay checkout for the amount and only credits the
+  // wallet after that payment is verified server-side — this used to credit
+  // the wallet directly with no payment collected at all.
   const handleAddFunds = (amount: number) => {
-    addWalletFunds(amount);
-    Alert.alert(
-      t('recharge_success_title'),
-      t('recharge_success_msg').replace('{amount}', amount.toFixed(2)) + ` New Balance: ₹${(walletBalance + amount).toFixed(2)}.`,
-      [{ text: t('recharge_success_btn') }]
-    );
+    if (!amount || amount <= 0) return;
+    const rechargeRef = `wallet_${Date.now()}`;
+    const cleanup = () => {
+      successSub.remove();
+      failSub.remove();
+      cancelSub.remove();
+    };
+    const successSub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${rechargeRef}`, async (proof: any) => {
+      cleanup();
+      const ok = await addWalletFunds({ orderId: proof.orderId, paymentId: proof.paymentId, signature: proof.signature });
+      if (ok) {
+        Alert.alert(
+          t('recharge_success_title'),
+          t('recharge_success_msg').replace('{amount}', amount.toFixed(0)),
+          [{ text: t('recharge_success_btn') }]
+        );
+      } else {
+        Alert.alert(t('error'), 'Payment succeeded but we could not update your wallet. Please contact support with your payment ID.');
+      }
+    });
+    const failSub = DeviceEventEmitter.addListener(`PAYMENT_FAILED_${rechargeRef}`, () => {
+      cleanup();
+    });
+    const cancelSub = DeviceEventEmitter.addListener(`PAYMENT_CANCELLED_${rechargeRef}`, () => {
+      cleanup();
+    });
+    navigation.navigate('RazorpayCheckout', {
+      amount: amount * 100,
+      bookingId: rechargeRef,
+    });
   };
 
   const handleCustomAddFunds = () => {
@@ -44,7 +83,7 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50">
+    <SafeAreaView className="flex-1 bg-white">
       <StatusBar style="dark" />
       
       {/* Header */}
@@ -55,9 +94,10 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
 
         <TouchableOpacity 
           onPress={() => navigation.navigate('Cart')}
-          className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95 ml-2"
+          className="p-2.5 rounded-full relative active:scale-95 ml-2"
+          style={{ backgroundColor: '#1D4ED8' }}
         >
-          <LucideIcon name="ShoppingCart" size={18} color="#334155" />
+          <LucideIcon name="ShoppingCart" size={18} color="#FFFFFF" />
           {cart.length > 0 && (
             <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
               <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
@@ -66,12 +106,15 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
         </TouchableOpacity>
       </View>
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <FlatList
+      <KeyboardAwareFlatList
         data={transactions}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
+        style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
         refreshing={refreshing}
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={20}
         onRefresh={onRefresh}
         contentContainerStyle={{ padding: 20 }}
         ListHeaderComponent={
@@ -91,7 +134,7 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
               </View>
 
               <Text className="text-white text-4xl font-extrabold tracking-tight">
-                ₹{walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                ₹{walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
               </Text>
               
               <Text className="text-blue-200 text-xxs font-bold uppercase tracking-wider mt-4">
@@ -168,7 +211,7 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
 
             <View className="items-end">
               <Text className={`font-extrabold text-sm ${item.type === 'credit' ? 'text-[#2CA01C]' : 'text-slate-800'}`}>
-                {item.type === 'credit' ? '+' : '-'}₹{Number(item.amount || 0).toFixed(2)}
+                {item.type === 'credit' ? '+' : '-'}₹{Number(item.amount || 0).toFixed(0)}
               </Text>
               <Text className="text-slate-400 text-xxs font-bold mt-0.5 uppercase tracking-wide">
                 {item.status}
@@ -177,7 +220,6 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
           </View>
         )}
       />
-      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };

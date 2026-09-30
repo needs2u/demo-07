@@ -1,9 +1,12 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, Image } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching,
+// consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 
-export default function PromoBanner({ onExplore }) {
+export default function PromoBanner({ onExplore, verifiedCount = 0, ownerCount = 0 }) {
   return (
     <View className="mx-5 mb-5 rounded-2xl overflow-hidden relative">
       <LinearGradient
@@ -19,12 +22,12 @@ export default function PromoBanner({ onExplore }) {
 
           <View className="flex-row gap-3 mb-4">
             <View className="items-center">
-              <Text className="text-white font-bold text-base">500+</Text>
+              <Text className="text-white font-bold text-base">{verifiedCount}</Text>
               <Text className="text-white/70 text-[10px]">Verified</Text>
             </View>
             <View className="w-px bg-white/30" />
             <View className="items-center">
-              <Text className="text-white font-bold text-base">1200+</Text>
+              <Text className="text-white font-bold text-base">{ownerCount}</Text>
               <Text className="text-white/70 text-[10px]">Owners</Text>
             </View>
             <View className="w-px bg-white/30" />
@@ -48,7 +51,7 @@ export default function PromoBanner({ onExplore }) {
           <Image
             source={require('../../../../assets/n2pics/rent.png')}
             style={{ width: '115%', height: '100%', position: 'absolute', left: -20 }}
-            resizeMode="cover"
+            contentFit="cover"
           />
           <View className="absolute top-3 right-3 w-7 h-7 rounded-full bg-white items-center justify-center shadow-sm">
             <Ionicons name="shield-checkmark" size={16} color="#083281" />

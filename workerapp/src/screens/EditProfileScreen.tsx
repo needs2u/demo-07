@@ -5,13 +5,17 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Image,
   Platform,
   ActivityIndicator,
   RefreshControl,
-  ToastAndroid
+  ToastAndroid,
+  Alert
 } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching,
+// consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
+import { downscaleImage } from '../lib/imageUtils';
 import { COLORS } from '../theme/colors';
 import { Card, Input, Button } from '../components/UI';
 import { 
@@ -27,25 +31,31 @@ import {
   MapPinIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { updateWorkerProfile, uploadImage, getCategories, getSubcategories, resolveImageUrl } from '../lib/api';
+import { useTranslation } from '../constants/translations';
+import { useDynamicTexts } from '../lib/useDynamicTranslation';
+import { useResponsive } from '../lib/useResponsive';
 
+// Was rerouting several ids that are actually real, backend-seeded
+// subcategories (apt-babysitter/apt-adult-care/apt-car-wash/
+// apt-housekeeping/apt-maid/maid/pest_control_house/pest_control_skilled/
+// pest_control_daily/lift_maintenance) onto wrong or entirely nonexistent
+// ids ('utensils', 'construction_labor', 'security_guard', 'adult_care',
+// 'sweeping_mopping', 'car_cleaning' — none of these exist). Prisma's
+// subcategories `set` throws if any id doesn't exist, and since this same
+// call also saves name/email/dob/gender/languages/address in one request,
+// a worker picking one of the mis-mapped categories lost their entire
+// profile save, not just the subcategory — same bug already found and
+// fixed in App.tsx's registration path; this is that same fix carried over
+// to the edit-profile path, which still had the broken mapping. Only the
+// ids below genuinely still need remapping.
 const SUBCAT_MAPPING: Record<string, string> = {
-  'apt-babysitter': 'babysitter',
-  'apt-adult-care': 'adult_care',
-  'apt-car-wash': 'car_cleaning',
   'apt-pest-control': 'pest_control_house',
-  'apt-housekeeping': 'sweeping_mopping',
-  'apt-maid': 'maid',
-  'maid': 'utensils',
-  'pest_control_house': 'utensils',
-  'pest_control_skilled': 'electrician',
-  'pest_control_daily': 'construction_labor',
-  'lift_maintenance': 'electrician',
   'apt-electrician': 'electrician',
   'apt-plumbing': 'plumber',
   'apt-ac': 'ac-cooling',
   'apt-laundry': 'laundry',
-  'apt-security': 'security_guard',
   'apt-lift': 'lift_maintenance'
 };
 
@@ -86,8 +96,17 @@ interface EditProfileScreenProps {
 }
 
 export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) => {
-  const { worker, setWorker, refreshWorker } = useWorkerStore();
-  
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
+  const { worker, setWorker, refreshWorker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      setWorker: state.setWorker,
+      refreshWorker: state.refreshWorker,
+    }))
+  );
+  const { t } = useTranslation();
+
   // States for basic info
   const [name, setName] = useState('');
   const stylePhone = useState(''); // not used but kept in case
@@ -95,6 +114,12 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [tempAvatar, setTempAvatar] = useState<string | null>(null);
+  // Onboarding collects these but, until now, nothing after onboarding let a
+  // worker view or correct a mistyped DOB/gender/language/preferred area.
+  const [dob, setDob] = useState('');
+  const [gender, setGender] = useState('');
+  const [languages, setLanguages] = useState<string[]>([]);
+  const [prefArea, setPrefArea] = useState('');
 
   // States for experience & bio
   const [experienceYears, setExperienceYears] = useState('');
@@ -117,13 +142,33 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
     setRefreshing(false);
   }, [refreshWorker]);
 
+  // Category titles and subcategory names/descriptions come straight from
+  // the admin-managed catalog — translate them on demand (see
+  // useDynamicTranslation.ts) since they have no static translation key.
+  const translatedCatTitles = useDynamicTexts(categories.map((c) => c.title));
+  const translatedSubNames = useDynamicTexts(subcategories.map((s) => s.name));
+  const translatedSubDescs = useDynamicTexts(subcategories.map((s) => s.description));
+  const catTitleMap: Record<string, string> = {};
+  categories.forEach((c, i) => { catTitleMap[c.id || c._id] = translatedCatTitles[i]; });
+  const subNameMap: Record<string, string> = {};
+  const subDescMap: Record<string, string> = {};
+  subcategories.forEach((s, i) => {
+    const id = s.id || s._id;
+    subNameMap[id] = translatedSubNames[i];
+    subDescMap[id] = translatedSubDescs[i];
+  });
+
   // Load Categories and Subcategories from Backend
   useEffect(() => {
     const fetchServicesCatalog = async () => {
       try {
         const cats = await getCategories();
         const subs = await getSubcategories();
-        const filteredCats = (cats || []).filter((cat: any) => cat.id !== 'b2b' && !cat.id.startsWith('b2b-'));
+        // Matches OnboardingScreen.tsx Step 2's exact exclusion — B2B, Rentals,
+        // and Apartment & Community are temporarily hidden from registration,
+        // so this editable services section shouldn't let a worker add them
+        // here either.
+        const filteredCats = (cats || []).filter((cat: any) => cat.id !== 'b2b' && !cat.id.startsWith('b2b-') && cat.id !== 'rentals' && cat.id !== 'apartment-community');
         setCategories(filteredCats);
         
         const subList = subs || [];
@@ -208,6 +253,20 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
             price: 499
           });
         }
+
+        // The backend can independently return more than one live row for the
+        // same subcategory name within a category (e.g. a migration that added
+        // a new id for a subcategory that already existed under a different
+        // id, or one of the fallback pushes above duplicating a real row) —
+        // collapse those before they show up as duplicate list entries.
+        const seenSubKeys = new Set<string>();
+        processedSubs = processedSubs.filter((s: any) => {
+          const key = `${s.categoryId}_${s.name}`;
+          if (seenSubKeys.has(key)) return false;
+          seenSubKeys.add(key);
+          return true;
+        });
+
         setSubcategories(processedSubs);
 
         if (filteredCats.length > 0) {
@@ -230,7 +289,11 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
       setPhone(worker.phone || '');
       setAddress(worker.address || '');
       setTempAvatar(worker.avatar || null);
-      
+      setDob(worker.dob || '');
+      setGender(worker.gender || '');
+      setLanguages(Array.isArray(worker.languages) ? worker.languages : []);
+      setPrefArea(worker.prefArea || '');
+
       setExperienceYears(worker.experienceYears !== undefined ? String(worker.experienceYears) : '3');
       setAbout(worker.about || 'Professional worker.');
       setSkillsText(worker.skills ? worker.skills.join(', ') : '');
@@ -263,34 +326,70 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
         input.click();
       }
     } else {
-      try {
-        const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!permissionResult.granted) {
-          alert("Permission to access media library is required to upload images!");
-          return;
+      const pickFromGallery = async () => {
+        try {
+          // No permission needed: this opens the system photo picker (Android
+          // Photo Picker / iOS PHPicker). READ_MEDIA_* are blocked in app.json.
+          // quality: 1 — anything less makes expo-image-picker itself
+          // decode the full-resolution photo unsampled just to compress it
+          // (see imageUtils.ts), which crashed the app on lower-RAM devices
+          // right after picking/taking a profile photo. downscaleImage()
+          // below does the resize instead, exactly once, at a safe size.
+          const result = await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            allowsEditing: true,
+            quality: 1,
+          });
+          if (!result.canceled && result.assets && result.assets.length > 0) {
+            setTempAvatar(await downscaleImage(result.assets[0].uri));
+          }
+        } catch (error) {
+          console.log("Error picking image:", error);
         }
-        const result = await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ['images'],
-          allowsEditing: true,
-          quality: 0.8,
-        });
-        if (!result.canceled && result.assets && result.assets.length > 0) {
-          setTempAvatar(result.assets[0].uri);
+      };
+
+      const captureFromCamera = async () => {
+        try {
+          const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
+          if (!permissionResult.granted) {
+            alert('Camera access is required to take a photo.');
+            return;
+          }
+          const result = await ImagePicker.launchCameraAsync({
+            mediaTypes: ['images'],
+            cameraType: ImagePicker.CameraType.front,
+            allowsEditing: true,
+            quality: 1,
+          });
+          if (!result.canceled && result.assets && result.assets.length > 0) {
+            setTempAvatar(await downscaleImage(result.assets[0].uri));
+          }
+        } catch (error) {
+          console.log("Error capturing photo:", error);
         }
-      } catch (error) {
-        console.log("Error picking image:", error);
-      }
+      };
+
+      Alert.alert(
+        'Upload Photo',
+        'Take a new photo or choose one from your gallery',
+        [
+          { text: 'Take Photo', onPress: captureFromCamera },
+          { text: 'Choose from Gallery', onPress: pickFromGallery },
+          { text: 'Cancel', style: 'cancel' },
+        ],
+        { cancelable: true }
+      );
     }
   };
 
   const handleSave = async () => {
     if (!worker?._id) return;
     if (!name.trim()) {
-      alert("Name cannot be empty!");
+      alert(t('editprofile_name_empty'));
       return;
     }
     if (!phone.trim()) {
-      alert("Phone number cannot be empty!");
+      alert(t('editprofile_phone_empty'));
       return;
     }
 
@@ -315,7 +414,11 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
         subcategories: mapUiIdsToDatabaseIds(selectedSubIds),
         experienceYears: parseInt(experienceYears) || 3,
         about: about.trim(),
-        skills: skillsArray
+        skills: skillsArray,
+        dob: dob.trim(),
+        gender,
+        languages,
+        prefArea: prefArea.trim()
       });
 
       // Maintain internal ID mapping for Zustand state updates
@@ -326,17 +429,17 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
 
       setWorker(finalWorker);
       if (Platform.OS === 'android') {
-        ToastAndroid.show("Profile updated successfully! ✅", ToastAndroid.SHORT);
+        ToastAndroid.show(`${t('editprofile_update_success')} ✅`, ToastAndroid.SHORT);
       } else {
-        alert("Profile updated successfully! ✅");
+        alert(`${t('editprofile_update_success')} ✅`);
       }
       onBack();
     } catch (err: any) {
-      const errorMsg = err?.response?.data?.message || err?.message || "Failed to update profile";
+      const errorMsg = err?.response?.data?.message || err?.message || t('editprofile_update_failed');
       if (Platform.OS === 'android') {
-        ToastAndroid.show(`Error: ${errorMsg} ❌`, ToastAndroid.LONG);
+        ToastAndroid.show(`${t('editprofile_error_prefix')} ${errorMsg} ❌`, ToastAndroid.LONG);
       } else {
-        alert(`Error: ${errorMsg} ❌`);
+        alert(`${t('editprofile_error_prefix')} ${errorMsg} ❌`);
       }
     } finally {
       setLoading(false);
@@ -355,6 +458,14 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
     }
   };
 
+  const toggleLanguage = (lang: string) => {
+    if (languages.includes(lang)) {
+      setLanguages(languages.filter(l => l !== lang));
+    } else {
+      setLanguages([...languages, lang]);
+    }
+  };
+
   const toggleSubcategory = (subId: string) => {
     if (selectedSubIds.includes(subId)) {
       setSelectedSubIds(selectedSubIds.filter(id => id !== subId));
@@ -366,16 +477,16 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
   return (
     <View style={styles.container}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, centerOnTablet]}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack}>
           <Text style={{ fontSize: 24, color: COLORS.textPrimary }}>←</Text>
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Edit Profile Details</Text>
+        <Text style={styles.headerTitle}>{t('editprofile_title')}</Text>
         <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView 
-        style={styles.scroll} 
+      <ScrollView
+        style={[styles.scroll, centerOnTablet]}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
@@ -396,72 +507,112 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
               <CameraIcon color="#fff" size={14} />
             </View>
           </TouchableOpacity>
-          <Text style={styles.avatarHelpText}>Tap to change profile picture</Text>
+          <Text style={styles.avatarHelpText}>{t('editprofile_tap_change_photo')}</Text>
         </View>
 
-        <Text style={styles.sectionHeading}>Basic Information</Text>
+        <Text style={styles.sectionHeading}>{t('editprofile_basic_info')}</Text>
         <Card style={styles.formCard}>
-          <Input 
-            label="Full Name" 
-            placeholder="Enter your full name" 
-            value={name} 
-            onChangeText={setName} 
+          <Input
+            label={t('editprofile_full_name')}
+            placeholder={t('editprofile_full_name_placeholder')}
+            value={name}
+            onChangeText={setName}
           />
-          <Input 
-            label="Email Address" 
-            placeholder="name@example.com" 
-            value={email} 
-            onChangeText={setEmail} 
+          <Input
+            label={t('editprofile_email')}
+            placeholder={t('editprofile_email_placeholder')}
+            value={email}
+            onChangeText={setEmail}
             keyboardType="email-address"
           />
-          <Input 
-            label="Phone Number" 
-            placeholder="Enter phone number" 
-            value={phone} 
-            onChangeText={setPhone} 
+          <Input
+            label={t('editprofile_phone')}
+            placeholder={t('editprofile_phone_placeholder')}
+            value={phone}
+            onChangeText={setPhone}
             keyboardType="phone-pad"
           />
-          <Input 
-            label="Residential Address" 
-            placeholder="Enter street/locality address" 
-            value={address} 
-            onChangeText={setAddress} 
+          <Input
+            label={t('editprofile_address')}
+            placeholder={t('editprofile_address_placeholder')}
+            value={address}
+            onChangeText={setAddress}
             multiline
             numberOfLines={2}
           />
+          <Input
+            label="Date of Birth"
+            placeholder="DD/MM/YYYY"
+            value={dob}
+            onChangeText={setDob}
+          />
+          <Text style={styles.fieldLabel}>Gender</Text>
+          <View style={styles.genderRow}>
+            {['Male', 'Female'].map(g => (
+              <TouchableOpacity
+                key={g}
+                style={[styles.genderBtn, gender === g ? styles.genderBtnActive : null]}
+                onPress={() => setGender(g)}
+              >
+                <Text style={[styles.genderBtnText, gender === g ? styles.genderBtnTextActive : null]}>{g}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <Text style={[styles.fieldLabel, { marginTop: 14 }]}>Languages Known</Text>
+          <View style={styles.languageRow}>
+            {['Bengali', 'English', 'Hindi', 'Kannada', 'Malayalam', 'Marathi', 'Tamil', 'Telugu'].map(lang => {
+              const isSelected = languages.includes(lang);
+              return (
+                <TouchableOpacity
+                  key={lang}
+                  style={[styles.langPill, isSelected ? styles.langPillActive : null]}
+                  onPress={() => toggleLanguage(lang)}
+                >
+                  <Text style={[styles.langPillText, isSelected ? styles.langPillTextActive : null]}>{lang}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <Input
+            label="Preferred Work Location Area"
+            placeholder="e.g. Sector 4, Whitefield"
+            value={prefArea}
+            onChangeText={setPrefArea}
+            wrapperStyle={{ marginTop: 14 }}
+          />
         </Card>
 
-        <Text style={styles.sectionHeading}>Professional Bio & Experience</Text>
+        <Text style={styles.sectionHeading}>{t('editprofile_bio_section')}</Text>
         <Card style={styles.formCard}>
-          <Input 
-            label="Years of Experience" 
-            placeholder="e.g. 5" 
-            value={experienceYears} 
-            onChangeText={setExperienceYears} 
+          <Input
+            label={t('editprofile_experience_years')}
+            placeholder={t('editprofile_experience_placeholder')}
+            value={experienceYears}
+            onChangeText={setExperienceYears}
             keyboardType="number-pad"
           />
-          <Input 
-            label="About Me (Bio)" 
-            placeholder="Describe your professional experience and history..." 
-            value={about} 
-            onChangeText={setAbout} 
+          <Input
+            label={t('editprofile_about')}
+            placeholder={t('editprofile_about_placeholder')}
+            value={about}
+            onChangeText={setAbout}
             multiline
             numberOfLines={3}
           />
-          <Input 
-            label="Special Skills (comma separated)" 
-            placeholder="e.g. Leak fixing, Pipe replacement, Wiring" 
-            value={skillsText} 
-            onChangeText={setSkillsText} 
+          <Input
+            label={t('editprofile_skills')}
+            placeholder={t('editprofile_skills_placeholder')}
+            value={skillsText}
+            onChangeText={setSkillsText}
           />
         </Card>
 
-        <Text style={styles.sectionHeading}>My Services & Specialties</Text>
-        
+        <Text style={styles.sectionHeading}>{t('editprofile_services_section')}</Text>
+
         {fetchingServices ? (
           <ActivityIndicator color={COLORS.primary} size="small" style={{ marginVertical: 20 }} />
         ) : categories.length === 0 ? (
-          <Text style={styles.noServicesText}>No categories seeded on backend database.</Text>
+          <Text style={styles.noServicesText}>{t('editprofile_no_categories')}</Text>
         ) : (
           <View>
             <ScrollView 
@@ -480,7 +631,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
                     onPress={() => setSelectedCatTab(catId)}
                   >
                     <Text style={[styles.tabButtonText, isSelected ? styles.tabButtonTextActive : null]}>
-                      {cat.title}
+                      {catTitleMap[catId] || cat.title}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -494,19 +645,20 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
               
               const categorySubcats = subcategories.filter(sub => sub.categoryId === activeCat.id || sub.categoryId === activeCat._id);
               if (categorySubcats.length === 0) {
-                return <Text style={styles.noServicesText}>No subcategories available for this category.</Text>;
+                return <Text style={styles.noServicesText}>{t('editprofile_no_subcategories')}</Text>;
               }
 
               return (
                 <View style={{ marginTop: 8 }}>
                   <Card style={styles.formCard}>
                     {categorySubcats.map((sub) => {
-                      const isSelected = selectedSubIds.includes(sub.id || sub._id);
+                      const subId = sub.id || sub._id;
+                      const isSelected = selectedSubIds.includes(subId);
                       return (
                         <TouchableOpacity
-                          key={sub.id || sub._id}
+                          key={subId}
                           style={[styles.checkboxRow, isSelected ? styles.checkboxRowActive : null]}
-                          onPress={() => toggleSubcategory(sub.id || sub._id)}
+                          onPress={() => toggleSubcategory(subId)}
                         >
                           <View style={styles.checkboxLeft}>
                             <View style={styles.iconContainer}>
@@ -514,10 +666,10 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
                             </View>
                             <View style={{ flex: 1, paddingRight: 8 }}>
                               <Text style={[styles.categoryLabel, isSelected ? styles.categoryLabelActive : null]}>
-                                {sub.name}
+                                {subNameMap[subId] || sub.name}
                               </Text>
                               <Text style={styles.subcategoryDesc} numberOfLines={1}>
-                                {sub.description}
+                                {subDescMap[subId] || sub.description}
                               </Text>
                             </View>
                           </View>
@@ -534,8 +686,8 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
           </View>
         )}
 
-        <Button 
-          title={loading ? "Saving Changes..." : "Save Profile Details"} 
+        <Button
+          title={loading ? t('editprofile_saving') : t('editprofile_save')}
           onPress={handleSave} 
           variant="primary" 
           size="lg" 
@@ -551,7 +703,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   header: {
     flexDirection: 'row',
@@ -752,6 +904,65 @@ const styles = StyleSheet.create({
   },
   tabButtonTextActive: {
     color: '#FFFFFF',
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    marginBottom: 6,
+  },
+  genderRow: {
+    flexDirection: 'row',
+  },
+  genderBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    marginRight: 8,
+    backgroundColor: '#FAFAFA',
+  },
+  genderBtnActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primaryLight,
+  },
+  genderBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  genderBtnTextActive: {
+    color: COLORS.primaryDark,
+    fontWeight: '700',
+  },
+  languageRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  langPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#FAFAFA',
+    marginRight: 6,
+    marginBottom: 6,
+  },
+  langPillActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primaryLight,
+  },
+  langPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  langPillTextActive: {
+    color: COLORS.primaryDark,
+    fontWeight: '700',
   },
 });
 

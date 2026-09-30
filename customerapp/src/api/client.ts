@@ -2,9 +2,14 @@ import axios from 'axios';
 import { Platform } from 'react-native';
 
 import Constants from 'expo-constants';
+import { File } from 'expo-file-system';
+import { supabase } from '../lib/supabase';
 
+// Local dev (`expo start`) reads .env; swap it for .env.testing/.env.production
+// (or set EXPO_PUBLIC_API_URL directly) to point at a different backend.
+// Production builds are pinned via eas.json's build-profile env either way.
 const getBaseURL = () => {
-  return 'https://backend-production-e4c3.up.railway.app';
+  return process.env.EXPO_PUBLIC_API_URL || 'https://backend-production-e4c3.up.railway.app';
 };
 
 export const SOCKET_URL = getBaseURL();
@@ -58,14 +63,14 @@ export const resolveImageUrl = (url?: string | null) => {
 // plain resolved URL for any host/path that isn't a Supabase storage object
 // (backend-hosted /uploads images, local assets, etc. have no transform
 // endpoint available).
-export const resolveThumbnailUrl = (url?: string | null, size = 200) => {
+export const resolveThumbnailUrl = (url?: string | null, width = 200, height = width, fit: 'cover' | 'contain' = 'cover') => {
   const resolved = resolveImageUrl(url);
   if (!resolved) return null;
   const marker = '/storage/v1/object/public/';
   if (!resolved.includes(marker)) return resolved;
   const transformed = resolved.replace(marker, '/storage/v1/render/image/public/');
   const separator = transformed.includes('?') ? '&' : '?';
-  return `${transformed}${separator}width=${size}&height=${size}&resize=cover&quality=75`;
+  return `${transformed}${separator}width=${width}&height=${height}&resize=${fit}&quality=75`;
 };
 
 const apiClient = axios.create({
@@ -75,6 +80,11 @@ const apiClient = axios.create({
     'Content-Type': 'application/json',
   },
 });
+
+export const googleLogin = async (accessToken: string) => {
+  const response = await apiClient.post('/auth/google-login', { accessToken });
+  return response.data;
+};
 
 export const setAuthToken = (token: string | null) => {
   if (token) {
@@ -90,34 +100,34 @@ export const uploadImage = async (uri: string): Promise<string> => {
     return uri;
   }
 
-  try {
-    const formData = new FormData();
-    const filename = uri.split('/').pop() || 'upload.jpg';
-    const match = /\.(\w+)$/.exec(filename);
-    const type = match ? `image/${match[1]}` : 'image/jpeg';
+  const filename = uri.split('/').pop()?.split('?')[0] || `upload-${Date.now()}.jpg`;
+  const extMatch = /\.(\w+)$/.exec(filename);
+  const ext = extMatch ? extMatch[1] : 'jpg';
+  const contentType = `image/${ext === 'jpg' ? 'jpeg' : ext}`;
 
-    // @ts-ignore
-    formData.append('image', {
-      uri: uri,
-      name: filename,
-      type,
-    });
-
-    const res = await fetch(`${SOCKET_URL}/api/upload`, {
-      method: 'POST',
-      body: formData,
-    });
-
-    if (!res.ok) {
-      throw new Error(`Upload failed with status ${res.status}`);
-    }
-
-    const data = await res.json();
-    return data.url;
-  } catch (e: any) {
-    console.error("fetch FormData upload failed:", e?.message);
-    throw e;
-  }
+  // Upload directly to Supabase Storage — the same bucket the admin panel
+  // already uploads to — so images survive backend redeploys. There is
+  // deliberately NO fallback to the backend's own /api/upload disk storage:
+  // Railway wipes that local disk on every redeploy, so a "successful" disk
+  // upload still silently dies later (confirmed: several existing
+  // properties had dead railway.app/uploads/... URLs that displayed fine on
+  // the uploader's own device from image cache, then 404'd as a broken/mock
+  // image for every other viewer once the next deploy wiped the disk).
+  // A real Supabase failure must surface as a thrown error so callers treat
+  // the photo as failed, not as silently downgraded to a doomed URL.
+  //
+  // Uses expo-file-system's File.arrayBuffer() rather than
+  // fetch(uri).then(r => r.blob()) — React Native's Blob polyfill from
+  // fetch() is known to produce blobs Supabase's upload() silently
+  // mishandles (uploads succeed but land empty/corrupt, or the whole call
+  // rejects).
+  const file = new File(uri);
+  const arrayBuffer = await file.arrayBuffer();
+  const path = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+  const { error } = await supabase.storage.from('images').upload(path, arrayBuffer, { contentType });
+  if (error) throw error;
+  const { data } = supabase.storage.from('images').getPublicUrl(path);
+  return data.publicUrl;
 };
 
 export default apiClient;

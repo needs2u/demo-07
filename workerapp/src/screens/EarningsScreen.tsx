@@ -1,33 +1,43 @@
 import React, { useState, useCallback } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
+import {
+  View,
+  Text,
+  StyleSheet,
   ScrollView,
   TouchableOpacity,
   TextInput,
-  Dimensions,
   RefreshControl,
   Modal,
-  KeyboardAvoidingView,
-  Platform
+  Platform,
+  ActivityIndicator
 } from 'react-native';
+import { WebView } from 'react-native-webview';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge } from '../components/UI';
 import { ShieldIcon, CheckCircleIcon, ChevronLeftIcon, ChevronRightIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-import { getWorkerEarnings, getWorkerBankInfo, getNetWorkerPayout, requestWorkerWithdrawal } from '../lib/api';
-
-const { width } = Dimensions.get('window');
+import { getWorkerEarnings, getWorkerBankInfo, getNetWorkerPayout, requestWorkerWithdrawal, addWorkerWalletFunds, getRazorpayKeyId, BASE_URL } from '../lib/api';
+import { useResponsive } from '../lib/useResponsive';
 
 interface EarningsScreenProps {
   onNavigateTo: (screen: string) => void;
 }
 
 export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) => {
-  const { worker, bookings, refreshWorker } = useWorkerStore();
+  const { worker, bookings, refreshWorker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      bookings: state.bookings,
+      refreshWorker: state.refreshWorker,
+    }))
+  );
   const { t } = useTranslation();
+  const { isTablet, gridColumns } = useResponsive();
+  const metricColumns = isTablet ? gridColumns : 2;
+  const metricCardWidthPercent = 100 / metricColumns - 2;
 
   const completedBookings = bookings.filter(b => b.status === 'Completed');
   
@@ -69,6 +79,13 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
   const [addMoneyModalVisible, setAddMoneyModalVisible] = useState(false);
   const [addAmount, setAddAmount] = useState('500');
   const [isAddingMoney, setIsAddingMoney] = useState(false);
+  // Real Razorpay checkout, opened once an amount is confirmed — same WebView
+  // + hosted checkout.html pattern customerapp's RazorpayCheckoutScreen uses,
+  // inlined here as a modal since this app navigates via plain screen-name
+  // strings rather than a stack that can pass/return params easily.
+  const [checkoutVisible, setCheckoutVisible] = useState(false);
+  const [checkoutRef, setCheckoutRef] = useState<string | null>(null);
+  const [razorpayKeyId, setRazorpayKeyId] = useState<string | null>(null);
   
   const [walletBalance, setWalletBalance] = useState(calculatedAvailable || totalEarnings);
   const [transactions, setTransactions] = useState<any[]>([]);
@@ -81,7 +98,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
   React.useEffect(() => {
     if (worker?._id) {
       getWorkerEarnings(worker._id).then((data) => {
-        if (data?.walletBalance !== undefined && data.walletBalance > 0) {
+        if (data?.walletBalance !== undefined && data.walletBalance !== null) {
           setWalletBalance(data.walletBalance);
         }
         setTransactions(data?.transactions || []);
@@ -102,7 +119,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
     if (worker?._id) {
       try {
         const data = await getWorkerEarnings(worker._id);
-        if (data?.walletBalance !== undefined && data.walletBalance > 0) setWalletBalance(data.walletBalance);
+        if (data?.walletBalance !== undefined && data.walletBalance !== null) setWalletBalance(data.walletBalance);
         setTransactions(data?.transactions || []);
 
         const bData = await getWorkerBankInfo(worker._id);
@@ -201,8 +218,20 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
       onNavigateTo('BankInfo');
       return;
     }
+    // The backend independently enforces this too (won't disburse to
+    // unverified bank/UPI details) — checked here as well so the worker
+    // gets a clear message instead of a round-trip error.
+    if (bankInfo?.status && bankInfo.status !== 'Verified') {
+      alert(
+        bankInfo.status === 'Rejected'
+          ? 'Your bank/UPI details were rejected by admin. Please update them before withdrawing.'
+          : 'Your bank/UPI details are still pending admin verification. You can withdraw once they\'re approved.'
+      );
+      onNavigateTo('BankInfo');
+      return;
+    }
 
-    const destination = payoutMethod === 'bank' 
+    const destination = payoutMethod === 'bank'
       ? `${bankInfo?.bankName || 'Bank Account'} (***${(bankInfo?.accountNumber || '0000').slice(-4)})` 
       : `UPI ID (${bankInfo?.upiId})`;
 
@@ -236,32 +265,84 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
     }
   };
 
-  const handleAddMoney = () => {
+  // Opens a real Razorpay checkout for the confirmed amount and only credits
+  // the wallet after that payment is verified server-side (backend's
+  // /api/workers/:id/wallet/add-funds independently re-checks the payment
+  // with Razorpay's own Orders API and validates the signature — it never
+  // trusts anything this screen claims). Previously this was a setTimeout
+  // that inflated the displayed balance with no payment ever collected.
+  const handleAddMoney = async () => {
     const amt = parseFloat(addAmount) || 0;
     if (amt <= 0) {
       alert(t('wallet_invalid_add_amount'));
       return;
     }
+    if (!worker?._id) {
+      alert(t('dash_profile_not_loaded'));
+      return;
+    }
 
     setIsAddingMoney(true);
-    setTimeout(() => {
-      setIsAddingMoney(false);
-      setWalletBalance(prev => prev + amt);
-      const txnId = `RZP_RECHARGE_${Date.now()}`;
-      setTransactions(prev => [
-        {
-          id: txnId,
-          type: 'Wallet Recharge (Razorpay UPI)',
-          amount: `+₹${amt.toFixed(2)}`,
-          status: 'Completed (Credit)',
-          date: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          destination: 'Needs2U Wallet Balance'
-        },
-        ...prev
-      ]);
+    try {
+      if (!razorpayKeyId) {
+        const keyId = await getRazorpayKeyId();
+        if (!keyId) {
+          setIsAddingMoney(false);
+          alert('Payment is not configured. Please contact support.');
+          return;
+        }
+        setRazorpayKeyId(keyId);
+      }
+      setCheckoutRef(`worker_wallet_${worker._id}_${Date.now()}`);
       setAddMoneyModalVisible(false);
-      alert(`${t('wallet_added_success_prefix')}${amt.toFixed(2)} ${t('wallet_added_success_suffix')}`);
-    }, 1200);
+      setCheckoutVisible(true);
+    } finally {
+      setIsAddingMoney(false);
+    }
+  };
+
+  const handleCheckoutMessage = async (event: any) => {
+    let data: any;
+    try {
+      data = JSON.parse(event.nativeEvent.data);
+    } catch {
+      return;
+    }
+
+    if (data.event === 'payment.success') {
+      setCheckoutVisible(false);
+      if (!worker?._id) return;
+      try {
+        const result = await addWorkerWalletFunds(worker._id, {
+          orderId: data.orderId,
+          paymentId: data.paymentId,
+          signature: data.signature,
+        });
+        if (result?.walletBalance !== undefined) setWalletBalance(result.walletBalance);
+        if (result?.transaction) {
+          setTransactions(prev => [
+            {
+              id: result.transaction.id,
+              type: result.transaction.title || 'Wallet Recharge',
+              amount: `+₹${Number(result.transaction.amount || 0).toFixed(2)}`,
+              status: result.transaction.status || 'Completed',
+              date: new Date(result.transaction.date || Date.now()).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
+            },
+            ...prev
+          ]);
+        }
+        const creditedAmount = Number(result?.transaction?.amount ?? parseFloat(addAmount) ?? 0);
+        setAddAmount('500');
+        alert(`${t('wallet_added_success_prefix')}${creditedAmount.toFixed(2)} ${t('wallet_added_success_suffix')}`);
+      } catch (e: any) {
+        alert(e?.response?.data?.message || 'Payment succeeded but we could not update your wallet. Please contact support with your payment ID.');
+      }
+    } else if (data.event === 'payment.failed') {
+      setCheckoutVisible(false);
+      alert(data.error || 'There was an issue processing your payment.');
+    } else if (data.event === 'payment.cancelled') {
+      setCheckoutVisible(false);
+    }
   };
 
   return (
@@ -300,7 +381,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           
           <View style={styles.metricsGrid}>
             {earningsPeriod.map((p, idx) => (
-              <View key={idx} style={[styles.metricCard, { backgroundColor: p.bg, borderColor: p.border }]}>
+              <View key={idx} style={[styles.metricCard, { width: `${metricCardWidthPercent}%` }, { backgroundColor: p.bg, borderColor: p.border }]}>
                 <View style={[styles.metricAccentBar, { backgroundColor: p.border }]} />
                 <Text style={[styles.metricLabel, { color: p.accent }]}>{p.label}</Text>
                 <Text style={[styles.metricVal, { color: p.accent }]}>{p.val}</Text>
@@ -397,13 +478,15 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           TAB 2: WALLET HUB (BANK WITHDRAWALS)
           ========================================== */}
       {activeTab === 'wallet' && (
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-        <ScrollView
+        <KeyboardAwareScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
           }
+          enableOnAndroid
+          keyboardShouldPersistTaps="handled"
+          extraScrollHeight={20}
         >
           {/* Bank Settlement Banner */}
           <View style={{ backgroundColor: '#EFF6FF', borderRadius: 14, padding: 14, marginBottom: 16, borderWidth: 1, borderColor: '#BFDBFE' }}>
@@ -617,8 +700,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
               {t('wallet_safety_text')}
             </Text>
           </View>
-        </ScrollView>
-        </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
       )}
 
       {/* ==========================================
@@ -730,6 +812,32 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
         </View>
       </Modal>
 
+      {/* ── Real Razorpay Checkout Modal (Add Money) ── */}
+      <Modal visible={checkoutVisible} animationType="slide" onRequestClose={() => setCheckoutVisible(false)}>
+        <View style={{ flex: 1, backgroundColor: '#fff' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: COLORS.border }}>
+            <TouchableOpacity onPress={() => setCheckoutVisible(false)} style={{ padding: 8, marginRight: 12 }}>
+              <ChevronLeftIcon color={COLORS.textPrimary} size={22} />
+            </TouchableOpacity>
+            <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.textPrimary }}>Secure Checkout</Text>
+          </View>
+          {checkoutVisible && checkoutRef && razorpayKeyId ? (
+            <WebView
+              source={{ uri: `${BASE_URL}/public/checkout.html?amount=${Math.round((parseFloat(addAmount) || 0) * 100)}&bookingId=${checkoutRef}&key_id=${razorpayKeyId}` }}
+              style={{ flex: 1 }}
+              onMessage={handleCheckoutMessage}
+              javaScriptEnabled={true}
+              domStorageEnabled={true}
+              originWhitelist={['*']}
+              startInLoadingState={true}
+              renderLoading={() => <ActivityIndicator size="large" color={COLORS.primary} style={{ marginTop: 40 }} />}
+            />
+          ) : (
+            <ActivityIndicator size="large" color={COLORS.primary} style={{ marginTop: 40 }} />
+          )}
+        </View>
+      </Modal>
+
     </View>
   );
 };
@@ -737,7 +845,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F0F4FB',
+    backgroundColor: '#FFFFFF',
   },
   scroll: {
     flex: 1,
@@ -802,7 +910,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   metricCard: {
-    width: '48%',
     padding: 14,
     borderRadius: 16,
     borderWidth: 1.5,

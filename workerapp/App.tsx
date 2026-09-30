@@ -4,32 +4,83 @@ import {
   Text,
   TextInput,
   View,
+  Image,
   TouchableOpacity,
   StatusBar,
   Platform,
-  Dimensions,
+  useWindowDimensions,
   ScrollView,
   Alert,
   AppState,
   BackHandler
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { useFonts, Montserrat_400Regular, Montserrat_500Medium, Montserrat_600SemiBold, Montserrat_700Bold, Montserrat_800ExtraBold } from '@expo-google-fonts/montserrat';
+import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold, Inter_900Black } from '@expo-google-fonts/inter';
+import * as ReactNative from 'react-native';
+import * as ExpoSplashScreen from 'expo-splash-screen';
+import * as SystemUI from 'expo-system-ui';
 import { COLORS } from './src/theme/colors';
-import { loginWorker, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs } from './src/lib/api';
+
+// The native splash previously had no preventAutoHideAsync() protection at
+// all here — it auto-hid the instant the native view was ready, which in a
+// release/APK build is well before the JS bundle has actually rendered
+// anything (Hermes load + first paint is slower than that). The comment
+// on the preFontSplash fallback further down already described this exact
+// blank-flash gap, but nothing was actually holding the native splash up
+// to prevent it. Must run at module load, before first render.
+ExpoSplashScreen.preventAutoHideAsync().catch(() => {});
+
+// Matches customerapp's fix for the same Android 12+ issue: the OS shows its
+// own system-determined splash screen for a brief instant before the app's
+// own splash config (app.json's expo-splash-screen plugin, baked into the
+// native theme at build time) takes over. This JS-side call is belt-and-
+// suspenders for any later runtime reveal of the root view.
+SystemUI.setBackgroundColorAsync('#ffffff').catch(() => {});
+import { getWorkerById, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs, getNetWorkerPayout } from './src/lib/api';
 import { socket } from './src/lib/socket';
 import { useWorkerStore } from './src/store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from './src/constants/translations';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import * as Location from 'expo-location';
 import Constants from 'expo-constants';
 
-// Apply Montserrat as the default font for every Text/TextInput in the app.
-(Text as any).defaultProps = (Text as any).defaultProps || {};
-(Text as any).defaultProps.style = [{ fontFamily: 'Montserrat_400Regular' }, (Text as any).defaultProps.style];
-(TextInput as any).defaultProps = (TextInput as any).defaultProps || {};
-(TextInput as any).defaultProps.style = [{ fontFamily: 'Montserrat_400Regular' }, (TextInput as any).defaultProps.style];
+// Apply Inter as the default font for every Text/TextInput in the app.
+//
+// `Text.defaultProps.style = [...]` (the previous approach here) is a
+// silent no-op: Text/TextInput are plain function components in modern
+// React Native, and React 19 (this app is on 19.1.0) removed defaultProps
+// support for function components entirely — so this was never actually
+// applying Montserrat anywhere, every bare <Text> was silently falling
+// back to the OS default font. Matches the working fix already in place
+// in customerapp: patch the *exported* Text/TextInput on the shared
+// `react-native` module object instead — every file's
+// `import { Text } from 'react-native'` compiles (via Babel's CJS interop)
+// to a live property read at render time, not a value captured at import
+// time, so overwriting the property here, before anything renders, is
+// what every screen's <Text> (including this file's own) resolves to.
+const OriginalText = ReactNative.Text;
+const OriginalTextInput = ReactNative.TextInput;
+
+const PatchedText = React.forwardRef<any, any>((props, ref) => (
+  <OriginalText ref={ref} {...props} style={[{ fontFamily: 'Inter_400Regular' }, props.style]} />
+));
+PatchedText.displayName = 'Text';
+
+const PatchedTextInput = React.forwardRef<any, any>((props, ref) => (
+  <OriginalTextInput ref={ref} {...props} style={[{ fontFamily: 'Inter_400Regular' }, props.style]} />
+));
+PatchedTextInput.displayName = 'TextInput';
+
+// react-native's own index.js exports these as `get Text() {...}` accessors
+// (for lazy module loading), not plain writable properties — a direct
+// assignment throws "Cannot assign to property 'Text' which has only a
+// getter". Object.defineProperty redefines the property outright instead
+// of writing through the existing accessor, which works because
+// object-literal getters default to configurable:true.
+Object.defineProperty(ReactNative, 'Text', { value: PatchedText, configurable: true, writable: true });
+Object.defineProperty(ReactNative, 'TextInput', { value: PatchedTextInput, configurable: true, writable: true });
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -43,17 +94,13 @@ Notifications.setNotificationHandler({
 
 // Import Icons
 import {
-  HomeIcon,
-  BriefcaseIcon,
-  WalletIcon,
-  BellIcon,
-  UserIcon,
   CheckCircleIcon,
   ChevronLeftIcon,
   TruckIcon,
   HelpCircleIcon,
   PhoneIcon
 } from './src/components/CustomIcons';
+import { PartnerTabBar } from './src/components/PartnerTabBar';
 
 // Import Screens
 import { SplashScreen, WelcomeScreen, LoginScreen, OTPScreen } from './src/screens/AuthScreens';
@@ -65,18 +112,20 @@ import { VehicleScreen } from './src/screens/VehicleScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { UtilityScreens } from './src/screens/UtilityScreens';
 import { KycScreen } from './src/screens/KycScreen';
+import { ApplicationStatusScreen } from './src/screens/ApplicationStatusScreen';
 import { BankInfoScreen } from './src/screens/BankInfoScreen';
+import { LoanInsuranceScreen } from './src/screens/LoanInsuranceScreen';
 import { EditProfileScreen } from './src/screens/EditProfileScreen';
 import { RegisteredServicesScreen } from './src/screens/RegisteredServicesScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { JobHistoryScreen } from './src/screens/JobHistoryScreen';
+import { ActiveJobsScreen } from './src/screens/ActiveJobsScreen';
 import { IncomingJobModal } from './src/components/IncomingJobModal';
 // In-app calling disabled — Phone icons now open the native dialer instead. See InAppCallScreen.tsx.
 // import { InAppCallScreen } from './src/screens/InAppCallScreen';
 
 import { Job } from './src/screens/JobScreens';
 
-const { width: windowWidth, height: windowHeight } = Dimensions.get('window');
 const isWeb = Platform.OS === 'web';
 
 async function registerForPushNotificationsAsync() {
@@ -134,7 +183,7 @@ async function registerForPushNotificationsAsync() {
 
 // Module-level polling state (avoids React hook dependency for interval tracking)
 const _seenJobIds: Set<string> = new Set();
-let _pollingInterval: NodeJS.Timeout | null = null;
+let _pollingInterval: ReturnType<typeof setInterval> | null = null;
 
 // Shared by the manual "Accept" button (handleAcceptIncomingJob) and the
 // Auto-Accept Jobs preference, so both build the same activeJob shape from
@@ -142,18 +191,25 @@ let _pollingInterval: NodeJS.Timeout | null = null;
 function buildJobFromSnapshot(bookingId: string, snapshot: any): Job {
   return {
     id: bookingId,
-    serviceType: (snapshot.serviceName || 'Service') + ((snapshot.quantity || 1) > 1 ? ` × ${snapshot.quantity}` : ''),
+    serviceType: (snapshot.serviceName || 'Service') + (snapshot.subServicePreference ? ` - ${snapshot.subServicePreference}` : '') + ((snapshot.quantity || 1) > 1 ? ` × ${snapshot.quantity}` : ''),
     address: typeof snapshot.address === 'object'
       ? `${snapshot.address.street || ''}, ${snapshot.address.city || ''}`
       : snapshot.address || 'Customer Location',
-    amount: snapshot.totalAmount || snapshot.totalPrice || snapshot.amount || snapshot.subcategory?.price || 500,
+    // Job.amount is treated as the NET payout everywhere it's displayed
+    // (JobScreens.tsx's list/details/invoice all assume this) — this was
+    // building it from the raw gross booking amount instead, so any job
+    // accepted through this path (manual accept from the incoming popup,
+    // or Auto-Accept) showed the wrong, higher amount throughout its flow.
+    amount: getNetWorkerPayout(snapshot) || snapshot.subcategory?.price || 500,
     eta: '10 min',
     distance: '2.5 km',
     tag: 'Assigned',
     status: 'Accepted',
     customerName: snapshot.user?.name || 'Customer',
     duration: '1 hr',
-    notes: 'Please head to the location.',
+    scheduledDate: snapshot.date || '',
+    scheduledTime: snapshot.time || '',
+    notes: snapshot.notes || '',
     checklist: ['Verify customer name', 'Confirm service details'],
     rawBooking: snapshot,
     priorityFee: snapshot.priorityFee || 0,
@@ -161,28 +217,94 @@ function buildJobFromSnapshot(bookingId: string, snapshot: any): Job {
 }
 
 export default function App() {
+  // Was a module-scope Dimensions.get('window') snapshot — stale if the
+  // browser window is resized on web (the only place it's read: deciding
+  // whether to show the phone-frame emulator wrapper). useWindowDimensions()
+  // re-renders live instead.
+  const { width: windowWidth } = useWindowDimensions();
   // Navigation State
   const [activeScreen, setActiveScreen] = useState<
-    'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory'
+    'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory' | 'ActiveJobs' | 'LoanApplication' | 'InsuranceApplication' | 'ApplicationStatus'
   >('Splash');
   
   // App Global States
   const [activeJob, setActiveJob] = useState<Job | null>(null);
+  // One-shot instruction for the Jobs tab: "open straight into this job's
+  // flow step". Set right before navigating to 'Jobs' from accepting a job,
+  // accepting an incoming job push, or picking one from the Active Jobs
+  // list — JobScreens consumes it once (via onLaunchConsumed) and otherwise
+  // always shows the plain available-jobs list.
+  const [launchJob, setLaunchJob] = useState<Job | null>(null);
   const [loginMobile, setLoginMobile] = useState('');
   const [firebaseConfirmation, setFirebaseConfirmation] = useState<any>(null);
   const [isSimulationMode, setIsSimulationMode] = useState(false);
   const [firebaseIdToken, setFirebaseIdToken] = useState('');
   
-  const { setWorker, isOnline, setOnlineStatus: setIsOnline, worker, refreshWorker, preferences } = useWorkerStore();
+  const { setWorker, setToken, isOnline, setOnlineStatus: setIsOnline, worker, refreshWorker, preferences } = useWorkerStore(
+    useShallow((state) => ({
+      setWorker: state.setWorker,
+      setToken: state.setToken,
+      isOnline: state.isOnline,
+      setOnlineStatus: state.setOnlineStatus,
+      worker: state.worker,
+      refreshWorker: state.refreshWorker,
+      preferences: state.preferences,
+    }))
+  );
   const { t, tName } = useTranslation();
 
-  const [fontsLoaded] = useFonts({
-    Montserrat_400Regular,
-    Montserrat_500Medium,
-    Montserrat_600SemiBold,
-    Montserrat_700Bold,
-    Montserrat_800ExtraBold,
+  // ⚠️ BOOT-BLOCKING FONT LIST — KEEP THIS INTER-ONLY. ⚠️
+  // This useFonts call gates the ENTIRE app's first render (see the
+  // fontsLoaded check below) — it exists only because the global Text/
+  // TextInput patch above hardcodes 'Inter_400Regular'. customerapp hit a
+  // real incident from adding more fonts to this same call for a
+  // screen-specific feature: still not infinite (there's a timeout below),
+  // but it measurably slowed down every app boot for something only a
+  // couple of screens needed. Any font that isn't used EVERYWHERE via the
+  // global patch does NOT belong in this call — give it its own separate,
+  // non-blocking useFonts call instead if one's ever added here.
+  const [fontsLoaded, fontError] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    Inter_800ExtraBold,
+    Inter_900Black,
   });
+
+  // useFonts has no built-in timeout. On some devices/builds (reported: no
+  // consistent device pattern, happens in both Expo Go and production)
+  // font registration itself hangs and never resolves `loaded` OR `error`
+  // — with the old unconditional `if (!fontsLoaded) return <fallback>`,
+  // that left the ENTIRE app stuck on the pre-font logo screen forever,
+  // with no way to recover short of reinstalling. A missing custom font
+  // (silently falling back to the OS default, which is what RN does for
+  // any unregistered fontFamily name — not a crash) is a far better
+  // outcome than a permanently unusable app, so give up waiting after a
+  // short cap and render anyway. Cut from 6s to 2s to match customerapp —
+  // Inter alone is a single small, already-cached local asset, so it has
+  // no legitimate reason to ever need more than a couple seconds.
+  const [fontWaitTimedOut, setFontWaitTimedOut] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setFontWaitTimedOut(true), 2000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  if (fontError) {
+    console.error('[Font Load Error] Inter failed to load:', fontError);
+  }
+
+  // Hands off from the native splash (kept up by preventAutoHideAsync above)
+  // to real content in one step, right when we're actually about to render
+  // it — not any earlier. hideAsync() is safe to call even if the native
+  // splash was already hidden (e.g. preventAutoHideAsync failed silently on
+  // some device); it just no-ops.
+  const isReadyToShowContent = fontsLoaded || fontError || fontWaitTimedOut;
+  useEffect(() => {
+    if (isReadyToShowContent) {
+      ExpoSplashScreen.hideAsync().catch(() => {});
+    }
+  }, [isReadyToShowContent]);
 
   const [incomingJobData, setIncomingJobData] = useState<any>(null);
   // In-app calling disabled — Phone icons now open the native dialer instead.
@@ -210,12 +332,19 @@ export default function App() {
   }, [worker?._id, preferences.pushNotifications]);
 
   useEffect(() => {
-    // Handle incoming push notifications
-    const notificationListener = Notifications.addNotificationReceivedListener(notification => {
+    // Handle incoming push notifications — these listener-registration calls
+    // throw in Expo Go on SDK 53+ (remote push was removed from Expo Go
+    // entirely), same restriction registerForPushNotificationsAsync already
+    // guards against above. Unguarded here, this crashed the app on launch
+    // in Expo Go before a single screen could render.
+    const isExpoGoPushUnavailable =
+      Constants.appOwnership === 'expo' || (Constants as any).executionEnvironment === 'storeClient';
+
+    const notificationListener = isExpoGoPushUnavailable ? null : Notifications.addNotificationReceivedListener(notification => {
       refreshWorker();
     });
 
-    const responseListener = Notifications.addNotificationResponseReceivedListener(response => {
+    const responseListener = isExpoGoPushUnavailable ? null : Notifications.addNotificationResponseReceivedListener(response => {
       const data = response.notification.request.content.data;
       // In-app calling disabled — Phone icons now open the native dialer instead.
       // if (data?.type === 'INCOMING_CALL' || data?.callerName) {
@@ -293,7 +422,9 @@ export default function App() {
         if (autoAccept) {
           acceptJob(currentWorker!._id, data.bookingId)
             .then(() => {
-              setActiveJob(buildJobFromSnapshot(data.bookingId, data));
+              const acceptedJob = buildJobFromSnapshot(data.bookingId, data);
+              setActiveJob(acceptedJob);
+              setLaunchJob(acceptedJob);
               navigateTo('Jobs');
               refreshWorker();
             })
@@ -312,7 +443,7 @@ export default function App() {
           Notifications.scheduleNotificationAsync({
             content: {
               title: autoAccept ? "Job Auto-Accepted" : "New Job Request!",
-              body: `A customer requested ${data.serviceName || 'a service'} nearby. Tap to view.`,
+              body: `A customer requested ${data.serviceName || 'a service'}${data.subServicePreference ? ` - ${data.subServicePreference}` : ''} nearby. Tap to view.`,
               sound: true,
               data: { bookingId: data.bookingId },
             },
@@ -334,9 +465,43 @@ export default function App() {
       }
     });
 
+    // A still-Pending booking (no worker had accepted it yet) dropped out —
+    // either the customer cancelled it, or it auto-expired with no worker
+    // accepting in time. Drop it from the popup/Dashboard list like
+    // 'job_taken' above. Only pop an alert for an actual customer
+    // cancellation ('System'-flagged auto-expiries are routine and would be
+    // noisy popping up for every idle worker who merely had it in their
+    // list — those disappear the same silent way 'job_taken' already does).
+    socket.on('job_cancelled', ({ bookingId, cancelReason, cancelledBy }: { bookingId: string; cancelReason?: string; cancelledBy?: string }) => {
+      if (!bookingId) return;
+      const wasShowingThisJob = useWorkerStore.getState().bookings.some(
+        (b: any) => b._id === bookingId || b.id === bookingId
+      );
+      let dismissedPopup = false;
+      setIncomingJobData((prev: any) => {
+        if (prev?.bookingId === bookingId) {
+          dismissedPopup = true;
+          return null;
+        }
+        return prev;
+      });
+      const { bookings, setBookings } = useWorkerStore.getState();
+      if (bookings.some((b: any) => b._id === bookingId || b.id === bookingId)) {
+        setBookings(bookings.filter((b: any) => b._id !== bookingId && b.id !== bookingId));
+      }
+      if ((dismissedPopup || wasShowingThisJob) && cancelledBy !== 'System') {
+        Alert.alert(
+          'Job Request Cancelled',
+          cancelReason
+            ? `The customer cancelled this request. Reason: ${cancelReason}`
+            : 'The customer cancelled this request.'
+        );
+      }
+    });
+
     return () => {
-      notificationListener.remove();
-      responseListener.remove();
+      notificationListener?.remove();
+      responseListener?.remove();
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onConnectError);
@@ -348,6 +513,7 @@ export default function App() {
       // socket.off('call_signal', handleIncomingCallSocket);
       socket.off('new_job_request');
       socket.off('job_taken');
+      socket.off('job_cancelled');
     };
   }, [worker?._id, refreshWorker]);
 
@@ -368,16 +534,17 @@ export default function App() {
     if (socket.connected) joinTrackingRoom();
     socket.on('connect', joinTrackingRoom);
 
-    const handleStatusUpdate = (data: { status: string; cancelledBy?: string }) => {
+    const handleStatusUpdate = (data: { status: string; cancelledBy?: string; cancelReason?: string }) => {
       if (data.status !== 'Cancelled') return;
       const { bookings, setBookings } = useWorkerStore.getState();
       setBookings(bookings.filter(b => (b as any)._id !== bookingId && (b as any).id !== bookingId));
       setActiveJob(null);
+      const who = data.cancelledBy === 'Admin'
+        ? 'This booking has been cancelled by Needs2U support.'
+        : 'The customer has cancelled this booking.';
       Alert.alert(
         'Booking Cancelled',
-        data.cancelledBy === 'Admin'
-          ? 'This booking has been cancelled by Needs2U support.'
-          : 'The customer has cancelled this booking.'
+        data.cancelReason ? `${who} Reason: ${data.cancelReason}` : who
       );
     };
     socket.on(`booking_status_updated_${bookingId}`, handleStatusUpdate);
@@ -419,7 +586,13 @@ export default function App() {
                 address: job.address || job.location || 'Customer Location',
                 date: job.scheduledDate ? new Date(job.scheduledDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Today',
                 time: job.scheduledTime || 'ASAP',
-                totalAmount: job.totalAmount || job.totalPrice || job.amount || job.subcategory?.price || '...',
+                // Every other screen in the job flow (list, details,
+                // accepted, invoice) shows the NET payout via
+                // getNetWorkerPayout — this popup was showing the gross
+                // booking amount instead, so a worker would see e.g.
+                // "Est. Amount: ₹1000" here and then ₹670 for the same job
+                // one tap later, reading as an unexplained pay cut.
+                totalAmount: getNetWorkerPayout(job) || job.subcategory?.price || '...',
                 lat: job.lat,
                 lng: job.lng,
                 user: job.user || job.customer,
@@ -458,7 +631,7 @@ export default function App() {
 
 
   useEffect(() => {
-    let globalPoll: NodeJS.Timeout | null = null;
+    let globalPoll: ReturnType<typeof setInterval> | null = null;
     
     const sendGlobalLocation = async () => {
       if (!isOnline || !worker?._id) return;
@@ -504,7 +677,7 @@ export default function App() {
       }
       
       // Map screens to their back destinations
-      const backMap: Record<string, 'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory'> = {
+      const backMap: Record<string, 'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory' | 'ApplicationStatus'> = {
         'Jobs': 'Dashboard',
         'Wallet': 'Dashboard',
         'Notifications': 'Dashboard',
@@ -518,6 +691,7 @@ export default function App() {
         'RegisteredServices': 'Profile',
         'Settings': 'Profile',
         'JobHistory': 'Profile',
+        'ApplicationStatus': 'Profile',
         'Login': 'Welcome',
         'OTP': 'Login',
         'Onboarding': 'Welcome'
@@ -553,7 +727,9 @@ export default function App() {
 
         // 3. Now build the activeJob object and navigate so the Jobs tab
         // opens with the job ready.
-        setActiveJob(buildJobFromSnapshot(bookingId, jobSnapshot));
+        const acceptedJob = buildJobFromSnapshot(bookingId, jobSnapshot);
+        setActiveJob(acceptedJob);
+        setLaunchJob(acceptedJob);
         navigateTo('Jobs');
         await refreshWorker();
       }
@@ -591,21 +767,22 @@ export default function App() {
         );
       case 'Login':
         return (
-          <LoginScreen 
+          <LoginScreen
             onLoginSuccess={(mobile, isSim, confirmation) => {
               setLoginMobile(mobile);
               setIsSimulationMode(isSim);
               setFirebaseConfirmation(confirmation);
               navigateTo('OTP');
-            }} 
-            onDirectLoginSuccess={(worker) => {
-              setWorker(worker);
-              navigateTo('Dashboard');
             }}
-            onDirectRegisterRedirect={(phone, token) => {
-              setLoginMobile(phone);
-              setFirebaseIdToken(token);
-              navigateTo('Onboarding');
+            onGoogleLoginSuccess={(result) => {
+              if (result.exists) {
+                setToken(result.token || null);
+                setWorker(result.worker);
+                navigateTo('Dashboard');
+              } else {
+                alert("Signed in with Google! No partner account found for this email. Please complete onboarding to create your profile.");
+                navigateTo('Onboarding');
+              }
             }}
             onBack={() => navigateTo('Welcome')}
           />
@@ -618,6 +795,7 @@ export default function App() {
             isSimulation={isSimulationMode}
             onVerifySuccess={(result) => {
               if (result.exists) {
+                setToken(result.token || null);
                 setWorker(result.worker);
                 navigateTo('Dashboard');
               } else {
@@ -642,135 +820,172 @@ export default function App() {
                   ? data.email 
                   : `partner_${registrationPhone}@needs2u.com`;
                 
-                // 1. Upload files
-                let avatarUrl = '👨‍🔧';
-                let aadhaarUrl = '';
-                let aadhaarBackUrl = '';
-                let panUrl = '';
-                let drivingLicenseUrl = '';
-                let rcImageUrl = '';
-                let vehicleImageUrl = '';
-
-                try {
-                  if (data?.profilePic) {
-                    const uploaded = await uploadImage(data.profilePic);
-                    if (uploaded) avatarUrl = uploaded;
+                // 1. Upload every document photo AND register the worker
+                // account, all concurrently. These used to run as one long
+                // sequential chain — up to 9 document uploads one at a
+                // time, THEN registerWorker() only starting after every
+                // single one finished, even though registration only needs
+                // phone/name/email and has zero dependency on any of those
+                // uploads. That chain (plus 4 more sequential update calls
+                // further below) is what actually made "Enter App" feel
+                // slow, not the Dashboard screen itself. Running everything
+                // that's genuinely independent at once turns the wait into
+                // "as slow as the single slowest operation" instead of "the
+                // sum of every operation, one after another".
+                // Each upload reads the local file natively (expo-file-system's
+                // File.arrayBuffer(), see uploadImage() in lib/api.ts) before
+                // ever sending a byte — up to 9 of those all starting at the
+                // literal same instant is the same shape of risk that caused
+                // a real OOM crash elsewhere in this app (see imagePicker.ts's
+                // downscaleAll comment: several simultaneous native operations
+                // right under memory pressure). A network-bound upload is far
+                // lighter than that native image-manipulation crash was, but
+                // capping how many run at once costs almost nothing in total
+                // time (bounded by the slowest ~3-wide batch instead of the
+                // single slowest upload) while removing the risk entirely.
+                const UPLOAD_CONCURRENCY = 3;
+                let activeUploads = 0;
+                const uploadQueue: (() => void)[] = [];
+                const withUploadSlot = async <T,>(fn: () => Promise<T>): Promise<T> => {
+                  if (activeUploads >= UPLOAD_CONCURRENCY) {
+                    await new Promise<void>((resolve) => uploadQueue.push(resolve));
                   }
-                } catch (err) {
-                  console.log("Avatar upload failed:", err);
-                }
-
-                try {
-                  const localAadhaar = data?.docs?.aadhaarFront?.uri;
-                  if (localAadhaar) {
-                    const uploaded = await uploadImage(localAadhaar);
-                    if (uploaded) aadhaarUrl = uploaded;
+                  activeUploads++;
+                  try {
+                    return await fn();
+                  } finally {
+                    activeUploads--;
+                    uploadQueue.shift()?.();
                   }
-                } catch (err) {
-                  console.log("Aadhaar Front upload failed:", err);
-                }
+                };
 
-                try {
-                  const localAadhaarBack = data?.docs?.aadhaarBack?.uri;
-                  if (localAadhaarBack) {
-                    const uploaded = await uploadImage(localAadhaarBack);
-                    if (uploaded) aadhaarBackUrl = uploaded;
+                const uploadOrEmpty = async (uri: string | undefined, label: string): Promise<string> => {
+                  if (!uri) return '';
+                  try {
+                    return (await withUploadSlot(() => uploadImage(uri))) || '';
+                  } catch (err) {
+                    console.log(`${label} upload failed:`, err);
+                    return '';
                   }
-                } catch (err) {
-                  console.log("Aadhaar Back upload failed:", err);
-                }
+                };
 
-                try {
-                  const localPan = data?.docs?.panCard?.uri;
-                  if (localPan) {
-                    const uploaded = await uploadImage(localPan);
-                    if (uploaded) panUrl = uploaded;
-                  }
-                } catch (err) {
-                  console.log("PAN upload failed:", err);
-                }
+                let avatarUploadFailed = false;
+                const DEFAULT_AVATAR = '👨‍🔧';
+                const avatarUploadPromise = data?.profilePic
+                  ? withUploadSlot(() => uploadImage(data.profilePic)).then(
+                      (uploaded) => uploaded || DEFAULT_AVATAR,
+                      (err) => { console.log('Avatar upload failed:', err); avatarUploadFailed = true; return DEFAULT_AVATAR; }
+                    )
+                  : Promise.resolve(DEFAULT_AVATAR);
 
-                try {
-                  const localLicense = data?.docs?.drivingLicense?.uri;
-                  if (localLicense) {
-                    const uploaded = await uploadImage(localLicense);
-                    if (uploaded) drivingLicenseUrl = uploaded;
-                  }
-                } catch (err) {
-                  console.log("Driving License upload failed:", err);
-                }
+                const [
+                  avatarUrl,
+                  aadhaarUrl,
+                  aadhaarBackUrl,
+                  panUrl,
+                  drivingLicenseUrl,
+                  drivingLicenseBackUrl,
+                  rcImageUrl,
+                  rcBackImageUrl,
+                  vehicleImageUrl,
+                  workerData,
+                  dbSubcategories,
+                ] = await Promise.all([
+                  avatarUploadPromise,
+                  uploadOrEmpty(data?.docs?.aadhaarFront?.uri, 'Aadhaar Front'),
+                  uploadOrEmpty(data?.docs?.aadhaarBack?.uri, 'Aadhaar Back'),
+                  uploadOrEmpty(data?.docs?.panCard?.uri, 'PAN'),
+                  uploadOrEmpty(data?.docs?.drivingLicense?.uri, 'Driving License'),
+                  uploadOrEmpty(data?.docs?.drivingLicenseBack?.uri, 'Driving License Back'),
+                  uploadOrEmpty(data?.docs?.vehicleRc?.uri, 'Vehicle RC'),
+                  uploadOrEmpty(data?.docs?.vehicleRcBack?.uri, 'Vehicle RC Back'),
+                  uploadOrEmpty(data?.docs?.vehiclePhoto?.uri, 'Vehicle Photo'),
+                  // 2. Register worker — a real failure here must still
+                  // abort the whole flow (unlike the uploads above, which
+                  // always resolve so one bad photo can't sink registration
+                  // itself), so this is the one promise in the batch that's
+                  // allowed to reject.
+                  registerWorker({
+                    phone: registrationPhone,
+                    name: workerName,
+                    email: workerEmail,
+                    idToken: firebaseIdToken
+                  }),
+                  // 3. Subcategory catalog — independent of everything else
+                  // in this batch, only needed once we get to mapping
+                  // selectedSubs below.
+                  getSubcategories().catch((err) => {
+                    console.log('Failed to match dynamic subcategories, falling back:', err);
+                    return null;
+                  }),
+                ]);
 
-                try {
-                  const localRc = data?.docs?.vehicleRc?.uri;
-                  if (localRc) {
-                    const uploaded = await uploadImage(localRc);
-                    if (uploaded) rcImageUrl = uploaded;
-                  }
-                } catch (err) {
-                  console.log("Vehicle RC upload failed:", err);
-                }
-
-                try {
-                  const localVehicle = data?.docs?.vehiclePhoto?.uri;
-                  if (localVehicle) {
-                    const uploaded = await uploadImage(localVehicle);
-                    if (uploaded) vehicleImageUrl = uploaded;
-                  }
-                } catch (err) {
-                  console.log("Vehicle Photo upload failed:", err);
-                }
-
-                // 2. Register worker
-                const workerData = await registerWorker({
-                  phone: registrationPhone,
-                  name: workerName,
-                  email: workerEmail,
-                  idToken: firebaseIdToken
-                });
+                // Every call below (profile/KYC/bank/vehicle updates) now
+                // requires auth — set the token immediately so they don't
+                // 401 before onboarding even finishes.
+                setToken(workerData.token || null);
 
                 const workerId = workerData.id || workerData._id;
 
-                // 3. Map subcategories to DB IDs dynamically
                 let subcategories: string[] = [];
-                try {
-                  const dbSubcategories = await getSubcategories();
-                  if (dbSubcategories && dbSubcategories.length > 0) {
-                    subcategories = dbSubcategories
-                      .filter((s: any) => data?.selectedSubs?.includes(s.name))
-                      .map((s: any) => s.id);
-                  }
-                } catch (err) {
-                  console.log("Failed to match dynamic subcategories, falling back:", err);
+                if (dbSubcategories && dbSubcategories.length > 0) {
+                  subcategories = dbSubcategories
+                    .filter((s: any) => data?.selectedSubs?.includes(s.name))
+                    .map((s: any) => s.id);
                 }
 
                 if (subcategories.length === 0) {
+                  // Only '1'-'5' (WORKER_CATEGORIES, the static fallback
+                  // OnboardingScreen itself falls back to if the category
+                  // API is down from the very start) were recognized here
+                  // — but the far more common case is that categories
+                  // loaded fine (real ids like 'house-workers',
+                  // 'skilled-professionals', ...) and only this specific
+                  // getSubcategories() call above failed, in which case
+                  // none of those real ids matched anything and a worker
+                  // who picked real categories ended up registered with
+                  // zero subcategories. Both sets of keys are handled now.
                   const catIdToSubcatDbId: Record<string, string> = {
                     '1': 'plumber',
                     '2': 'electrician',
                     '3': 'ac-cooling',
                     '4': 'carpenter',
-                    '5': 'hourly-bookings'
+                    '5': 'hourly-bookings',
+                    'house-workers': 'maid',
+                    'skilled-professionals': 'pest_control_skilled',
+                    'daily-workers': 'pest_control_daily',
+                    'apartment-community': 'apt-babysitter',
                   };
                   subcategories = (data?.selectedCatIds || []).map((id: string) => catIdToSubcatDbId[id]).filter(Boolean);
                 }
 
+                // Was rerouting several ids that are now real, backend-seeded
+                // subcategories (OnboardingScreen.tsx's own loadDynamicCatalog
+                // pushes apt-babysitter/apt-adult-care/apt-car-wash/
+                // apt-housekeeping/apt-maid/maid/pest_control_house/
+                // pest_control_skilled/pest_control_daily/lift_maintenance as
+                // real, valid ids with real categoryIds) onto WRONG or
+                // entirely nonexistent ids instead (e.g. 'utensils',
+                // 'construction_labor' — the real one is hyphenated
+                // 'construction-labor' — and 'security_guard'/'adult_care'/
+                // 'sweeping_mopping'/'car_cleaning', none of which exist at
+                // all). Prisma's subcategories `set` throws if any id in the
+                // list doesn't exist, and since subcategories/dob/gender/
+                // languages/prefArea/address/avatar/experienceYears all go
+                // through the same updateWorkerProfile call, one worker
+                // picking e.g. "Pest Control" or "Adult Care" silently lost
+                // their ENTIRE profile update, not just the subcategory —
+                // this is exactly what happened to a real worker record
+                // (createdAt === updatedAt to the millisecond, meaning the
+                // profile update never actually landed). Only the ids below
+                // still genuinely need remapping (they're not pushed anywhere
+                // as their own real id).
                 const SUBCAT_MAPPING: Record<string, string> = {
-                  'apt-babysitter': 'babysitter',
-                  'apt-adult-care': 'adult_care',
-                  'apt-car-wash': 'car_cleaning',
                   'apt-pest-control': 'pest_control_house',
-                  'apt-housekeeping': 'sweeping_mopping',
-                  'apt-maid': 'maid',
-                  'maid': 'utensils',
-                  'pest_control_house': 'utensils',
-                  'pest_control_skilled': 'electrician',
-                  'pest_control_daily': 'construction_labor',
-                  'lift_maintenance': 'electrician',
                   'apt-electrician': 'electrician',
                   'apt-plumbing': 'plumber',
                   'apt-ac': 'ac-cooling',
                   'apt-laundry': 'laundry',
-                  'apt-security': 'security_guard',
                   'apt-lift': 'lift_maintenance'
                 };
 
@@ -789,73 +1004,100 @@ export default function App() {
                 // visible in admin's Verification Queue (which only looks at
                 // kyc/bankInfo/vehicle status, not the worker profile fields).
                 const submissionWarnings: string[] = [];
+                if (avatarUploadFailed) submissionWarnings.push('profile photo');
 
-                // 4. Update basic details
-                try {
-                  await updateWorkerProfile(workerId, {
-                    avatar: avatarUrl,
-                    subcategories: cleanSubcategories,
-                    experienceYears: data?.experience ? parseInt(data.experience) : undefined,
-                    address: data?.address ? `${data.address}, ${data.city || ''}, ${data.state || ''} - ${data.pincode || ''}` : undefined,
-                    dob: data?.dob || undefined,
-                    gender: data?.gender || undefined,
-                    languages: data?.languages || undefined,
-                    prefArea: data?.prefArea || undefined
-                  });
-                } catch (err) {
+                // 4-7. Update basic details, KYC, bank info and vehicle
+                // info — four independent calls (each only touches its own
+                // table: Worker, WorkerKYC, WorkerBankInfo, Vehicle) that
+                // used to run one after another. Same independently-caught
+                // behavior as before (a failure in one must not skip the
+                // others, or the application never becomes visible in
+                // admin's Verification Queue), just fired together instead
+                // of sequentially awaited.
+                const profileUpdatePromise = updateWorkerProfile(workerId, {
+                  avatar: avatarUrl,
+                  subcategories: cleanSubcategories,
+                  experienceYears: data?.experience ? parseInt(data.experience) : undefined,
+                  address: data?.address ? `${data.address}, ${data.city || ''}, ${data.state || ''} - ${data.pincode || ''}` : undefined,
+                  dob: data?.dob || undefined,
+                  gender: data?.gender || undefined,
+                  languages: data?.languages || undefined,
+                  prefArea: data?.prefArea || undefined
+                }).catch((err) => {
                   console.log('Profile update failed:', err);
                   submissionWarnings.push('profile details');
-                }
+                });
 
-                // 5. Update KYC
-                try {
-                  await updateWorkerKyc(workerId, {
-                    aadhaarNumber: 'PENDING',
-                    panNumber: 'PENDING',
-                    aadhaarImage: aadhaarUrl,
-                    aadhaarBackImage: aadhaarBackUrl,
-                    panImage: panUrl,
-                    drivingLicense: drivingLicenseUrl
-                  });
-                } catch (err) {
+                // OnboardingScreen's Documents step now collects the real
+                // Aadhaar/PAN numbers directly (previously only document
+                // photos were collected here — this used to send the
+                // literal string "PENDING" as if it were the real number,
+                // which then got saved and later shown back to the worker
+                // as if it were their actual saved ID; omitting the fields
+                // was the interim fix until the real inputs existed).
+                const kycUpdatePromise = updateWorkerKyc(workerId, {
+                  aadhaarNumber: data?.aadhaarNumber || undefined,
+                  panNumber: data?.panNumber ? data.panNumber.toUpperCase() : undefined,
+                  aadhaarImage: aadhaarUrl,
+                  aadhaarBackImage: aadhaarBackUrl,
+                  panImage: panUrl,
+                  drivingLicense: drivingLicenseUrl,
+                  drivingLicenseBackImage: drivingLicenseBackUrl
+                }).catch((err) => {
                   console.log('KYC update failed:', err);
                   submissionWarnings.push('KYC documents');
-                }
+                });
 
-                // 6. Update Bank Info
-                if (data?.bankInfo) {
-                  try {
-                    await updateWorkerBankInfo(workerId, {
+                const bankUpdatePromise = data?.bankInfo
+                  ? updateWorkerBankInfo(workerId, {
+                      // accHolder was collected and required in Step 4 but
+                      // never actually forwarded here — silently dropped
+                      // before ever reaching the backend.
+                      accountHolderName: data.bankInfo.accHolder || '',
                       bankName: data.bankInfo.bankName || '',
                       accountNumber: data.bankInfo.accNumber || '',
                       ifscCode: data.bankInfo.ifsc || '',
                       upiId: ''
-                    });
-                  } catch (err) {
-                    console.log('Bank info update failed:', err);
-                    submissionWarnings.push('bank details');
-                  }
-                }
+                    }).catch((err) => {
+                      console.log('Bank info update failed:', err);
+                      submissionWarnings.push('bank details');
+                    })
+                  : Promise.resolve();
 
-                // 7. Update Vehicle Info
-                if (data?.vehicleNumber) {
-                  try {
-                    await addWorkerVehicle(workerId, {
-                      type: 'Motorcycle',
-                      model: 'Honda Activa 6G',
-                      plate: data.vehicleNumber.trim().toUpperCase(),
-                      capacity: 'Up to 20 kg',
-                      rcImage: rcImageUrl,
-                      vehicleImage: vehicleImageUrl
-                    });
-                  } catch (err) {
-                    console.log('Vehicle info update failed:', err);
-                    submissionWarnings.push('vehicle details');
-                  }
-                }
+                // Was hardcoded to 'Motorcycle' / 'Honda Activa 6G' / 'Up to
+                // 20 kg' for every delivery worker regardless of what they
+                // actually drive, since onboarding never collected a real
+                // type — it now does (OnboardingScreen's vehicleType).
+                // Same model/capacity mapping VehicleScreen.tsx uses.
+                const vehicleUpdatePromise = data?.vehicleNumber
+                  ? (() => {
+                      const vType = data?.vehicleType || 'Motorcycle';
+                      const vModel = vType === 'Tata Ace (Open)' ? 'Tata Ace' : vType === 'Pickup Truck (Open)' ? 'Mahindra Bolero' : 'Honda Activa 6G';
+                      const vCapacity = vType.includes('Ace') ? 'Up to 850 kg' : vType.includes('Pickup') ? 'Up to 1.5 Tons' : 'Up to 20 kg';
+                      return addWorkerVehicle(workerId, {
+                        type: vType,
+                        model: vModel,
+                        plate: data.vehicleNumber.trim().toUpperCase(),
+                        capacity: vCapacity,
+                        rcImage: rcImageUrl,
+                        rcBackImage: rcBackImageUrl,
+                        vehicleImage: vehicleImageUrl
+                      }).catch((err) => {
+                        console.log('Vehicle info update failed:', err);
+                        submissionWarnings.push('vehicle details');
+                      });
+                    })()
+                  : Promise.resolve();
 
-                // 8. Log in to get full record
-                const finalWorker = await loginWorker(registrationPhone);
+                await Promise.all([profileUpdatePromise, kycUpdatePromise, bankUpdatePromise, vehicleUpdatePromise]);
+
+                // 8. Fetch the full record now that profile/KYC/bank/vehicle
+                // are all saved — reuses the token already issued by
+                // registerWorker() above instead of a second "login" call
+                // (the old /login endpoint this used to call accepted a
+                // bare phone/email with no verification at all and has
+                // since been removed).
+                const finalWorker = await getWorkerById(workerId);
                 const completeWorker = {
                   ...finalWorker,
                   _id: finalWorker.id || finalWorker._id
@@ -883,6 +1125,7 @@ export default function App() {
             onNavigateTo={(screen, params) => {
               if (screen === 'JobDetails' && params?.job) {
                 setActiveJob(params.job);
+                setLaunchJob(params.job);
                 navigateTo('Jobs');
               } else {
                 navigateTo(screen);
@@ -892,11 +1135,12 @@ export default function App() {
         );
       case 'Jobs':
         return (
-          <JobScreens 
-            isOnline={isOnline} 
-            onNavigateTo={(screen) => navigateTo(screen)} 
-            activeJob={activeJob}
+          <JobScreens
+            isOnline={isOnline}
+            onNavigateTo={(screen) => navigateTo(screen)}
             setActiveJob={setActiveJob}
+            launchJob={launchJob}
+            onLaunchConsumed={() => setLaunchJob(null)}
           />
         );
       case 'Wallet':
@@ -912,8 +1156,14 @@ export default function App() {
         return <UtilityScreens activeModule="support" />;
       case 'Kyc':
         return <KycScreen onBack={() => navigateTo('Profile')} />;
+      case 'ApplicationStatus':
+        return <ApplicationStatusScreen onBack={() => navigateTo('Profile')} onNavigateTo={(screen) => navigateTo(screen)} />;
       case 'BankInfo':
         return <BankInfoScreen onBack={() => navigateTo('Profile')} />;
+      case 'LoanApplication':
+        return <LoanInsuranceScreen initialTab="loan" onBack={() => navigateTo('Profile')} />;
+      case 'InsuranceApplication':
+        return <LoanInsuranceScreen initialTab="insurance" onBack={() => navigateTo('Profile')} />;
       case 'EditProfile':
         return <EditProfileScreen onBack={() => navigateTo('Profile')} />;
       case 'RegisteredServices':
@@ -922,55 +1172,28 @@ export default function App() {
         return <SettingsScreen onBack={() => navigateTo('Profile')} />;
       case 'JobHistory':
         return <JobHistoryScreen onNavigateTo={(screen) => navigateTo(screen)} />;
+      case 'ActiveJobs':
+        return (
+          <ActiveJobsScreen
+            onBack={() => navigateTo('Dashboard')}
+            onSelectJob={(job) => {
+              setActiveJob(job);
+              setLaunchJob(job);
+              navigateTo('Jobs');
+            }}
+          />
+        );
       default:
         return <DashboardScreen isOnline={isOnline} onToggleOnline={handleToggleOnline} onNavigateTo={(screen) => navigateTo(screen)} />;
     }
   };
 
-  // Bottom Navigation Bar Renderer
-  const renderBottomNavigation = () => {
-    // Only show bottom navigation when the user is inside dashboard / operations screens!
-    const showTabs = [
-      'Dashboard', 
-      'Jobs', 
-      'Wallet', 
-      'Earnings', 
-      'Notifications', 
-      'Profile', 
-      'Support', 
-      'Vehicles'
-    ].includes(activeScreen);
-
-    if (!showTabs) return null;
-
-    const tabs = [
-      { id: 'Dashboard' as const, label: t('tab_home'), icon: <HomeIcon color={activeScreen === 'Dashboard' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
-      { id: 'Jobs' as const, label: t('tab_jobs'), icon: <BriefcaseIcon color={activeScreen === 'Jobs' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
-      { id: 'Wallet' as const, label: t('tab_wallet'), icon: <WalletIcon color={['Wallet', 'Earnings'].includes(activeScreen) ? COLORS.primary : COLORS.textSecondary} size={22} /> },
-      { id: 'Notifications' as const, label: t('tab_alerts'), icon: <BellIcon color={activeScreen === 'Notifications' ? COLORS.primary : COLORS.textSecondary} size={22} /> },
-      { id: 'Profile' as const, label: t('tab_profile'), icon: <UserIcon color={['Profile', 'Vehicles'].includes(activeScreen) ? COLORS.primary : COLORS.textSecondary} size={22} /> }
-    ];
-
-    return (
-      <View style={styles.tabBar}>
-        {tabs.map((tab) => {
-          const isActive = activeScreen === tab.id || 
-            (tab.id === 'Wallet' && activeScreen === 'Earnings') ||
-            (tab.id === 'Profile' && activeScreen === 'Vehicles');
-          return (
-            <TouchableOpacity
-              key={tab.id}
-              style={styles.tabBtn}
-              onPress={() => navigateTo(tab.id)}
-            >
-              {tab.icon}
-              <Text style={[styles.tabLabel, isActive ? styles.tabLabelActive : null]}>{tab.label}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    );
-  };
+  // Bottom Navigation Bar Renderer — same floating-notch tab bar design as
+  // the customer app (see PartnerTabBar.tsx), which also owns the
+  // show/hide-per-screen logic.
+  const renderBottomNavigation = () => (
+    <PartnerTabBar activeScreen={activeScreen} onNavigate={(screen) => navigateTo(screen)} />
+  );
 
   // Render custom header title based on active screen
   const getHeaderTitle = () => {
@@ -1010,10 +1233,19 @@ export default function App() {
     return null;
   };
 
-  const AppContainerComponent = activeScreen === 'Dashboard' ? View : SafeAreaView;
+  const isDashboardScreen = activeScreen === 'Dashboard';
+  const AppContainerComponent = isDashboardScreen ? View : SafeAreaView;
+  // SafeAreaView reserves space on every edge by default, including the
+  // bottom — but PartnerTabBar already adds its own `insets.bottom` padding
+  // internally (so it also works on Dashboard, whose container is a plain
+  // View with no automatic insets). Stacking both pushed the whole tab bar
+  // up by the safe-area inset's height on every non-Dashboard screen,
+  // leaving a gap of bare background below it instead of sitting flush with
+  // the bottom edge like it does on Dashboard.
+  const containerProps = isDashboardScreen ? {} : { edges: ['top', 'left', 'right'] as const };
 
   const appView = (
-    <AppContainerComponent style={styles.appContainer}>
+    <AppContainerComponent style={styles.appContainer} {...containerProps}>
       <StatusBar 
         barStyle={activeScreen === 'Dashboard' ? "light-content" : "dark-content"} 
         backgroundColor={activeScreen === 'Dashboard' ? "transparent" : "#fff"}
@@ -1116,8 +1348,21 @@ export default function App() {
     </AppContainerComponent>
   );
 
-  if (!fontsLoaded) {
-    return null;
+  if (!fontsLoaded && !fontError && !fontWaitTimedOut) {
+    // Was `return null` — a genuinely blank white flash between the native
+    // splash hiding (as soon as JS takes over) and the custom font finishing
+    // registration, on every cold start. Same background/logo the native
+    // splash (app.json) and the SplashScreen component itself show next, so
+    // there's no visible flash/mismatch once fonts resolve and take over.
+    return (
+      <View style={styles.preFontSplash}>
+        <Image
+          source={require('./assets/splash-icon.png')}
+          style={styles.preFontLogo}
+          resizeMode="contain"
+        />
+      </View>
+    );
   }
 
   // If running on PC browser, wrap the app inside a gorgeous high-fidelity iPhone Frame Emulator
@@ -1433,30 +1678,14 @@ const styles = StyleSheet.create({
   screenBody: {
     flex: 1,
   },
-
-  // Bottom Navigation Bar
-  tabBar: {
-    height: 62,
-    backgroundColor: '#fff',
-    borderTopWidth: 1,
-    borderColor: COLORS.borderLight,
-    flexDirection: 'row',
-    paddingBottom: Platform.OS === 'ios' ? 12 : 6,
-    paddingTop: 6,
-  },
-  tabBtn: {
+  preFontSplash: {
     flex: 1,
-    alignItems: 'center',
+    backgroundColor: '#ffffff',
     justifyContent: 'center',
+    alignItems: 'center',
   },
-  tabLabel: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-    marginTop: 4,
-  },
-  tabLabelActive: {
-    color: COLORS.primary,
-    fontWeight: '800',
+  preFontLogo: {
+    width: 160,
+    height: 160,
   },
 });

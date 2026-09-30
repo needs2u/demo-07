@@ -1,10 +1,21 @@
 import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, Modal, TextInput, Alert, RefreshControl, KeyboardAvoidingView, Platform } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { COLORS } from '../theme/colors';
 import { Card, Button } from '../components/UI';
-import { ChevronLeftIcon, SettingsIcon, GlobeIcon, BellIcon, LockIcon, ShieldIcon, AlertTriangleIcon } from '../components/CustomIcons';
+import { ChevronLeftIcon, SettingsIcon, GlobeIcon, BellIcon, LockIcon, ShieldIcon } from '../components/CustomIcons';
+import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
+import { useResponsive } from '../lib/useResponsive';
+import Constants from 'expo-constants';
+
+// Read from the installed build (app.json "version" / android.versionCode),
+// so the Settings label can't drift from what's on the Play Store again.
+const APP_VERSION = Constants.expoConfig?.version || '';
+const APP_BUILD = Platform.OS === 'android' ? Constants.expoConfig?.android?.versionCode : Constants.expoConfig?.ios?.buildNumber;
+const APP_VERSION_LABEL = APP_VERSION ? `v${APP_VERSION}${APP_BUILD ? ` (${APP_BUILD})` : ''}` : '';
 
 interface SettingsScreenProps {
   onBack: () => void;
@@ -12,7 +23,16 @@ interface SettingsScreenProps {
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNavigateTo }) => {
-  const { logout, refreshWorker, preferences, setPreferences } = useWorkerStore();
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
+  const { logout, refreshWorker, preferences, setPreferences } = useWorkerStore(
+    useShallow((state) => ({
+      logout: state.logout,
+      refreshWorker: state.refreshWorker,
+      preferences: state.preferences,
+      setPreferences: state.setPreferences,
+    }))
+  );
   const { t } = useTranslation();
 
   const [refreshing, setRefreshing] = useState(false);
@@ -41,31 +61,27 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
     { value: 'Telugu', labelKey: 'language_telugu' },
     { value: 'Tamil', labelKey: 'language_tamil' },
     { value: 'Kannada', labelKey: 'language_kannada' },
+    { value: 'Malayalam', labelKey: 'language_malayalam' },
   ];
 
+  // Sign-in for this app is OTP-only (send-otp + verify-otp) — no password
+  // is ever used to log in, and the backend has no password-change route.
+  // This used to accept any two non-empty fields and claim success, telling
+  // the worker their password changed when nothing happened anywhere.
   const handlePasswordSubmit = () => {
-    if (!oldPassword || !newPassword) {
-      Alert.alert(t('error'), t('settings_fill_password_fields'));
-      return;
-    }
-    Alert.alert(t('success'), t('settings_password_updated'));
+    Alert.alert(
+      t('settings_change_password'),
+      'This app signs you in with a one-time code sent to your email — there\'s no password to change. If you\'re having trouble signing in, use "Send Verification Code" on the login screen.',
+    );
     setShowPasswordModal(false);
     setOldPassword('');
     setNewPassword('');
   };
 
-  const handleDeleteAccount = () => {
-    setShowDeleteModal(false);
-    logout();
-    if (onNavigateTo) {
-      onNavigateTo('Welcome');
-    }
-  };
-
   return (
     <View style={styles.container}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, centerOnTablet]}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack}>
           <ChevronLeftIcon color={COLORS.textPrimary} size={24} />
         </TouchableOpacity>
@@ -73,13 +89,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
         <View style={{ width: 40 }} />
       </View>
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <ScrollView
-        style={styles.scroll}
+      <KeyboardAwareScrollView
+        style={[styles.scroll, centerOnTablet]}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
         }
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={20}
       >
 
         {/* Language Section */}
@@ -172,40 +190,47 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
           </TouchableOpacity>
         </Card>
 
-        <Text style={styles.versionText}>{t('settings_version')}</Text>
+        <Text style={styles.versionText}>{t('settings_version')} {APP_VERSION_LABEL}</Text>
 
-      </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
 
       {/* Password Modal */}
       <Modal visible={showPasswordModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalIconCircle}>
-              <LockIcon color={COLORS.primary} size={32} />
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <ScrollView
+            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 20 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.modalContent}>
+              <View style={styles.modalIconCircle}>
+                <LockIcon color={COLORS.primary} size={32} />
+              </View>
+              <Text style={styles.modalTitle}>{t('settings_change_password')}</Text>
+              <Text style={styles.modalSub}>{t('settings_change_password_desc')}</Text>
+
+              <TextInput
+                style={styles.input}
+                placeholder={t('settings_current_password')}
+                secureTextEntry
+                value={oldPassword}
+                onChangeText={setOldPassword}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder={t('settings_new_password')}
+                secureTextEntry
+                value={newPassword}
+                onChangeText={setNewPassword}
+              />
+
+              <Button title={t('settings_update_password')} onPress={handlePasswordSubmit} style={{ width: '100%', marginBottom: 12 }} />
+              <Button title={t('cancel')} variant="outline" onPress={() => setShowPasswordModal(false)} style={{ width: '100%' }} />
             </View>
-            <Text style={styles.modalTitle}>{t('settings_change_password')}</Text>
-            <Text style={styles.modalSub}>{t('settings_change_password_desc')}</Text>
-
-            <TextInput
-              style={styles.input}
-              placeholder={t('settings_current_password')}
-              secureTextEntry
-              value={oldPassword}
-              onChangeText={setOldPassword}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder={t('settings_new_password')}
-              secureTextEntry
-              value={newPassword}
-              onChangeText={setNewPassword}
-            />
-
-            <Button title={t('settings_update_password')} onPress={handlePasswordSubmit} style={{ width: '100%', marginBottom: 12 }} />
-            <Button title={t('cancel')} variant="outline" onPress={() => setShowPasswordModal(false)} style={{ width: '100%' }} />
-          </View>
-        </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Privacy Policy Modal */}
@@ -224,21 +249,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
         </View>
       </Modal>
 
-      {/* Delete Account Modal */}
-      <Modal visible={showDeleteModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={[styles.modalIconCircle, { backgroundColor: COLORS.danger + '20', borderColor: COLORS.danger }]}>
-              <AlertTriangleIcon color={COLORS.danger} size={32} />
-            </View>
-            <Text style={styles.modalTitle}>{t('settings_delete_title')}</Text>
-            <Text style={styles.modalSub}>{t('settings_delete_body')}</Text>
-
-            <Button title={t('settings_delete_confirm')} variant="danger" onPress={handleDeleteAccount} style={{ width: '100%', marginBottom: 12, marginTop: 16 }} />
-            <Button title={t('cancel')} variant="outline" onPress={() => setShowDeleteModal(false)} style={{ width: '100%' }} />
-          </View>
-        </View>
-      </Modal>
+      {/* Delete Account Modal — was a local fake confirm that just logged
+          out (leaving the full worker record — profile, KYC, bank info,
+          bookings — untouched in the database, reappearing on next login).
+          Uses the same real deletion-request flow (admin approval, 30-day
+          window) that ProfileScreen already wires up correctly. */}
+      <DeleteAccountModal visible={showDeleteModal} onClose={() => setShowDeleteModal(false)} />
 
     </View>
   );
@@ -247,7 +263,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   header: {
     flexDirection: 'row',
@@ -354,6 +370,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     padding: 24,
     width: '100%',
+    maxWidth: 400,
     alignItems: 'center',
     shadowColor: COLORS.textPrimary,
     shadowOffset: { width: 0, height: 10 },

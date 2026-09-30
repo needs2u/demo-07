@@ -1,8 +1,10 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet, Alert, Linking, Modal, FlatList, KeyboardAvoidingView, Platform, TextInput, AppState } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, TouchableOpacity, StyleSheet, Alert, Linking, Modal, FlatList, KeyboardAvoidingView, Platform, TextInput, AppState } from 'react-native';
+import { Image } from 'expo-image';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import MapViewDirections from 'react-native-maps-directions';
@@ -18,10 +20,25 @@ import { useResponsive } from '../lib/useResponsive';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
 
+// Must match PENDING_TIMEOUT_MS in backend/src/server.ts — the server is the
+// actual source of truth for when a Pending booking auto-expires; this is
+// only for the countdown display and can drift a few seconds from network
+// latency, but the two should be kept in sync when either changes.
+const PENDING_TIMEOUT_SECS = 10 * 60;
+
 export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> = ({ route, navigation }) => {
   const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet } = useResponsive();
+  const insets = useSafeAreaInsets();
   const { bookingId } = route.params;
-  const { bookings, updateBookingStatus, userCoordinates, loadBookings, cart } = useStore();
+  const { bookings, updateBookingStatus, userCoordinates, loadBookings, cart } = useStore(
+    useShallow((state) => ({
+      bookings: state.bookings,
+      updateBookingStatus: state.updateBookingStatus,
+      userCoordinates: state.userCoordinates,
+      loadBookings: state.loadBookings,
+      cart: state.cart
+    }))
+  );
   const { t } = useTranslation();
   
   const mapRef = useRef<MapView>(null);
@@ -79,6 +96,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   // WIP and Payment States
   const [liveBookingStatus, setLiveBookingStatus] = useState<any>(booking?.status || 'Pending');
   const [elapsedTime, setElapsedTime] = useState(0);
+  const [searchSecondsLeft, setSearchSecondsLeft] = useState<number | null>(null);
   const [showDetailsBreakdown, setShowDetailsBreakdown] = useState(false);
   const [paymentSheetVisible, setPaymentSheetVisible] = useState(booking?.status === 'PaymentPending');
   const [cashWaiting, setCashWaiting] = useState(false);
@@ -91,7 +109,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
   // Polling fallback to ensure status stays up to date
   useEffect(() => {
-    let interval: NodeJS.Timeout;
+    let interval: ReturnType<typeof setInterval>;
     if (liveBookingStatus !== 'Completed' && liveBookingStatus !== 'Cancelled') {
       interval = setInterval(() => {
         if (typeof loadBookings === 'function') {
@@ -122,23 +140,45 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   }, [liveBookingStatus, bookingId, navigation]);
 
   useEffect(() => {
-    if (!booking) return;
-    const workerId = booking.workerId?._id || booking.workerId || booking.worker?.id;
+    // Read the current booking fresh via getState() rather than closing over
+    // the `booking` prop — deliberately NOT a dependency of this effect (see
+    // below), since loadBookings() polling every 5s replaces the whole
+    // `bookings` array with new object references, and this effect used to
+    // depend on `booking` directly, which meant the socket connection itself
+    // was being torn down and reconnected every ~5s. That churn was heavy
+    // enough to visibly stall other timers on the same screen (e.g. the
+    // Pending countdown ticking unevenly / jumping several seconds at once).
+    const initialBooking = useStore.getState().bookings.find(b => b.id === bookingId);
+    if (!initialBooking) return;
+    const workerId = initialBooking.workerId?._id || initialBooking.workerId || initialBooking.worker?.id;
     // Connect to Socket.IO using the exact same API base URL
     const socket = io(SOCKET_URL, { transports: ['polling', 'websocket'] });
     socketRef.current = socket;
     let locationSubscription: any = null;
     
     const startTracking = async () => {
-      let { status } = await Location.requestForegroundPermissionsAsync();
+      // Checks only, never prompts — this runs automatically as soon as
+      // tracking starts, not from a user tapping anything, so it must not
+      // pop the native OS permission dialog unprompted. Deny that and any
+      // real "enable location" button elsewhere breaks permanently, since
+      // the OS won't show its dialog again — it just returns "denied"
+      // immediately from then on.
+      let { status } = await Location.getForegroundPermissionsAsync();
       if (status !== 'granted') {
         console.warn('Permission to access location was denied');
         return;
       }
 
+      // A recent cached fix from the OS returns near-instantly; only fall
+      // back to a brand new GPS fix (can take several seconds) when there's
+      // no cache at all — this previously tried the slow fresh-fix path
+      // first every time, only falling back to the cache on an outright
+      // error rather than proactively trying it first for speed.
       let loc;
       try {
-        loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+        if (!loc) loc = await Location.getLastKnownPositionAsync({});
+        if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       } catch (e) {
         loc = await Location.getLastKnownPositionAsync({});
       }
@@ -195,10 +235,10 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     socket.on(`booking_status_updated_${bookingId}`, (data: any) => {
       const newStatus = typeof data === 'string' ? data : data.status;
       const startedAt = data.startedAt;
-      
+
       setLiveBookingStatus(newStatus);
       updateBookingStatus(bookingId, newStatus as any);
-      
+
       if (startedAt) {
         // Update local booking data
         const currentBooking = useStore.getState().bookings.find(b => b.id === bookingId);
@@ -206,37 +246,25 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
            currentBooking.startedAt = startedAt;
         }
       }
-    });
 
-    let progressTimer: any;
-    let appStateSub: any;
-    if (liveBookingStatus === 'InProgress') {
-      const currentBooking = useStore.getState().bookings.find(b => b.id === bookingId);
-      const rawStart = currentBooking?.startedAt || (booking as any)?.startedAt || (booking as any)?.rawBooking?.startedAt || (booking as any)?.inProgressAt;
-      let startMs = fallbackStartMs.current;
-
-      if (rawStart) {
-        const parsed = new Date(rawStart).getTime();
-        if (!isNaN(parsed) && parsed > 0 && parsed <= Date.now() + 5000) {
-          startMs = Math.min(parsed, Date.now());
-          fallbackStartMs.current = startMs;
-        }
+      // A cancellation the customer didn't just trigger themselves (their own
+      // cancel flow already shows its own alert and navigates back before any
+      // socket echo could arrive) — surface who cancelled and why, instead of
+      // silently flipping the status with no feedback. 'Expired' is always
+      // system-initiated (no worker accepted in time), so it always alerts.
+      if ((newStatus === 'Cancelled' && data.cancelledBy && data.cancelledBy !== 'Customer') || newStatus === 'Expired') {
+        const who = newStatus === 'Expired'
+          ? "We couldn't find a partner for this request in time."
+          : data.cancelledBy === 'Worker'
+          ? 'The assigned professional has cancelled this booking.'
+          : 'This booking has been cancelled by Needs2U support.';
+        Alert.alert(
+          newStatus === 'Expired' ? 'No Helper Found' : 'Booking Cancelled',
+          data.cancelReason ? `${who} Reason: ${data.cancelReason}` : who,
+          [{ text: 'OK', onPress: () => navigation.goBack() }]
+        );
       }
-
-      const updateTimer = () => {
-        const diffSecs = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
-        setElapsedTime(diffSecs);
-      };
-
-      updateTimer();
-      progressTimer = setInterval(updateTimer, 1000);
-
-      appStateSub = AppState.addEventListener('change', (nextState) => {
-        if (nextState === 'active') {
-          updateTimer();
-        }
-      });
-    }
+    });
 
     const interval = setInterval(() => {
       setPulseScale((prev) => (prev === 1 ? 1.2 : 1));
@@ -244,16 +272,70 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
     return () => {
       clearInterval(interval);
-      if (progressTimer) clearInterval(progressTimer);
-      if (appStateSub) appStateSub.remove();
       if (locationSubscription) locationSubscription.remove();
       socket.disconnect();
     };
-  }, [bookingId, booking, liveBookingStatus, navigation, updateBookingStatus]);
+  }, [bookingId, navigation, updateBookingStatus]);
+
+  // Elapsed-time ("Xm Ys in progress") ticker — its own effect for the same
+  // reason the countdown below is: it only needs to restart when the status
+  // actually transitions into/out of InProgress, not on every 5s poll tick.
+  useEffect(() => {
+    if (liveBookingStatus !== 'InProgress') return;
+    const currentBooking = useStore.getState().bookings.find(b => b.id === bookingId);
+    const rawStart = currentBooking?.startedAt || (booking as any)?.startedAt || (booking as any)?.rawBooking?.startedAt || (booking as any)?.inProgressAt;
+    let startMs = fallbackStartMs.current;
+
+    if (rawStart) {
+      const parsed = new Date(rawStart).getTime();
+      if (!isNaN(parsed) && parsed > 0 && parsed <= Date.now() + 5000) {
+        startMs = Math.min(parsed, Date.now());
+        fallbackStartMs.current = startMs;
+      }
+    }
+
+    const updateTimer = () => {
+      const diffSecs = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+      setElapsedTime(diffSecs);
+    };
+
+    updateTimer();
+    const progressTimer = setInterval(updateTimer, 1000);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        updateTimer();
+      }
+    });
+
+    return () => {
+      clearInterval(progressTimer);
+      appStateSub.remove();
+    };
+  }, [liveBookingStatus, bookingId]);
+
+  // Kept as its own effect, keyed on the stable createdAt string rather than
+  // the whole `booking` object — the giant socket-setup effect above re-runs
+  // every ~5s (loadBookings() polling replaces the whole `bookings` array
+  // with new object references), which would tear this timer down and
+  // restart it constantly if it lived in there too.
+  useEffect(() => {
+    if (liveBookingStatus !== 'Pending') {
+      setSearchSecondsLeft(null);
+      return;
+    }
+    const createdMs = booking?.createdAt ? new Date(booking.createdAt).getTime() : Date.now();
+    const updateCountdown = () => {
+      const remaining = Math.max(0, PENDING_TIMEOUT_SECS - Math.floor((Date.now() - createdMs) / 1000));
+      setSearchSecondsLeft(remaining);
+    };
+    updateCountdown();
+    const searchTimer = setInterval(updateCountdown, 1000);
+    return () => clearInterval(searchTimer);
+  }, [liveBookingStatus, booking?.createdAt]);
 
   if (!booking) {
     return (
-      <SafeAreaView className="flex-1 bg-slate-50 justify-center items-center">
+      <SafeAreaView className="flex-1 bg-white justify-center items-center">
         <Text className="text-slate-500 font-bold">{t('booking_details_not_found')}</Text>
       </SafeAreaView>
     );
@@ -302,15 +384,20 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
   const handleReloadWorker = () => { if (socketRef.current) socketRef.current.emit('request_worker_location_update', { bookingId }); };
   const handleCallWorker = () => {
-    if (!booking?.workerId && !booking?.worker) { Alert.alert('Error', 'Worker details not available'); return; }
+    if (!booking?.workerId && !booking?.worker) { Alert.alert('Error', 'Helper details not available'); return; }
     const rawWorker = booking.workerId || booking.worker;
     const targetPhone = typeof rawWorker === 'object' ? (rawWorker?.phone || rawWorker?.mobile || '') : '';
-    if (!targetPhone) { Alert.alert('Error', 'Worker phone number not available'); return; }
+    if (!targetPhone) { Alert.alert('Error', 'Helper phone number not available'); return; }
     Linking.openURL(`tel:${targetPhone}`);
   };
   const handleSendChatMessage = () => {
     if (!chatInput.trim() || !socketRef.current) return;
-    socketRef.current.emit('send_booking_message', { bookingId: bookingId, text: chatInput.trim(), senderRole: 'user', timestamp: new Date().toISOString() });
+    // senderId is a required field on the backend's BookingMessage row — without
+    // it, prisma.bookingMessage.create() throws and the handler's catch block
+    // only logs server-side, so the message silently never saves or broadcasts
+    // (the worker never receives it, with no error shown here either).
+    const senderId = useStore.getState().user?.id;
+    socketRef.current.emit('send_booking_message', { bookingId: bookingId, text: chatInput.trim(), senderId, senderRole: 'user', timestamp: new Date().toISOString() });
     setChatInput('');
   };
 
@@ -349,7 +436,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
       );
       navigation.goBack();
     }
-    catch (e) { Alert.alert('Error', 'Could not cancel booking at this time.'); } 
+    catch (e: any) { Alert.alert('Error', e?.response?.data?.message || 'Could not cancel booking at this time.'); }
     finally { setIsCancelling(false); }
   };
 
@@ -368,9 +455,10 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
           </TouchableOpacity>
           <TouchableOpacity 
             onPress={() => navigation.navigate('Cart')}
-            className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95"
+            className="p-2.5 rounded-full relative active:scale-95"
+            style={{ backgroundColor: '#1D4ED8' }}
           >
-            <LucideIcon name="ShoppingCart" size={18} color="#334155" />
+            <LucideIcon name="ShoppingCart" size={18} color="#FFFFFF" />
             {cart.length > 0 && (
               <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
                 <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
@@ -381,9 +469,9 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
       </View>
 
       <View className="flex-1 relative overflow-hidden" style={styles.mapContainer}>
-        <MapView 
-          ref={mapRef} 
-          style={{ width: '100%', height: '100%' }} 
+        <MapView
+          ref={mapRef}
+          style={{ width: '100%', height: '100%' }}
           initialRegion={{
             latitude: workerLocation ? (userLocation.latitude + workerLocation.latitude) / 2 : userLocation.latitude,
             longitude: workerLocation ? (userLocation.longitude + workerLocation.longitude) / 2 : userLocation.longitude,
@@ -460,24 +548,29 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               {serviceName}
             </Text>
             <Text className="text-slate-500 text-[11.5px] font-bold mt-0.5" numberOfLines={1}>
-              Booking ID: {booking.id}
+              Booking ID: #{String(booking.id).slice(-6).toUpperCase()}
             </Text>
           </View>
           <View className="bg-primary-50 px-3.5 py-2 rounded-xl border border-[#083281]/30">
-            <Text className="text-[#083281] text-[13px] font-extrabold">{booking.etaMinutes || 12} {t('mins')}</Text>
+            {booking.etaMinutes ? (
+              <Text className="text-[#083281] text-[13px] font-extrabold">{booking.etaMinutes} {t('mins')}</Text>
+            ) : (
+              <Text className="text-[#083281] text-[11px] font-bold">Calculating...</Text>
+            )}
           </View>
         </View>
       </View>
 
       {/* Bottom Floating Panel with Partner Status & Service / Payment Details */}
-      <View 
-        className="absolute bottom-6 bg-white rounded-[28px] p-5 border border-slate-100 shadow-xl z-10" 
+      <View
+        className="absolute bg-white rounded-[28px] p-5 border border-slate-100 shadow-xl z-10"
         style={[
-          styles.floatingPanel, 
-          { 
-            width: isTablet ? layout.maxContentWidth : screenWidth - 48, 
-            left: isTablet ? '50%' : 24, 
-            marginLeft: isTablet ? -layout.maxContentWidth / 2 : 0 
+          styles.floatingPanel,
+          {
+            width: isTablet ? layout.maxContentWidth : screenWidth - 48,
+            left: isTablet ? '50%' : 24,
+            marginLeft: isTablet ? -layout.maxContentWidth / 2 : 0,
+            bottom: 24 + Math.max(insets.bottom, 20)
           }
         ]}
       >
@@ -487,6 +580,13 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               <LucideIcon name="Search" size={26} color="#083281" className="opacity-80" />
             </View>
             <Text className="text-slate-900 font-black text-[18px] text-center mb-0.5">Finding Partners...</Text>
+            {searchSecondsLeft !== null && (
+              <Text className="text-slate-400 font-bold text-[12.5px] mb-1">
+                {searchSecondsLeft > 0
+                  ? `Auto-cancels in ${String(Math.floor(searchSecondsLeft / 60)).padStart(2, '0')}:${String(searchSecondsLeft % 60).padStart(2, '0')}`
+                  : 'Still searching...'}
+              </Text>
+            )}
             <TouchableOpacity className="py-1 active:scale-95" onPress={() => setCancelModalVisible(true)}>
               <Text className="text-red-500 font-bold text-[13.5px]">Cancel Request</Text>
             </TouchableOpacity>
@@ -572,12 +672,12 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             {/* Payment Amount & Method */}
             <View className="items-end">
               <Text className="text-emerald-700 font-black text-[18px]">
-                ₹{Number(totalAmount || 0).toFixed(2)}
+                ₹{Number(totalAmount || 0).toFixed(0)}
               </Text>
               <View className="flex-row items-center mt-0.5 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
-                <LucideIcon name="CreditCard" size={9} color="#059669" className="mr-1" />
+                <LucideIcon name={paymentMethod.toUpperCase().includes('CASH') || paymentMethod.toUpperCase().includes('COD') ? 'Banknote' : 'CreditCard'} size={9} color="#059669" className="mr-1" />
                 <Text className="text-emerald-800 font-bold text-[10px] uppercase">
-                  {paymentMethod.includes('CASH') || paymentMethod.includes('COD') ? 'Cash' : paymentMethod}
+                  {paymentMethod.toUpperCase().includes('CASH') || paymentMethod.toUpperCase().includes('COD') ? 'Cash on Delivery' : paymentMethod}
                 </Text>
               </View>
             </View>
@@ -605,10 +705,20 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               {/* Address */}
               <View className="flex-row items-center mb-2">
                 <LucideIcon name="MapPin" size={13} color="#64748B" className="mr-1.5" />
-                <Text className="text-slate-700 text-[12px] font-semibold flex-1 leading-4" numberOfLines={1}>
+                <Text className="text-slate-700 text-[12px] font-semibold flex-1 leading-4">
                   {serviceAddress}
                 </Text>
               </View>
+
+              {/* Drop-off Address — delivery/logistics bookings only */}
+              {!!(booking as any)?.dropAddress && (
+                <View className="flex-row items-center mb-2">
+                  <LucideIcon name="Flag" size={13} color="#DC2626" className="mr-1.5" />
+                  <Text className="text-slate-700 text-[12px] font-semibold flex-1 leading-4">
+                    {(booking as any).dropAddress}
+                  </Text>
+                </View>
+              )}
 
               {/* Schedule */}
               <View className="flex-row items-center pb-2.5 mb-2.5 border-b border-slate-200/50">
@@ -620,19 +730,19 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               <View className="space-y-1.5">
                 <View className="flex-row justify-between items-center py-0.5">
                   <Text className="text-slate-600 text-[12px] font-medium">Base Rate</Text>
-                  <Text className="text-slate-800 font-bold text-[12px]">₹{Number(baseAmount || 0).toFixed(2)}</Text>
+                  <Text className="text-slate-800 font-bold text-[12px]">₹{Number(baseAmount || 0).toFixed(0)}</Text>
                 </View>
                 <View className="flex-row justify-between items-center py-0.5">
                   <Text className="text-slate-600 text-[12px] font-medium">Taxes and Fees</Text>
-                  <Text className="text-slate-800 font-bold text-[12px]">₹{Number(((booking as any)?.convenienceFee || 0) + ((booking as any)?.gstAmount || 0)).toFixed(2)}</Text>
+                  <Text className="text-slate-800 font-bold text-[12px]">₹{Number(((booking as any)?.convenienceFee || 0) + ((booking as any)?.gstAmount || 0)).toFixed(0)}</Text>
                 </View>
                 <View className="flex-row justify-between items-center py-0.5">
                   <Text className="text-emerald-600 text-[12px] font-semibold">Discount</Text>
-                  <Text className="text-emerald-600 font-bold text-[12px]">-₹{Number((booking as any)?.discountAmount || 0).toFixed(2)}</Text>
+                  <Text className="text-emerald-600 font-bold text-[12px]">-₹{Number((booking as any)?.discountAmount || 0).toFixed(0)}</Text>
                 </View>
                 <View className="flex-row justify-between items-center pt-2 mt-1.5 border-t border-slate-200/60">
                   <Text className="text-slate-900 font-black text-[13px]">Total Amount</Text>
-                  <Text className="text-emerald-700 font-black text-[14px]">₹{Number(totalAmount || 0).toFixed(2)}</Text>
+                  <Text className="text-emerald-700 font-black text-[14px]">₹{Number(totalAmount || 0).toFixed(0)}</Text>
                 </View>
               </View>
             </View>
@@ -641,7 +751,10 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
       </View>
 
       <Modal visible={chatModalVisible} animationType="slide" transparent={true}>
-        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.4)', justifyContent: 'flex-end' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        {/* behavior was undefined on Android, which makes KeyboardAvoidingView a
+            complete no-op there — the keyboard just overlapped the input/messages
+            instead of the panel shrinking to stay above it. 'height' fixes that. */}
+        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.4)', justifyContent: 'flex-end' }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={[styles.chatModalContainer, isTablet ? { width: layout.maxContentWidth, alignSelf: 'center', borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, marginBottom: 40, height: '65%' } : {}]}>
             <View style={styles.chatModalHeader}><Text style={styles.chatModalTitle}>Chat with {workerName}</Text><TouchableOpacity onPress={() => setChatModalVisible(false)}><Text style={{ fontSize: 18, color: '#94a3b8' }}>✕</Text></TouchableOpacity></View>
             <FlatList data={chatMessages} renderItem={({ item }) => <View style={{ alignSelf: item.senderRole === 'user' ? 'flex-end' : 'flex-start', marginBottom: 12 }}><View style={{ backgroundColor: item.senderRole === 'user' ? '#083281' : '#f1f5f9', padding: 12, borderRadius: 16 }}><Text style={{ color: item.senderRole === 'user' ? '#fff' : '#1e293b' }}>{item.text}</Text></View></View>} />

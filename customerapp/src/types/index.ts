@@ -17,10 +17,16 @@ export interface Subcategory {
   price?: number;
   discount?: number;
   discountType?: 'percent' | 'flat';
+  strikeoutPrice?: number;
   gstRate?: number;
+  gstType?: 'percent' | 'flat';
   convenienceRate?: number;
+  convenienceType?: 'percent' | 'flat';
   insuranceFee?: number;
   insuranceType?: 'percent' | 'flat';
+  platformFee?: number;
+  platformFeeType?: 'percent' | 'flat';
+  visitationFee?: number;
   chargesType?: 'Inclusive' | 'Exclusive';
   estimatedTime?: string;
   quantity?: number;
@@ -86,6 +92,10 @@ export interface Booking {
   lat?: number;
   lng?: number;
   subServicePreference?: string | null;
+  createdAt?: string;
+  // Rentals property-visit bookings only — null for regular service bookings
+  propertyId?: any;
+  propertyOwnerId?: any;
 }
 
 export interface Transaction {

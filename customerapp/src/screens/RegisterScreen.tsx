@@ -1,16 +1,23 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, Alert, Image } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Platform, Alert } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching,
+// consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../lib/useResponsive';
 import apiClient from '../api/client';
+import { OtpBoxInput } from '../components/OtpBoxInput';
 
 export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const insets = useSafeAreaInsets();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
@@ -26,9 +33,12 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
   const [otpVerified, setOtpVerified] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [otpUserExists, setOtpUserExists] = useState(false);
-  
+  const [existingSession, setExistingSession] = useState<{ token: string; user: any } | null>(null);
+
   const { t } = useTranslation();
-  const { register } = useStore();
+  const { register, hydrateSession } = useStore(
+    useShallow((state) => ({ register: state.register, hydrateSession: state.hydrateSession }))
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(false);
 
@@ -46,10 +56,19 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
       setOtpTimer(60);
       Alert.alert(t('verification_sent'), t('verification_sent_msg'));
     } catch (err: any) {
-      console.warn("OTP failed:", err.message);
-      setOtpSent(true);
-      setOtpTimer(60);
-      Alert.alert("Verification Sent", "Simulation verification code generated. (Check backend console).");
+      // Was unconditionally treated as success — setOtpSent(true) plus a
+      // fake "Verification Sent... Simulation verification code generated"
+      // alert regardless of what actually happened, leftover dev/simulation
+      // messaging left in the real error path. A real failure (network
+      // error, backend 500, email-delivery failure) left the user staring
+      // at an OTP entry step that could never succeed, since no code was
+      // ever actually generated. otpSent stays false here so they can
+      // immediately retry instead of waiting out a 60s timer for nothing.
+      console.warn("OTP send failed:", err.message);
+      Alert.alert(
+        'Could Not Send Code',
+        err.response?.data?.message || 'Failed to send the verification code. Please check your connection and try again.'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -69,7 +88,13 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
       // the customer enters the exact code they received.
       const verifyRes = await apiClient.post('/auth/verify-otp', { phone: mobileNumber, email: email, otp: otpCode });
       setOtpVerified(true);
-      setOtpUserExists(!!verifyRes.data?.exists);
+      const exists = !!verifyRes.data?.exists;
+      setOtpUserExists(exists);
+      // When the account already exists, this same response already
+      // carries a valid token/user (OTP already proved identity) — save it
+      // so Continue can actually log the user in instead of silently
+      // skipping straight to Home with no session at all.
+      setExistingSession(exists && verifyRes.data?.token ? { token: verifyRes.data.token, user: verifyRes.data.user } : null);
       setErrors({ ...errors, otpCode: '' });
     } catch (err: any) {
       setOtpVerified(false);
@@ -105,6 +130,18 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
           phone: mobileNumber,
           password: password,
         });
+      } else if (existingSession) {
+        // Account already exists — verify-otp's own response already
+        // proved identity and included a real session, so use that instead
+        // of silently landing on Home with no session at all (the bug this
+        // branch used to have).
+        await hydrateSession(existingSession.token, existingSession.user);
+      } else {
+        // exists === true but somehow no session came back — don't fake a
+        // logged-in state, send them to Login instead.
+        Alert.alert('Account Already Exists', 'Please log in with this email instead.');
+        navigation.replace('Login');
+        return;
       }
 
       // Go to Main Home Dashboard on success — reset (not navigate) so
@@ -119,25 +156,29 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50" edges={['top', 'left', 'right']}>
+    <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        className="flex-1"
+      <KeyboardAwareScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          // Was a flat 40 — not enough clearance above the system gesture
+          // bar on devices with a taller one (same fix as LoginScreen).
+          // Math.max floor: insets.bottom itself is unreliable on some
+          // Android devices (reports 0 despite a real gesture-nav area).
+          paddingBottom: 40 + Math.max(insets.bottom, 20),
+          alignSelf: isTablet ? 'center' : 'stretch',
+          width: isTablet ? layout.maxContentWidth : '100%',
+        }}
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={20}
       >
-        <ScrollView 
-          showsVerticalScrollIndicator={false} 
-          contentContainerStyle={{ 
-            paddingBottom: 40,
-            alignSelf: isTablet ? 'center' : 'stretch',
-            width: isTablet ? layout.maxContentWidth : '100%',
-          }}
-        >
           {/* Custom Modern Header Image Container */}
           <View className="border-b border-slate-100/50 bg-primary-50/20 overflow-hidden flex items-center justify-center" style={{ width: isTablet ? layout.maxContentWidth : screenWidth, height: 220, borderBottomLeftRadius: 40, borderBottomRightRadius: 40 }}>
             <Image
               source={require('../../assets/2.jpeg')}
-              style={{ width: isTablet ? layout.maxContentWidth : screenWidth, height: 210, resizeMode: 'contain' }}
+              style={{ width: isTablet ? layout.maxContentWidth : screenWidth, height: 210 }}
+              contentFit="contain"
             />
           </View>
 
@@ -238,41 +279,38 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
 
             {/* OTP Verification Code Column */}
             <View>
-              <Text className="text-slate-700 font-bold text-sm mb-1.5">{t('otp_code')}</Text>
-              <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl pl-4 pr-2.5 py-3.5 shadow-sm shadow-slate-100">
-                <LucideIcon name="ShieldCheck" size={18} color="#083281" className="mr-3" />
-                <TextInput
-                  placeholder={t('enter_otp')}
-                  placeholderTextColor="#94a3b8"
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  className="flex-1 text-slate-700 font-semibold text-sm p-0 ml-3.5"
-                  value={otpCode}
-                  editable={!otpVerified}
-                  onChangeText={(val) => {
-                    setOtpCode(val);
-                    setErrors({ ...errors, otpCode: '' });
-                    if (otpVerified) setOtpVerified(false);
-                  }}
-                />
-                {/* Send OTP button */}
-                <TouchableOpacity
-                  onPress={handleSendOTP}
-                  disabled={otpVerified}
-                  className="bg-blue-50 border border-[#083281]/20 px-3.5 py-2 rounded-xl shadow-xs active:scale-95"
-                >
-                  <Text className="text-[#083281] text-xxs font-extrabold">
+              <View className="flex-row items-center justify-between mb-1.5">
+                <Text className="text-slate-700 font-bold text-sm">{t('otp_code')}</Text>
+                <TouchableOpacity onPress={handleSendOTP} disabled={otpVerified}>
+                  <Text className={`text-xs font-extrabold ${otpVerified ? 'text-slate-400' : 'text-[#083281]'}`}>
                     {otpSent ? t('resend') : t('send_otp')}
                   </Text>
                 </TouchableOpacity>
               </View>
+              {/* Was a single row cramming an icon, the OTP boxes, and the
+                  Send/Resend button into one shared bordered/background
+                  pill. Boxes now stand on their own at full size/width, with
+                  Send/Resend moved to the label row above instead. */}
+              <OtpBoxInput
+                length={6}
+                value={otpCode}
+                editable={!otpVerified}
+                onChangeText={(val) => {
+                  setOtpCode(val);
+                  setErrors({ ...errors, otpCode: '' });
+                  if (otpVerified) setOtpVerified(false);
+                }}
+              />
               {!!errors.otpCode && (
-                <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.otpCode}</Text>
+                <Text className="text-red-500 text-xxs font-bold mt-1.5 ml-1">{errors.otpCode}</Text>
               )}
               {otpSent && !otpVerified && (
-                <Text className="text-emerald-600 text-xxs font-bold mt-1.5 ml-1">
-                  {t('otp_sent_success')}
-                </Text>
+                <View className="flex-row items-center bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2 mt-2.5">
+                  <LucideIcon name="CheckCircle2" size={14} color="#059669" className="mr-1.5" />
+                  <Text className="text-emerald-700 text-xxs font-bold">
+                    {t('otp_sent_success')}
+                  </Text>
+                </View>
               )}
               {/* Verify OTP button — verification only happens when the user
                   explicitly taps this, not implicitly at final form submit. */}
@@ -365,8 +403,7 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
               </TouchableOpacity>
             </View>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
     </SafeAreaView>
   );
 };

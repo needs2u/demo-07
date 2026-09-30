@@ -18,8 +18,10 @@ import { Route as RolesRouteImport } from './routes/roles'
 import { Route as RewardsRouteImport } from './routes/rewards'
 import { Route as PropertiesRouteImport } from './routes/properties'
 import { Route as PaymentsRouteImport } from './routes/payments'
+import { Route as OurTeamBookingsRouteImport } from './routes/our-team-bookings'
 import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as N2uRouteImport } from './routes/n2u'
+import { Route as LoanInsuranceRouteImport } from './routes/loan-insurance'
 import { Route as LiveOpsRouteImport } from './routes/live-ops'
 import { Route as EmergencyRouteImport } from './routes/emergency'
 import { Route as CouponsRouteImport } from './routes/coupons'
@@ -30,6 +32,7 @@ import { Route as CatalogRouteImport } from './routes/catalog'
 import { Route as BookingsRouteImport } from './routes/bookings'
 import { Route as B2bRouteImport } from './routes/b2b'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
+import { Route as AccountDeletionsRouteImport } from './routes/account-deletions'
 import { Route as IndexRouteImport } from './routes/index'
 
 const WorkersRoute = WorkersRouteImport.update({
@@ -77,6 +80,11 @@ const PaymentsRoute = PaymentsRouteImport.update({
   path: '/payments',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OurTeamBookingsRoute = OurTeamBookingsRouteImport.update({
+  id: '/our-team-bookings',
+  path: '/our-team-bookings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NotificationsRoute = NotificationsRouteImport.update({
   id: '/notifications',
   path: '/notifications',
@@ -85,6 +93,11 @@ const NotificationsRoute = NotificationsRouteImport.update({
 const N2uRoute = N2uRouteImport.update({
   id: '/n2u',
   path: '/n2u',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoanInsuranceRoute = LoanInsuranceRouteImport.update({
+  id: '/loan-insurance',
+  path: '/loan-insurance',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LiveOpsRoute = LiveOpsRouteImport.update({
@@ -137,6 +150,11 @@ const AnalyticsRoute = AnalyticsRouteImport.update({
   path: '/analytics',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AccountDeletionsRoute = AccountDeletionsRouteImport.update({
+  id: '/account-deletions',
+  path: '/account-deletions',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
@@ -145,6 +163,7 @@ const IndexRoute = IndexRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/account-deletions': typeof AccountDeletionsRoute
   '/analytics': typeof AnalyticsRoute
   '/b2b': typeof B2bRoute
   '/bookings': typeof BookingsRoute
@@ -155,8 +174,10 @@ export interface FileRoutesByFullPath {
   '/coupons': typeof CouponsRoute
   '/emergency': typeof EmergencyRoute
   '/live-ops': typeof LiveOpsRoute
+  '/loan-insurance': typeof LoanInsuranceRoute
   '/n2u': typeof N2uRoute
   '/notifications': typeof NotificationsRoute
+  '/our-team-bookings': typeof OurTeamBookingsRoute
   '/payments': typeof PaymentsRoute
   '/properties': typeof PropertiesRoute
   '/rewards': typeof RewardsRoute
@@ -169,6 +190,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/account-deletions': typeof AccountDeletionsRoute
   '/analytics': typeof AnalyticsRoute
   '/b2b': typeof B2bRoute
   '/bookings': typeof BookingsRoute
@@ -179,8 +201,10 @@ export interface FileRoutesByTo {
   '/coupons': typeof CouponsRoute
   '/emergency': typeof EmergencyRoute
   '/live-ops': typeof LiveOpsRoute
+  '/loan-insurance': typeof LoanInsuranceRoute
   '/n2u': typeof N2uRoute
   '/notifications': typeof NotificationsRoute
+  '/our-team-bookings': typeof OurTeamBookingsRoute
   '/payments': typeof PaymentsRoute
   '/properties': typeof PropertiesRoute
   '/rewards': typeof RewardsRoute
@@ -194,6 +218,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/account-deletions': typeof AccountDeletionsRoute
   '/analytics': typeof AnalyticsRoute
   '/b2b': typeof B2bRoute
   '/bookings': typeof BookingsRoute
@@ -204,8 +229,10 @@ export interface FileRoutesById {
   '/coupons': typeof CouponsRoute
   '/emergency': typeof EmergencyRoute
   '/live-ops': typeof LiveOpsRoute
+  '/loan-insurance': typeof LoanInsuranceRoute
   '/n2u': typeof N2uRoute
   '/notifications': typeof NotificationsRoute
+  '/our-team-bookings': typeof OurTeamBookingsRoute
   '/payments': typeof PaymentsRoute
   '/properties': typeof PropertiesRoute
   '/rewards': typeof RewardsRoute
@@ -220,6 +247,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/account-deletions'
     | '/analytics'
     | '/b2b'
     | '/bookings'
@@ -230,8 +258,10 @@ export interface FileRouteTypes {
     | '/coupons'
     | '/emergency'
     | '/live-ops'
+    | '/loan-insurance'
     | '/n2u'
     | '/notifications'
+    | '/our-team-bookings'
     | '/payments'
     | '/properties'
     | '/rewards'
@@ -244,6 +274,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/account-deletions'
     | '/analytics'
     | '/b2b'
     | '/bookings'
@@ -254,8 +285,10 @@ export interface FileRouteTypes {
     | '/coupons'
     | '/emergency'
     | '/live-ops'
+    | '/loan-insurance'
     | '/n2u'
     | '/notifications'
+    | '/our-team-bookings'
     | '/payments'
     | '/properties'
     | '/rewards'
@@ -268,6 +301,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/account-deletions'
     | '/analytics'
     | '/b2b'
     | '/bookings'
@@ -278,8 +312,10 @@ export interface FileRouteTypes {
     | '/coupons'
     | '/emergency'
     | '/live-ops'
+    | '/loan-insurance'
     | '/n2u'
     | '/notifications'
+    | '/our-team-bookings'
     | '/payments'
     | '/properties'
     | '/rewards'
@@ -293,6 +329,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AccountDeletionsRoute: typeof AccountDeletionsRoute
   AnalyticsRoute: typeof AnalyticsRoute
   B2bRoute: typeof B2bRoute
   BookingsRoute: typeof BookingsRoute
@@ -303,8 +340,10 @@ export interface RootRouteChildren {
   CouponsRoute: typeof CouponsRoute
   EmergencyRoute: typeof EmergencyRoute
   LiveOpsRoute: typeof LiveOpsRoute
+  LoanInsuranceRoute: typeof LoanInsuranceRoute
   N2uRoute: typeof N2uRoute
   NotificationsRoute: typeof NotificationsRoute
+  OurTeamBookingsRoute: typeof OurTeamBookingsRoute
   PaymentsRoute: typeof PaymentsRoute
   PropertiesRoute: typeof PropertiesRoute
   RewardsRoute: typeof RewardsRoute
@@ -381,6 +420,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PaymentsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/our-team-bookings': {
+      id: '/our-team-bookings'
+      path: '/our-team-bookings'
+      fullPath: '/our-team-bookings'
+      preLoaderRoute: typeof OurTeamBookingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/notifications': {
       id: '/notifications'
       path: '/notifications'
@@ -393,6 +439,13 @@ declare module '@tanstack/react-router' {
       path: '/n2u'
       fullPath: '/n2u'
       preLoaderRoute: typeof N2uRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/loan-insurance': {
+      id: '/loan-insurance'
+      path: '/loan-insurance'
+      fullPath: '/loan-insurance'
+      preLoaderRoute: typeof LoanInsuranceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/live-ops': {
@@ -465,6 +518,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AnalyticsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/account-deletions': {
+      id: '/account-deletions'
+      path: '/account-deletions'
+      fullPath: '/account-deletions'
+      preLoaderRoute: typeof AccountDeletionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/': {
       id: '/'
       path: '/'
@@ -477,6 +537,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AccountDeletionsRoute: AccountDeletionsRoute,
   AnalyticsRoute: AnalyticsRoute,
   B2bRoute: B2bRoute,
   BookingsRoute: BookingsRoute,
@@ -487,8 +548,10 @@ const rootRouteChildren: RootRouteChildren = {
   CouponsRoute: CouponsRoute,
   EmergencyRoute: EmergencyRoute,
   LiveOpsRoute: LiveOpsRoute,
+  LoanInsuranceRoute: LoanInsuranceRoute,
   N2uRoute: N2uRoute,
   NotificationsRoute: NotificationsRoute,
+  OurTeamBookingsRoute: OurTeamBookingsRoute,
   PaymentsRoute: PaymentsRoute,
   PropertiesRoute: PropertiesRoute,
   RewardsRoute: RewardsRoute,

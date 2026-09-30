@@ -1,10 +1,14 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import * as FileSystem from 'expo-file-system/legacy';
+import { File } from 'expo-file-system';
+import { supabase } from './supabase';
 
+// Local dev (`expo start`) reads .env; swap it for .env.testing/.env.production
+// (or set EXPO_PUBLIC_API_URL directly) to point at a different backend.
+// Production builds are pinned via eas.json's build-profile env either way.
 const getBaseURL = () => {
-  return 'https://backend-production-e4c3.up.railway.app';
+  return process.env.EXPO_PUBLIC_API_URL || 'https://backend-production-e4c3.up.railway.app';
 };
 
 export const BASE_URL = getBaseURL();
@@ -61,6 +65,25 @@ export const api = axios.create({
   timeout: 10000, // 10 second timeout to prevent endless hanging
 });
 
+// Worker auth token — kept as plain module state (not imported from
+// workerStore.ts) to avoid a circular import, since workerStore.ts already
+// imports from this file. workerStore.ts calls setAuthToken() whenever the
+// token changes (login/register/verify-otp/logout) and once on rehydration
+// from persisted storage at app start, so every request this module makes
+// picks it up automatically.
+let authToken: string | null = null;
+export const setAuthToken = (token: string | null) => {
+  authToken = token;
+};
+
+api.interceptors.request.use((config) => {
+  if (authToken) {
+    config.headers = config.headers || {};
+    (config.headers as any).Authorization = `Bearer ${authToken}`;
+  }
+  return config;
+});
+
 export const sendOtp = async (phone: string) => {
   const response = await api.post('/api/workers/send-otp', { phone });
   return response.data;
@@ -68,6 +91,11 @@ export const sendOtp = async (phone: string) => {
 
 export const verifyOtp = async (phone: string, otp: string) => {
   const response = await api.post('/api/workers/verify-otp', { phone, otp });
+  return response.data;
+};
+
+export const googleLogin = async (accessToken: string) => {
+  const response = await api.post('/api/workers/google-login', { accessToken });
   return response.data;
 };
 
@@ -82,8 +110,8 @@ export const checkWorkerExists = async (email: string, phone: string): Promise<{
   return response.data;
 };
 
-export const loginWorker = async (phone: string) => {
-  const response = await api.post('/api/workers/login', { phone });
+export const getWorkerById = async (id: string) => {
+  const response = await api.get(`/api/workers/${id}`);
   return response.data;
 };
 
@@ -92,8 +120,13 @@ export const getWorkerBookings = async (workerId: string) => {
   return response.data;
 };
 
-export const updateBookingStatus = async (workerId: string, bookingId: string, status: string, otp?: string, startedAt?: string, beforeImage?: string, afterImage?: string, customerRating?: number) => {
-  const response = await api.patch(`/api/workers/${workerId}/bookings/${bookingId}/status`, { status, otp, startedAt, beforeImage, afterImage, customerRating });
+export const updateBookingStatus = async (workerId: string, bookingId: string, status: string, otp?: string, startedAt?: string, beforeImage?: string, afterImage?: string, customerRating?: number, additionalCharges?: number, additionalChargesNote?: string) => {
+  const response = await api.patch(`/api/workers/${workerId}/bookings/${bookingId}/status`, { status, otp, startedAt, beforeImage, afterImage, customerRating, additionalCharges, additionalChargesNote });
+  return response.data;
+};
+
+export const cancelJob = async (workerId: string, bookingId: string, cancelReason: string) => {
+  const response = await api.patch(`/api/workers/${workerId}/bookings/${bookingId}/status`, { status: 'Cancelled', cancelReason });
   return response.data;
 };
 
@@ -127,6 +160,20 @@ export const getWorkerEarnings = async (workerId: string) => {
   return { ...data, transactions };
 };
 
+export const getRazorpayKeyId = async (): Promise<string> => {
+  const response = await api.get('/api/razorpay/key');
+  return response.data?.keyId || '';
+};
+
+export const addWorkerWalletFunds = async (workerId: string, proof: { orderId: string; paymentId: string; signature: string }) => {
+  const response = await api.post(`/api/workers/${workerId}/wallet/add-funds`, {
+    razorpay_order_id: proof.orderId,
+    razorpay_payment_id: proof.paymentId,
+    razorpay_signature: proof.signature,
+  });
+  return response.data;
+};
+
 export const requestWorkerWithdrawal = async (data: { workerId: string; amount: number; payoutMethod: 'bank' | 'upi'; destination?: string }) => {
   // Previously persisted a "disbursed payouts" record to localStorage on
   // both success AND failure (even the catch block reported success back
@@ -134,7 +181,11 @@ export const requestWorkerWithdrawal = async (data: { workerId: string; amount: 
   // of localStorage not existing in React Native at all, this meant a
   // real payout failure was always reported to the UI as a success. Let
   // the real API response (and any real error) speak for itself.
-  const response = await api.post('/api/payouts/disburse', { workerId: data.workerId, amount: data.amount });
+  const response = await api.post('/api/payouts/disburse', {
+    workerId: data.workerId,
+    amount: data.amount,
+    payoutMethod: data.payoutMethod,
+  });
   const resData = response.data || {};
   const utr = resData.utr || resData.payoutId || `RZP${Date.now()}`;
   return { success: true, utr, amount: data.amount };
@@ -162,6 +213,11 @@ export const addWorkerVehicle = async (workerId: string, vehicleData: any) => {
 
 export const getWorkerNotifications = async (workerId: string) => {
   const response = await api.get(`/api/notifications/worker/${workerId}`);
+  return response.data;
+};
+
+export const markAllWorkerNotificationsRead = async (workerId: string) => {
+  const response = await api.patch(`/api/notifications/worker/${workerId}/read-all`);
   return response.data;
 };
 
@@ -194,6 +250,32 @@ export const getWorkerBankInfo = async (workerId: string) => {
 
 export const updateWorkerBankInfo = async (workerId: string, bankData: any) => {
   const response = await api.post(`/api/workers/${workerId}/bank`, bankData);
+  return response.data;
+};
+
+// Loan Facilitation APIs — Needs2U is a lead-generation bridge only, see
+// constants/loanInsurancePolicy.ts for the full Privacy Policy & T&C shown
+// to the Partner before they can submit.
+export const getLoanApplication = async (workerId: string) => {
+  const response = await api.get(`/api/workers/${workerId}/loan-application`);
+  return response.data;
+};
+
+export const submitLoanApplication = async (workerId: string, data: any) => {
+  const response = await api.post(`/api/workers/${workerId}/loan-application`, data);
+  return response.data;
+};
+
+// Insurance Facilitation APIs — intent-registration only until an Insurance
+// Partner is onboarded (no per-booking deduction or data sharing happens
+// from this submission alone; see the policy Section 2.2(c)).
+export const getInsuranceApplication = async (workerId: string) => {
+  const response = await api.get(`/api/workers/${workerId}/insurance-application`);
+  return response.data;
+};
+
+export const submitInsuranceApplication = async (workerId: string, data: any) => {
+  const response = await api.post(`/api/workers/${workerId}/insurance-application`, data);
   return response.data;
 };
 
@@ -246,23 +328,40 @@ export const getNetWorkerPayout = (b: any): number => {
 
   const gstRate = toFiniteNumber(b.subcategory?.gstRate !== undefined ? b.subcategory.gstRate : b.gstRate, 0);
   const convenienceRate = toFiniteNumber(b.subcategory?.convenienceRate !== undefined ? b.subcategory.convenienceRate : b.convenienceRate, 0);
+  const platformFeeRate = toFiniteNumber(b.subcategory?.platformFee !== undefined ? b.subcategory.platformFee : b.platformFee, 0);
 
   const gst = toFiniteNumber(b.gstAmount !== undefined ? b.gstAmount : gross * (gstRate / 100), 0);
   const conv = toFiniteNumber(b.convenienceFee !== undefined ? b.convenienceFee : gross * (convenienceRate / 100), 0);
   const ins = toFiniteNumber(b.insuranceFee, 0);
+  const platform = toFiniteNumber(b.platformFee !== undefined ? b.platformFee : gross * (platformFeeRate / 100), 0);
+  // priorityFee is deliberately NOT added here — verified against
+  // customerapp/src/screens/BookingScreen.tsx's own totals math
+  // (`finalAmount = baseAmount + ... + priorityFee`), which is exactly what
+  // gets sent as `totalAmount` and stored as-is for a regular booking (see
+  // backend/src/routes/bookings.ts — `finalTotalAmount` only gets
+  // recalculated, dropping priorityFee, for the much narrower property-
+  // visit path). So `gross` here already includes the tip for the common
+  // case; adding it again would double-count it and overpay the worker.
+  // additionalCharges (material costs entered at job completion) is
+  // genuinely new — nothing includes it anywhere else, so it's safe to add.
+  const additionalCharges = toFiniteNumber(b.additionalCharges, 0);
 
-  const net = gross - gst - conv - ins;
+  const net = gross - gst - conv - ins - platform + additionalCharges;
   const safeNet = Number.isFinite(net) ? net : gross;
   return Math.max(0, Number(safeNet.toFixed(2)));
 };
 
 // Profile Update API
 export const updateWorkerProfile = async (workerId: string, profileData: any) => {
+  // Plain fetch(), not the `api` axios instance — its Authorization
+  // interceptor doesn't apply here, so this needs its own header now that
+  // PUT /api/workers/:id requires auth.
   const res = await fetch(`${API_URL}/api/workers/${workerId}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
     },
     body: JSON.stringify(profileData)
   });
@@ -276,62 +375,44 @@ export const updateWorkerProfile = async (workerId: string, profileData: any) =>
   };
 };
 
-// Generic Image Upload Helper
+// Generic Image Upload Helper — uploads directly to Supabase Storage, the
+// same bucket customerapp/admin already use, so worker photos (avatar, KYC
+// docs, job proof, vehicle/RC) survive backend redeploys. The backend's own
+// /api/upload writes to local disk on Railway, which is wiped on every
+// redeploy (see backend/src/server.ts's UPLOADS_DIR comment) — that endpoint
+// is no longer used here for the same reason customerapp moved off it.
 export const uploadImage = async (uri: string): Promise<string> => {
   if (!uri) return '';
   if (uri.startsWith('http://') || uri.startsWith('https://')) {
     return resolveImageUrl(uri) || uri;
   }
 
+  const filename = uri.split('/').pop()?.split('?')[0] || `upload-${Date.now()}.jpg`;
+  const extMatch = /\.(\w+)$/.exec(filename);
+  const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
+  // KYC document uploads (Aadhaar/PAN/license scans) can now be PDFs, not
+  // just photos — this used to always assume `image/${ext}`, which mislabels
+  // a PDF as "image/pdf" and can make some viewers refuse to render it.
+  const contentType = ext === 'pdf' ? 'application/pdf' : `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+  const path = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+
+  let uploadBody: ArrayBuffer | Blob;
   if (Platform.OS === 'web') {
     const response = await fetch(uri);
-    const blob = await response.blob();
-    const formData = new FormData();
-    formData.append('image', blob, 'upload.jpg');
-
-    const res = await fetch(`${API_URL}/api/upload`, {
-      method: 'POST',
-      body: formData,
-    });
-
-    if (!res.ok) {
-      throw new Error('Image upload failed');
-    }
-
-    const data = await res.json();
-    const rawUrl = data?.url || data?.imageUrl || data?.path || data?.fileUrl || data?.file?.path || data?.file?.url || '';
-    return resolveImageUrl(rawUrl) || rawUrl;
+    uploadBody = await response.blob();
   } else {
-    try {
-      const formData = new FormData();
-      const filename = uri.split('/').pop() || 'upload.jpg';
-      const match = /\.(\w+)$/.exec(filename);
-      const type = match ? `image/${match[1]}` : 'image/jpeg';
-
-      // @ts-ignore
-      formData.append('image', {
-        uri: uri,
-        name: filename,
-        type,
-      });
-
-      const res = await fetch(`${API_URL}/api/upload`, {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (!res.ok) {
-        throw new Error(`Upload failed with status ${res.status}`);
-      }
-
-      const data = await res.json();
-      const rawUrl = data?.url || data?.imageUrl || data?.path || data?.fileUrl || data?.file?.path || data?.file?.url || '';
-      return resolveImageUrl(rawUrl) || rawUrl;
-    } catch (e: any) {
-      console.error("fetch FormData upload failed:", e?.message, e?.stack);
-      throw e;
-    }
+    // expo-file-system's File.arrayBuffer(), not fetch(uri).then(r => r.blob())
+    // — React Native's Blob polyfill from fetch() is known to produce blobs
+    // Supabase's upload() silently mishandles (uploads succeed but land
+    // empty/corrupt). See customerapp/src/api/client.ts for the same fix.
+    const file = new File(uri);
+    uploadBody = await file.arrayBuffer();
   }
+
+  const { error } = await supabase.storage.from('images').upload(path, uploadBody, { contentType });
+  if (error) throw error;
+  const { data } = supabase.storage.from('images').getPublicUrl(path);
+  return data.publicUrl;
 };
 
 export const getCategories = async () => {

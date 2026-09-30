@@ -6,8 +6,10 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import apiClient from '../api/client';
+import { useResponsive } from '../lib/useResponsive';
 
 export const SubscriptionsScreen: React.FC<RootStackScreenProps<'Subscriptions'>> = ({ navigation }) => {
+  const { isTablet, layout } = useResponsive();
   const { t } = useTranslation();
   const [plans, setPlans] = useState<any[]>([]);
   const [companies, setCompanies] = useState<any[]>([]);
@@ -50,11 +52,11 @@ export const SubscriptionsScreen: React.FC<RootStackScreenProps<'Subscriptions'>
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50" edges={['top', 'left', 'right']}>
+    <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="bg-white px-5 py-4 border-b border-slate-100 flex-row items-center justify-between">
+      <View className="bg-white px-5 py-4 border-b border-slate-100 flex-row items-center justify-between" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <TouchableOpacity 
           className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95"
           onPress={() => {
@@ -80,6 +82,7 @@ export const SubscriptionsScreen: React.FC<RootStackScreenProps<'Subscriptions'>
         <ScrollView
           showsVerticalScrollIndicator={false}
           className="flex-1 px-5 pt-5 pb-10"
+          style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#083281" />}
         >
           {errorMsg && (

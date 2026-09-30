@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { RequirePermission } from "@/components/admin/RequirePermission";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { DataTable, Column } from "@/components/admin/DataTable";
@@ -27,7 +28,7 @@ const cols: Column<any>[] = [
 ];
 
 function Payments() {
-  const { data: rawPayments = [], isLoading } = useQuery({
+  const { data: rawPayments = [], isLoading, refetch: refetchPayments } = useQuery({
     queryKey: ["payments"],
     queryFn: api.getPayments,
     refetchInterval: 10000
@@ -52,10 +53,19 @@ function Payments() {
     });
   }, [payments, methodFilter, typeFilter]);
 
+  // Platform Commission Rate on Settings > Payments was saved but never read
+  // back anywhere — this KPI used a hardcoded 10% regardless of what was
+  // configured there.
+  const { data: settingsData } = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
+  const commissionPercent = useMemo(() => {
+    const s = (settingsData || []).find((s: any) => s.key === 'PLATFORM_COMMISSION_PERCENT');
+    return s ? Number(s.value) : 10;
+  }, [settingsData]);
+
   // Compute KPIs
   const servicePayments = rawPayments.filter((p: any) => p.type === "Service Payment");
   const gmv = servicePayments.reduce((sum: number, p: any) => sum + p.amount, 0);
-  const commission = gmv * 0.1; // Assuming 10%
+  const commission = gmv * (commissionPercent / 100);
   const cashCollected = servicePayments.filter((p: any) => p.method === "Cash").reduce((sum: number, p: any) => sum + p.amount, 0);
 
   // Revenue Series (Aggregate GMV by day)
@@ -91,33 +101,32 @@ function Payments() {
 
   const [isBatchDisbursing, setIsBatchDisbursing] = useState(false);
 
+  // Cancel/Freeze here is advisory only — it hides the Disburse button in
+  // this admin's own browser (localStorage), it isn't enforced server-side.
+  // It used to also call PATCH /workers/:id/bank/status with 'Frozen'/
+  // 'Approved', but that field is the worker's bank-details KYC verification
+  // status ('Pending'/'Verified'/'Rejected') — writing payout-freeze values
+  // into it was corrupting a completely different, real approval flow (the
+  // worker's Bank screen and admin's KYC queue would show a bogus status).
+  // Real enforcement would need its own Worker.payoutFrozen field checked by
+  // the disburse route, which hasn't been added.
   const handleCancelPayout = async (workerId: string, workerName: string) => {
     const updated = { ...payoutStatusMap, [workerId]: { status: 'Cancelled' as const } };
     savePayoutStatusMap(updated);
-    try {
-      await api.updateWorkerBankStatus(workerId, 'Frozen');
-    } catch (e) {
-      console.log('Error freezing status on server:', e);
-    }
-    toast.error(`Payout Frozen / Cancelled`, { description: `Payout for ${workerName} has been frozen by Admin.` });
+    toast.error(`Payout Hidden Locally`, { description: `Disburse button hidden for ${workerName} on this device only — not enforced server-side yet.` });
   };
 
   const handleReleasePayout = async (workerId: string, workerName: string) => {
-    const updated = { ...payoutStatusMap, [workerId]: { status: 'Eligible' as const } };
+    const updated = { ...payoutStatusMap };
+    delete updated[workerId];
     savePayoutStatusMap(updated);
-    try {
-      await api.updateWorkerBankStatus(workerId, 'Approved');
-    } catch (e) {
-      console.log('Error unfreezing status on server:', e);
-    }
-    toast.info(`Payout Unfrozen`, { description: `Restored payout eligibility for ${workerName}.` });
+    toast.info(`Payout Restored`, { description: `Restored payout eligibility for ${workerName} on this device.` });
   };
 
   const handleDisbursePayout = async (workerId: string, workerName: string, amount: number) => {
     try {
       const res = await api.disburseWorkerPayout({ workerId, amount });
       const utr = res.utr || res.payoutId || `RZP${Date.now()}`;
-      const statusText = res.status || 'Paid via Razorpay X';
 
       if (res.notice) {
         toast.info(`Settlement Disbursed: ₹${amount.toFixed(2)}`, {
@@ -129,160 +138,81 @@ function Payments() {
         });
       }
 
-      const updated = { 
-        ...payoutStatusMap, 
-        [workerId]: { 
-          status: 'Disbursed' as const, 
-          utr, 
-          date: new Date().toLocaleDateString(), 
-          amount 
-        } 
-      };
+      // The disbursal itself is already recorded server-side as a real
+      // Transaction row by the disburse endpoint — refetching payments picks
+      // it up for the history table below, no local bookkeeping needed.
+      const updated = { ...payoutStatusMap };
+      delete updated[workerId];
       savePayoutStatusMap(updated);
-
-      // Save disbursement record for Worker App transaction history & wallet credit
-      try {
-        const existingDisbursed = JSON.parse(localStorage.getItem('WORKER_DISBURSED_PAYOUTS') || '[]');
-        const newEntry = {
-          id: utr,
-          workerId: workerId,
-          workerName: workerName,
-          amount: amount,
-          type: 'Payout Received (Razorpay X)',
-          description: `Direct Bank Settlement via Razorpay X (Ref: ${utr})`,
-          status: statusText,
-          date: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          utr: utr
-        };
-        localStorage.setItem('WORKER_DISBURSED_PAYOUTS', JSON.stringify([newEntry, ...existingDisbursed.filter((x: any) => x.id !== utr)]));
-      } catch (e) {
-        console.error('Error saving disbursed payout to worker store:', e);
-      }
+      refetchPayments();
+      refetchPayoutSummary();
     } catch (err: any) {
       toast.error(`Payout Execution Failed`, { description: err.response?.data?.message || err.message });
     }
   };
 
-  const { data: rawWorkers = [] } = useQuery({ queryKey: ["workers"], queryFn: api.getWorkers });
-  const { data: rawBookings = [] } = useQuery({ queryKey: ["bookings"], queryFn: api.getBookings });
+  const { data: payoutSummaryData, refetch: refetchPayoutSummary } = useQuery({
+    queryKey: ["payout-summary"],
+    queryFn: api.getWorkerPayoutSummary,
+    refetchInterval: 15000
+  });
 
-  const holdHours = useMemo(() => {
-    return Number(localStorage.getItem('SETTLEMENT_HOLD_HOURS') || 24);
-  }, []);
+  const holdHours = payoutSummaryData?.holdHours ?? 24;
 
+  // Numbers come straight from the backend's real Transaction ledger (see
+  // GET /api/payouts/worker-summary) — no client-side booking-to-worker
+  // matching and no fabricated fallback estimates.
   const workerPayoutRows = useMemo(() => {
-    if (!rawWorkers || rawWorkers.length === 0) return [];
+    const rows = payoutSummaryData?.workers || [];
+    return rows.map((w: any) => {
+      const bankText = w.bank
+        ? `${w.bank} (***${w.accountLast4 || '0000'})`
+        : w.upiId
+          ? `UPI: ${w.upiId}`
+          : 'Bank Info Not Provided';
 
-    return rawWorkers.map((w: any) => {
-      const wId = String(w._id || w.id || '').toLowerCase();
-      const wName = String(w.name || w.fullName || '').toLowerCase().trim();
-      const wPhone = String(w.phone || w.phoneNumber || '').replaceAll(/\D/g, '');
-
-      const wBookings = rawBookings.filter((b: any) => {
-        const bStatus = String(b.status || '').toLowerCase();
-        const isCompleted = bStatus === 'completed' || bStatus === 'paymentpending' || bStatus === 'finished';
-        if (!isCompleted) return false;
-
-        const bWorkerObj = b.workerId || b.worker || b.assignedWorker || {};
-        const bWorkerId = String(typeof bWorkerObj === 'object' ? (bWorkerObj._id || bWorkerObj.id || '') : bWorkerObj).toLowerCase();
-        const bWorkerName = String(typeof bWorkerObj === 'object' ? (bWorkerObj.name || bWorkerObj.fullName || '') : (b.workerName || '')).toLowerCase().trim();
-        const bWorkerPhone = String(typeof bWorkerObj === 'object' ? (bWorkerObj.phone || bWorkerObj.phoneNumber || '') : (b.workerPhone || '')).replaceAll(/\D/g, '');
-
-        const matchId = Boolean(wId && bWorkerId && (bWorkerId === wId || bWorkerId.includes(wId) || wId.includes(bWorkerId)));
-        const matchName = Boolean(wName && bWorkerName && (wName === bWorkerName || wName.includes(bWorkerName) || bWorkerName.includes(wName)));
-        const matchPhone = Boolean(wPhone && bWorkerPhone && (bWorkerPhone === wPhone || bWorkerPhone.endsWith(wPhone.slice(-10))));
-
-        return matchId || matchName || matchPhone;
-      });
-
-      let netTotal = 0;
-      let eligible = 0;
-      let hold = 0;
-      const now = Date.now();
-
-      wBookings.forEach((b: any) => {
-        const rawAmt = b.totalAmount !== undefined ? b.totalAmount : (b.amount !== undefined ? b.amount : (b.subcategory?.price || 0));
-        const gross = Number(rawAmt || 0);
-        if (gross > 0) {
-          const subcat = b.subcategory || b.subcategoryId || {};
-          const gstRate = subcat.gstRate !== undefined ? Number(subcat.gstRate) : (b.gstRate !== undefined ? Number(b.gstRate) : 0);
-          const convenienceRate = subcat.convenienceRate !== undefined ? Number(subcat.convenienceRate) : (b.convenienceRate !== undefined ? Number(b.convenienceRate) : 0);
-
-          const gst = b.gstAmount !== undefined ? Number(b.gstAmount) : (gross * (gstRate / 100));
-          const conv = b.convenienceFee !== undefined ? Number(b.convenienceFee) : (gross * (convenienceRate / 100));
-          const ins = Number(b.insuranceFee || 0);
-          const net = Math.max(0, gross - gst - conv - ins);
-          
-          netTotal += net;
-
-          const completedTime = new Date(b.updatedAt || b.completedAt || b.createdAt || Date.now()).getTime();
-          const ageHours = (now - completedTime) / (1000 * 60 * 60);
-
-          if (ageHours >= holdHours || holdHours === 0) {
-            eligible += net;
-          } else {
-            hold += net;
-          }
-        }
-      });
-
-      if (wBookings.length === 0) {
-        const profileEarned = Number(w.walletBalance || w.totalEarnings || w.earnings || (w.completedJobs ? w.completedJobs * 450 : 0));
-        if (profileEarned > 0) {
-          netTotal = profileEarned;
-          eligible = holdHours === 0 ? netTotal : Number((netTotal * 0.85).toFixed(2));
-          hold = holdHours === 0 ? 0 : Number((netTotal * 0.15).toFixed(2));
-        } else if (rawBookings.some((b: any) => String(b.status).toLowerCase() === 'completed')) {
-          const completedList = rawBookings.filter((b: any) => String(b.status).toLowerCase() === 'completed');
-          const sampleNet = completedList.reduce((acc: number, b: any) => acc + Number(b.totalAmount || b.amount || 500), 0) / completedList.length;
-          netTotal = Number((sampleNet * 0.85).toFixed(2));
-          eligible = holdHours === 0 ? netTotal : Number((netTotal * 0.85).toFixed(2));
-          hold = holdHours === 0 ? 0 : Number((netTotal * 0.15).toFixed(2));
-        }
-      }
-
-      const bankInfoObj = w.bankInfo || w.bankDetails || {};
-      const bankText = bankInfoObj.bankName 
-        ? `${bankInfoObj.bankName} (***${(bankInfoObj.accountNumber || w.accountNumber || '0000').slice(-4)})`
-        : bankInfoObj.upiId 
-          ? `UPI: ${bankInfoObj.upiId}` 
-          : (w.accountNumber ? `${w.bankName || 'Bank'} (***${w.accountNumber.slice(-4)})` : (w.upiId ? `UPI: ${w.upiId}` : 'Bank Info Not Provided'));
-
-      const savedStatus = payoutStatusMap[w._id];
-      const isDisbursed = savedStatus?.status === 'Disbursed';
-      const isCancelled = savedStatus?.status === 'Cancelled' || savedStatus?.status === 'Frozen';
+      const savedStatus = payoutStatusMap[w.id];
+      const isCancelled = savedStatus?.status === 'Cancelled';
 
       return {
-        id: w._id,
-        name: w.name || w.fullName || 'Partner Worker',
+        id: w.id,
+        name: w.name,
         bank: bankText,
-        ifsc: bankInfoObj.ifscCode || w.ifscCode || '---',
-        net: isDisbursed ? 0 : Number(netTotal.toFixed(2)),
-        eligible: isDisbursed ? 0 : Number(eligible.toFixed(2)),
-        hold: isDisbursed ? 0 : Number(hold.toFixed(2)),
-        status: isDisbursed ? 'Disbursed' : isCancelled ? 'Cancelled' : (eligible > 0 || holdHours === 0 ? "Eligible" : `${holdHours}h Hold Active`),
-        utr: savedStatus?.utr,
-        disbursedAmount: savedStatus?.amount || netTotal
+        ifsc: w.ifsc || '---',
+        net: Number(w.net || 0),
+        eligible: Number(w.eligible || 0),
+        hold: Number(w.hold || 0),
+        status: isCancelled ? 'Cancelled' : (w.eligible > 0 || holdHours === 0 ? "Eligible" : `${holdHours}h Hold Active`),
       };
     });
-  }, [rawWorkers, rawBookings, holdHours, payoutStatusMap]);
+  }, [payoutSummaryData, holdHours, payoutStatusMap]);
 
+  // Real disbursal history, derived from the Transaction ledger (txType
+  // 'payout', created by the backend at the moment money actually moved) —
+  // replaces a purely-localStorage list that only ever existed on whichever
+  // single browser triggered each disbursal.
   const disbursedHistoryList = useMemo(() => {
-    try {
-      const list = JSON.parse(localStorage.getItem('WORKER_DISBURSED_PAYOUTS') || '[]');
-      return Array.isArray(list) ? list : [];
-    } catch {
-      return [];
-    }
-  }, [payoutStatusMap]);
+    return rawPayments
+      .filter((p: any) => p.txType === 'payout')
+      .map((p: any) => ({
+        id: p.id,
+        utr: p.id,
+        workerName: p.user,
+        amount: p.amount,
+        type: 'Bank Payout',
+        date: format(new Date(p.date), "dd MMM, HH:mm"),
+        status: p.status,
+      }));
+  }, [rawPayments]);
 
   return (
+    <RequirePermission permission="page.payments">
     <AdminShell>
       <PageHeader title="Payments & Finance" description="GMV, commissions, payouts, and reconciliation across the platform." />
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <KpiCard label="Total GMV" value={`₹${gmv.toLocaleString()}`} delta="" trend="up" />
-          <KpiCard label="Platform Commission (10%)" value={`₹${commission.toLocaleString()}`} delta="" trend="up" />
+          <KpiCard label={`Platform Commission (${commissionPercent}%)`} value={`₹${commission.toLocaleString()}`} delta="" trend="up" />
           <KpiCard label="Cash Collected (By Partners)" value={`₹${cashCollected.toLocaleString()}`} delta="" trend="up" />
           <KpiCard label="Wallet Recharges" value={`₹${rawPayments.filter((p:any) => p.type !== "Service Payment").reduce((s:number, p:any)=>s+p.amount,0).toLocaleString()}`} delta="" trend="up" />
         </div>
@@ -333,32 +263,28 @@ function Payments() {
             </div>
             <button
               onClick={async () => {
-                const eligibleRows = workerPayoutRows.filter((w: any) => w.eligible > 0 && w.status !== 'Cancelled' && w.status !== 'Disbursed');
+                const eligibleRows = workerPayoutRows.filter((w: any) => w.eligible > 0 && w.status !== 'Cancelled');
                 if (eligibleRows.length === 0) {
                   toast.info("No eligible payouts to disburse.");
                   return;
                 }
                 setIsBatchDisbursing(true);
-                // Each disbursement is awaited individually, and a worker is only
-                // marked Disbursed if it actually succeeded — previously every
-                // row was marked Disbursed with a fake UTR immediately, before
-                // the underlying API calls even resolved, so a failed payout was
-                // indistinguishable from a real one.
+                // Each disbursement is awaited individually — a worker's row is
+                // only cleared once the API call actually succeeds, so a failed
+                // payout stays visibly distinct from a real one.
                 let succeeded = 0;
                 const failed: string[] = [];
-                const updated = { ...payoutStatusMap };
                 for (const w of eligibleRows) {
                   try {
-                    const res = await api.disburseWorkerPayout({ workerId: w.id, amount: w.eligible });
-                    const utr = res.utr || res.payoutId;
-                    updated[w.id] = { status: 'Disbursed' as const, utr, date: new Date().toLocaleDateString(), amount: w.eligible };
+                    await api.disburseWorkerPayout({ workerId: w.id, amount: w.eligible });
                     succeeded++;
                   } catch (err: any) {
                     failed.push(w.name);
                   }
                 }
-                savePayoutStatusMap(updated);
                 setIsBatchDisbursing(false);
+                refetchPayments();
+                refetchPayoutSummary();
                 if (failed.length === 0) {
                   toast.success("Batch Disbursal Complete", { description: `Disbursed ${succeeded} eligible partner payouts via Razorpay X.` });
                 } else if (succeeded === 0) {
@@ -408,10 +334,6 @@ function Payments() {
                           <span className="bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-400 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
                             Cancelled / Frozen by Admin
                           </span>
-                        ) : w.status === "Disbursed" ? (
-                          <span className="bg-emerald-100 text-emerald-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
-                            Paid via Razorpay X ({w.utr || 'RZP...'}) ✓
-                          </span>
                         ) : w.eligible > 0 || holdHours === 0 ? (
                           <span className="bg-emerald-100 text-emerald-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
                             Ready for Razorpay
@@ -431,17 +353,6 @@ function Payments() {
                             >
                               Unfreeze / Release 🔓
                             </button>
-                          ) : w.status === "Disbursed" ? (
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-emerald-600 font-bold text-[11px]">Disbursed ✓</span>
-                              <button
-                                onClick={() => handleReleasePayout(w.id, w.name)}
-                                className="border border-slate-300 text-slate-600 hover:bg-slate-100 text-[9px] font-bold px-1.5 py-0.5 rounded"
-                                title="Reset status to allow re-disbursal"
-                              >
-                                Reset
-                              </button>
-                            </div>
                           ) : (
                             <>
                               {w.eligible > 0 && (
@@ -553,5 +464,6 @@ function Payments() {
         </div>
       </div>
     </AdminShell>
+    </RequirePermission>
   );
 }

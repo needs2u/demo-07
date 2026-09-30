@@ -4,7 +4,7 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Montserrat_400Regular', 'Helvetica', 'Arial', 'sans-serif'],
+        sans: ['Inter_400Regular', 'Helvetica', 'Arial', 'sans-serif'],
       },
       colors: {
         primary: {

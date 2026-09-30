@@ -1,18 +1,37 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  ScrollView, 
-  TouchableOpacity, 
-  TextInput, 
-  Dimensions,
-  RefreshControl
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  RefreshControl,
+  KeyboardAvoidingView,
+  Platform,
+  Alert
 } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching, which
+// matters here since this screen shows RC front/back and vehicle photo
+// thumbnails at once.
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import { downscaleImage } from '../lib/imageUtils';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge, Input } from '../components/UI';
+import { UploadCloudIcon, TruckIcon, PackageIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
-import { getWorkerVehicles, addWorkerVehicle } from '../lib/api';
+import { useShallow } from 'zustand/react/shallow';
+import { getWorkerVehicles, addWorkerVehicle, uploadImage, resolveImageUrl } from '../lib/api';
+import { useResponsive } from '../lib/useResponsive';
+
+type VehicleDocType = 'rc' | 'rcBack' | 'vehiclePhoto';
+
+const VEHICLE_DOC_LABELS: Record<VehicleDocType, string> = {
+  rc: 'RC Front',
+  rcBack: 'RC Back',
+  vehiclePhoto: 'Vehicle Photo',
+};
 
 interface Vehicle {
   id: string;
@@ -23,14 +42,21 @@ interface Vehicle {
   capacity?: string;
   rcStatus?: string;
   insuranceStatus?: string;
+  rejectionReason?: string;
 }
 
-import { TruckIcon, PackageIcon } from '../components/CustomIcons';
-
-const { width } = Dimensions.get('window');
-
 export const VehicleScreen: React.FC = () => {
-  const { worker } = useWorkerStore();
+  const { worker } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+    }))
+  );
+  // Was a fixed 2-column grid (width: '48%') and a stale module-scope
+  // Dimensions.get('window') snapshot — neither responded to the actual
+  // screen size, so a tablet just got 2 huge cards instead of more columns.
+  const { isTablet, gridColumns } = useResponsive();
+  const vehicleColumns = isTablet ? gridColumns : 2;
+  const vehicleCardWidthPercent = 100 / vehicleColumns - 2;
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -40,6 +66,99 @@ export const VehicleScreen: React.FC = () => {
   const [newType, setNewType] = useState('Scooty');
   const [newRegNo, setNewRegNo] = useState('');
   const [newCapacity, setNewCapacity] = useState('Up to 20 kg');
+  const [isAddingVehicle, setIsAddingVehicle] = useState(false);
+  // "Submit Documents" implied documents were being captured here, but this
+  // form never actually had any image-upload UI — RC/vehicle photos could
+  // only ever be attached during onboarding, never for a vehicle added later.
+  const [rcImage, setRcImage] = useState<string | null>(null);
+  const [rcBackImage, setRcBackImage] = useState<string | null>(null);
+  const [vehiclePhoto, setVehiclePhoto] = useState<string | null>(null);
+
+  const setDocImage = (type: VehicleDocType, uri: string) => {
+    if (type === 'rc') setRcImage(uri);
+    else if (type === 'rcBack') setRcBackImage(uri);
+    else setVehiclePhoto(uri);
+  };
+
+  const captureDocumentPhoto = async (type: VehicleDocType) => {
+    try {
+      const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permissionResult.granted) {
+        alert('Camera access is required to scan this document.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        cameraType: ImagePicker.CameraType.back,
+        allowsEditing: true,
+        aspect: [16, 10],
+        // quality: 1 — anything less makes expo-image-picker itself decode
+        // the full-resolution photo unsampled just to compress it (see
+        // imageUtils.ts), which crashed the app on lower-RAM devices right
+        // after scanning a document. downscaleImage() below does the resize
+        // instead, exactly once, at a safe target size.
+        quality: 1,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setDocImage(type, await downscaleImage(result.assets[0].uri));
+      }
+    } catch (error) {
+      console.log('Error scanning document:', error);
+      alert('Could not open the camera to scan this document.');
+    }
+  };
+
+  const pickDocFromGallery = async (type: VehicleDocType) => {
+    try {
+      // No permission needed: this opens the system photo picker (Android
+      // Photo Picker / iOS PHPicker). READ_MEDIA_* are blocked in app.json.
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 1,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setDocImage(type, await downscaleImage(result.assets[0].uri));
+      }
+    } catch (error) {
+      console.log('Error picking image:', error);
+      alert('Could not open the photo library.');
+    }
+  };
+
+  const handlePickDoc = (type: VehicleDocType) => {
+    if (Platform.OS === 'web') {
+      if (typeof document !== 'undefined') {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.onchange = (e: any) => {
+          const file = e.target.files?.[0];
+          if (file) {
+            const reader = new FileReader();
+            reader.onload = async (event) => {
+              if (event.target?.result) {
+                setDocImage(type, event.target.result as string);
+              }
+            };
+            reader.readAsDataURL(file);
+          }
+        };
+        input.click();
+      }
+      return;
+    }
+
+    Alert.alert(
+      `${VEHICLE_DOC_LABELS[type]}`,
+      'Scan with camera or choose an existing photo',
+      [
+        { text: 'Scan with Camera', onPress: () => captureDocumentPhoto(type) },
+        { text: 'Choose from Gallery', onPress: () => pickDocFromGallery(type) },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+      { cancelable: true }
+    );
+  };
 
   useEffect(() => {
     if (worker?._id) {
@@ -79,17 +198,30 @@ export const VehicleScreen: React.FC = () => {
       alert("Please enter Registration Number!");
       return;
     }
-    
+    if (!rcImage || !rcBackImage || !vehiclePhoto) {
+      alert("Please upload both sides of the RC and a photo of the vehicle.");
+      return;
+    }
+
+    setIsAddingVehicle(true);
     try {
+      const isLocalUri = (uri: string) => uri.startsWith('file://') || uri.startsWith('data:image');
+      const uploadedRc = isLocalUri(rcImage) ? await uploadImage(rcImage) : rcImage;
+      const uploadedRcBack = isLocalUri(rcBackImage) ? await uploadImage(rcBackImage) : rcBackImage;
+      const uploadedVehiclePhoto = isLocalUri(vehiclePhoto) ? await uploadImage(vehiclePhoto) : vehiclePhoto;
+
       const payload = {
         type: newType,
         model: newType === 'Tata Ace (Open)' ? 'Tata Ace' : newType === 'Pickup Truck (Open)' ? 'Mahindra Bolero' : 'Honda Activa 6G',
         plate: newRegNo.trim().toUpperCase(),
-        capacity: newCapacity
+        capacity: newCapacity,
+        rcImage: uploadedRc,
+        rcBackImage: uploadedRcBack,
+        vehicleImage: uploadedVehiclePhoto || ''
       };
-      
+
       const newV = await addWorkerVehicle(worker._id, payload);
-      
+
       // Update local list
       const updatedV: Vehicle = {
         ...newV,
@@ -99,17 +231,44 @@ export const VehicleScreen: React.FC = () => {
       setSelectedVehicle(updatedV);
       setShowAddModal(false);
       setNewRegNo('');
+      setRcImage(null);
+      setRcBackImage(null);
+      setVehiclePhoto(null);
       alert('Vehicle registered successfully!');
     } catch (err) {
       console.log('Error adding vehicle:', err);
       alert('Failed to register vehicle');
+    } finally {
+      setIsAddingVehicle(false);
     }
   };
 
+  const renderVehicleDocBox = (type: VehicleDocType, image: string | null) => (
+    <TouchableOpacity style={styles.docUploadBox} onPress={() => handlePickDoc(type)}>
+      {image ? (
+        <View style={{ width: '100%' }}>
+          <Image
+            source={{ uri: image.startsWith('file://') || image.startsWith('data:image') ? image : resolveImageUrl(image) }}
+            style={{ width: '100%', height: 120, borderRadius: 8 }}
+            contentFit="contain"
+          />
+          <View style={styles.docReplaceBadge}>
+            <Text style={styles.docReplaceBadgeText}>Tap to Replace</Text>
+          </View>
+        </View>
+      ) : (
+        <>
+          <UploadCloudIcon color={COLORS.primary} size={24} />
+          <Text style={styles.docUploadText}>Tap to upload {VEHICLE_DOC_LABELS[type]}</Text>
+        </>
+      )}
+    </TouchableOpacity>
+  );
+
   return (
     <View style={styles.container}>
-      <ScrollView 
-        style={styles.scroll} 
+      <ScrollView
+        style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
@@ -117,6 +276,12 @@ export const VehicleScreen: React.FC = () => {
       >
         
         {/* Active Selected Vehicle Card */}
+        {selectedVehicle && selectedVehicle.status === 'Rejected' && selectedVehicle.rejectionReason && (
+          <View style={styles.rejectionBanner}>
+            <Text style={styles.rejectionBannerTitle}>Rejection reason</Text>
+            <Text style={styles.rejectionBannerText}>{selectedVehicle.rejectionReason}</Text>
+          </View>
+        )}
         {selectedVehicle && (
           <Card style={styles.activeVehicleCard}>
             <View style={styles.activeHeader}>
@@ -158,7 +323,7 @@ export const VehicleScreen: React.FC = () => {
 
         {/* Catalog Headline */}
         <View style={styles.catalogHeadingRow}>
-          <View>
+          <View style={{ flex: 1, marginRight: 12 }}>
             <Text style={styles.catalogTitle}>My Logistics Fleet</Text>
             <Text style={styles.catalogSub}>Manage and register vehicles for logistics bookings</Text>
           </View>
@@ -172,9 +337,9 @@ export const VehicleScreen: React.FC = () => {
           {vehicles.map((v) => {
             const isSelected = selectedVehicle?.id === v.id;
             return (
-              <Card 
-                key={v.id} 
-                style={[styles.vehicleGridCard, isSelected ? styles.vehicleGridCardSelected : null]}
+              <Card
+                key={v.id}
+                style={[styles.vehicleGridCard, { width: `${vehicleCardWidthPercent}%` }, isSelected ? styles.vehicleGridCardSelected : null]}
                 onPress={() => handleSelectVehicle(v)}
               >
                 <View style={styles.gridCardTop}>
@@ -202,50 +367,69 @@ export const VehicleScreen: React.FC = () => {
 
       {/* Register New Vehicle Mock Dialog Sheet */}
       {showAddModal && (
-        <View style={styles.modalOverlay}>
-          <Card style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Register New Vehicle</Text>
-            <Text style={styles.modalSub}>Select category and enter transport registration plate info.</Text>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <ScrollView contentContainerStyle={styles.modalScrollContent} keyboardShouldPersistTaps="handled">
+            <Card style={styles.modalCard}>
+              <Text style={styles.modalTitle}>Register New Vehicle</Text>
+              <Text style={styles.modalSub}>Select category and enter transport registration plate info.</Text>
 
-            <Text style={styles.modalFieldLabel}>Vehicle Logistics Type</Text>
-            <View style={styles.modalPicker}>
-              {['Motorcycle', 'Scooty', 'Tata Ace (Open)', 'Pickup Truck (Open)'].map((type) => (
-                <TouchableOpacity
-                  key={type}
-                  style={[styles.modalPickerPill, newType === type ? styles.modalPickerPillActive : null]}
+              <Text style={styles.modalFieldLabel}>Vehicle Logistics Type</Text>
+              <View style={styles.modalPicker}>
+                {['Motorcycle', 'Scooty', 'Tata Ace (Open)', 'Pickup Truck (Open)'].map((type) => (
+                  <TouchableOpacity
+                    key={type}
+                    style={[styles.modalPickerPill, newType === type ? styles.modalPickerPillActive : null]}
+                    onPress={() => {
+                      setNewType(type);
+                      setNewCapacity(type.includes('Ace') ? 'Up to 850 kg' : type.includes('Pickup') ? 'Up to 1.5 Tons' : 'Up to 20 kg');
+                    }}
+                  >
+                    <Text style={[styles.modalPickerText, newType === type ? styles.modalPickerTextActive : null]}>{type}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <Input
+                label="Registration Plate Number (RC)"
+                placeholder="e.g. KA-03-MX-1234"
+                value={newRegNo}
+                onChangeText={setNewRegNo}
+              />
+
+              <Text style={[styles.modalFieldLabel, { marginTop: 4 }]}>RC Front</Text>
+              {renderVehicleDocBox('rc', rcImage)}
+              <Text style={[styles.modalFieldLabel, { marginTop: 14 }]}>RC Back</Text>
+              {renderVehicleDocBox('rcBack', rcBackImage)}
+              <Text style={[styles.modalFieldLabel, { marginTop: 14 }]}>Vehicle Photo</Text>
+              {renderVehicleDocBox('vehiclePhoto', vehiclePhoto)}
+
+              <View style={[styles.modalActions, { marginTop: 16 }]}>
+                <Button
+                  title="Cancel"
                   onPress={() => {
-                    setNewType(type);
-                    setNewCapacity(type.includes('Ace') ? 'Up to 850 kg' : type.includes('Pickup') ? 'Up to 1.5 Tons' : 'Up to 20 kg');
+                    setShowAddModal(false);
+                    setRcImage(null);
+                    setRcBackImage(null);
+                    setVehiclePhoto(null);
                   }}
-                >
-                  <Text style={[styles.modalPickerText, newType === type ? styles.modalPickerTextActive : null]}>{type}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <Input 
-              label="Registration Plate Number (RC)" 
-              placeholder="e.g. KA-03-MX-1234" 
-              value={newRegNo} 
-              onChangeText={setNewRegNo} 
-            />
-
-            <View style={styles.modalActions}>
-              <Button 
-                title="Cancel" 
-                onPress={() => setShowAddModal(false)} 
-                variant="outline" 
-                style={{ flex: 1, marginRight: 8 }}
-              />
-              <Button 
-                title="Submit Documents" 
-                onPress={handleAddVehicle} 
-                variant="primary" 
-                style={{ flex: 1, marginLeft: 8 }}
-              />
-            </View>
-          </Card>
-        </View>
+                  variant="outline"
+                  disabled={isAddingVehicle}
+                  style={{ flex: 1, marginRight: 8 }}
+                />
+                <Button
+                  title="Submit Documents"
+                  onPress={handleAddVehicle}
+                  variant="primary"
+                  loading={isAddingVehicle}
+                  style={{ flex: 1, marginLeft: 8 }}
+                />
+              </View>
+            </Card>
+          </ScrollView>
+        </KeyboardAvoidingView>
       )}
 
     </View>
@@ -255,7 +439,7 @@ export const VehicleScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#FFFFFF',
   },
   scroll: {
     flex: 1,
@@ -265,6 +449,26 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   
+  rejectionBanner: {
+    backgroundColor: '#FEF2F2',
+    padding: 12,
+    borderRadius: 10,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  rejectionBannerTitle: {
+    color: '#991B1B',
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  rejectionBannerText: {
+    color: '#991B1B',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
   // Active Selected vehicle
   activeVehicleCard: {
     padding: 16,
@@ -364,7 +568,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: COLORS.textSecondary,
     marginTop: 2,
-    width: width * 0.7,
   },
   addBtn: {
     backgroundColor: COLORS.primaryLight,
@@ -383,7 +586,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   vehicleGridCard: {
-    width: '48%',
     padding: 12,
     borderRadius: 14,
     marginVertical: 5,
@@ -435,13 +637,19 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     backgroundColor: 'rgba(15, 23, 42, 0.6)',
+    zIndex: 10,
+  },
+  modalScrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
     padding: 20,
-    zIndex: 10,
   },
   modalCard: {
     padding: 20,
     borderRadius: 18,
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
   },
   modalTitle: {
     fontSize: 18,
@@ -491,5 +699,36 @@ const styles = StyleSheet.create({
   modalActions: {
     flexDirection: 'row',
     marginTop: 16,
+  },
+  docUploadBox: {
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderStyle: 'dashed',
+    borderRadius: 12,
+    padding: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FAFAFA',
+    marginTop: 6,
+  },
+  docUploadText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
+    marginTop: 6,
+  },
+  docReplaceBadge: {
+    position: 'absolute',
+    bottom: 6,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 16,
+  },
+  docReplaceBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
   },
 });

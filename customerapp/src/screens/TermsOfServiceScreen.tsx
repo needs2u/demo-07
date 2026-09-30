@@ -4,21 +4,23 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
+import { useResponsive } from '../lib/useResponsive';
 
 export const TermsOfServiceScreen: React.FC<RootStackScreenProps<'TermsOfService'>> = ({ navigation }) => {
+  const { isTablet, layout } = useResponsive();
   return (
     <SafeAreaView className="flex-1 bg-white">
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="flex-row items-center px-5 py-4 border-b border-slate-100 shadow-sm z-10 bg-white">
+      <View className="flex-row items-center px-5 py-4 border-b border-slate-100 shadow-sm z-10 bg-white" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <TouchableOpacity onPress={() => navigation.goBack()} className="mr-4 p-2 -ml-2 rounded-full active:bg-slate-50">
           <LucideIcon name="ArrowLeft" size={24} color="#1e293b" />
         </TouchableOpacity>
         <Text className="text-slate-800 font-extrabold text-lg flex-1">Terms of Service</Text>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-6 bg-slate-50">
+      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-6 bg-slate-50" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <View className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm mb-6">
           <Text className="text-xl font-extrabold text-slate-800 mb-2">Legal Agreement</Text>
           <Text className="text-xs font-semibold text-slate-400 mb-4">Last Updated: October 2026</Text>

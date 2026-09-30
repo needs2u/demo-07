@@ -1,15 +1,32 @@
 import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
+import useResponsive from '../lib/useResponsive';
 
 export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({ route, navigation }) => {
+  // Had zero tablet handling — every section stretched full-bleed edge to
+  // edge on a tablet, with a fixed-size avatar and a large empty gap
+  // opening up between name/rating and price. Cap and center the whole
+  // body on tablets instead of touching this per-element.
+  const { isTablet, layout } = useResponsive();
   const { subcategoryId, formRequirements } = route.params;
-  const { subcategories, setSelectedWorker, setSelectedSubcategory, loadWorkers, isLoading, cart } = useStore();
+  const { subcategories, setSelectedWorker, setSelectedSubcategory, loadWorkers, isLoading, cart } = useStore(
+    useShallow((state) => ({
+      subcategories: state.subcategories,
+      setSelectedWorker: state.setSelectedWorker,
+      setSelectedSubcategory: state.setSelectedSubcategory,
+      loadWorkers: state.loadWorkers,
+      isLoading: state.isLoading,
+      cart: state.cart,
+    }))
+  );
   const { t } = useTranslation();
 
   const currentSubcat = subcategories.find((s) => s.id === subcategoryId);
@@ -59,9 +76,9 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50" edges={['top', 'left', 'right']}>
+    <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
-      
+      <View style={{ flex: 1, width: '100%', maxWidth: isTablet ? layout.maxContentWidth : undefined, alignSelf: 'center' }}>
       {/* Header */}
       <View className="bg-white px-5 py-4 border-b border-slate-100/80 flex-row items-center justify-between">
         <View className="flex-row items-center flex-1">
@@ -78,9 +95,10 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
 
         <TouchableOpacity 
           onPress={() => navigation.navigate('Cart')}
-          className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95 ml-2"
+          className="p-2.5 rounded-full relative active:scale-95 ml-2"
+          style={{ backgroundColor: '#1D4ED8' }}
         >
-          <LucideIcon name="ShoppingCart" size={18} color="#334155" />
+          <LucideIcon name="ShoppingCart" size={18} color="#FFFFFF" />
           {cart.length > 0 && (
             <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
               <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
@@ -98,7 +116,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
                 <View className="bg-primary-50 border border-[#083281] px-2.5 py-1 rounded-full mr-2 mb-1 flex-row items-center">
                   <LucideIcon name="Users" size={11} color="#083281" className="mr-1" />
                   <Text className="text-[#083281] text-xxs font-bold">
-                    {formRequirements.numWorkers} {t('workers') || 'Workers'}
+                    {formRequirements.numWorkers} {t('workers') || 'Helpers'}
                   </Text>
                 </View>
                 <View className="bg-primary-50 border border-[#083281] px-2.5 py-1 rounded-full mr-2 mb-1 flex-row items-center">
@@ -202,9 +220,10 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
             onPress={() => handleWorkerPress(item)}
           >
             {item.avatar && item.avatar.startsWith('http') ? (
-              <Image 
-                source={{ uri: item.avatar }} 
-                className="w-16 h-16 rounded-[16px] mr-4 border border-slate-100 bg-slate-100" 
+              <Image
+                source={{ uri: item.avatar }}
+                className="w-16 h-16 rounded-[16px] mr-4 border border-slate-100 bg-slate-100"
+                cachePolicy="memory-disk"
               />
             ) : (
               <View className="w-16 h-16 rounded-[16px] mr-4 bg-primary-50 border border-[#083281]/50 items-center justify-center">
@@ -221,7 +240,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
               {/* Rating */}
               <View className="flex-row items-center mt-1">
                 <LucideIcon name="Star" size={13} color="#f59e0b" fill="#f59e0b" className="mr-1" />
-                <Text className="text-slate-700 text-xs font-bold">{item.rating}</Text>
+                <Text className="text-slate-700 text-xs font-bold">{Number(item.rating || 0).toFixed(1)}</Text>
                 <Text className="text-slate-400 text-xs font-medium ml-1">({item.reviewsCount} {t('reviews') || 'reviews'})</Text>
               </View>
 
@@ -236,7 +255,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
             <View className="items-end justify-between h-16">
               <View>
                 <Text className="text-[#083281] font-extrabold text-sm text-right">
-                  ₹{Number(item.pricePerDay || 0).toFixed(2)}
+                  ₹{Number(item.pricePerDay || 0).toFixed(0)}
                 </Text>
                 <Text className="text-slate-400 text-xxs font-semibold text-right">
                   / {t('day')}
@@ -252,6 +271,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
           </TouchableOpacity>
         )}
       />
+      </View>
     </SafeAreaView>
   );
 };

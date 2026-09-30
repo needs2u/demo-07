@@ -7,6 +7,9 @@ import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import apiClient from '../api/client';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
+import { useBottomTabBarClearance } from '../lib/tabBarShared';
+import { useResponsive } from '../lib/useResponsive';
 
 interface FAQ {
   id: number;
@@ -22,10 +25,17 @@ const FAQS: FAQ[] = [
 ];
 
 export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation }) => {
+  const { isTablet, layout } = useResponsive();
   const [expandedFaq, setExpandedFaq] = useState<number | null>(null);
   const { t } = useTranslation();
-  const { user } = useStore();
-  
+  const { user } = useStore(
+    useShallow((state) => ({ user: state.user }))
+  );
+  // Was `pb-12` (48px) on the ScrollView's own style, which insets the
+  // viewport but doesn't add real scrollable distance the way
+  // contentContainerStyle does — content still ended up under the bar.
+  const bottomTabBarClearance = useBottomTabBarClearance();
+
   // Ticket Form States
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
@@ -110,39 +120,43 @@ export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50">
+    <SafeAreaView className="flex-1 bg-white">
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="bg-white px-5 py-4 border-b border-slate-100">
+      <View className="bg-white px-5 py-4 border-b border-slate-100" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <Text className="text-slate-800 font-extrabold text-lg">{t('help_support')}</Text>
       </View>
 
-      <ScrollView 
-        showsVerticalScrollIndicator={false} 
-        className="flex-1 px-5 pt-4 pb-12"
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        className="flex-1 px-5 pt-4"
+        style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
+        contentContainerStyle={{ paddingBottom: bottomTabBarClearance }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#063970" />}
       >
         {/* Support CTA Cards */}
         <View className="flex-row space-x-3 mb-6">
-          {/* Chat Card */}
-          <TouchableOpacity 
-            className="bg-white border border-slate-100 p-4 rounded-3xl items-center flex-1 shadow-sm active:bg-slate-50"
+          {/* Chat Card — card itself now takes the icon's former background
+              color; the icon has no separate pill behind it anymore. */}
+          <TouchableOpacity
+            className="bg-primary-50 border border-slate-100 p-4 rounded-3xl items-center flex-1 shadow-sm active:bg-primary-100"
             onPress={() => navigation.navigate('LiveChat')}
           >
-            <View className="bg-primary-50 p-3 rounded-full mb-3">
+            <View className="bg-white p-3 rounded-full mb-3">
               <LucideIcon name="MessageSquare" size={24} color="#063970" />
             </View>
             <Text className="text-slate-800 font-extrabold text-sm text-center">{t('live_chat')}</Text>
             <Text className="text-slate-400 text-xxs font-semibold mt-0.5 text-center">{t('live_chat_desc')}</Text>
           </TouchableOpacity>
 
-          {/* Call Card */}
-          <TouchableOpacity 
-            className="bg-white border border-slate-100 p-4 rounded-3xl items-center flex-1 shadow-sm active:bg-slate-50"
+          {/* Call Card — same treatment. */}
+          <TouchableOpacity
+            className="border border-slate-100 p-4 rounded-3xl items-center flex-1 shadow-sm"
+            style={{ backgroundColor: '#eaf5e8' }}
             onPress={() => navigation.navigate('CallSupport')}
           >
-            <View className="bg-[#eaf5e8] p-3 rounded-full mb-3">
+            <View className="bg-white p-3 rounded-full mb-3">
               <LucideIcon name="PhoneCall" size={24} color="#2CA01C" />
             </View>
             <Text className="text-slate-800 font-extrabold text-sm text-center">{t('call_us')}</Text>

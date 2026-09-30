@@ -1,26 +1,66 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert, Platform } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet, Alert } from 'react-native';
 import { Image } from 'expo-image';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
-import { useSubServiceOptions, getEffectiveSubServiceCategoryId } from '../lib/subServiceCatalog';
+import { useSubServiceOptions, getEffectiveSubServiceCategoryId, resolveEffectivePricing } from '../lib/subServiceCatalog';
 import { resolveThumbnailUrl } from '../api/client';
+import { useDynamicText, useDynamicTexts } from '../lib/useDynamicTranslation';
 
 export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorkerDetails'>> = ({ route, navigation }) => {
-  const { subcategoryId, selectedOption } = route.params;
-  const { subcategories, setSelectedSubcategory, cart, addToCart, removeFromCart } = useStore();
+  const { subcategoryId, selectedOption: preselectedOption } = route.params;
+  // Admin-added sub-services for this subcategory (fetched below via
+  // subServiceCatalog) were never actually shown anywhere for this screen —
+  // selectedOption only ever came from a route param nothing upstream
+  // actually set for this category, and even when it was known this screen
+  // never rendered a picker to change it. Local state + the picker section
+  // below is what actually lets the customer choose one.
+  const [selectedOption, setSelectedOption] = useState<string | undefined>(preselectedOption);
+  const [subServiceSearch, setSubServiceSearch] = useState('');
+  const { subcategories, setSelectedSubcategory, cart, addToCart } = useStore(
+    useShallow((state) => ({
+      subcategories: state.subcategories,
+      setSelectedSubcategory: state.setSelectedSubcategory,
+      cart: state.cart,
+      addToCart: state.addToCart,
+    }))
+  );
   const { t } = useTranslation();
-  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  // Was destructuring only `spacing` even though useResponsive() was already
+  // called — isTablet/layout were computed and simply never used, so none
+  // of this screen's cards adapted to a tablet width at all.
+  const { spacing, isTablet, layout } = useResponsive();
+  const insets = useSafeAreaInsets();
 
   const subcat = subcategories.find((s) => s.id === subcategoryId);
-  const translatedName = subcat ? t(subcat.id) : '';
-  const displayName = selectedOption || (subcat ? (translatedName === subcat.id ? subcat.name : translatedName) : 'Service Details');
+  const staticTranslatedName = subcat ? t(subcat.id) : '';
+  const nameNeedsDynamicTranslation = !!subcat && staticTranslatedName === subcat.id;
+  // subcat.name/whatsIncluded/etc. are admin-entered — a manually-curated
+  // static translation exists for a fixed set of known ids, but anything
+  // the admin adds/renames/edits has no such entry. For that content, fall
+  // back to the backend's on-demand translation instead of staying English.
+  const dynamicName = useDynamicText(nameNeedsDynamicTranslation ? subcat!.name : null);
+  const resolvedSubcatName = subcat
+    ? (nameNeedsDynamicTranslation ? (dynamicName || subcat.name) : staticTranslatedName)
+    : '';
+  const displayName = selectedOption || resolvedSubcatName || 'Service Details';
+
+  const adminInclusions = subcat?.whatsIncluded && subcat.whatsIncluded.length > 0 ? subcat.whatsIncluded : null;
+  const adminExclusions = subcat?.whatsNotIncluded && subcat.whatsNotIncluded.length > 0 ? subcat.whatsNotIncluded : null;
+  const adminWhyChoose = subcat?.whyChooseUs && subcat.whyChooseUs.length > 0 ? subcat.whyChooseUs : null;
+  const adminTrustSafety = subcat?.trustSafety && subcat.trustSafety.length > 0 ? subcat.trustSafety : null;
+
+  const translatedInclusions = useDynamicTexts(adminInclusions || []);
+  const translatedExclusions = useDynamicTexts(adminExclusions || []);
+  const translatedWhyChoose = useDynamicTexts(adminWhyChoose || []);
+  const translatedTrustSafety = useDynamicTexts(adminTrustSafety || []);
 
   const subServiceCatalog = useSubServiceOptions(getEffectiveSubServiceCategoryId(subcat?.id));
 
@@ -45,21 +85,44 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   };
 
   const subcatImage = getSubcatImage();
+
+  // The selected sub-service (e.g. "2BHK Cleaning") can override price,
+  // discount, and strikeout price independently of its parent subcategory
+  // (e.g. "Full House Cleaning") — same inherit-if-null convention used
+  // everywhere else (BookingScreen, CartScreen, ServiceFormScreen's picker
+  // cards). This screen previously priced itself off `subcat` alone even
+  // when a specific sub-service was selected, so every option under a
+  // subcategory showed the same (wrong) price regardless of which one was
+  // actually picked.
+  const selectedOptionRow = selectedOption
+    ? subServiceCatalog.rowsByName[selectedOption.trim().toLowerCase()]
+    : undefined;
+  const effectivePricing = resolveEffectivePricing(selectedOptionRow, subcat);
+
   const metadata = {
     rating: '4.9',
     reviews: '20K+',
     duration: subcat?.estimatedTime || '2 Hours',
-    price: `₹${subcat?.price || 499}`
+    price: `₹${effectivePricing?.price || 499}`
   };
 
-  // Pricing values
-  const currentPrice = subcat?.price || 499;
-  const originalPrice = 999;
+  // Pricing values — price is the base/original price; discount is applied
+  // on top of it to get what the customer actually pays (same convention
+  // as BookingScreen.tsx).
+  const basePrice = effectivePricing?.price || 499;
+  const discountAmount = effectivePricing?.discount
+    ? (effectivePricing.discountType === 'flat' ? effectivePricing.discount : (basePrice * effectivePricing.discount) / 100)
+    : 0;
+  const currentPrice = Math.max(0, basePrice - discountAmount);
+  // A directly admin-entered strikeout price (no discount math needed on
+  // their end) takes priority over the discount-derived one when set.
+  const originalPrice = (effectivePricing?.strikeoutPrice && effectivePricing.strikeoutPrice > currentPrice) ? effectivePricing.strikeoutPrice : basePrice;
+  const hasDiscount = originalPrice > currentPrice;
 
   // Inclusions depending on the subservice type
   const getInclusions = () => {
-    if (subcat?.whatsIncluded && subcat.whatsIncluded.length > 0) {
-      return subcat.whatsIncluded.map((item) => ({ label: item, icon: 'Check' }));
+    if (adminInclusions) {
+      return translatedInclusions.map((item) => ({ label: item, icon: 'Check' }));
     }
     const cleaningInclusions = [
       { label: 'Kitchen\nCleaning', icon: 'ChefHat' },
@@ -146,8 +209,8 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
 
   // Exclusions depending on the subservice type
   const getExclusions = () => {
-    if (subcat?.whatsNotIncluded && subcat.whatsNotIncluded.length > 0) {
-      return subcat.whatsNotIncluded.map((item) => ({ label: item }));
+    if (adminExclusions) {
+      return translatedExclusions.map((item) => ({ label: item }));
     }
     const cleaningExclusions = [
       { label: 'Deep stain removal' },
@@ -236,39 +299,269 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   const exclusions = getExclusions();
 
   const handleBookNow = () => {
-    if (subcat) {
-      setSelectedSubcategory(subcat);
-    }
-    navigation.navigate('Booking', {
-      workerId: 'broadcast',
-      formRequirements: {
-        subServicePreference: selectedOption || subcat?.name || 'General'
+    try {
+      if (subcat) {
+        setSelectedSubcategory(subcat);
       }
-    });
+      navigation.navigate('Booking', {
+        workerId: 'broadcast',
+        subcategoryId: subcat?.id || subcategoryId,
+        formRequirements: {
+          subServicePreference: selectedOption || subcat?.name || 'General'
+        }
+      } as any);
+    } catch (err) {
+      console.error('Error navigating to Booking:', err);
+    }
   };
 
-  const isInCart = cart.some((x) => x.id === subcategoryId);
+  // Distinct sub-service selections under the same subcategory (e.g. "AC
+  // Repair" vs "AC Installation") need their own cart identity — matching
+  // the composite id pattern ServiceFormScreen already uses (and CartScreen
+  // already knows how to resolve back to the real subcategoryId at
+  // checkout via getOriginalSubcategoryId). Using the bare subcategoryId
+  // here meant adding ANY one sub-service to the cart made every other
+  // sub-service option under that same subcategory show as already in the
+  // cart too, even though only the one actually added was there.
+  const cartItemId = selectedOption
+    ? `${subcategoryId}-${selectedOption.toLowerCase().replace(/[^a-z0-9]/g, '-')}`
+    : subcategoryId;
+  const isInCart = cart.some((x) => x.id === cartItemId);
+
+  // Raw (non-thumbnail) image URL for the selected sub-service, if it has
+  // its own — CartScreen's own resolver expects this raw string in
+  // imageKey, same as ServiceFormScreen's picker cards. Falls back to the
+  // parent subcategory's imageKey when the sub-service has no image of its
+  // own configured.
+  const subcatImageKey = (selectedOption && subServiceCatalog.imagesByName[selectedOption])
+    ? subServiceCatalog.imagesByName[selectedOption]
+    : subcat?.imageKey;
 
   const handleCartAction = () => {
     if (subcat) {
       if (isInCart) {
         navigation.navigate('Cart');
       } else {
-        addToCart(subcat);
+        addToCart({
+          ...effectivePricing,
+          id: cartItemId,
+          name: selectedOption ? `${subcat.name} - ${selectedOption}` : subcat.name,
+          imageKey: subcatImageKey,
+        });
         Alert.alert('Success', 'Service added to cart successfully!');
       }
     }
   };
 
-  const responsiveGridColumns = isTablet ? 5 : 5;
-  const itemWidth = (screenWidth - spacing.lg * 2 - (responsiveGridColumns - 1) * spacing.xs) / responsiveGridColumns;
+  // True only while this is the "sub-category" browse step (real
+  // admin-managed sub-services exist and none is picked yet) — mirrors the
+  // skilled flow's shape (Main Category -> Sub-category -> Sub-service):
+  // ServiceFormScreen is a plain picker page there, and the rich detail
+  // page (this screen, with a selectedOption) only appears once a specific
+  // sub-service is chosen. Subcategories with no admin sub-services skip
+  // this step entirely and go straight to the rich detail page below.
+  const isBrowsingSubServices = subServiceCatalog.hasData && !selectedOption;
+
+  if (isBrowsingSubServices) {
+    const filteredOptions = subServiceCatalog.options.filter((opt) =>
+      opt.toLowerCase().includes(subServiceSearch.trim().toLowerCase())
+    );
+
+    return (
+      <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
+        <StatusBar style="dark" />
+
+        {/* Header — matches ServiceFormScreen.tsx's minimal sub-category
+            browse header (back button + title + cart shortcut) instead of
+            the rich single-service banner below. */}
+        <View className="bg-white px-6 py-4 border-b border-slate-100/60 shadow-sm shadow-slate-100/40">
+          <View className="flex-row items-center justify-between">
+            <View className="flex-row items-center flex-1">
+              <TouchableOpacity
+                className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95"
+                onPress={() => navigation.goBack()}
+              >
+                <LucideIcon name="ArrowLeft" size={18} color="#334155" />
+              </TouchableOpacity>
+              <View className="flex-1">
+                <Text className="text-slate-800 font-extrabold text-lg" numberOfLines={1}>
+                  {resolvedSubcatName || 'Service'}
+                </Text>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              onPress={() => navigation.navigate('Cart')}
+              className="p-2.5 rounded-full relative active:scale-95 ml-2"
+              style={{ backgroundColor: '#1D4ED8' }}
+            >
+              <LucideIcon name="ShoppingCart" size={18} color="#FFFFFF" />
+              {cart.length > 0 && (
+                <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
+                  <Text className="text-white text-[9px] font-black">{cart.length}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          </View>
+
+          {subServiceCatalog.options.length > 1 && (
+            <View className="pt-3">
+              <View className="bg-white flex-row items-center px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
+                <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
+                <TextInput
+                  placeholder="Search sub-services..."
+                  placeholderTextColor="#94a3b8"
+                  value={subServiceSearch}
+                  onChangeText={setSubServiceSearch}
+                  className="flex-1 text-slate-800 text-sm font-bold p-0"
+                />
+                {subServiceSearch.length > 0 ? (
+                  <TouchableOpacity onPress={() => setSubServiceSearch('')} className="p-1">
+                    <LucideIcon name="X" size={15} color="#94a3b8" />
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            </View>
+          )}
+        </View>
+
+        <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-6 pt-5" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined} contentContainerStyle={{ paddingBottom: 30 }}>
+          {subServiceSearch.trim().length > 0 && filteredOptions.length === 0 && (
+            <View className="items-center py-10">
+              <LucideIcon name="SearchX" size={32} color="#cbd5e1" />
+              <Text className="text-slate-400 font-bold text-xs mt-2.5 text-center">No sub-services found for "{subServiceSearch}"</Text>
+            </View>
+          )}
+
+          {filteredOptions.map((opt) => {
+            const optImg = subServiceCatalog.imagesByName[opt];
+            const cardImage = optImg
+              ? { uri: resolveThumbnailUrl(optImg, 240) }
+              : subcatImage;
+
+            const optRow = subServiceCatalog.rowsByName[opt.trim().toLowerCase()];
+            const optPricing = resolveEffectivePricing(optRow, subcat);
+            const optBasePrice = optPricing?.price || basePrice;
+            const optDiscountAmount = optPricing?.discount
+              ? (optPricing.discountType === 'flat' ? optPricing.discount : (optBasePrice * optPricing.discount) / 100)
+              : 0;
+            const optCurrentPrice = Math.max(0, optBasePrice - optDiscountAmount);
+            const optOriginalPrice = (optPricing?.strikeoutPrice && optPricing.strikeoutPrice > optCurrentPrice) ? optPricing.strikeoutPrice : optBasePrice;
+            const optHasDiscount = optOriginalPrice > optCurrentPrice;
+
+            return (
+              <TouchableOpacity
+                key={opt}
+                activeOpacity={0.8}
+                onPress={() => navigation.push('HouseWorkerDetails', { subcategoryId, selectedOption: opt })}
+                style={{ marginBottom: spacing.md }}
+                className="bg-white rounded-[24px] border border-slate-400 flex-row items-stretch shadow-sm shadow-slate-100/20 overflow-hidden"
+              >
+                <View style={{ width: isTablet ? 150 : 120, height: '100%', minHeight: 130, position: 'relative', overflow: 'hidden' }}>
+                  <Image
+                    source={cardImage}
+                    style={{ width: '100%', height: '100%' }}
+                    contentFit="cover"
+                  />
+                  <View
+                    style={{
+                      position: 'absolute',
+                      top: 8,
+                      left: 8,
+                      backgroundColor: '#FEF3C7',
+                      borderColor: '#F59E0B',
+                      borderWidth: 1,
+                      borderRadius: 12,
+                      paddingHorizontal: 7,
+                      paddingVertical: 2.5,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      shadowColor: '#000',
+                      shadowOffset: { width: 0, height: 1 },
+                      shadowOpacity: 0.15,
+                      shadowRadius: 2,
+                      elevation: 3,
+                      zIndex: 10,
+                    }}
+                  >
+                    <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
+                    <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
+                      {t('Instant') || 'Instant'}
+                    </Text>
+                  </View>
+                </View>
+
+                <View className="flex-1 flex-row items-center pl-2 pr-4 py-3.5">
+                  <View className="flex-1 justify-between pr-2">
+                    <View>
+                      <Text className="text-slate-800 font-extrabold text-[15px] leading-5" numberOfLines={1}>
+                        {opt}
+                      </Text>
+                      <Text className="text-slate-400 font-semibold text-[10px] mt-0.5" numberOfLines={1}>
+                        Professional • Reliable • Quick Service
+                      </Text>
+
+                      <View className="flex-row items-center mt-2 space-x-3">
+                        <View className="flex-row items-center">
+                          <LucideIcon name="Star" size={10} color="#F59E0B" className="mr-0.5 fill-amber-400" />
+                          <Text className="text-slate-800 font-extrabold text-[10px]">
+                            {metadata.rating} <Text className="text-slate-400 font-semibold">({metadata.reviews})</Text>
+                          </Text>
+                        </View>
+                        <View className="flex-row items-center">
+                          <LucideIcon name="Clock" size={10} color="#94a3b8" className="mr-0.5" />
+                          <Text className="text-slate-500 font-bold text-[10px]">
+                            {metadata.duration}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View className="flex-row items-center mt-2 space-x-1.5 flex-wrap">
+                        <View className="bg-amber-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-amber-200/80 mr-1 mb-1">
+                          <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" className="mr-1" />
+                          <Text className="text-amber-800 font-extrabold text-[9px]">
+                            {t('Instant') || 'Instant'}
+                          </Text>
+                        </View>
+                        <View className="bg-primary-50/50 rounded-md px-1.5 py-0.5 flex-row items-center border border-[#083281]/30 mb-1">
+                          <LucideIcon name="ShieldCheck" size={11} color="#083281" className="mr-1" />
+                          <Text className="text-slate-600 font-extrabold text-[9px]">30-Day Warranty</Text>
+                        </View>
+                      </View>
+                    </View>
+
+                    <View className="flex-row justify-between items-center mt-2 pt-2 border-t border-slate-100/60">
+                      <View className="flex-row items-baseline">
+                        <Text className="text-[#083281] font-black text-[17px] leading-5 mr-2">
+                          ₹{optCurrentPrice.toFixed(0)}
+                        </Text>
+                        {optHasDiscount && (
+                          <Text style={{ textDecorationLine: 'line-through' }} className="text-slate-400 text-xs font-bold">
+                            ₹{optOriginalPrice.toFixed(0)}
+                          </Text>
+                        )}
+                      </View>
+                    </View>
+                  </View>
+
+                  <View className="justify-center items-center">
+                    <LucideIcon name="ChevronRight" size={16} color="#94a3b8" />
+                  </View>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
 
       {/* Transparent Overlay Back Button */}
-      <View style={styles.backButtonContainer} className="z-50">
+      <View style={[styles.backButtonContainer, { top: 12 + insets.top }]} className="z-50">
         <TouchableOpacity
           onPress={() => navigation.goBack()}
           className="p-2.5 bg-white/95 rounded-full shadow-md active:scale-90 border border-slate-100/50"
@@ -283,8 +576,34 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
           <Image
             source={subcatImage}
             style={styles.bannerImage}
-            contentFit="contain"
+            contentFit="cover"
           />
+          <View
+            style={{
+              position: 'absolute',
+              top: 14,
+              right: 14,
+              backgroundColor: '#FEF3C7',
+              borderColor: '#F59E0B',
+              borderWidth: 1,
+              borderRadius: 14,
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              flexDirection: 'row',
+              alignItems: 'center',
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 2 },
+              shadowOpacity: 0.2,
+              shadowRadius: 3,
+              elevation: 4,
+              zIndex: 10,
+            }}
+          >
+            <LucideIcon name="Zap" size={12} color="#D97706" fill="#F59E0B" style={{ marginRight: 4 }} />
+            <Text style={{ fontSize: 11, color: '#B45309', fontWeight: '900', letterSpacing: 0.5 }}>
+              {t('Instant') || 'Instant'}
+            </Text>
+          </View>
         </View>
 
         {/* Main Service Header Detail */}
@@ -307,6 +626,10 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
 
           {/* Trust Badges */}
           <View className="flex-row items-center flex-wrap gap-2 mt-5">
+            <View className="flex-row items-center px-2 py-1 bg-amber-50 rounded-full border border-amber-200/80">
+              <LucideIcon name="Zap" size={11} color="#D97706" fill="#F59E0B" className="mr-1" />
+              <Text className="text-amber-800 font-extrabold text-[9px]">{t('Instant') || 'Instant'}</Text>
+            </View>
             <View className="flex-row items-center px-2 py-1 bg-slate-50 rounded-full border border-slate-100">
               <LucideIcon name="ShieldCheck" size={11} color="#083281" className="mr-1" />
               <Text className="text-slate-700 font-extrabold text-[9px]">Verified</Text>
@@ -359,8 +682,8 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
         {/* Why Choose Section */}
         {(() => {
           const defaultWhyChooseIcons = ['Users', 'Sparkles', 'ShieldCheck', 'Clock'];
-          const whyChooseItems = subcat?.whyChooseUs && subcat.whyChooseUs.length > 0
-            ? subcat.whyChooseUs
+          const whyChooseItems = adminWhyChoose
+            ? translatedWhyChoose
             : [
                 'Trained & Verified Professionals',
                 'Safe & Eco-Friendly Cleaning Products',
@@ -388,8 +711,8 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
         {/* Trust & Safety Segment */}
         {(() => {
           const defaultTrustIcons = ['ShieldCheck', 'ShieldAlert', 'Lock', 'ThumbsUp'];
-          const trustSafetyItems = subcat?.trustSafety && subcat.trustSafety.length > 0
-            ? subcat.trustSafety
+          const trustSafetyItems = adminTrustSafety
+            ? translatedTrustSafety
             : [
                 'Background Verified Workers',
                 'Damage Protection Assured',
@@ -416,11 +739,13 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
       </ScrollView>
 
       {/* Fixed Sticky Footer Navigation Booking Bar */}
-      <View style={styles.bookingFooter} className="border-t border-slate-100 bg-white">
+      <View style={[styles.bookingFooter, { paddingBottom: 14 + Math.max(insets.bottom, 20) }]} className="border-t border-slate-100 bg-white">
         <View style={styles.footerContent}>
           <View className="flex-row items-baseline">
-            <Text className="text-2xl font-bold text-slate-800">₹{Number(currentPrice || 0).toFixed(2)}</Text>
-            <Text className="text-sm font-semibold text-slate-400 line-through ml-2">₹{Number(originalPrice || 0).toFixed(2)}</Text>
+            <Text className="text-2xl font-bold text-slate-800">₹{Number(currentPrice || 0).toFixed(0)}</Text>
+            {hasDiscount && (
+              <Text className="text-sm font-semibold text-slate-400 line-through ml-2">₹{Number(originalPrice || 0).toFixed(0)}</Text>
+            )}
           </View>
 
           <View className="flex-row items-center flex-1 ml-3" style={{ gap: 8 }}>
@@ -475,7 +800,6 @@ const styles = StyleSheet.create({
     height: 290,
     position: 'relative',
     backgroundColor: '#f8fafc',
-    paddingTop: 16,
   },
   bannerImage: {
     width: '100%',

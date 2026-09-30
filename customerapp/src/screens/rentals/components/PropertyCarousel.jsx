@@ -1,12 +1,11 @@
 import React, { useRef, useState } from 'react';
-import { View, Dimensions, FlatList } from 'react-native';
+import { View, FlatList, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import { resolveImageUrl } from '../../../api/client';
 import { DEFAULT_RENTAL_IMAGES } from '../utils/imageUtils';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
 export default function PropertyCarousel({ images }) {
+  const { width: SCREEN_WIDTH } = useWindowDimensions();
   const [activeIndex, setActiveIndex] = useState(0);
   const flatListRef = useRef(null);
 

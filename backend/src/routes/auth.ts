@@ -4,9 +4,18 @@ import jwt from 'jsonwebtoken';
 import prisma from '../prismaClient';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { sendTwilioOTP, verifyTwilioOTP } from '../lib/twilioVerify';
+import { verifySupabaseAccessToken } from '../lib/verifySupabaseUser';
 
 
 const router = express.Router();
+
+// Login/session blocking is keyed purely on isDeleted — set only once an
+// admin actually approves a deletion request (see accountDeletion.ts). A
+// merely-Pending request must NOT block anything: DeleteAccountModal.tsx
+// explicitly tells the user "your account stays active and usable until
+// an admin approves it", and this used to silently contradict that by
+// blocking login the moment the request was filed, before any admin had
+// acted on it at all.
 
 const register: RequestHandler = async (req, res): Promise<void> => {
   try {
@@ -78,7 +87,11 @@ const login: RequestHandler = async (req, res): Promise<void> => {
       res.status(400).json({ message: 'Invalid credentials' });
       return;
     }
-    
+    if (user.isDeleted) {
+      res.status(403).json({ message: 'This account has been deleted.' });
+      return;
+    }
+
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
       res.status(400).json({ message: 'Invalid credentials' });
@@ -111,7 +124,15 @@ const getMe = async (req: AuthRequest, res: Response): Promise<void> => {
       res.status(404).json({ message: 'User not found' });
       return;
     }
-    
+    // A still-valid JWT (30-day expiry) shouldn't keep working once the
+    // account is soft-deleted mid-session — checkAuth() calls this on every
+    // app start, so this is the point that actually revokes access rather
+    // than waiting for the token to expire naturally.
+    if (user.isDeleted) {
+      res.status(403).json({ message: 'This account has been deleted.' });
+      return;
+    }
+
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { passwordHash, ...safeUser } = user;
     res.status(200).json({ ...safeUser, _id: safeUser.id });
@@ -130,9 +151,17 @@ const sendOtpHandler: RequestHandler = async (req, res): Promise<void> => {
     const identifier = email || phone;
     await sendTwilioOTP(identifier, email);
     res.status(200).json({ success: true, message: 'OTP sent successfully' });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error sending OTP:', error);
-    res.status(500).json({ message: 'Failed to send OTP', error });
+    // See the identical note in workers.ts's /send-otp — sendTwilioOTP
+    // throws a specific "No email address provided or found" message for a
+    // phone-only identifier with no email on file (email is this app's only
+    // real delivery channel); that's the caller's fault, not a server error,
+    // so it gets a 400 with real guidance instead of a masked 500.
+    const message = error?.message?.includes('No email address')
+      ? 'Could not send a verification code — no email is on file for this number. Please provide an email address.'
+      : 'Failed to send OTP';
+    res.status(error?.message?.includes('No email address') ? 400 : 500).json({ message });
   }
 };
 
@@ -147,7 +176,12 @@ const verifyOtpHandler: RequestHandler = async (req, res): Promise<void> => {
 
     const verification = await verifyTwilioOTP(identifier, otp);
     if (verification.status !== 'approved') {
-      res.status(400).json({ message: 'Invalid OTP' });
+      // Was always the generic 'Invalid OTP' regardless of the real reason
+      // (expired, never requested, or actually wrong) — surfacing
+      // verification.message instead of masking it makes an expired code
+      // distinguishable from a mistyped one, both server-side in logs and to
+      // the user in the app.
+      res.status(400).json({ message: verification.message || 'Invalid OTP' });
       return;
     }
 
@@ -167,6 +201,11 @@ const verifyOtpHandler: RequestHandler = async (req, res): Promise<void> => {
           ]
         }
       });
+    }
+
+    if (user && user.isDeleted) {
+      res.status(403).json({ message: 'This account has been deleted.' });
+      return;
     }
 
     if (user) {
@@ -195,6 +234,53 @@ const verifyOtpHandler: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
+// Google Sign-In — mirrors verifyOtpHandler's "exists / doesn't exist"
+// contract. Not auto-registering on a fresh Google email, consistent with
+// how OTP login already behaves here (an unmatched identifier goes to
+// registration, it doesn't silently create an account).
+const googleLoginHandler: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const { accessToken } = req.body;
+    if (!accessToken) {
+      res.status(400).json({ message: 'accessToken is required' });
+      return;
+    }
+
+    const googleUser = await verifySupabaseAccessToken(accessToken);
+    const user = await prisma.user.findFirst({ where: { email: googleUser.email } });
+
+    if (user && user.isDeleted) {
+      res.status(403).json({ message: 'This account has been deleted.' });
+      return;
+    }
+
+    if (user) {
+      const token = jwt.sign(
+        { id: user.id, role: user.role },
+        process.env.JWT_SECRET || 'fallback_secret',
+        { expiresIn: '30d' }
+      );
+      res.status(200).json({
+        success: true,
+        exists: true,
+        token,
+        user: { id: user.id, _id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role, walletBalance: user.walletBalance }
+      });
+    } else {
+      res.status(200).json({
+        success: true,
+        exists: false,
+        email: googleUser.email,
+        name: googleUser.name,
+        message: 'No account found for this Google email. Please register.'
+      });
+    }
+  } catch (error: any) {
+    console.error('Error in google-login:', error?.response?.data || error.message);
+    res.status(401).json({ message: 'Google sign-in verification failed' });
+  }
+};
+
 const resetPasswordHandler: RequestHandler = async (req, res): Promise<void> => {
   try {
     const { email, phone, otp, newPassword } = req.body;
@@ -207,7 +293,7 @@ const resetPasswordHandler: RequestHandler = async (req, res): Promise<void> => 
     if (otp) {
       const verification = await verifyTwilioOTP(identifier, otp);
       if (verification.status !== 'approved') {
-        res.status(400).json({ message: 'Invalid or expired OTP code' });
+        res.status(400).json({ message: verification.message || 'Invalid or expired OTP code' });
         return;
       }
     }
@@ -245,6 +331,7 @@ router.post('/register', register);
 router.post('/login', login);
 router.post('/send-otp', sendOtpHandler);
 router.post('/verify-otp', verifyOtpHandler);
+router.post('/google-login', googleLoginHandler);
 router.post('/reset-password', resetPasswordHandler);
 router.get('/me', authenticateToken, getMe as RequestHandler);
 
@@ -254,7 +341,7 @@ const updateMe = async (req: AuthRequest, res: Response): Promise<void> => {
       res.status(401).json({ message: 'Unauthorized' });
       return;
     }
-    const { name, email, phone, password, newPassword } = req.body;
+    const { name, email, phone, avatar, password, newPassword } = req.body;
     
     // Check if email is being updated to an existing one
     if (email) {
@@ -278,6 +365,7 @@ const updateMe = async (req: AuthRequest, res: Response): Promise<void> => {
         ...(name && { name }),
         ...(email && { email }),
         ...(phone && { phone }),
+        ...(avatar && { avatar }),
         ...(passwordHash && { passwordHash }),
       }
     });
@@ -313,9 +401,20 @@ const adminLogin: RequestHandler = async (req, res): Promise<void> => {
       return;
     }
     
+    // Was just { id, role: 'admin' } — the role/permission editor in
+    // admin/src/routes/roles.tsx had no effect on anything, since the token
+    // never carried what it configured. Every admin could do anything any
+    // other admin could, regardless of assigned permissions or category
+    // scope.
+    // A null roleId is the established "super-admin, no role assigned"
+    // convention (see AdminUser.roleId/categoryId nullability) — leaving
+    // permissions undefined for that case (rather than []) is what makes
+    // requirePermission's legacy-token fallback treat them as unrestricted,
+    // instead of baking in an empty array that would lock them out of
+    // every permission-gated route including role/admin management itself.
     const token = jwt.sign(
-      { id: admin.id, role: 'admin' }, 
-      process.env.JWT_SECRET || 'fallback_secret', 
+      { id: admin.id, role: 'admin', permissions: admin.roleId ? (admin.role?.permissions || []) : undefined, categoryId: admin.categoryId || null },
+      process.env.JWT_SECRET || 'fallback_secret',
       { expiresIn: '30d' }
     );
     

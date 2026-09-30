@@ -133,9 +133,4 @@ export const SERVICE_IMAGES: Record<string, any> = {
   rental_warehouse: { uri: 'https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?auto=format&fit=crop&w=400&q=80' },
   rental_coworking: { uri: 'https://images.unsplash.com/photo-1527192491265-7e15c55b1ed2?auto=format&fit=crop&w=400&q=80' },
 
-  // Apartment & Community Services Mapping
-  apt_security: require('../../assets/withnobg/security.png'),
-  apt_pest_control: require('../../assets/withnobg/pestfull.png'),
-  apt_care: require('../../assets/withnobg/babycare.png'),
-  apt_lift: require('../../assets/withnobg/lift.png'),
 };

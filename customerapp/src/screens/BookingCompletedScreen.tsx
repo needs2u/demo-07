@@ -1,15 +1,25 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Image, TextInput, ScrollView, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, StyleSheet, Platform, Alert, ActivityIndicator } from 'react-native';
+import { Image } from 'expo-image';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
+import { useResponsive } from '../lib/useResponsive';
 
 export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompleted'>> = ({ route, navigation }) => {
+  const { isTablet, layout } = useResponsive();
   const { bookingId } = route.params;
-  const { bookings, completeBooking } = useStore();
+  const { bookings, completeBooking } = useStore(
+    useShallow((state) => ({
+      bookings: state.bookings,
+      completeBooking: state.completeBooking,
+    }))
+  );
   const { t } = useTranslation();
 
   const booking = bookings.find((b) => b.id === bookingId);
@@ -17,32 +27,52 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
   // Feedback states
   const [rating, setRating] = useState<number>(5);
   const [reviewText, setReviewText] = useState<string>('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!booking) {
     return (
-      <SafeAreaView className="flex-1 bg-slate-50 justify-center items-center">
+      <SafeAreaView className="flex-1 bg-white justify-center items-center">
         <Text className="text-slate-500 font-bold">{t('booking_details_not_found')}</Text>
       </SafeAreaView>
     );
   }
 
   const handleFinishFlow = async (targetScreen: 'Home' | 'Bookings') => {
-    // Save feedback to backend and Zustand store
-    await completeBooking(booking.id, rating, reviewText);
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      // Save feedback to backend and Zustand store — only navigate away
+      // once this has actually succeeded. It used to navigate
+      // unconditionally, so a failed submission looked identical to a
+      // successful one and the rating/review silently never saved.
+      await completeBooking(booking.id, rating, reviewText);
 
-    if (targetScreen === 'Home') {
-      navigation.navigate('Main', { screen: 'HomeTab' });
-    } else {
-      navigation.navigate('Bookings');
+      if (targetScreen === 'Home') {
+        navigation.navigate('Main', { screen: 'HomeTab' });
+      } else {
+        navigation.navigate('Bookings');
+      }
+    } catch (err: any) {
+      setIsSubmitting(false);
+      Alert.alert(
+        'Error',
+        err?.response?.data?.message || 'Could not submit your rating. Please check your connection and try again.'
+      );
     }
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50" edges={['top', 'left', 'right']}>
+    <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-6 pb-12">
+      <KeyboardAwareScrollView
+        showsVerticalScrollIndicator={false}
+        className="flex-1 px-5 pt-6 pb-12"
+        style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={20}
+      >
         {/* Success Icon & Card */}
         <View className="bg-white rounded-[28px] p-6 border border-slate-100/80 shadow-sm items-center mb-6">
           <View className="bg-[#eaf5e8] p-4 rounded-full border border-[#2CA01C]/80 mb-4">
@@ -91,25 +121,25 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
           
           <View className="flex-row justify-between items-center pb-1">
             <Text className="text-slate-400 text-sm font-semibold">{t('amount_paid')}</Text>
-            <Text className="text-slate-800 font-extrabold text-base">₹{Number(booking.amount || 0).toFixed(2)}</Text>
+            <Text className="text-slate-800 font-extrabold text-base">₹{Number(booking.amount || 0).toFixed(0)}</Text>
           </View>
 
           <View className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-1">
             <Text className="text-slate-400 text-xs font-semibold">Service Cost ({booking.chargesType === 'Exclusive' ? 'Base Price' : 'Includes Taxes'})</Text>
-            <Text className="text-slate-500 font-semibold text-xs">₹{Number((booking.chargesType === 'Exclusive' ? (booking.baseAmount || booking.amount) : booking.amount) || 0).toFixed(2)}</Text>
+            <Text className="text-slate-500 font-semibold text-xs">₹{Number((booking.chargesType === 'Exclusive' ? (booking.baseAmount || booking.amount) : booking.amount) || 0).toFixed(0)}</Text>
           </View>
 
           {(booking.insuranceFee || 0) > 0 && (
             <View className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-3">
               <Text className="text-slate-400 text-xs font-semibold">Insurance Fee</Text>
-              <Text className="text-slate-500 font-semibold text-xs">₹{Number(booking.insuranceFee || 0).toFixed(2)}</Text>
+              <Text className="text-slate-500 font-semibold text-xs">₹{Number(booking.insuranceFee || 0).toFixed(0)}</Text>
             </View>
           )}
 
           {((booking.gstAmount || 0) + (booking.convenienceFee || 0)) > 0 ? (
             <View className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-3">
               <Text className="text-slate-400 text-xs font-semibold">Taxes and Fees</Text>
-              <Text className="text-slate-500 font-semibold text-xs">₹{Number((booking.gstAmount || 0) + (booking.convenienceFee || 0)).toFixed(2)}</Text>
+              <Text className="text-slate-500 font-semibold text-xs">₹{Number((booking.gstAmount || 0) + (booking.convenienceFee || 0)).toFixed(0)}</Text>
             </View>
           ) : null}
         </View>
@@ -151,29 +181,33 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
               onChangeText={setReviewText}
               multiline
               numberOfLines={3}
-              className="w-full border border-slate-200/80 bg-slate-50/50 rounded-2xl px-4 py-3 text-slate-700 font-medium text-sm text-left leading-5"
+              className="w-full border border-slate-200/80 bg-white/50 rounded-2xl px-4 py-3 text-slate-700 font-medium text-sm text-left leading-5"
               style={{ minHeight: 80 }}
             />
           </View>
         </View>
-      </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
 
       {/* Done & View Booking CTAs Sticky Bottom */}
       <View 
         className="bg-white border-t border-slate-100 px-6 py-4 space-y-3"
         style={styles.bottomBar}
       >
-        <TouchableOpacity 
+        <TouchableOpacity
           className="w-full bg-[#083281] py-4 rounded-2xl items-center shadow-md shadow-indigo-100 active:bg-[#062a5c] active:scale-[0.98]"
-          style={styles.doneBtn}
+          style={[styles.doneBtn, isSubmitting && { opacity: 0.7 }]}
+          disabled={isSubmitting}
           onPress={() => handleFinishFlow('Home')}
         >
-          <Text className="text-white font-extrabold text-base">{t('done')}</Text>
+          {isSubmitting ? <ActivityIndicator color="#FFFFFF" /> : (
+            <Text className="text-white font-extrabold text-base">{t('done')}</Text>
+          )}
         </TouchableOpacity>
 
-        <TouchableOpacity 
-          className="w-full bg-slate-50 border border-slate-200/80 py-3.5 rounded-2xl items-center active:bg-slate-100 active:scale-[0.98]"
+        <TouchableOpacity
+          className="w-full bg-white border border-slate-200/80 py-3.5 rounded-2xl items-center active:bg-slate-100 active:scale-[0.98]"
+          style={isSubmitting ? { opacity: 0.7 } : undefined}
+          disabled={isSubmitting}
           onPress={() => handleFinishFlow('Bookings')}
         >
           <Text className="text-slate-700 font-semibold text-base">{t('view_booking')}</Text>

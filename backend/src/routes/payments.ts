@@ -1,8 +1,16 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
+import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 
 
 const router = express.Router();
+
+// Was completely unauthenticated — every user's name and every
+// transaction amount on the platform, readable by anyone with the URL.
+function requireFinanceRead(req: Request, res: Response, next: () => void) {
+  authenticateToken(req as AuthRequest, res, () => requirePermission(P.payments)(req as AuthRequest, res, next));
+}
 
 const getPayments: RequestHandler = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -45,6 +53,12 @@ const getPayments: RequestHandler = async (req: Request, res: Response): Promise
     const transactionPayments = transactions.map(t => ({
       id: t.id,
       type: t.title || 'Wallet Recharge',
+      // The real Transaction.type enum ('earning' | 'payout' | 'recharge'
+      // etc.) — kept separate from the display `type` above (which is
+      // actually the human-readable title) so callers that need to filter
+      // by kind (e.g. admin's payout history) don't have to pattern-match
+      // on title text.
+      txType: t.type,
       user: t.userId ? userMap.get(t.userId) || 'Customer' : (t.worker?.name || 'Partner'),
       method: 'Online',
       amount: t.amount,
@@ -62,6 +76,6 @@ const getPayments: RequestHandler = async (req: Request, res: Response): Promise
   }
 };
 
-router.get('/', getPayments as RequestHandler);
+router.get('/', requireFinanceRead as RequestHandler, getPayments as RequestHandler);
 
 export default router;

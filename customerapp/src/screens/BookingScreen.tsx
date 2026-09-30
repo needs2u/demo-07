@@ -1,16 +1,24 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, ActivityIndicator, Image, KeyboardAvoidingView, Platform } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, ActivityIndicator, Platform, DeviceEventEmitter, Linking } from 'react-native';
+import { Image } from 'expo-image';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
-import { loadAddressesFromStorage } from '../utils/addressManager';
+import { loadAddressesFromStorage, AddressItem, formatGeocodedAddress } from '../utils/addressManager';
 import { SERVICE_IMAGES } from '../constants/mockData';
+import { resolveThumbnailUrl } from '../api/client';
+import { useSubServiceOptions, resolveEffectivePricing, normalizeSubServiceName } from '../lib/subServiceCatalog';
+import useResponsive from '../lib/useResponsive';
+import ErrorBoundary from '../components/ErrorBoundary';
+
+const MONTH_NAMES_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 const TIME_SLOTS = [
   '08:00 AM',
@@ -51,7 +59,8 @@ const getInitialTimeStr = () => {
   return `${hours}:00 ${ampm}`;
 };
 
-const isTimeInPast = (slotStr: string) => {
+const isTimeInPast = (slotStr?: string) => {
+  if (!slotStr || typeof slotStr !== 'string') return false;
   const match = slotStr.match(/^(\d+):(\d+)\s*(AM|PM)$/i);
   if (!match) return false;
   
@@ -77,13 +86,65 @@ const isTimeInPast = (slotStr: string) => {
   return false;
 };
 
+// Was local to this screen; promoted to utils/addressManager.ts as
+// formatGeocodedAddress so every screen that reverse-geocodes GPS
+// coordinates (Home, Address, DeliveryFlow, RentalsPost) builds the same
+// genuinely complete address instead of each having its own, different,
+// incomplete version.
+const buildFullAddressFromGeocode = formatGeocodedAddress;
+
 export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route, navigation }) => {
+  // Had zero tablet handling — every row/card stretched full-bleed edge to
+  // edge on a tablet with fixed-size thumbnails, leaving awkward empty
+  // space. Cap and center the main content column on tablets instead.
+  const { isTablet, layout } = useResponsive();
   const params = (route.params || {}) as any;
   const { workerId, formRequirements } = params;
-  const { user, selectedWorker, addBooking, deductWalletFunds, walletBalance, rewardCoins, location, userCoordinates, setUserCoordinates, selectedSubcategory, cart, coupons, loadCoupons, validateCoupon } = useStore();
+  const { user, selectedWorker, addBooking, deductWalletFunds, revertWalletDeduction, walletBalance, rewardCoins, location, userCoordinates, setUserCoordinates, selectedSubcategory: storeSubcategory, subcategories, cart, coupons, loadCoupons, validateCoupon, codFee, codEnabled, loadPlatformSettings } = useStore(
+    useShallow((state) => ({
+      user: state.user,
+      selectedWorker: state.selectedWorker,
+      addBooking: state.addBooking,
+      deductWalletFunds: state.deductWalletFunds,
+      revertWalletDeduction: state.revertWalletDeduction,
+      walletBalance: state.walletBalance,
+      rewardCoins: state.rewardCoins,
+      location: state.location,
+      userCoordinates: state.userCoordinates,
+      setUserCoordinates: state.setUserCoordinates,
+      selectedSubcategory: state.selectedSubcategory,
+      subcategories: state.subcategories || [],
+      cart: state.cart,
+      coupons: state.coupons,
+      loadCoupons: state.loadCoupons,
+      validateCoupon: state.validateCoupon,
+      codFee: state.codFee,
+      codEnabled: state.codEnabled,
+      loadPlatformSettings: state.loadPlatformSettings,
+    }))
+  );
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
 
+  const selectedSubcategory = storeSubcategory || (params.subcategoryId ? (subcategories || []).find((s: any) => s.id === params.subcategoryId) : null);
   const worker = workerId === 'broadcast' ? null : selectedWorker;
+
+  // Sub-service (e.g. "Gas Refilling" under "AC & Cooling Services") pricing
+  // overrides — a specific sub-service's own GST/convenience/platform
+  // fee/price previously had no effect on what was actually charged; every
+  // booking used the parent subcategory's rate regardless of which option
+  // was picked. subServicePreference is only ever a display name (no real
+  // id is threaded through the selection flow), so the match here is by
+  // name, same as ServiceFormScreen already keys its image lookup by name.
+  const earlySubcategoryId = worker?.subcategories?.[0]?.id || selectedSubcategory?.id || params?.subcategoryId;
+  const subServiceOptions = useSubServiceOptions(earlySubcategoryId);
+  const matchedSubServiceRow = formRequirements?.subServicePreference && subServiceOptions?.rowsByName
+    ? subServiceOptions.rowsByName[normalizeSubServiceName(formRequirements.subServicePreference)]
+    : undefined;
+  // Falls back to the raw subcategory untouched whenever no sub-service was
+  // selected, or the selected one left a field blank (inherit parent) —
+  // resolveEffectivePricing handles both the same way.
+  const pricing = resolveEffectivePricing(matchedSubServiceRow, worker?.subcategories?.[0] || selectedSubcategory);
 
   const getNext7Days = () => {
     const days = [];
@@ -133,12 +194,23 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     }
     return getInitialTimeStr();
   });
+  // `time` always has a value (an auto-computed "next hour" default, or a
+  // passed-in param) even if the user never actually touched the slot
+  // picker — this tracks whether it was a real, explicit choice, so
+  // handleConfirmBooking can require one instead of silently proceeding on
+  // the default. A slot passed in via params (e.g. re-editing an existing
+  // booking) counts as already selected.
+  const [hasSelectedTime, setHasSelectedTime] = useState(() => !!params.time);
   const [address, setAddress] = useState(location || '');
+  const [notes, setNotes] = useState('');
+  const [showAddressPicker, setShowAddressPicker] = useState(false);
+  const [savedAddressesList, setSavedAddressesList] = useState<AddressItem[]>([]);
+  const [isLocatingAddress, setIsLocatingAddress] = useState(false);
   const initialDuration = formRequirements?.durationValue 
     ? `${formRequirements.durationValue} ${t(formRequirements.durationType || 'days') || formRequirements.durationType}`
     : '8 Hours';
   const [duration, setDuration] = useState(initialDuration);
-  const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'Wallet'>('UPI');
+  const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'Wallet' | 'COD'>('UPI');
 
   const [priorityFee, setPriorityFee] = useState<number>(0);
   const [customFee, setCustomFee] = useState<string>('');
@@ -174,7 +246,16 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     }
   }, [date]);
 
+  // Shared by both the slot grid (show a "no slots today" message instead
+  // of a grid of all-disabled chips) and handleConfirmBooking (block
+  // proceeding rather than letting the auto-correct effect above leave a
+  // stale past `time` in place when there's genuinely nothing left to
+  // auto-correct to).
+  const isSelectedDateToday = date.replace(/,/g, '').trim() === getInitialDateStr().replace(/,/g, '').trim();
+  const allTodaySlotsPast = isSelectedDateToday && BOOKING_TIME_SLOTS.every(isTimeInPast);
+
   useEffect(() => {
+    loadPlatformSettings();
     if (coupons.length === 0) {
       loadCoupons();
     }
@@ -190,7 +271,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       const subcategoryId = worker?.subcategories?.[0]?.id || selectedSubcategory?.id;
       
       const workersFactor = formRequirements?.numWorkers || 1;
-      const baseWorkerRate = (worker && worker.pricePerDay) ? worker.pricePerDay : (selectedSubcategory?.price || 500);
+      const baseWorkerRate = (worker && worker.pricePerDay) ? worker.pricePerDay : (pricing?.price || 500);
       const originalBaseAmount = baseWorkerRate * (formRequirements?.durationType === 'months' ? 30 : (formRequirements?.durationType === 'weeks' ? 7 : (formRequirements?.durationValue || 1))) * workersFactor;
       
       const res = await validateCoupon(code, originalBaseAmount, categoryId, subcategoryId);
@@ -210,7 +291,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     setCouponError('');
   };
 
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'UPI' | 'Wallet'>('UPI');
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'UPI' | 'Wallet' | 'COD'>('UPI');
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [paymentStep, setPaymentStep] = useState<'init' | 'processing' | 'success'>('init');
 
@@ -219,12 +300,23 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   // get a marker at the customer's last unrelated GPS fix while the text says
   // a completely different area (e.g. address reads "Kukatpally" but the pin
   // sits wherever userCoordinates was last set, such as a stale/default fix).
+  // Tracks whether userCoordinates is actually known to correspond to the
+  // CURRENT address text — was previously implicit (silently left stale on
+  // any geocode failure/empty result, with nothing on screen showing it).
+  // Starts false only once the user actually edits the field by hand; a
+  // pre-filled/selected address is trusted until they touch it.
+  const [addressCoordsUnresolved, setAddressCoordsUnresolved] = useState(false);
+
   const resolveCoordsForAddress = async (addr: string) => {
     try {
       const results = await Location.geocodeAsync(addr);
       if (results && results.length > 0) {
         setUserCoordinates({ latitude: results[0].latitude, longitude: results[0].longitude });
+        setAddressCoordsUnresolved(false);
       }
+      // Empty result — genuinely couldn't resolve it, leave the unresolved
+      // flag as-is (already true from handleAddressChange) instead of
+      // pretending the old coordinates still match this new text.
     } catch (e) {
       console.log('Error geocoding selected address in BookingScreen: ', e);
     }
@@ -236,13 +328,70 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     if (addressEditTimeoutRef.current) clearTimeout(addressEditTimeoutRef.current);
     // Skip tiny/partial input — avoid geocoding on every keystroke of a short edit.
     if (!text || text.trim().length < 8) return;
+    setAddressCoordsUnresolved(true);
     addressEditTimeoutRef.current = setTimeout(() => resolveCoordsForAddress(text), 800);
+  };
+
+  const handleSelectSavedAddress = (addr: AddressItem) => {
+    setAddress(addr.subtitle);
+    if (addr.lat != null && addr.lng != null) {
+      setUserCoordinates({ latitude: addr.lat, longitude: addr.lng });
+    } else {
+      resolveCoordsForAddress(addr.subtitle);
+    }
+    setShowAddressPicker(false);
+  };
+
+  const handleUseCurrentLocationForBooking = async () => {
+    if (isLocatingAddress) return;
+    setIsLocatingAddress(true);
+    try {
+      const { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        // Once denied, the OS never shows its permission dialog again —
+        // requesting it just returns "denied" immediately. canAskAgain is
+        // false in exactly that case, so send the user to Settings instead
+        // of repeating an error this button could otherwise never recover
+        // from.
+        if (!canAskAgain) {
+          Alert.alert(
+            'Location Access Needed',
+            'Location access is turned off for this app. Please enable it in your phone\'s Settings to use this feature.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ]
+          );
+        } else {
+          Alert.alert('Permission Required', 'Location permission is needed to use your current location.');
+        }
+        return;
+      }
+      // A recent cached fix from the OS returns near-instantly; only fall
+      // back to a brand new GPS fix (can take several seconds) when there's
+      // no cache at all.
+      let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+      if (!loc) loc = await Location.getLastKnownPositionAsync({});
+      if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      setUserCoordinates({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+      const geocode = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+      if (geocode && geocode.length > 0) {
+        const liveAddr = buildFullAddressFromGeocode(geocode[0]);
+        if (liveAddr) setAddress(liveAddr);
+      }
+      setShowAddressPicker(false);
+    } catch (e) {
+      Alert.alert('Error', 'Could not fetch your current location. Please check your location settings.');
+    } finally {
+      setIsLocatingAddress(false);
+    }
   };
 
   useEffect(() => {
     const loadFullAddress = async () => {
       try {
         const saved = await loadAddressesFromStorage();
+        setSavedAddressesList(saved);
         const fullAddr = await AsyncStorage.getItem('selected_full_address');
 
         if (fullAddr && fullAddr.trim().length > 0) {
@@ -269,17 +418,22 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
           }
         }
 
-        // Live GPS Auto-fetch
-        const { status } = await Location.requestForegroundPermissionsAsync();
+        // Live GPS Auto-fetch — only if permission was already granted.
+        // This used to call requestForegroundPermissionsAsync() here, which
+        // pops the native OS permission dialog unprompted on mount, before
+        // the user has done anything. Deny that and the real "Use Current
+        // Location" button breaks permanently, since the OS won't show its
+        // dialog again — it just returns "denied" immediately from then on.
+        // getForegroundPermissionsAsync() only checks status, never prompts.
+        const { status } = await Location.getForegroundPermissionsAsync();
         if (status === 'granted') {
-          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+          if (!loc) loc = await Location.getLastKnownPositionAsync({});
+          if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
           setUserCoordinates({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
           const geocode = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
           if (geocode && geocode.length > 0) {
-            const item = geocode[0];
-            const streetPart = [item.name, item.street, item.subregion || item.district].filter(Boolean).join(', ');
-            const cityPart = [item.city, item.postalCode].filter(Boolean).join(' - ');
-            const liveAddr = [streetPart, cityPart].filter(Boolean).join(', ');
+            const liveAddr = buildFullAddressFromGeocode(geocode[0]);
             if (liveAddr) {
               setAddress(liveAddr);
               return;
@@ -295,7 +449,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
   if (!worker && workerId !== 'broadcast') {
     return (
-      <SafeAreaView className="flex-1 bg-slate-50 justify-center items-center">
+      <SafeAreaView className="flex-1 bg-white justify-center items-center">
         <Text className="text-slate-500 font-bold">{t('worker_profile_not_found')}</Text>
       </SafeAreaView>
     );
@@ -304,48 +458,64 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const durationFactor = formRequirements?.durationValue || 1;
   const workersFactor = formRequirements?.numWorkers || 1;
   
-  const baseWorkerRate = (worker && worker.pricePerDay) ? worker.pricePerDay : (selectedSubcategory?.price || 500);
+  // pricing.price/discount reflect the selected sub-service's own override
+  // when it set one, otherwise the parent subcategory's — but only for the
+  // "book any available worker" (broadcast) path. A directly-selected
+  // worker's own pricePerDay still takes priority over both, unchanged from
+  // before.
+  const baseWorkerRate = (worker && worker.pricePerDay) ? worker.pricePerDay : (pricing?.price || 500);
   let discountAmount = 0;
-  if (selectedSubcategory?.discount) {
-    if (selectedSubcategory.discountType === 'flat') {
-      discountAmount = selectedSubcategory.discount;
+  if (pricing?.discount) {
+    if (pricing.discountType === 'flat') {
+      discountAmount = pricing.discount;
     } else {
-      discountAmount = (baseWorkerRate * selectedSubcategory.discount) / 100;
+      discountAmount = (baseWorkerRate * pricing.discount) / 100;
     }
   }
   const effectiveWorkerRate = Math.max(0, baseWorkerRate - discountAmount);
-  
+
   const originalBaseAmount = baseWorkerRate * durationFactor * workersFactor * serviceQuantity;
   const baseAmount = effectiveWorkerRate * durationFactor * workersFactor * serviceQuantity;
   const totalDiscount = discountAmount * durationFactor * workersFactor * serviceQuantity;
-  
+
   const subcategory = worker?.subcategories?.[0] || selectedSubcategory;
-  const isSkilled = subcategory?.categoryId === 'skilled-professionals' || 
-                    (subcategory?.categoryId === 'apartment-community' && 
-                     ['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcategory.id));
-  const gstRate = subcategory?.gstRate ?? 18;
-  const convenienceRate = subcategory?.convenienceRate ?? 10;
-  const insuranceFeeVal = subcategory?.insuranceFee ?? 0;
-  const insuranceType = subcategory?.insuranceType ?? 'flat';
-  const chargesType = subcategory?.chargesType ?? 'Inclusive';
+  const isSkilled = subcategory?.categoryId === 'skilled-professionals' ||
+                    (subcategory?.categoryId === 'apartment-community' &&
+                     ['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcategory?.id || ''));
 
-  let convenienceFeeAmount = 0;
-  let gstAmount = 0;
-  let insuranceFeeAmount = 0;
-  let finalAmount = 0;
+  const gstRate = pricing?.gstRate ?? 18;
+  const gstType = pricing?.gstType ?? 'percent';
+  const convenienceRate = pricing?.convenienceRate ?? 10;
+  const convenienceType = pricing?.convenienceType ?? 'percent';
+  const insuranceFeeVal = pricing?.insuranceFee ?? 0;
+  const insuranceType = pricing?.insuranceType ?? 'flat';
+  const platformFeeVal = pricing?.platformFee ?? 0;
+  const platformFeeType = pricing?.platformFeeType ?? 'flat';
+  const visitationFeeVal = pricing?.visitationFee ?? 0;
+  const chargesType = pricing?.chargesType ?? 'Inclusive';
 
-  if (chargesType === 'Exclusive') {
-    convenienceFeeAmount = baseAmount * (convenienceRate / 100);
-    insuranceFeeAmount = insuranceType === 'percent' ? baseAmount * (insuranceFeeVal / 100) : insuranceFeeVal;
-    const subtotal = baseAmount + convenienceFeeAmount + insuranceFeeAmount;
-    gstAmount = subtotal * (gstRate / 100);
-    finalAmount = subtotal + gstAmount + priorityFee;
-  } else {
-    convenienceFeeAmount = baseAmount * (convenienceRate / 100);
-    insuranceFeeAmount = insuranceType === 'percent' ? baseAmount * (insuranceFeeVal / 100) : insuranceFeeVal;
-    gstAmount = baseAmount * (gstRate / 100);
-    finalAmount = baseAmount + convenienceFeeAmount + insuranceFeeAmount + gstAmount + priorityFee;
-  }
+  // rate/amount + type ("percent" of base, or a flat rupee amount) — same
+  // convention and same resolveFeeAmount logic the backend independently
+  // re-validates this against in bookings.ts, so the two never disagree on
+  // what a given rate actually means.
+  const resolveFee = (rate: number, type: string, base: number) => (type === 'flat' ? rate : base * (rate / 100));
+
+  // Both branches computed convenience/insurance/platform identically off
+  // baseAmount — chargesType only ever changed whether GST was charged on
+  // top of those fees ('Exclusive', already correct) or on the raw base
+  // alone ('Inclusive'/default, undercharging GST and eating the difference
+  // out of the platform's own margin instead of collecting it from the
+  // customer). Collapsed to one path using the correct formula everywhere,
+  // since there was never a real reason for the two to differ.
+  const convenienceFeeAmount = resolveFee(convenienceRate, convenienceType, baseAmount);
+  const insuranceFeeAmount = resolveFee(insuranceFeeVal, insuranceType, baseAmount);
+  const platformFeeAmount = resolveFee(platformFeeVal, platformFeeType, baseAmount);
+  const visitationFeeAmount = Number(visitationFeeVal || 0);
+  const subtotal = baseAmount + convenienceFeeAmount + insuranceFeeAmount + platformFeeAmount + visitationFeeAmount;
+  const gstAmount = resolveFee(gstRate, gstType, subtotal);
+  const isCodActive = selectedPaymentMethod === 'COD' || paymentMethod === 'COD';
+  const effectiveCodFee = isCodActive ? (codFee !== undefined ? codFee : 20) : 0;
+  let finalAmount = subtotal + gstAmount + priorityFee + effectiveCodFee;
 
   const couponDiscountAmount = appliedCoupon?.discountAmount || 0;
   // Deduct coins if toggled
@@ -382,59 +552,42 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const handleSelectDay = (day: number) => {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     setDate(`${day} ${months[month]}, ${year}`);
+    setHasSelectedTime(false);
     setIsDatePickerOpen(false);
   };
 
   const handleConfirmBooking = () => {
+    if (allTodaySlotsPast) {
+      Alert.alert('No Slots Available', 'There is no slots for today. Please choose a different date.');
+      return;
+    }
+    if (!hasSelectedTime) {
+      Alert.alert('Select a Time Slot', 'Please select a time slot to continue.');
+      return;
+    }
+    // Re-check the SPECIFIC selected slot, not just "something was picked" —
+    // hasSelectedTime only proves a tap happened at some point; the user can
+    // dawdle on this screen past that slot's actual time before confirming.
+    if (isSelectedDateToday && isTimeInPast(time)) {
+      Alert.alert('Time Slot Expired', 'The time slot you selected has passed. Please choose another slot.');
+      setHasSelectedTime(false);
+      return;
+    }
     // Open the payment modal instead of directly booking
     setIsPaymentModalOpen(true);
   };
 
-  const handleProceedPayment = async () => {
-    setIsPaymentModalOpen(false);
-    setPaymentMethod(selectedPaymentMethod);
-
-    if (selectedPaymentMethod === 'Wallet') {
-      const success = deductWalletFunds(finalAmount);
-      if (!success) {
-        Alert.alert(
-          t('insufficient_funds'),
-          t('insufficient_funds_msg')
-            .replace('{balance}', Number(walletBalance || 0).toFixed(2))
-            .replace('{fee}', Number(finalAmount || 0).toFixed(2)),
-          [{ text: t('ok') }]
-        );
-        return;
-      }
-      await executeFinalBooking(selectedPaymentMethod);
-    } else if (selectedPaymentMethod === 'UPI') {
-      const orderId = `order_${Date.now()}`;
-      const subscription = import('react-native').then(({ DeviceEventEmitter }) => {
-        const sub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${orderId}`, async (paymentId: string) => {
-          await executeFinalBooking('UPI');
-          sub.remove();
-        });
-      });
-      navigation.navigate('RazorpayCheckout', {
-        amount: finalAmount * 100,
-        bookingId: orderId,
-      });
-    }
-  };
-
-  const executeFinalBooking = async (method: 'UPI' | 'Wallet') => {
+  const buildNewBookingData = (method: 'UPI' | 'Wallet' | 'COD', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }) => {
     const resolvedSubcategoryId = worker?.subcategories?.[0]?.id || selectedSubcategory?.id;
-    if (!resolvedSubcategoryId) {
-      Alert.alert('Error', 'Could not determine the service for this booking. Please go back and select a service again.');
-      return;
-    }
-
-    const newBooking = {
+    if (!resolvedSubcategoryId) return null;
+    const finalAddress = address?.trim() || location || (user as any)?.address || 'Service Location';
+    return {
       subcategoryId: resolvedSubcategoryId,
       workerId: worker?.id || null,
       date: date,
       time: time,
-      address: address,
+      address: finalAddress,
+      notes: notes.trim() || undefined,
       totalAmount: finalAmount,
       couponCode: appliedCoupon?.code,
       discountAmount: appliedCoupon?.discountAmount,
@@ -443,6 +596,8 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       gstAmount: gstAmount,
       convenienceFee: convenienceFeeAmount,
       insuranceFee: insuranceFeeAmount,
+      platformFee: platformFeeAmount,
+      visitationFee: visitationFeeAmount,
       chargesType: chargesType,
       priorityFee: priorityFee,
       quantity: serviceQuantity,
@@ -450,29 +605,123 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       lng: userCoordinates?.longitude,
       subServicePreference: formRequirements?.subServicePreference || null,
       paymentMethod: method,
+      razorpayOrderId: razorpayProof?.orderId,
+      razorpayPaymentId: razorpayProof?.paymentId,
+      razorpaySignature: razorpayProof?.signature,
     };
+  };
+
+  const handleProceedPayment = async () => {
+    if (isProcessingPayment) return;
+    setIsProcessingPayment(true);
+    setPaymentMethod(selectedPaymentMethod);
+
+    if (selectedPaymentMethod === 'COD') {
+      setIsPaymentModalOpen(false);
+      await executeFinalBooking('COD');
+      return;
+    }
+
+    if (selectedPaymentMethod === 'Wallet') {
+      const walletTxId = deductWalletFunds(finalAmount);
+      if (!walletTxId) {
+        setIsProcessingPayment(false);
+        Alert.alert(
+          t('insufficient_funds'),
+          t('insufficient_funds_msg')
+            .replace('{balance}', Number(walletBalance || 0).toFixed(0))
+            .replace('{fee}', Number(finalAmount || 0).toFixed(0)),
+          [{ text: t('ok') }]
+        );
+        return;
+      }
+      setIsPaymentModalOpen(false);
+      await executeFinalBooking('Wallet', undefined, walletTxId);
+      return;
+    }
+
+    setIsPaymentModalOpen(false);
+
+    // UPI — the booking is only ever created AFTER Razorpay reports a real
+    // success, so cancelling or failing the payment never books anything.
+    // The signed proof is forwarded to the create call, which independently
+    // re-verifies it server-side and marks the booking Paid right there.
+    const orderId = `order_${Date.now()}`;
+    const cleanup = () => {
+      successSub.remove();
+      failSub.remove();
+      cancelSub.remove();
+    };
+    const successSub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${orderId}`, async (proof: any) => {
+      cleanup();
+      await executeFinalBooking('UPI', proof);
+    });
+    const failSub = DeviceEventEmitter.addListener(`PAYMENT_FAILED_${orderId}`, () => {
+      cleanup();
+      setIsProcessingPayment(false);
+    });
+    const cancelSub = DeviceEventEmitter.addListener(`PAYMENT_CANCELLED_${orderId}`, () => {
+      cleanup();
+      setIsProcessingPayment(false);
+    });
+
+    setIsProcessingPayment(false);
+
+    navigation.navigate('RazorpayCheckout', {
+      amount: finalAmount * 100,
+      bookingId: orderId,
+    });
+  };
+
+  const executeFinalBooking = async (method: 'UPI' | 'Wallet' | 'COD', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }, walletTxId?: string) => {
+    // UPI comes back here via goBack() from RazorpayCheckoutScreen with the
+    // loading modal already switched off (it was turned off before that
+    // screen opened, at handleProceedPayment above), so without this the
+    // screen looked completely idle for however long the addBooking() call
+    // below took, then jumped to LiveTracking with no warning.
+    setIsProcessingPayment(true);
+    const newBooking = buildNewBookingData(method, razorpayProof);
+    if (!newBooking) {
+      setIsProcessingPayment(false);
+      if (walletTxId) revertWalletDeduction(finalAmount, walletTxId);
+      Alert.alert('Error', 'Could not determine the service for this booking. Please go back and select a service again.');
+      return;
+    }
 
     try {
       const createdBooking = await addBooking(newBooking);
       if (createdBooking) {
         navigation.navigate('LiveTracking', { bookingId: createdBooking.id });
       } else {
+        // Server never actually created the booking, but the wallet balance
+        // shown locally was already optimistically decremented when the
+        // user chose "Pay with Wallet" — the real deduction only happens
+        // server-side inside the booking-creation transaction, so nothing
+        // was actually charged here. Undo the local-only change or the
+        // shown balance stays wrong until the next full refresh.
+        if (walletTxId) revertWalletDeduction(finalAmount, walletTxId);
         Alert.alert('Error', 'Failed to create booking. Please try again.');
       }
-    } catch (err) {
-      Alert.alert('Error', 'Server error creating booking. Please try again.');
+    } catch (err: any) {
+      console.error('Booking creation error:', err);
+      if (walletTxId) revertWalletDeduction(finalAmount, walletTxId);
+      const serverMsg = err?.response?.data?.message || err?.message || 'Server error creating booking. Please try again.';
+      Alert.alert('Booking Error', serverMsg);
+    } finally {
+      setIsProcessingPayment(false);
     }
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50" edges={['top', 'left', 'right']}>
-      <StatusBar style="dark" />
+    <ErrorBoundary fallbackTitle="Booking Details Error" onReset={() => navigation.goBack()}>
+      <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
+        <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="bg-white px-5 py-4 border-b border-slate-100/80 flex-row items-center justify-between">
+      <View className="bg-white px-5 py-4 border-b border-slate-100/80 flex-row items-center justify-between" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <View className="flex-row items-center flex-1">
-          <TouchableOpacity 
-            className="bg-slate-50 p-2.5 rounded-full mr-4 border border-slate-100 active:scale-95"
+          <TouchableOpacity
+            className="bg-white p-2.5 rounded-full mr-4 border border-slate-100 active:scale-95"
             onPress={() => navigation.goBack()}
           >
             <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
@@ -480,11 +729,12 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
           <Text className="text-slate-800 font-extrabold text-lg">{t('booking_details') === 'booking_details' ? 'Booking Details' : t('booking_details')}</Text>
         </View>
 
-        <TouchableOpacity 
+        <TouchableOpacity
           onPress={() => navigation.navigate('Cart')}
-          className="p-2.5 bg-slate-50 border border-slate-100 rounded-full relative active:scale-95 ml-2"
+          className="p-2.5 rounded-full relative active:scale-95 ml-2"
+          style={{ backgroundColor: '#1D4ED8' }}
         >
-          <LucideIcon name="ShoppingCart" size={18} color="#334155" />
+          <LucideIcon name="ShoppingCart" size={18} color="#FFFFFF" />
           {cart.length > 0 && (
             <View className="absolute -top-1 -right-1 bg-[#083281] w-5 h-5 rounded-full items-center justify-center border-2 border-white">
               <Text className="text-white text-[9px] font-bold">{cart.length}</Text>
@@ -493,27 +743,36 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
         </TouchableOpacity>
       </View>
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-4 pb-28">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        className="flex-1 px-5 pt-4 pb-28"
+        style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
+        keyboardShouldPersistTaps="handled"
+      >
 
         {/* Booking Form Card */}
         <View className="bg-white rounded-[28px] overflow-hidden border border-slate-100 shadow-sm mb-6">
           
           {/* Service name with Image (Touches top, bottom, and left sides of the card header zone) */}
           {(() => {
-            const subcatId = selectedSubcategory?.id || '';
-            const imageKey = selectedSubcategory?.imageKey || '';
+            const subcatId = String(selectedSubcategory?.id || '');
+            const rawImage = (typeof selectedSubcategory?.imageKey === 'string' && selectedSubcategory.imageKey)
+              || (Array.isArray(selectedSubcategory?.images) && selectedSubcategory.images.length > 0 && selectedSubcategory.images[0])
+              || '';
             const displayName = worker ? t(worker.profession || '') : (selectedSubcategory?.name || 'General Service');
-            let serviceImg = (imageKey && SERVICE_IMAGES[imageKey])
-              || SERVICE_IMAGES[subcatId]
-              || SERVICE_IMAGES[subcatId.replace(/-/g, '_')];
+
+            let serviceImg: any = null;
+            if (typeof rawImage === 'string' && rawImage.startsWith('http')) {
+              serviceImg = { uri: resolveThumbnailUrl(rawImage, 300) };
+            } else if (typeof rawImage === 'string' && rawImage && SERVICE_IMAGES[rawImage]) {
+              serviceImg = SERVICE_IMAGES[rawImage];
+            } else if (subcatId && SERVICE_IMAGES[subcatId]) {
+              serviceImg = SERVICE_IMAGES[subcatId];
+            } else if (subcatId && SERVICE_IMAGES[subcatId.replace(/-/g, '_')]) {
+              serviceImg = SERVICE_IMAGES[subcatId.replace(/-/g, '_')];
+            }
 
             if (!serviceImg) {
-              // Smart keyword matching for fallback illustrations — matched
-              // against whichever name is actually shown below (the worker's
-              // profession when a specific worker is assigned, since that's
-              // what selectedSubcategory alone won't reflect), not just the
-              // subcategory, so the picture never contradicts the label.
               const nameLower = (displayName || selectedSubcategory?.name || '').toLowerCase();
               const idLower = subcatId.toLowerCase();
               
@@ -542,12 +801,12 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
             const subService = formRequirements?.subServicePreference;
 
             return (
-              <View className="bg-slate-50/50 flex-row border-b border-slate-100/70 min-h-[96px] overflow-hidden">
+              <View className="bg-white/50 flex-row border-b border-slate-100/70 min-h-[96px] overflow-hidden">
                 {/* Service Image (Direct flex layout touching top, bottom, and left sides) */}
                 <Image 
-                  source={typeof serviceImg === 'string' || (serviceImg && serviceImg.uri) ? (typeof serviceImg === 'string' ? { uri: serviceImg } : serviceImg) : serviceImg} 
-                  style={{ width: 100, height: '100%', borderTopLeftRadius: 28 }}
-                  resizeMode="cover" 
+                  source={typeof serviceImg === 'string' ? { uri: serviceImg } : serviceImg} 
+                  style={{ width: 100, height: 96, borderTopLeftRadius: 28 }}
+                  contentFit="cover" 
                 />
 
                 {/* Service Details Row */}
@@ -612,7 +871,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   <Text className="text-slate-400 font-bold text-xs mt-0.5">{t(worker.subcategories?.[0]?.id) || worker.subcategories?.[0]?.name}</Text>
                   <View className="flex-row items-center mt-1.5">
                     <LucideIcon name="Star" size={12} color="#f59e0b" fill="#f59e0b" className="mr-1" />
-                    <Text className="text-slate-600 font-bold text-xs">{worker.rating} • {worker.reviewsCount} {t('reviews')}</Text>
+                    <Text className="text-slate-600 font-bold text-xs">{Number(worker.rating || 0).toFixed(1)} • {worker.reviewsCount} {t('reviews')}</Text>
                   </View>
                 </View>
               </View>
@@ -622,10 +881,10 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
             {formRequirements?.numWorkers !== undefined && (
               <View className="border-t border-slate-100 pt-4 flex-row items-center justify-between">
                 <View className="flex-1">
-                  <Text className="text-slate-400 text-xxs font-bold  tracking-wider">{t('workers_required') || 'Workers Required'}</Text>
-                  <Text className="text-slate-800 text-base font-extrabold mt-1">{formRequirements.numWorkers} {t('workers') || 'Workers'}</Text>
+                  <Text className="text-slate-400 text-xxs font-bold  tracking-wider">{t('workers_required') || 'Helpers Required'}</Text>
+                  <Text className="text-slate-800 text-base font-extrabold mt-1">{formRequirements.numWorkers} {t('workers') || 'Helpers'}</Text>
                 </View>
-                <View className="bg-slate-50 p-2.5 rounded-full border border-slate-100">
+                <View className="bg-white p-2.5 rounded-full border border-slate-100">
                   <LucideIcon name="Users" size={18} color="#083281" />
                 </View>
               </View>
@@ -640,12 +899,12 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   return (
                     <TouchableOpacity
                       key={item.formattedDate}
-                      onPress={() => setDate(`${item.dayNum} ${item.month}, ${new Date().getFullYear()}`)}
+                      onPress={() => { setDate(item.formattedDate); setHasSelectedTime(false); }}
                       style={{ width: 70, height: 92 }}
                       className={`rounded-2xl items-center justify-center mr-3 border active:scale-95 ${
                         isSelected 
                           ? 'bg-[#083281] border-[#083281] shadow-md shadow-blue-200' 
-                          : 'bg-slate-50 border-slate-100/80'
+                          : 'bg-white border-slate-100/80'
                       }`}
                     >
                       <Text className={`text-[11px] font-bold uppercase ${isSelected ? 'text-blue-200' : 'text-slate-600'}`}>
@@ -666,47 +925,63 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
             {/* Select Time Slot Section */}
             <View className="border-t border-slate-100 pt-4">
               <Text className="text-slate-600 text-s font-bold tracking-wider mb-3">{t('Choose Time') || 'Select Time Slot'}</Text>
-              <View className="flex-row flex-wrap">
-                {BOOKING_TIME_SLOTS.map((slot, index) => {
-                  const isSelected = time.replace(/^0/, '').trim() === slot.replace(/^0/, '').trim();
-                  const isLastInRow = index % 3 === 2;
-                  const isToday = date.replace(/,/g, '').trim() === getInitialDateStr().replace(/,/g, '').trim();
-                  const isDisabled = isToday && isTimeInPast(slot);
+              {allTodaySlotsPast ? (
+                <View className="py-6 items-center justify-center bg-slate-50 rounded-2xl border border-slate-100">
+                  <LucideIcon name="Clock" size={22} color="#94a3b8" />
+                  <Text className="text-slate-500 font-bold text-sm mt-2">There is no slots for today</Text>
+                  <Text className="text-slate-400 text-[11px] mt-1 text-center px-6">Please pick a different date to see available time slots.</Text>
+                </View>
+              ) : (
+                <View className="flex-row flex-wrap">
+                  {BOOKING_TIME_SLOTS.map((slot, index) => {
+                    const isSelected = hasSelectedTime && time.replace(/^0/, '').trim() === slot.replace(/^0/, '').trim();
+                    const isLastInRow = index % 3 === 2;
+                    const isDisabled = isSelectedDateToday && isTimeInPast(slot);
 
-                  return (
-                    <TouchableOpacity
-                      key={slot}
-                      disabled={isDisabled}
-                      onPress={() => setTime(slot)}
-                      style={{ 
-                        width: '31%', 
-                        marginRight: isLastInRow ? 0 : '3.5%', 
-                        marginBottom: 10 
-                      }}
-                      className={`py-3 rounded-2xl items-center justify-center border ${
-                        isDisabled
-                          ? 'bg-slate-100 border-slate-200 opacity-40'
-                          : isSelected
-                            ? 'bg-[#083281] border-[#083281] shadow-sm shadow-blue-200 active:scale-95'
-                            : 'bg-white border-slate-150 active:scale-95'
-                      }`}
-                    >
-                      <Text className={`text-xs font-bold ${
-                        isDisabled
-                          ? 'text-slate-400'
-                          : isSelected ? 'text-white' : 'text-slate-700'
-                      }`}>
-                        {slot}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
+                    return (
+                      <TouchableOpacity
+                        key={slot}
+                        disabled={isDisabled}
+                        onPress={() => { setTime(slot); setHasSelectedTime(true); }}
+                        style={{
+                          width: '31%',
+                          marginRight: isLastInRow ? 0 : '3.5%',
+                          marginBottom: 10
+                        }}
+                        className={`py-3 rounded-2xl items-center justify-center border ${
+                          isDisabled
+                            ? 'bg-slate-100 border-slate-200 opacity-40'
+                            : isSelected
+                              ? 'bg-[#083281] border-[#083281] shadow-sm shadow-blue-200 active:scale-95'
+                              : 'bg-white border-slate-150 active:scale-95'
+                        }`}
+                      >
+                        <Text className={`text-xs font-bold ${
+                          isDisabled
+                            ? 'text-slate-400'
+                            : isSelected ? 'text-white' : 'text-slate-700'
+                        }`}>
+                          {slot}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
             </View>
 
             {/* Address input */}
             <View className="border-t border-slate-100 pt-4">
-              <Text className="text-slate-600 text-s font-bold tracking-wide mb-2">{t('Address')}</Text>
+              <View className="flex-row items-center justify-between mb-2">
+                <Text className="text-slate-600 text-s font-bold tracking-wide">{t('Address')}</Text>
+                <TouchableOpacity
+                  onPress={() => setShowAddressPicker(true)}
+                  className="flex-row items-center bg-primary-50 px-3 py-1.5 rounded-full active:scale-95"
+                >
+                  <LucideIcon name="MapPin" size={12} color="#083281" className="mr-1.5" />
+                  <Text className="text-[#083281] text-xs font-bold">Add Address</Text>
+                </TouchableOpacity>
+              </View>
               <View className="bg-transparent rounded-2xl px-4 py-3.5 flex-row items-start">
                 <LucideIcon name="MapPin" size={16} color="#083281" className="mr-3 mt-0.5" />
                 <TextInput
@@ -715,6 +990,31 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   multiline
                   numberOfLines={2}
                   className="flex-1 text-slate-700 font-bold text-sm p-0 leading-5"
+                />
+              </View>
+              {addressCoordsUnresolved && (
+                <View className="flex-row items-center px-4 pb-1">
+                  <LucideIcon name="AlertTriangle" size={12} color="#d97706" />
+                  <Text className="text-amber-600 text-[11px] font-semibold ml-1.5 flex-1">
+                    Couldn't pinpoint this address on the map. Use "Add Address" to confirm it via GPS or pin drop.
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {/* Special Instructions */}
+            <View className="border-t border-slate-100 pt-4">
+              <Text className="text-slate-600 text-s font-bold tracking-wide mb-2">{t('Special Instructions') || 'Special Instructions'}</Text>
+              <View className="bg-slate-50 rounded-2xl px-4 py-3.5 border border-slate-100">
+                <TextInput
+                  value={notes}
+                  onChangeText={setNotes}
+                  placeholder="E.g. gate code, landmark, which floor..."
+                  placeholderTextColor="#94a3b8"
+                  multiline
+                  numberOfLines={2}
+                  maxLength={500}
+                  className="text-slate-700 font-semibold text-sm p-0 leading-5"
                 />
               </View>
             </View>
@@ -777,15 +1077,15 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
               
               <View style={styles.priceBreakdownCard}>
                 <View style={styles.priceRow}>
-                  <Text style={styles.priceLabel}>{t('base_rate') || 'Worker Base Rate'}</Text>
+                  <Text style={styles.priceLabel}>{t('base_rate') || 'Base Rate'}</Text>
                   <View className="flex-row items-center">
-                    <Text style={styles.priceValue}>₹{Number(effectiveWorkerRate || 0).toFixed(2)}</Text>
+                    <Text style={styles.priceValue}>₹{Number(effectiveWorkerRate || 0).toFixed(0)}</Text>
                   </View>
                 </View>
                 
                 {serviceQuantity > 1 && (
                   <View style={styles.priceRow}>
-                    <Text style={styles.priceLabel}>{t('quantity') || 'Service Quantity'}</Text>
+                    <Text style={styles.priceLabel}>{t('quantity') || 'Quantity'}</Text>
                     <Text style={styles.priceValue}>{serviceQuantity}x</Text>
                   </View>
                 )}
@@ -799,43 +1099,61 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
                 {totalDiscount > 0 && (
                   <View style={styles.priceRow}>
-                    <Text style={[styles.priceLabel, { color: '#059669' }]}>Discount ({selectedSubcategory?.discountType === 'flat' ? `₹${selectedSubcategory?.discount} OFF` : `${selectedSubcategory?.discount}% OFF`})</Text>
-                    <Text style={[styles.priceValue, { color: '#059669' }]}>- ₹{Number(totalDiscount || 0).toFixed(2)}</Text>
+                    <Text style={[styles.priceLabel, { color: '#059669' }]}>Discount ({pricing?.discountType === 'flat' ? `₹${pricing?.discount} OFF` : `${pricing?.discount}% OFF`})</Text>
+                    <Text style={[styles.priceValue, { color: '#059669' }]}>- ₹{Number(totalDiscount || 0).toFixed(0)}</Text>
                   </View>
                 )}
                 
-                {(gstAmount + convenienceFeeAmount) > 0 && (
+                {/* GST, Platform Fee, and Convenience Fee were three
+                    separate line items — combined into one "GST &
+                    Convenience" line so the breakdown reads more simply,
+                    without changing what's actually charged underneath. */}
+                {(gstAmount + platformFeeAmount + convenienceFeeAmount) > 0 && (
                   <View style={styles.priceRow}>
-                    <Text style={styles.priceLabel}>Taxes and Fees</Text>
-                    <Text style={styles.priceValue}>₹{(gstAmount + convenienceFeeAmount).toFixed(2)}</Text>
+                    <Text style={styles.priceLabel}>GST & Convenience</Text>
+                    <Text style={styles.priceValue}>₹{(gstAmount + platformFeeAmount + convenienceFeeAmount).toFixed(0)}</Text>
                   </View>
                 )}
-                
+
                 {insuranceFeeAmount > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={styles.priceLabel}>Insurance Fee ({insuranceType === 'percent' ? `${insuranceFeeVal}%` : 'Flat'})</Text>
-                    <Text style={styles.priceValue}>₹{insuranceFeeAmount.toFixed(2)}</Text>
+                    <Text style={styles.priceValue}>₹{insuranceFeeAmount.toFixed(0)}</Text>
+                  </View>
+                )}
+
+                {visitationFeeAmount > 0 && (
+                  <View style={styles.priceRow}>
+                    <Text style={styles.priceLabel}>{t('visitation_charges') || 'Visitation Charges'}</Text>
+                    <Text style={styles.priceValue}>+₹{visitationFeeAmount.toFixed(0)}</Text>
                   </View>
                 )}
 
                 {priorityFee > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={styles.priceLabel}>{t('Priority Fee') || 'Priority Tip'}</Text>
-                    <Text style={styles.priceValue}>+₹{Number(priorityFee || 0).toFixed(2)}</Text>
+                    <Text style={styles.priceValue}>+₹{Number(priorityFee || 0).toFixed(0)}</Text>
+                  </View>
+                )}
+
+                {isCodActive && effectiveCodFee > 0 && (
+                  <View style={styles.priceRow}>
+                    <Text style={styles.priceLabel}>Cash on Delivery Fee</Text>
+                    <Text style={[styles.priceValue, { color: '#d97706' }]}>+₹{Number(effectiveCodFee || 0).toFixed(0)}</Text>
                   </View>
                 )}
 
                 {appliedCoupon && appliedCoupon.discountAmount > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={[styles.priceLabel, { color: '#2CA01C' }]}>Coupon Discount</Text>
-                    <Text style={[styles.priceValue, { color: '#2CA01C' }]}>-₹{appliedCoupon.discountAmount.toFixed(2)}</Text>
+                    <Text style={[styles.priceValue, { color: '#2CA01C' }]}>-₹{appliedCoupon.discountAmount.toFixed(0)}</Text>
                   </View>
                 )}
 
                 {coinsDiscount > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={[styles.priceLabel, { color: '#d97706' }]}>Reward Coins Discount</Text>
-                    <Text style={[styles.priceValue, { color: '#d97706' }]}>-₹{coinsDiscount.toFixed(2)}</Text>
+                    <Text style={[styles.priceValue, { color: '#d97706' }]}>-₹{coinsDiscount.toFixed(0)}</Text>
                   </View>
                 )}
                     
@@ -843,7 +1161,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
                 <View style={[styles.priceRow, { marginTop: 4 }]}>
                   <Text style={[styles.priceLabel, { fontWeight: '900', color: '#1e293b' }]}>{t('total') || 'Total Amount'}</Text>
-                  <Text style={[styles.priceValue, { fontWeight: '900', color: '#083281', fontSize: 18 }]}>₹{Number(finalAmount || 0).toFixed(2)}</Text>
+                  <Text style={[styles.priceValue, { fontWeight: '900', color: '#083281', fontSize: 18 }]}>₹{Number(finalAmount || 0).toFixed(0)}</Text>
                 </View>
               </View>
             </View>
@@ -895,17 +1213,17 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
               </View>
 
               {/* Available Coupons Slider */}
-              {coupons.filter(c => c.isActive).length > 0 && !appliedCoupon && (
+              {Array.isArray(coupons) && coupons.filter(c => c && c.isActive).length > 0 && !appliedCoupon && (
                 <View className="mb-6">
                   <Text className="text-slate-800 font-bold text-sm mb-3">Available Coupons</Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: 20 }}>
-                    {coupons.filter(c => c.isActive).map((coupon) => {
+                    {coupons.filter(c => c && c.isActive).map((coupon) => {
                       const gradient = ['#0f172a', '#1e293b'];
                       return (
                         <TouchableOpacity
-                          key={coupon.id}
+                          key={coupon.id || coupon._id || coupon.code}
                           onPress={() => {
-                            handleApplyCoupon(coupon.code);
+                            if (coupon.code) handleApplyCoupon(coupon.code);
                           }}
                           style={{ width: 200, height: 90, marginRight: 12 }}
                         >
@@ -962,13 +1280,15 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                 <Text className="text-slate-400 text-xxs font-bold uppercase tracking-wider">{t('payment_method')}</Text>
                 <View className="flex-row items-center mt-1.5">
                   <LucideIcon 
-                    name={paymentMethod === 'Wallet' ? 'Wallet' : 'QrCode'}
+                    name={paymentMethod === 'Wallet' ? 'Wallet' : (paymentMethod === 'COD' ? 'Banknote' : 'QrCode')}
                     size={16} 
-                    color="#083281" 
+                    color={paymentMethod === 'COD' ? '#d97706' : '#083281'} 
                     className="mr-2" 
                   />
                   <Text className="text-slate-800 font-extrabold text-sm">
-                    {paymentMethod === 'Wallet' ? `${t('Wallet')} (₹${Number(walletBalance || 0).toFixed(2)})` : t(paymentMethod)}
+                    {paymentMethod === 'Wallet' 
+                      ? `${t('Wallet')} (₹${Number(walletBalance || 0).toFixed(0)})` 
+                      : (paymentMethod === 'COD' ? `Cash on Delivery (+₹${codFee || 20})` : (t(paymentMethod) || paymentMethod))}
                   </Text>
                 </View>
               </View>
@@ -985,12 +1305,11 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
           </View>
         </View>
       </ScrollView>
-      </KeyboardAvoidingView>
 
       {/* Booking CTA Bottom Sticky */}
-      <View 
-        className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100 px-6 py-4"
-        style={styles.bottomBar}
+      <View
+        className="absolute bottom-0 left-0 right-0 bg-white border-t border-slate-100 px-6 pt-4"
+        style={[styles.bottomBar, { paddingBottom: 16 + Math.max(insets.bottom, 20) }]}
       >
         <TouchableOpacity 
           className="bg-[#083281] py-4 rounded-2xl items-center shadow-md shadow-indigo-100 active:bg-[#062a5c] active:scale-[0.98]"
@@ -1016,7 +1335,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                 <Text style={styles.navArrow}>←</Text>
               </TouchableOpacity>
               <Text style={styles.calendarTitle}>
-                {currentMonthDate.toLocaleString('default', { month: 'long' })} {currentMonthDate.getFullYear()}
+                {MONTH_NAMES_LONG[currentMonthDate.getMonth()]} {currentMonthDate.getFullYear()}
               </Text>
               <TouchableOpacity onPress={handleNextMonth}>
                 <Text style={styles.navArrow}>→</Text>
@@ -1100,6 +1419,79 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
         </View>
       </Modal>
 
+      {/* Address Picker Modal — saved addresses + current location */}
+      <Modal
+        visible={showAddressPicker}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowAddressPicker(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' }}>
+          <View className="bg-white rounded-t-[28px] p-5" style={{ maxHeight: '75%' }}>
+            <Text className="text-slate-800 font-extrabold text-lg mb-4">Select Address</Text>
+
+            <TouchableOpacity
+              onPress={handleUseCurrentLocationForBooking}
+              disabled={isLocatingAddress}
+              className="flex-row items-center py-3.5 border-b border-slate-100"
+            >
+              {isLocatingAddress ? (
+                <ActivityIndicator size="small" color="#2CA01C" style={{ marginRight: 12 }} />
+              ) : (
+                <LucideIcon name="Navigation" size={18} color="#2CA01C" className="mr-3" />
+              )}
+              <Text className="text-[#2CA01C] font-bold text-sm">
+                {isLocatingAddress ? 'Locating...' : 'Use Current Location'}
+              </Text>
+            </TouchableOpacity>
+
+            <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+              {savedAddressesList.length === 0 ? (
+                <Text className="text-slate-400 text-sm text-center py-6">No saved addresses yet.</Text>
+              ) : (
+                savedAddressesList.map((addr) => (
+                  <TouchableOpacity
+                    key={addr.id}
+                    onPress={() => handleSelectSavedAddress(addr)}
+                    className="flex-row items-center py-3.5 border-b border-slate-100"
+                  >
+                    <View className="w-9 h-9 rounded-full bg-primary-50 items-center justify-center mr-3">
+                      <LucideIcon
+                        name={addr.type === 'home' ? 'Home' : addr.type === 'work' ? 'Briefcase' : addr.type === 'friend' ? 'Users' : 'MapPin'}
+                        size={16}
+                        color="#083281"
+                      />
+                    </View>
+                    <View className="flex-1 pr-2">
+                      <Text className="text-slate-800 font-bold text-sm">{addr.title}</Text>
+                      <Text className="text-slate-500 text-xs mt-0.5">{addr.subtitle}</Text>
+                    </View>
+                  </TouchableOpacity>
+                ))
+              )}
+            </ScrollView>
+
+            <TouchableOpacity
+              onPress={() => {
+                setShowAddressPicker(false);
+                navigation.navigate('Address');
+              }}
+              className="flex-row items-center justify-center py-3.5 mt-3 bg-primary-50 rounded-xl active:scale-95"
+            >
+              <LucideIcon name="Plus" size={16} color="#083281" className="mr-2" />
+              <Text className="text-[#083281] font-bold text-sm">Add New Address</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => setShowAddressPicker(false)}
+              className="py-3.5"
+            >
+              <Text className="text-slate-500 font-semibold text-sm text-center">Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
       {/* Payment Selection Modal */}
       <Modal
         visible={isPaymentModalOpen}
@@ -1148,34 +1540,70 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   </View>
                   <View>
                     <Text className="text-slate-800 font-extrabold text-sm">Wallet Balance</Text>
-                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(2)}</Text>
+                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(0)}</Text>
                   </View>
                 </View>
                 <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'Wallet' ? 'border-[#083281]' : 'border-slate-300'}`}>
                   {selectedPaymentMethod === 'Wallet' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
                 </View>
               </TouchableOpacity>
+
+              {/* Cash on Delivery Option */}
+              {codEnabled && (
+                <TouchableOpacity
+                  onPress={() => setSelectedPaymentMethod('COD')}
+                  className={`flex-row items-center justify-between p-4 rounded-2xl border ${
+                    selectedPaymentMethod === 'COD' ? 'border-[#083281] bg-blue-50/10' : 'border-slate-200'
+                  }`}
+                >
+                  <View className="flex-row items-center">
+                    <View className="bg-amber-50/70 p-2.5 rounded-xl mr-3">
+                      <LucideIcon name="Banknote" size={20} color="#d97706" />
+                    </View>
+                    <View>
+                      <View className="flex-row items-center">
+                        <Text className="text-slate-800 font-extrabold text-sm">Cash on Delivery</Text>
+                        <View className="bg-amber-100 px-1.5 py-0.5 rounded ml-2">
+                          <Text className="text-amber-800 font-bold text-[9px]">+₹{codFee || 20}</Text>
+                        </View>
+                      </View>
+                      <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Pay in cash when service is delivered</Text>
+                    </View>
+                  </View>
+                  <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'COD' ? 'border-[#083281]' : 'border-slate-300'}`}>
+                    {selectedPaymentMethod === 'COD' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
+                  </View>
+                </TouchableOpacity>
+              )}
             </View>
 
             {/* Total Pay Info */}
-            <View className="flex-row justify-between items-center w-full mb-6 bg-slate-50/50 p-4 rounded-2xl border border-slate-100">
+            <View className="flex-row justify-between items-center w-full mb-6 bg-white/50 p-4 rounded-2xl border border-slate-100">
               <Text className="text-slate-500 font-bold text-xs">Total Amount:</Text>
-              <Text className="text-[#083281] font-extrabold text-lg">₹{Number(finalAmount || 0).toFixed(2)}</Text>
+              <Text className="text-[#083281] font-extrabold text-lg">₹{Number(finalAmount || 0).toFixed(0)}</Text>
             </View>
 
             {/* Action Buttons */}
             <View className="w-full gap-3">
               <TouchableOpacity
-                style={{ backgroundColor: '#083281' }}
+                style={{ backgroundColor: '#083281', opacity: isProcessingPayment ? 0.6 : 1 }}
                 className="py-4 rounded-2xl items-center justify-center"
                 onPress={handleProceedPayment}
+                disabled={isProcessingPayment}
               >
-                <Text className="text-white font-extrabold text-sm">{t('proceed_to_pay') || 'Pay & Book'}</Text>
+                {isProcessingPayment ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Text className="text-white font-extrabold text-sm">
+                    {selectedPaymentMethod === 'COD' ? 'Confirm Booking (Cash on Delivery)' : (t('Pay Now') || 'Pay Now')}
+                  </Text>
+                )}
               </TouchableOpacity>
 
               <TouchableOpacity
-                className="py-4 rounded-2xl items-center justify-center bg-slate-50"
+                className="py-4 rounded-2xl items-center justify-center bg-white"
                 onPress={() => setIsPaymentModalOpen(false)}
+                disabled={isProcessingPayment}
               >
                 <Text className="text-slate-500 font-extrabold text-sm">{t('cancel') || 'Cancel'}</Text>
               </TouchableOpacity>
@@ -1217,7 +1645,8 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
 
     </SafeAreaView>
-  );
+  </ErrorBoundary>
+);
 };
 
 const styles = StyleSheet.create({

@@ -1,19 +1,26 @@
-import React, { useState, useCallback } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  ScrollView, 
-  TouchableOpacity, 
-  Dimensions,
-  Image,
-  RefreshControl
+import React, { useState, useCallback, useEffect } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  RefreshControl,
+  Modal,
+  TextInput,
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform
 } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching,
+// consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
 import { COLORS } from '../theme/colors';
 import { Card, Badge, Button } from '../components/UI';
-import { 
-  StarIcon, 
-  StarEmptyIcon, 
+import {
+  StarIcon,
+  StarEmptyIcon,
   ChevronRightIcon,
   FileTextIcon,
   BuildingIcon,
@@ -23,22 +30,141 @@ import {
   UserIcon,
   CheckIcon,
   MapPinIcon,
-  CameraIcon
+  CameraIcon,
+  TicketIcon,
+  InboxIcon,
+  ClockIcon,
+  ArrowLeftIcon,
+  SendIcon,
+  XCircleIcon,
+  WalletIcon,
+  ShieldIcon
 } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-import { resolveImageUrl } from '../lib/api';
-
-const { width } = Dimensions.get('window');
+import { resolveImageUrl, getWorkerTickets, createWorkerTicket } from '../lib/api';
+import { DeleteAccountModal } from '../components/DeleteAccountModal';
+import { useResponsive } from '../lib/useResponsive';
 
 interface ProfileScreenProps {
   onNavigateTo: (screen: string) => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) => {
-  const { worker, bookings, logout, refreshWorker, preferences } = useWorkerStore();
+  const { isTablet, layout } = useResponsive();
+  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
+  const { worker, bookings, logout, refreshWorker, preferences } = useWorkerStore(
+    useShallow((state) => ({
+      worker: state.worker,
+      bookings: state.bookings,
+      logout: state.logout,
+      refreshWorker: state.refreshWorker,
+      preferences: state.preferences,
+    }))
+  );
   const { t, tName } = useTranslation();
   const [activeTab, setActiveTab] = useState<'menu' | 'reviews' | 'performance'>('menu');
+  const [deleteAccountModalVisible, setDeleteAccountModalVisible] = useState(false);
+
+  // My Tickets modal state — starts on the raise-ticket form; "View All Tickets"
+  // inside it switches to the tickets list without closing the modal.
+  const [ticketsModalVisible, setTicketsModalVisible] = useState(false);
+  const [ticketsModalView, setTicketsModalView] = useState<'form' | 'list'>('form');
+  const [ticketSubject, setTicketSubject] = useState('');
+  const [ticketDescription, setTicketDescription] = useState('');
+  const [ticketIssueType, setTicketIssueType] = useState('Payment');
+  const [isSubmittingTicket, setIsSubmittingTicket] = useState(false);
+  const [tickets, setTickets] = useState<any[]>([]);
+  const [ticketsLoading, setTicketsLoading] = useState(false);
+  const [ticketStatusFilter, setTicketStatusFilter] = useState<'All' | 'Open' | 'In Progress' | 'Resolved'>('All');
+  const [selectedTicket, setSelectedTicket] = useState<any | null>(null);
+
+  const ISSUE_TYPES = ['Payment', 'Booking', 'App Issue', 'Customer', 'Safety', 'Other'];
+  const TICKET_STATUS_FILTERS: Array<'All' | 'Open' | 'In Progress' | 'Resolved'> = ['All', 'Open', 'In Progress', 'Resolved'];
+
+  const fetchMyTickets = useCallback(async () => {
+    if (!worker?._id) return;
+    setTicketsLoading(true);
+    try {
+      const data = await getWorkerTickets(worker._id);
+      setTickets(data);
+    } catch (err) {
+      console.log('Failed to fetch tickets', err);
+    } finally {
+      setTicketsLoading(false);
+    }
+  }, [worker?._id]);
+
+  useEffect(() => {
+    if (ticketsModalVisible) {
+      fetchMyTickets();
+    }
+  }, [ticketsModalVisible, fetchMyTickets]);
+
+  const getTicketStatusColor = (status: string) => {
+    if (status === 'Resolved') return { bg: '#ECFDF5', text: COLORS.success };
+    if (status === 'In Progress') return { bg: '#FFFBEB', text: '#D97706' };
+    return { bg: COLORS.primaryLight, text: COLORS.primary };
+  };
+
+  const getTicketPriorityColor = (priority: string) => {
+    if (priority === 'High' || priority === 'Urgent') return COLORS.danger;
+    if (priority === 'Low') return COLORS.textMuted;
+    return '#D97706';
+  };
+
+  const formatTicketDate = (value: string) => {
+    const d = new Date(value);
+    const diffMs = Date.now() - d.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    if (diffMins < 1) return 'Just now';
+    if (diffMins < 60) return `${diffMins}m ago`;
+    const diffHours = Math.floor(diffMins / 60);
+    if (diffHours < 24) return `${diffHours}h ago`;
+    const diffDays = Math.floor(diffHours / 24);
+    if (diffDays < 7) return `${diffDays}d ago`;
+    return d.toLocaleDateString();
+  };
+
+  const filteredTickets = ticketStatusFilter === 'All'
+    ? tickets
+    : tickets.filter((tk: any) => tk.status === ticketStatusFilter);
+
+  const ticketCountForStatus = (statusFilter: 'All' | 'Open' | 'In Progress' | 'Resolved') =>
+    statusFilter === 'All' ? tickets.length : tickets.filter((tk: any) => tk.status === statusFilter).length;
+
+  const handleRaiseTicket = async () => {
+    if (!ticketSubject.trim() || !ticketDescription.trim()) {
+      Alert.alert('Incomplete form', 'Please fill in both subject and description.');
+      return;
+    }
+    if (!worker?._id) {
+      Alert.alert('Error', 'You must be logged in to raise a ticket.');
+      return;
+    }
+    setIsSubmittingTicket(true);
+    try {
+      const ticket = await createWorkerTicket({
+        subject: ticketSubject.trim(),
+        description: ticketDescription.trim(),
+        workerId: worker._id,
+        issueType: ticketIssueType,
+      });
+      const ticketId = (ticket.id || '').substring(0, 8).toUpperCase();
+      Alert.alert(
+        'Ticket Submitted',
+        `Your ticket has been submitted successfully.\n\nTicket ID: #${ticketId}`,
+        [{ text: 'OK', onPress: () => { setTicketSubject(''); setTicketDescription(''); setTicketsModalView('list'); } }]
+      );
+      fetchMyTickets();
+    } catch (err) {
+      console.log('Error submitting ticket', err);
+      Alert.alert('Error', 'Failed to submit ticket. Please try again.');
+    } finally {
+      setIsSubmittingTicket(false);
+    }
+  };
 
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = useCallback(async () => {
@@ -62,14 +188,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
   const languageDisplayName = t(`language_${preferences.language.toLowerCase()}`);
 
   // Unique icon bg colors per menu item
-  const menuItems = [
+  const menuItems: Array<{ id: string; label: string; sub: string; icon: React.ReactNode; iconBg: string; screen?: string; action?: () => void }> = [
+    { id: 'applicationStatus', label: 'Application Status',  sub: worker?.isVerified ? 'All sections verified' : 'Track your KYC, bank & vehicle review', icon: <ShieldIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'ApplicationStatus' },
     { id: 'history',      label: t('menu_service_history'),  sub: t('menu_service_history_sub'),                    icon: <FileTextIcon color="#2E63E7" size={19} />,      iconBg: '#EEF3FE', screen: 'JobHistory' },
     { id: 'editProfile',  label: t('menu_edit_profile'),      sub: t('menu_edit_profile_sub'),                       icon: <UserIcon color="#7C3AED" size={19} />,          iconBg: '#F3EEFF', screen: 'EditProfile' },
-    { id: 'kyc',          label: t('menu_kyc'),               sub: worker?.isVerified ? t('menu_kyc_verified') : t('menu_kyc_pending'), icon: <FileTextIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'Kyc' },
-    { id: 'bank',         label: t('menu_bank'),              sub: t('menu_bank_sub'),                               icon: <BuildingIcon color={COLORS.primary} size={19} />, iconBg: '#DCE5F4', screen: 'BankInfo' },
+    { id: 'kyc',          label: t('menu_kyc'),               sub: worker?.isVerified ? t('menu_kyc_verified') : (worker?.kyc?.status === 'Rejected' ? t('menu_kyc_rejected') : t('menu_kyc_pending')), icon: <FileTextIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'Kyc' },
+    { id: 'bank',         label: t('menu_bank'),              sub: !worker?.bankInfo ? t('menu_bank_sub') : worker.bankInfo.status === 'Verified' ? t('menu_bank_verified') : worker.bankInfo.status === 'Rejected' ? t('menu_bank_rejected') : t('menu_bank_pending'), icon: <BuildingIcon color={COLORS.primary} size={19} />, iconBg: '#DCE5F4', screen: 'BankInfo' },
     { id: 'services',     label: t('menu_services'),          sub: servicesSub,                                      icon: <WrenchIcon color="#D97706" size={19} />,        iconBg: '#FFFBEB', screen: 'RegisteredServices' },
+    { id: 'loan',         label: 'Loan Application',          sub: 'Apply for a loan through our lending partners',  icon: <WalletIcon color="#2563EB" size={19} />,        iconBg: '#EFF6FF', screen: 'LoanApplication' },
+    { id: 'insurance',    label: 'Insurance Application',     sub: 'Register your interest for partner insurance',   icon: <ShieldIcon color="#059669" size={19} />,        iconBg: '#ECFDF5', screen: 'InsuranceApplication' },
+    { id: 'myTickets',    label: 'My Tickets',                sub: 'Raise & track support tickets',                  icon: <TicketIcon color="#0891B2" size={19} />,        iconBg: '#ECFEFF', action: () => { setTicketsModalView('form'); setTicketsModalVisible(true); } },
     { id: 'settings',     label: t('settings_title'),         sub: languageDisplayName + (preferences.pushNotifications ? t('menu_settings_sub_on') : t('menu_settings_sub_off')), icon: <SettingsIcon color="#475569" size={19} />, iconBg: '#F1F5F9', screen: 'Settings' },
-    { id: 'support',      label: t('menu_support'),           sub: t('menu_support_sub'),                            icon: <MessageSquareIcon color="#0891B2" size={19} />, iconBg: '#ECFEFF', screen: 'SupportChat' }
+    // Was 'SupportChat' — no such screen exists in App.tsx's routing (the
+    // real support screen is 'Support', rendered via UtilityScreens), so
+    // this silently fell through to the default case (Dashboard) with the
+    // tab bar gone too, since 'SupportChat' isn't in PartnerTabBar's list.
+    { id: 'support',      label: t('menu_support'),           sub: t('menu_support_sub'),                            icon: <MessageSquareIcon color="#0891B2" size={19} />, iconBg: '#ECFEFF', screen: 'Support' }
   ];
 
   // Ratings calculation
@@ -92,7 +226,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
     <View style={styles.container}>
 
       {/* ── Tab Header ── */}
-      <View style={styles.tabHeader}>
+      <View style={[styles.tabHeader, centerOnTablet]}>
         {[
           { id: 'menu' as const, label: t('profile_tab_my_profile') },
           { id: 'reviews' as const, label: t('profile_tab_reviews') },
@@ -112,8 +246,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
           TAB 1: CORE PROFILE / MENU LISTS
           ========================================== */}
       {activeTab === 'menu' && (
-        <ScrollView 
-          style={styles.scroll} 
+        <ScrollView
+          style={[styles.scroll, centerOnTablet]}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
@@ -145,19 +279,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
               <View style={styles.cameraBadge}>
                 <CameraIcon color="#fff" size={11} />
               </View>
-              {/* Verified tick */}
-              <View style={styles.verifiedTick}>
-                <CheckIcon color="#fff" size={11} />
-              </View>
+              {/* Verified tick — was shown unconditionally regardless of
+                  actual KYC status, so an unverified worker still saw
+                  themselves marked as verified. */}
+              {worker?.isVerified && (
+                <View style={styles.verifiedTick}>
+                  <CheckIcon color="#fff" size={11} />
+                </View>
+              )}
             </TouchableOpacity>
 
             {/* Name + tag + phone */}
             <View style={styles.profileInfoBox}>
               <Text style={styles.profileName}>{worker?.name || t('profile_worker_name_fallback')}</Text>
-              <View style={styles.verifiedBadgeRow}>
-                <View style={styles.verifiedDot} />
-                <Text style={styles.profileTag}>{t('profile_verified_tag')}</Text>
-              </View>
+              {worker?.isVerified && (
+                <View style={styles.verifiedBadgeRow}>
+                  <View style={styles.verifiedDot} />
+                  <Text style={styles.profileTag}>{t('profile_verified_tag')}</Text>
+                </View>
+              )}
               <Text style={styles.profileMeta}>{worker?.phone || t('profile_phone_fallback')}</Text>
               {worker?.address ? (
                 <View style={styles.addressRow}>
@@ -198,7 +338,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
               <TouchableOpacity 
                 key={idx} 
                 style={[styles.menuItem, idx < menuItems.length - 1 ? styles.menuDivider : null]}
-                onPress={() => item.screen ? onNavigateTo(item.screen) : null}
+                onPress={() => item.action ? item.action() : (item.screen ? onNavigateTo(item.screen) : null)}
                 activeOpacity={0.7}
               >
                 <View style={styles.menuItemLeft}>
@@ -223,15 +363,289 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
             <Text style={styles.logoutText}>{t('profile_logout')}</Text>
           </TouchableOpacity>
 
+          {/* ── Delete Account ── */}
+          <TouchableOpacity
+            style={styles.deleteAccountBtn}
+            onPress={() => setDeleteAccountModalVisible(true)}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.deleteAccountText}>Delete Account</Text>
+          </TouchableOpacity>
+
         </ScrollView>
       )}
+
+      <DeleteAccountModal
+        visible={deleteAccountModalVisible}
+        onClose={() => setDeleteAccountModalVisible(false)}
+      />
+
+      {/* My Tickets Modal — raise-ticket form, with a "View All Tickets" button
+          that switches to the tickets list in place, without closing the modal. */}
+      <Modal
+        visible={ticketsModalVisible}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setTicketsModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.ticketModalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={styles.ticketModalCard}>
+            <View style={styles.ticketModalHeaderRow}>
+              <View style={styles.badgeRow}>
+                <View style={styles.ticketIconBg}>
+                  <TicketIcon color="#0891B2" size={20} />
+                </View>
+                <Text style={styles.ticketModalTitle}>
+                  {ticketsModalView === 'form' ? 'Raise a Ticket' : 'My Tickets'}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setTicketsModalVisible(false)} style={styles.ticketCloseBtn}>
+                <XCircleIcon color={COLORS.textMuted} size={22} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {ticketsModalView === 'form' ? (
+                <View>
+                  <Text style={styles.ticketModalSub}>Tell us what's going on and we'll get back to you shortly.</Text>
+
+                  <Text style={styles.label}>Issue Type</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 16 }}>
+                    {ISSUE_TYPES.map((type) => {
+                      const isActive = ticketIssueType === type;
+                      return (
+                        <TouchableOpacity
+                          key={type}
+                          onPress={() => setTicketIssueType(type)}
+                          style={[styles.issueChip, isActive ? styles.issueChipActive : null]}
+                        >
+                          <Text style={[styles.issueChipText, isActive ? styles.issueChipTextActive : null]}>{type}</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+
+                  <Text style={styles.label}>Subject</Text>
+                  <View style={styles.inputWrap}>
+                    <TextInput
+                      value={ticketSubject}
+                      onChangeText={setTicketSubject}
+                      placeholder="E.g. Payment not received"
+                      placeholderTextColor="#94a3b8"
+                      style={styles.textInput}
+                    />
+                  </View>
+
+                  <Text style={styles.label}>Description</Text>
+                  <View style={[styles.inputWrap, { height: 110 }]}>
+                    <TextInput
+                      value={ticketDescription}
+                      onChangeText={setTicketDescription}
+                      placeholder="Describe the issue in detail..."
+                      placeholderTextColor="#94a3b8"
+                      style={[styles.textInput, { height: '100%', textAlignVertical: 'top' }]}
+                      multiline
+                    />
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={handleRaiseTicket}
+                    disabled={isSubmittingTicket || !ticketSubject.trim() || !ticketDescription.trim()}
+                    style={[
+                      styles.submitBtn,
+                      { backgroundColor: (!ticketSubject.trim() || !ticketDescription.trim()) ? '#CBD5E1' : COLORS.primary }
+                    ]}
+                  >
+                    {isSubmittingTicket ? (
+                      <ActivityIndicator color="#fff" />
+                    ) : (
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <SendIcon color="#fff" size={16} />
+                        <Text style={[styles.submitText, { marginLeft: 8 }]}>Submit Ticket</Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => setTicketsModalView('list')}
+                    style={styles.viewAllBtn}
+                  >
+                    <Text style={styles.viewAllBtnText}>
+                      View All Tickets{tickets.length > 0 ? ` (${tickets.length})` : ''}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {Platform.OS === 'ios' && <View style={{ height: 24 }} />}
+                </View>
+              ) : (
+                <View>
+                  <TouchableOpacity
+                    onPress={() => setTicketsModalView('form')}
+                    style={styles.backToFormBtn}
+                  >
+                    <ArrowLeftIcon color={COLORS.primary} size={16} />
+                    <Text style={styles.backToFormText}>Raise New Ticket</Text>
+                  </TouchableOpacity>
+
+                  {tickets.length > 0 && (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+                      {TICKET_STATUS_FILTERS.map((filter) => {
+                        const isActive = ticketStatusFilter === filter;
+                        const count = ticketCountForStatus(filter);
+                        return (
+                          <TouchableOpacity
+                            key={filter}
+                            onPress={() => setTicketStatusFilter(filter)}
+                            style={[styles.issueChip, isActive ? styles.issueChipActive : null]}
+                          >
+                            <Text style={[styles.issueChipText, isActive ? styles.issueChipTextActive : null]}>
+                              {filter} ({count})
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  )}
+
+                  {ticketsLoading ? (
+                    <View style={styles.ticketEmptyState}>
+                      <ActivityIndicator size="small" color={COLORS.primary} />
+                    </View>
+                  ) : tickets.length === 0 ? (
+                    <View style={styles.ticketEmptyState}>
+                      <InboxIcon color="#CBD5E1" size={28} />
+                      <Text style={styles.ticketEmptyTitle}>No tickets raised yet</Text>
+                      <Text style={styles.ticketEmptySub}>Tickets you raise will show up here with their status.</Text>
+                    </View>
+                  ) : filteredTickets.length === 0 ? (
+                    <View style={styles.ticketEmptyState}>
+                      <Text style={styles.ticketEmptySub}>No {ticketStatusFilter.toLowerCase()} tickets.</Text>
+                    </View>
+                  ) : (
+                    <View>
+                      {filteredTickets.map((ticket: any) => {
+                        const statusColors = getTicketStatusColor(ticket.status);
+                        const wasUpdated = ticket.updatedAt && ticket.updatedAt !== ticket.createdAt;
+                        return (
+                          <TouchableOpacity
+                            key={ticket.id}
+                            activeOpacity={0.85}
+                            onPress={() => setSelectedTicket(ticket)}
+                            style={styles.ticketListCard}
+                          >
+                            <View style={styles.ticketListCardTopRow}>
+                              <View style={{ flex: 1, marginRight: 8 }}>
+                                <Text style={styles.ticketListSubject} numberOfLines={1}>{ticket.subject}</Text>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
+                                  <Text style={styles.ticketListIssueType}>{ticket.issueType}</Text>
+                                  {ticket.priority ? (
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 8 }}>
+                                      <View style={[styles.priorityDot, { backgroundColor: getTicketPriorityColor(ticket.priority) }]} />
+                                      <Text style={styles.ticketListPriority}>{ticket.priority} priority</Text>
+                                    </View>
+                                  ) : null}
+                                </View>
+                              </View>
+                              <View style={[styles.statusBadge, { backgroundColor: statusColors.bg }]}>
+                                <Text style={[styles.statusBadgeText, { color: statusColors.text }]}>{ticket.status}</Text>
+                              </View>
+                            </View>
+                            <Text style={styles.ticketListDesc} numberOfLines={2}>{ticket.description}</Text>
+                            <View style={styles.ticketListFooterRow}>
+                              <Text style={styles.ticketListMeta}>#{(ticket.id || '').substring(0, 8).toUpperCase()}</Text>
+                              <Text style={styles.ticketListMeta}>
+                                {wasUpdated ? `Updated ${formatTicketDate(ticket.updatedAt)}` : formatTicketDate(ticket.createdAt)}
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+
+                  {Platform.OS === 'ios' && <View style={{ height: 24 }} />}
+                </View>
+              )}
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Ticket Detail Modal */}
+      <Modal
+        visible={!!selectedTicket}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={() => setSelectedTicket(null)}
+      >
+        <View style={styles.ticketDetailBackdrop}>
+          <View style={styles.ticketDetailCard}>
+            {selectedTicket && (
+              <>
+                <View style={styles.ticketDetailHeaderRow}>
+                  <View style={{ flex: 1, marginRight: 12 }}>
+                    <Text style={styles.ticketListMeta}>#{(selectedTicket.id || '').substring(0, 8).toUpperCase()}</Text>
+                    <Text style={styles.ticketDetailSubject}>{selectedTicket.subject}</Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setSelectedTicket(null)}>
+                    <XCircleIcon color={COLORS.textMuted} size={22} />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.ticketDetailBadgeRow}>
+                  <View style={[styles.statusBadge, { backgroundColor: getTicketStatusColor(selectedTicket.status).bg }]}>
+                    <Text style={[styles.statusBadgeText, { color: getTicketStatusColor(selectedTicket.status).text }]}>{selectedTicket.status}</Text>
+                  </View>
+                  <View style={[styles.statusBadge, { backgroundColor: '#F1F5F9', flexDirection: 'row', alignItems: 'center' }]}>
+                    <View style={[styles.priorityDot, { backgroundColor: getTicketPriorityColor(selectedTicket.priority), marginRight: 5 }]} />
+                    <Text style={styles.statusBadgeText}>{selectedTicket.priority || 'Medium'} priority</Text>
+                  </View>
+                  <View style={[styles.statusBadge, { backgroundColor: '#F1F5F9' }]}>
+                    <Text style={styles.statusBadgeText}>{selectedTicket.issueType}</Text>
+                  </View>
+                </View>
+
+                <Text style={styles.label}>Description</Text>
+                <View style={styles.ticketDetailDescBox}>
+                  <Text style={styles.ticketDetailDescText}>{selectedTicket.description}</Text>
+                </View>
+
+                <View style={styles.ticketDetailFooterRow}>
+                  <View>
+                    <Text style={styles.ticketDetailFooterLabel}>Raised on</Text>
+                    <Text style={styles.ticketDetailFooterVal}>{new Date(selectedTicket.createdAt).toLocaleString()}</Text>
+                  </View>
+                  {selectedTicket.updatedAt && selectedTicket.updatedAt !== selectedTicket.createdAt && (
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={styles.ticketDetailFooterLabel}>Last updated</Text>
+                      <Text style={styles.ticketDetailFooterVal}>{new Date(selectedTicket.updatedAt).toLocaleString()}</Text>
+                    </View>
+                  )}
+                </View>
+
+                {selectedTicket.status !== 'Resolved' && (
+                  <View style={styles.ticketDetailNote}>
+                    <ClockIcon color={COLORS.primary} size={14} />
+                    <Text style={styles.ticketDetailNoteText}>
+                      Our support team will get back to you soon on this ticket.
+                    </Text>
+                  </View>
+                )}
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
 
       {/* ==========================================
           TAB 2: RATINGS & REVIEWS BREAKDOWN
           ========================================== */}
       {activeTab === 'reviews' && (
-        <ScrollView 
-          style={styles.scroll} 
+        <ScrollView
+          style={[styles.scroll, centerOnTablet]}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
@@ -304,7 +718,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
                         )
                       ))}
                     </View>
-                    <Text style={styles.reviewRatingNum}>{b.rating}.0 / 5.0</Text>
+                    <Text style={styles.reviewRatingNum}>{Number(b.rating || 0).toFixed(1)} / 5.0</Text>
                   </View>
                 </View>
 
@@ -351,8 +765,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
           TAB 3: REPUTATION PERFORMANCE DASHBOARD
           ========================================== */}
       {activeTab === 'performance' && (
-        <ScrollView 
-          style={styles.scroll} 
+        <ScrollView
+          style={[styles.scroll, centerOnTablet]}
           contentContainerStyle={styles.scrollContent}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
@@ -362,10 +776,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
           <Text style={styles.screenHeading}>{t('perf_heading')}</Text>
           <Text style={styles.screenSub}>{t('perf_sub')}</Text>
 
+          {/* Job Acceptance Rate and Avg Response Time used to be here too,
+              both hardcoded (98% / 2.4m for every worker, always "excellent")
+              — the backend has no data to compute either (no tracking of
+              jobs offered vs. accepted, or offer-to-response timing), so
+              rather than keep showing fabricated numbers as if they were
+              real performance data, only the two metrics actually computed
+              from real bookings stay. */}
           {[
-            { title: t('perf_job_acceptance_rate'), val: '98%',                statusKey: 'excellent',                                    desc: t('perf_job_acceptance_desc'), color: COLORS.primaryDark, pct: 98 },
             { title: t('perf_job_completion_rate'), val: `${completionRate}%`, statusKey: completionRate > 90 ? 'good' : 'fair',           desc: t('perf_job_completion_desc'), color: COLORS.accent,      pct: completionRate },
-            { title: t('perf_avg_response_time'),   val: '2.4m',               statusKey: 'excellent',                                    desc: t('perf_avg_response_desc'),   color: COLORS.warning,     pct: 85 },
             { title: t('perf_csat'),                val: `${csat}%`,           statusKey: csat > 90 ? 'outstanding' : 'good',             desc: t('perf_csat_desc'),           color: COLORS.primary,     pct: csat }
           ].map((metric, idx) => (
             <View key={idx} style={styles.perfCard}>
@@ -395,7 +814,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F0F4FB',
+    backgroundColor: '#FFFFFF',
   },
   scroll: {
     flex: 1,
@@ -446,7 +865,7 @@ const styles = StyleSheet.create({
 
   // ── Hero Profile Card ──
   profileHeroCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#D9FBEA',
     borderRadius: 22,
     overflow: 'hidden',
     marginBottom: 14,
@@ -693,6 +1112,19 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#DC2626',
     letterSpacing: 0.2,
+  },
+
+  // ── Delete Account link ──
+  deleteAccountBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    marginBottom: 20,
+  },
+  deleteAccountText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textMuted,
   },
 
   // ── Ratings Tab ──
@@ -956,5 +1388,294 @@ const styles = StyleSheet.create({
   perfProgressBarFill: {
     height: '100%',
     borderRadius: 4,
+  },
+
+  // ── My Tickets Modal ──
+  ticketModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  ticketModalCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 24,
+    maxHeight: '85%',
+  },
+  ticketModalHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  ticketIconBg: {
+    backgroundColor: '#ECFEFF',
+    padding: 8,
+    borderRadius: 12,
+    marginRight: 12,
+  },
+  ticketModalTitle: {
+    color: COLORS.textPrimary,
+    fontWeight: '800',
+    fontSize: 18,
+  },
+  ticketCloseBtn: {
+    padding: 2,
+  },
+  ticketModalSub: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginBottom: 16,
+  },
+  label: {
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+    fontSize: 13,
+    marginBottom: 6,
+  },
+  inputWrap: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 16,
+  },
+  textInput: {
+    color: '#1E293B',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  issueChip: {
+    marginRight: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+  },
+  issueChipActive: {
+    backgroundColor: COLORS.primaryLight,
+    borderColor: COLORS.primary,
+  },
+  issueChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  issueChipTextActive: {
+    color: COLORS.primary,
+  },
+  submitBtn: {
+    paddingVertical: 14,
+    borderRadius: 14,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  submitText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 15,
+  },
+  viewAllBtn: {
+    paddingVertical: 13,
+    borderRadius: 14,
+    alignItems: 'center',
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  viewAllBtnText: {
+    color: COLORS.primary,
+    fontWeight: '800',
+    fontSize: 14,
+  },
+  backToFormBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    marginBottom: 14,
+  },
+  backToFormText: {
+    color: COLORS.primary,
+    fontWeight: '700',
+    fontSize: 12,
+    marginLeft: 4,
+  },
+  ticketEmptyState: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    borderRadius: 18,
+    paddingVertical: 32,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ticketEmptyTitle: {
+    color: COLORS.textSecondary,
+    fontWeight: '700',
+    fontSize: 14,
+    marginTop: 10,
+    textAlign: 'center',
+  },
+  ticketEmptySub: {
+    color: COLORS.textMuted,
+    fontWeight: '500',
+    fontSize: 12,
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  ticketListCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 10,
+  },
+  ticketListCardTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 8,
+  },
+  ticketListSubject: {
+    color: COLORS.textPrimary,
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  ticketListIssueType: {
+    color: COLORS.primary,
+    fontWeight: '600',
+    fontSize: 12,
+  },
+  ticketListPriority: {
+    color: COLORS.textMuted,
+    fontWeight: '700',
+    fontSize: 10,
+    marginLeft: 4,
+  },
+  ticketListDesc: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    marginBottom: 10,
+  },
+  ticketListFooterRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderColor: COLORS.borderLight,
+    paddingTop: 10,
+  },
+  ticketListMeta: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  statusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  statusBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  priorityDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+  },
+
+  // ── Ticket Detail Modal ──
+  ticketDetailBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  ticketDetailCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 22,
+    width: '100%',
+    maxWidth: 420,
+  },
+  ticketDetailHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  ticketDetailSubject: {
+    color: COLORS.textPrimary,
+    fontWeight: '800',
+    fontSize: 16,
+    marginTop: 2,
+  },
+  ticketDetailBadgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 16,
+  },
+  ticketDetailDescBox: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 16,
+  },
+  ticketDetailDescText: {
+    color: COLORS.textPrimary,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  ticketDetailFooterRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    borderColor: COLORS.borderLight,
+    paddingTop: 12,
+  },
+  ticketDetailFooterLabel: {
+    color: COLORS.textMuted,
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  ticketDetailFooterVal: {
+    color: COLORS.textPrimary,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  ticketDetailNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.primaryLight,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 16,
+  },
+  ticketDetailNoteText: {
+    color: COLORS.primary,
+    fontSize: 12,
+    fontWeight: '600',
+    marginLeft: 8,
+    flex: 1,
   },
 });

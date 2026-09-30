@@ -10,7 +10,7 @@ interface CancelBookingModalProps {
 }
 
 const CANCEL_REASONS = [
-  "Worker is taking too long to arrive",
+  "Helper is taking too long to arrive",
   "Partner is unprofessional or rude",
   "Partner lacks necessary tools/skills",
   "Price negotiation/extras issue",
@@ -41,7 +41,7 @@ export default function CancelBookingModal({ visible, onClose, onConfirm, isLoad
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView 
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1 justify-end bg-black/50"
       >
         <View className="bg-white rounded-t-3xl p-5 max-h-[80%]">

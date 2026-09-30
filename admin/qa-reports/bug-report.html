@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Bug Report — Needs2U QA</title>
+<style>
+  :root {
+    --bg: #f7f8fa; --card: #ffffff; --border: #e2e5ea; --text: #1f2430; --muted: #6b7280;
+    --primary: #2563eb; --success: #16a34a; --success-bg: #dcfce7; --warn: #b45309; --warn-bg: #fef3c7;
+    --danger: #dc2626; --danger-bg: #fee2e2; --critical: #7f1d1d; --critical-bg: #fecaca;
+    --info: #0369a1; --info-bg: #e0f2fe; --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.5;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 32px 20px 80px; }
+  header.top {
+    background: linear-gradient(135deg, #111827, #1f2a44); color: #fff; padding: 36px 20px;
+  }
+  header.top .wrap { padding: 0; max-width: 1180px; }
+  header.top h1 { margin: 0 0 6px; font-size: 26px; }
+  header.top p { margin: 0; color: #cbd5e1; font-size: 14px; }
+  header.top .meta { display: flex; gap: 24px; margin-top: 18px; flex-wrap: wrap; }
+  header.top .meta div { font-size: 13px; color: #cbd5e1; }
+  header.top .meta strong { display: block; color: #fff; font-size: 15px; }
+  nav.tabs { display: flex; gap: 4px; margin: 24px 0 8px; flex-wrap: wrap; }
+  nav.tabs a {
+    padding: 8px 14px; border-radius: 8px; font-size: 13px; text-decoration: none; color: var(--muted);
+    background: var(--card); border: 1px solid var(--border);
+  }
+  nav.tabs a.active { color: #fff; background: var(--primary); border-color: var(--primary); }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px;
+    margin-bottom: 20px; box-shadow: 0 1px 2px rgba(16,24,40,0.04);
+  }
+  .card h2 { margin: 0 0 14px; font-size: 17px; }
+  .card h3 { margin: 20px 0 10px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; }
+  .kpi {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px;
+    text-align: center;
+  }
+  .kpi .num { font-size: 28px; font-weight: 700; }
+  .kpi .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; margin-top: 4px; }
+  .kpi.pass .num { color: var(--success); } .kpi.fail .num { color: var(--danger); }
+  .kpi.total .num { color: var(--primary); } .kpi.rate .num { color: #7c3aed; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+  tr:hover td { background: #fafbfc; }
+  .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .badge.pass { background: var(--success-bg); color: var(--success); }
+  .badge.fail { background: var(--danger-bg); color: var(--danger); }
+  .badge.critical { background: var(--critical-bg); color: var(--critical); }
+  .badge.high { background: var(--danger-bg); color: var(--danger); }
+  .badge.medium { background: var(--warn-bg); color: var(--warn); }
+  .badge.low { background: var(--info-bg); color: var(--info); }
+  .badge.status-fixed { background: var(--success-bg); color: var(--success); }
+  .badge.status-pending { background: var(--warn-bg); color: var(--warn); }
+  .badge.status-reviewed { background: var(--info-bg); color: var(--info); }
+  .mono { font-family: var(--mono); font-size: 12.5px; background: #f1f2f4; padding: 1px 6px; border-radius: 4px; }
+  .pre { font-family: var(--mono); font-size: 12px; background: #0f172a; color: #e2e8f0; padding: 12px 14px;
+         border-radius: 8px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+  .shot { max-width: 100%; border: 1px solid var(--border); border-radius: 8px; margin-top: 10px; }
+  .shot-cap { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .bug { border: 1px solid var(--border); border-radius: 12px; margin-bottom: 18px; overflow: hidden; }
+  .bug-head { padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: #fafbfc; border-bottom: 1px solid var(--border); }
+  .bug-head h3 { margin: 0; font-size: 15px; color: var(--text); text-transform: none; letter-spacing: 0; }
+  .bug-body { padding: 16px 18px; }
+  .bug-body dl { display: grid; grid-template-columns: 130px 1fr; gap: 8px 14px; margin: 0 0 14px; font-size: 13.5px; }
+  .bug-body dt { color: var(--muted); font-weight: 600; }
+  .bug-body dd { margin: 0; }
+  .bug-id { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+  .footer-note { color: var(--muted); font-size: 12.5px; margin-top: 30px; text-align: center; }
+  .risk-box { border-left: 4px solid var(--danger); background: var(--danger-bg); padding: 14px 18px; border-radius: 8px; margin: 14px 0; }
+  .risk-box.medium { border-color: var(--warn); background: var(--warn-bg); }
+  .risk-box.ok { border-color: var(--success); background: var(--success-bg); }
+  ul.tight { margin: 6px 0; padding-left: 20px; } ul.tight li { margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>Needs2U — Admin Portal QA Report</h1>
+    <p>Automated Playwright test pass against the live production backend (admin1 UI + customer/worker API flows)</p>
+    <div class="meta">
+      <div><strong>27 Sept 2026, 5:13:10 pm</strong>Run date/time</div>
+      <div><strong>9.7 min</strong>Total duration</div>
+      <div><strong>78</strong>Total test cases</div>
+      <div><strong>admin1 + backend</strong>Target</div>
+    </div>
+  </div>
+</header>
+<div class="wrap">
+<nav class="tabs"><a href="complete-application-test-report.html" class="">Full Test Report</a><a href="bug-report.html" class="active">Bug Report</a><a href="execution-summary.html" class="">Execution Summary</a></nav>
+
+<div class="card">
+  <h2>Bug Summary</h2>
+  <div class="kpi-grid">
+    <div class="kpi"><div class="num" style="color:#7f1d1d">1</div><div class="label">Critical</div></div>
+    <div class="kpi"><div class="num" style="color:#dc2626">2</div><div class="label">High</div></div>
+    <div class="kpi"><div class="num" style="color:#b45309">2</div><div class="label">Medium</div></div>
+    <div class="kpi"><div class="num" style="color:#0369a1">3</div><div class="label">Low</div></div>
+  </div>
+</div>
+
+
+<div class="bug">
+  <div class="bug-head">
+    <div><span class="bug-id">BUG-01</span> &nbsp; <h3 style="display:inline">Socket.IO real-time endpoint returns HTTP 404 in production</h3></div>
+    <div><span class="badge status-pending">FIXED — PENDING DEPLOY</span> <span class="badge critical">CRITICAL</span> <span class="badge low" style="background:#eef2ff;color:#4338ca">P1</span></div>
+  </div>
+  <div class="bug-body">
+    <dl>
+      <dt>Area</dt><dd>Backend — Socket.IO / real-time infrastructure</dd>
+      <dt>Environment</dt><dd>Production — <span class="mono">backend-production-e4c3.up.railway.app</span> / admin1 (local dev server, pointed at that same live backend)</dd>
+      <dt>Steps to Reproduce</dt><dd><ol style="margin:0;padding-left:18px"><li>Open any admin1 page that depends on a live socket connection (Live Operations, Support Chat) — or independently run: curl "https://backend-production-e4c3.up.railway.app/socket.io/?EIO=4&amp;transport=polling"</li><li>Observe the browser console / curl response</li></ol></dd>
+      <dt>Expected Result</dt><dd>Socket.IO handshake succeeds (HTTP 200 with an Engine.IO session payload), and the page establishes a live connection.</dd>
+      <dt>Actual Result (original finding)</dt><dd>HTTP 404 on every request to /socket.io/*, confirmed both in-browser (repeated "Failed to load resource: 404" on Live Operations and Support Chat) and independently via a direct curl request outside the browser.</dd>
+      <dt>Impact</dt><dd>Every real-time feature that depends on this socket is non-functional in production: live chat (booking chat, support chat), live location tracking, the Live Operations dashboard's real-time feed, and the "new_job_request" broadcast to workers (though workers have a push-notification fallback for that one specific case — see backend/src/routes/bookings.ts).</dd>
+      <dt>Likely Cause</dt><dd>backend/src/server.ts binds Socket.IO only to the primary `server` object listening on `process.env.PORT` (line ~532). It also spins up bare `http.createServer(app)` "fallback servers" on ports 3000/5000/8080 "to catch misrouted Railway traffic" (line ~536) — those fallback listeners do NOT have Socket.IO attached. If Railway's actual exposed/proxied port is one of those fallback ports rather than `PORT`, REST API calls succeed (both listeners share the same Express `app`) while every Socket.IO request 404s, exactly matching what was observed. This needs verification against Railway's actual port configuration — it is the most likely explanation but has not been independently confirmed against the Railway dashboard.</dd>
+      <dt>Screenshot</dt><dd>Not applicable (backend/code-level finding, no UI screenshot)</dd>
+      <dt>Fix Status</dt><dd>Fixed in code: backend/src/server.ts now calls io.attach(fallbackServer) for each fallback HTTP listener, not just the primary one, so Socket.IO works regardless of which port Railway actually proxies traffic to. Re-tested against the live backend after the fix — /live-ops and /support still show the same 404, confirming this requires an actual redeploy to backend-repo/main before it takes effect; cannot be verified from code changes alone.</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="bug">
+  <div class="bug-head">
+    <div><span class="bug-id">BUG-03</span> &nbsp; <h3 style="display:inline">admin1 layout overflows horizontally at tablet width on every page</h3></div>
+    <div><span class="badge status-fixed">FIXED &amp; VERIFIED</span> <span class="badge high">HIGH</span> <span class="badge low" style="background:#eef2ff;color:#4338ca">P2</span></div>
+  </div>
+  <div class="bug-body">
+    <dl>
+      <dt>Area</dt><dd>admin1 — AdminShell / Sidebar layout (global, not page-specific)</dd>
+      <dt>Environment</dt><dd>Production — <span class="mono">backend-production-e4c3.up.railway.app</span> / admin1 (local dev server, pointed at that same live backend)</dd>
+      <dt>Steps to Reproduce</dt><dd><ol style="margin:0;padding-left:18px"><li>Open admin1 in a browser at a 768×1024 viewport (iPad Mini) or resize a browser window to ~768px wide</li><li>Load any page (Dashboard, Bookings, Our Team Bookings, Partners, Users, Roles &amp; Access, Coupons — all 7 tested pages reproduce it identically)</li></ol></dd>
+      <dt>Expected Result</dt><dd>Page content fits the viewport width with no forced horizontal scroll.</dd>
+      <dt>Actual Result (original finding)</dt><dd>Every single tested page measured exactly 825px of content width inside a 768px viewport — a consistent 57px overflow, identical across all 7 pages regardless of their individual content. This strongly indicates the shared AdminShell/Sidebar layout itself, not any individual page, is the source.</dd>
+      <dt>Impact</dt><dd>Any admin using a tablet, or a laptop with a narrow/split-screen browser window, gets an unwanted horizontal scrollbar and clipped content on literally every screen in the app.</dd>
+      <dt>Likely Cause</dt><dd>The sidebar likely has a fixed pixel width that, combined with the main content area's own minimum width, does not fit inside this viewport range — a breakpoint gap between the "collapsed/mobile" and "full desktop" sidebar states.</dd>
+      <dt>Screenshot</dt><dd>See "BUG-03" in the <a href="complete-application-test-report.html">Full Test Report</a>'s screenshot section.</dd>
+      <dt>Fix Status</dt><dd>Fixed: hooks/use-mobile.tsx's MOBILE_BREAKPOINT raised from 768px to 1024px, so the sidebar collapses to an off-canvas overlay at tablet widths instead of persisting alongside content that no longer fits. Re-tested — all 7 previously-failing pages now pass with zero overflow at 768px.</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="bug">
+  <div class="bug-head">
+    <div><span class="bug-id">BUG-08</span> &nbsp; <h3 style="display:inline">customerapp RegisterScreen silently converts a failed OTP send into a false "success" message</h3></div>
+    <div><span class="badge status-reviewed">FIXED — CODE REVIEWED</span> <span class="badge high">HIGH</span> <span class="badge low" style="background:#eef2ff;color:#4338ca">P2</span></div>
+  </div>
+  <div class="bug-body">
+    <dl>
+      <dt>Area</dt><dd>customerapp — src/screens/RegisterScreen.tsx (handleSendOTP)</dd>
+      <dt>Environment</dt><dd>Production — <span class="mono">backend-production-e4c3.up.railway.app</span> / admin1 (local dev server, pointed at that same live backend)</dd>
+      <dt>Steps to Reproduce</dt><dd><ol style="margin:0;padding-left:18px"><li>Read customerapp/src/screens/RegisterScreen.tsx's handleSendOTP function</li><li>Trace what happens when apiClient.post('/auth/send-otp', ...) rejects for any reason (network error, backend 500, Resend API outage, rate limiting, etc.)</li></ol></dd>
+      <dt>Expected Result</dt><dd>A failed OTP send shows the customer a real error message and does not let them proceed as if a code was sent.</dd>
+      <dt>Actual Result (original finding)</dt><dd>The catch block sets otpSent = true, starts the resend timer, and shows an alert reading "Verification Sent — Simulation verification code generated. (Check backend console)." regardless of what actually went wrong — apparent leftover development/simulation scaffolding never removed. The customer is left staring at an OTP entry field that can never succeed, since no code was ever actually generated.</dd>
+      <dt>Impact</dt><dd>Any transient failure in the real OTP-send call (which this test pass's own BUG-01 finding shows the backend is capable of, at least for sockets — and the same class of infra issue could affect this REST call too) becomes a silent, confusing dead end for a customer trying to register, with a message that actively claims success.</dd>
+      <dt>Likely Cause</dt><dd>This reads as debug/development-mode messaging ("Simulation verification code generated... Check backend console") that was left in the production error path instead of a real error message.</dd>
+      <dt>Screenshot</dt><dd>Not applicable (backend/code-level finding, no UI screenshot)</dd>
+      <dt>Fix Status</dt><dd>Fixed: RegisterScreen.tsx's handleSendOTP catch block now shows the real error and lets the customer retry immediately, instead of the previous fake "Verification Sent — Simulation verification code generated" success message. Matches the already-correct pattern already used by LoginScreen.tsx's equivalent handler. Verified by code review; not exercised live since it only triggers on a real send-otp failure.</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="bug">
+  <div class="bug-head">
+    <div><span class="bug-id">BUG-02</span> &nbsp; <h3 style="display:inline">"Companies" sidebar page displays the wrong heading ("B2B Businesses")</h3></div>
+    <div><span class="badge status-fixed">FIXED &amp; VERIFIED</span> <span class="badge medium">MEDIUM</span> <span class="badge low" style="background:#eef2ff;color:#4338ca">P2</span></div>
+  </div>
+  <div class="bug-body">
+    <dl>
+      <dt>Area</dt><dd>admin1 — src/routes/companies.tsx</dd>
+      <dt>Environment</dt><dd>Production — <span class="mono">backend-production-e4c3.up.railway.app</span> / admin1 (local dev server, pointed at that same live backend)</dd>
+      <dt>Steps to Reproduce</dt><dd><ol style="margin:0;padding-left:18px"><li>Log in to admin1 as any admin with access to the "Companies" nav item</li><li>Click "Companies" in the sidebar (routes to /companies)</li></ol></dd>
+      <dt>Expected Result</dt><dd>Page heading reads "Companies".</dd>
+      <dt>Actual Result (original finding)</dt><dd>Page heading reads "B2B Businesses" — identical to the separate, distinct "/b2b" page also present in the sidebar. The browser tab title has the same copy-paste ("B2B Businesses" instead of "Companies") plus a corrupted character in place of an em-dash ("B2B Businesses � needs2u Admin").</dd>
+      <dt>Impact</dt><dd>Confusing for any admin using both pages — no way to tell from the heading/tab title which of the two pages is currently open.</dd>
+      <dt>Likely Cause</dt><dd>companies.tsx (line 18 head title, line 196 PageHeader title) was very likely cloned from b2b.tsx and the title strings were never updated.</dd>
+      <dt>Screenshot</dt><dd>See "BUG-02" in the <a href="complete-application-test-report.html">Full Test Report</a>'s screenshot section.</dd>
+      <dt>Fix Status</dt><dd>Fixed: companies.tsx's head title and PageHeader title both corrected to "Companies". Re-tested — page now shows the correct heading.</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="bug">
+  <div class="bug-head">
+    <div><span class="bug-id">BUG-04</span> &nbsp; <h3 style="display:inline">Bookings page overflows horizontally on phone-width viewports</h3></div>
+    <div><span class="badge status-fixed">FIXED &amp; VERIFIED</span> <span class="badge medium">MEDIUM</span> <span class="badge low" style="background:#eef2ff;color:#4338ca">P2</span></div>
+  </div>
+  <div class="bug-body">
+    <dl>
+      <dt>Area</dt><dd>admin1 — src/routes/bookings.tsx (filter bar)</dd>
+      <dt>Environment</dt><dd>Production — <span class="mono">backend-production-e4c3.up.railway.app</span> / admin1 (local dev server, pointed at that same live backend)</dd>
+      <dt>Steps to Reproduce</dt><dd><ol style="margin:0;padding-left:18px"><li>Open admin1's Bookings page (/bookings) at a 412×915 viewport (Pixel 7 / typical Android phone)</li></ol></dd>
+      <dt>Expected Result</dt><dd>No forced horizontal scroll; filter controls wrap or stack vertically on narrow screens.</dd>
+      <dt>Actual Result (original finding)</dt><dd>Page measured 522px of content in a 412px viewport (110px overflow) — reproduced consistently across 2 runs. No other tested mobile-width page showed this (Dashboard, Our Team Bookings, Partners, Users, Roles &amp; Access, Coupons all passed cleanly at the same viewport), pointing to something specific to this page's markup.</dd>
+      <dt>Impact</dt><dd>Admins using the Bookings page on a phone get horizontal scrolling and a cramped layout.</dd>
+      <dt>Likely Cause</dt><dd>The Category/Service filter row uses two fixed-width `w-64` (256px) `&lt;select&gt;` elements side by side in an unwrapped flex row — 256px × 2 = 512px alone, already exceeding a 412px viewport before any padding/gap is added.</dd>
+      <dt>Screenshot</dt><dd>See "BUG-04" in the <a href="complete-application-test-report.html">Full Test Report</a>'s screenshot section.</dd>
+      <dt>Fix Status</dt><dd>Fixed: bookings.tsx's filter row now wraps (flex-wrap) and both dropdowns go full-width below the sm: breakpoint instead of a fixed 256px. Re-tested — Bookings now passes at 412px with zero overflow.</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="bug">
+  <div class="bug-head">
+    <div><span class="bug-id">BUG-05</span> &nbsp; <h3 style="display:inline">Broken third-party image placeholder on B2B Businesses page</h3></div>
+    <div><span class="badge status-fixed">FIXED &amp; VERIFIED</span> <span class="badge low">LOW</span> <span class="badge low" style="background:#eef2ff;color:#4338ca">P3</span></div>
+  </div>
+  <div class="bug-body">
+    <dl>
+      <dt>Area</dt><dd>admin1 — src/routes/b2b.tsx (or shared image-resolution helper)</dd>
+      <dt>Environment</dt><dd>Production — <span class="mono">backend-production-e4c3.up.railway.app</span> / admin1 (local dev server, pointed at that same live backend)</dd>
+      <dt>Steps to Reproduce</dt><dd><ol style="margin:0;padding-left:18px"><li>Open admin1's B2B Businesses page (/b2b) for a business with no uploaded photo</li></ol></dd>
+      <dt>Expected Result</dt><dd>A local placeholder image/icon renders in place of a missing photo.</dd>
+      <dt>Actual Result (original finding)</dt><dd>The page requests https://via.placeholder.com/150 as a fallback image, which fails with net::ERR_CONNECTION_CLOSED — that third-party placeholder service is unreliable and should not be depended on in production.</dd>
+      <dt>Impact</dt><dd>Cosmetic only (broken image icon) — no functional breakage — but a wasted network request and unprofessional appearance on every business without a photo.</dd>
+      
+      <dt>Screenshot</dt><dd>See "BUG-05" in the <a href="complete-application-test-report.html">Full Test Report</a>'s screenshot section.</dd>
+      <dt>Fix Status</dt><dd>Fixed: both b2b.tsx and properties.tsx now render a local icon (no network request) when a listing has no photo, instead of falling back to the unreliable via.placeholder.com. Re-tested — B2B Businesses now loads with zero console/network errors.</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="bug">
+  <div class="bug-head">
+    <div><span class="bug-id">BUG-06</span> &nbsp; <h3 style="display:inline">No UI to delete a Role or Admin User, despite the feature being fully built</h3></div>
+    <div><span class="badge status-fixed">FIXED &amp; VERIFIED</span> <span class="badge low">LOW</span> <span class="badge low" style="background:#eef2ff;color:#4338ca">P3</span></div>
+  </div>
+  <div class="bug-body">
+    <dl>
+      <dt>Area</dt><dd>admin1 — src/routes/roles.tsx</dd>
+      <dt>Environment</dt><dd>Production — <span class="mono">backend-production-e4c3.up.railway.app</span> / admin1 (local dev server, pointed at that same live backend)</dd>
+      <dt>Steps to Reproduce</dt><dd><ol style="margin:0;padding-left:18px"><li>Open Roles &amp; Access</li><li>Look for any delete action next to a role (Access Matrix tab) or an admin user (Admin Users tab)</li></ol></dd>
+      <dt>Expected Result</dt><dd>A delete button/action is available for a role or admin user (mirroring Users/Workers pages, which do have delete buttons).</dd>
+      <dt>Actual Result (original finding)</dt><dd>No such control exists in the UI. However, `api.deleteRole(id)` / `api.deleteAdmin(id)` are already implemented in admin1/src/lib/api.ts, and the corresponding backend routes (DELETE /roles/:id, DELETE /admins/:id, both with audit logging) work correctly — confirmed directly via API calls during this test pass's own cleanup.</dd>
+      <dt>Impact</dt><dd>A disposable/mistaken role or admin account created via the UI can only be removed by calling the API directly (e.g. via curl/Postman) — not something a typical admin user can do.</dd>
+      <dt>Likely Cause</dt><dd>The buttons were likely never wired up after the backend/api-client work was completed.</dd>
+      <dt>Screenshot</dt><dd>Not applicable (backend/code-level finding, no UI screenshot)</dd>
+      <dt>Fix Status</dt><dd>Fixed: added delete buttons for both roles (in the Access Matrix header, disabled while any admin still uses that role) and admin users (in the Admin Users tab, disabled for your own currently-logged-in account). Re-tested — admin-user deletion confirmed working end-to-end through the UI; role deletion uses the same already-proven API path.</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="bug">
+  <div class="bug-head">
+    <div><span class="bug-id">BUG-07</span> &nbsp; <h3 style="display:inline">/workers/send-otp has no fallback for a phone number with no resolvable email (latent, not currently reachable)</h3></div>
+    <div><span class="badge status-pending">FIXED — PENDING DEPLOY</span> <span class="badge low">LOW</span> <span class="badge low" style="background:#eef2ff;color:#4338ca">P4</span></div>
+  </div>
+  <div class="bug-body">
+    <dl>
+      <dt>Area</dt><dd>Backend — backend/src/lib/twilioVerify.ts, backend/src/routes/workers.ts</dd>
+      <dt>Environment</dt><dd>Production — <span class="mono">backend-production-e4c3.up.railway.app</span> / admin1 (local dev server, pointed at that same live backend)</dd>
+      <dt>Steps to Reproduce</dt><dd><ol style="margin:0;padding-left:18px"><li>Call POST /api/workers/send-otp with only a brand-new 10-digit phone number that has no existing Worker/User record with that phone (or a matching email)</li></ol></dd>
+      <dt>Expected Result</dt><dd>Either an OTP is generated by some delivery channel, or a clear, specific "add an email to receive your code" message is returned.</dd>
+      <dt>Actual Result (original finding)</dt><dd>sendTwilioOTP() throws "No email address provided or found for &lt;phone&gt;" internally (the app's only real OTP delivery channel is email via Resend, despite the file being named twilioVerify.ts), which the route's generic catch block turns into an opaque HTTP 500 "Server error generating OTP".</dd>
+      <dt>Impact</dt><dd>Confirmed NOT currently reachable through the real app: workerapp's actual Login screen authenticates via email (not phone) as the OTP identifier, and Onboarding registers a new worker directly (collecting phone+email together) without ever calling send-otp/verify-otp. So no real user hits this path today. Recorded as a low-priority hardening item, not an active production bug, in case a future phone-first flow is added without noticing this gap.</dd>
+      
+      <dt>Screenshot</dt><dd>Not applicable (backend/code-level finding, no UI screenshot)</dd>
+      <dt>Fix Status</dt><dd>Fixed in code: both /auth/send-otp and /workers/send-otp now return a specific 400 ("no email on file for this number...") instead of a masked 500 when no email can be resolved for a phone-only identifier. Needs a backend redeploy to verify live — and remains a low-priority item regardless, since it isn't reachable through either app's real UI today.</dd>
+    </dl>
+  </div>
+</div>
+
+
+<p class="footer-note">Generated 2026-09-27T11:53:49.507Z · Playwright 1.63.0 · Report is self-contained (screenshots embedded)</p>
+</div>
+</body>
+</html>

@@ -1,13 +1,26 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity, Modal, KeyboardAvoidingView, Platform, Image } from 'react-native';
+import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity, Modal, KeyboardAvoidingView, Platform, Alert, Linking } from 'react-native';
+// expo-image instead of RN's plain Image — real disk/memory caching and
+// lazy/progressive loading, which actually matters here: the category grid
+// renders 12+ icon images at once and the business-photos list can hold
+// several full-resolution camera photos, neither of which RN's Image
+// caches or defers loading for.
+import { Image } from 'expo-image';
+import * as Clipboard from 'expo-clipboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
-import * as ImagePicker from 'expo-image-picker';
+import { pickImages } from '../../lib/imagePicker';
 import * as DocumentPicker from 'expo-document-picker';
+import * as Location from 'expo-location';
 import { colors, globalStyles } from './b2bStyles';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import apiClient, { uploadImage } from '../../api/client';
 import { ActivityIndicator } from 'react-native';
+import { useBottomTabBarClearance } from '../../lib/tabBarShared';
+import useResponsive from '../../lib/useResponsive';
+import { formatGeocodedAddress, parseGoogleMapsCoordinates } from '../../utils/addressManager';
+import B2BBusinessCard from '../../components/b2b/B2BBusinessCard';
 
 const mapIonIconToLucide = (name: string): string => {
   if (!name) return 'Grid';
@@ -85,33 +98,145 @@ const B2B_IMAGES: Record<string, any> = {
 };
 
 export default function B2BHomeScreen({ navigation }: any) {
-  const { subcategories, loadSubcategories, location } = useStore();
+  // This screen is a Tab.Screen, so the redesigned flush bottom bar sits
+  // over its content — had a hardcoded paddingBottom: 40, well short of
+  // the bar's real height + gesture-area inset.
+  const tabBarClearance = useBottomTabBarClearance();
+  // Category grid was a fixed 3-column layout with no useResponsive/isTablet
+  // handling anywhere in this file — same 3 columns on a large tablet as
+  // on a phone, icons look tiny inside oversized cards.
+  const { isTablet, gridColumns } = useResponsive();
+  const categoryColumns = isTablet ? gridColumns : 3;
+  const categoryItemWidthPercent = 100 / categoryColumns - 2;
+  const { subcategories, loadSubcategories, location, user } = useStore(
+    useShallow((state) => ({
+      subcategories: state.subcategories,
+      loadSubcategories: state.loadSubcategories,
+      location: state.location,
+      user: state.user,
+    }))
+  );
+  // Agent accounts post businesses on the platform's behalf and may not
+  // have a dedicated contact email per listing — same relaxation Property
+  // listings already give agent-posted rentals for owner contact details
+  // (see backend/src/routes/properties.ts's isAgent). Backend enforces the
+  // same rule server-side; this only controls the UI's required-field
+  // treatment.
+  const isAgent = user?.role === 'agent';
   const [showAddBusiness, setShowAddBusiness] = useState(false);
   const [images, setImages] = useState<string[]>([]);
   const [brochure, setBrochure] = useState<string | null>(null);
   const [brochureName, setBrochureName] = useState<string>('');
   const [isUploading, setIsUploading] = useState(false);
   const [businesses, setBusinesses] = useState<any[]>([]);
+  const [loadError, setLoadError] = useState(false);
 
   // Text inputs states
   const [bizName, setBizName] = useState('');
-  const [bizCategory, setBizCategory] = useState('');
   const [selectedDropdownCategory, setSelectedDropdownCategory] = useState('');
   const [customCategoryText, setCustomCategoryText] = useState('');
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [bizLocation, setBizLocation] = useState(location || '');
+  const [bizLocationLink, setBizLocationLink] = useState('');
+  const [bizLat, setBizLat] = useState<number | null>(null);
+  const [bizLng, setBizLng] = useState<number | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
   const [bizEmail, setBizEmail] = useState('');
   const [bizPhone, setBizPhone] = useState('');
   const [bizDescription, setBizDescription] = useState('');
+
+  // Same normalization EditB2BBusinessScreen already applies — without
+  // this, a phone entered here could contain spaces/parens/+ signs that
+  // later break the WhatsApp deep link on B2BProfileScreen/MyB2BQuotesScreen
+  // (both do `phone.replace(/\+/g, '')` and pass the rest through as-is),
+  // and a business edited afterward would silently end up in a different
+  // stored shape than one only ever created here.
+  const handleBizPhoneChange = (text: string) => {
+    const cleaned = text.replace(/[^0-9]/g, '');
+    if (cleaned.length <= 10) {
+      setBizPhone(cleaned);
+    }
+  };
+
+  const handlePasteLocationLink = async () => {
+    try {
+      const text = await Clipboard.getStringAsync();
+      if (text && text.trim()) {
+        const link = text.trim();
+        setBizLocationLink(link);
+        const coords = parseGoogleMapsCoordinates(link);
+        if (coords) {
+          setBizLat(coords.lat);
+          setBizLng(coords.lng);
+        }
+      } else {
+        Alert.alert('Clipboard Empty', 'No link found in clipboard to paste.');
+      }
+    } catch (e) {
+      console.warn('Failed to paste from clipboard:', e);
+    }
+  };
+
+  const handleUseCurrentLocation = async () => {
+    try {
+      setIsLocating(true);
+      const { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        if (!canAskAgain) {
+          Alert.alert(
+            'Location Access Needed',
+            "Location access is turned off for this app. Please enable it in your phone's Settings to use this feature.",
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ]
+          );
+        } else {
+          Alert.alert('Permission Denied', 'Allow location access to detect your business address.');
+        }
+        return;
+      }
+
+      let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+      if (!loc) loc = await Location.getLastKnownPositionAsync({});
+      if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const geocode = await Location.reverseGeocodeAsync({
+        latitude: loc.coords.latitude,
+        longitude: loc.coords.longitude,
+      });
+
+      if (geocode && geocode.length > 0) {
+        const fullAddress = formatGeocodedAddress(geocode[0]);
+        if (fullAddress.trim().length > 0) {
+          setBizLocation(fullAddress);
+          setBizLat(loc.coords.latitude);
+          setBizLng(loc.coords.longitude);
+        } else {
+          Alert.alert('Location Unavailable', 'Could not determine your address. Please enter it manually.');
+        }
+      } else {
+        Alert.alert('Location Unavailable', 'Could not determine your address. Please enter it manually.');
+      }
+    } catch (e) {
+      console.log('B2B GPS locate error:', e);
+      Alert.alert('Location Unavailable', 'Could not determine your address. Please enter it manually.');
+    } finally {
+      setIsLocating(false);
+    }
+  };
 
   const fetchBusinesses = async () => {
     try {
       const res = await apiClient.get('/b2b');
       if (res.data && Array.isArray(res.data)) {
         setBusinesses(res.data);
+        setLoadError(false);
       }
     } catch (error) {
       console.warn('Failed to fetch businesses on B2B home:', error);
+      // Was silently swallowed — a failed load looked identical to "no
+      // businesses posted yet", with no indication anything went wrong.
+      setLoadError(true);
     }
   };
 
@@ -119,6 +244,26 @@ export default function B2BHomeScreen({ navigation }: any) {
     loadSubcategories('b2b');
     fetchBusinesses();
   }, []);
+
+  // Previously only fetched once on mount, so admin-side edits (new/renamed
+  // B2B categories, new businesses) never showed up until the app was
+  // force-closed and reopened — same fix already applied to HomeScreen.
+  //
+  // 'focus' also fires when returning from the native camera (Take Photo
+  // inside the Add Business modal backgrounds the app to launch the OS
+  // camera, then re-focuses this screen on return) — refetching and
+  // re-rendering the whole business list at that exact moment, right as
+  // Android resumes the app from a heavy native camera intent, is
+  // unnecessary and was a likely contributor to the app becoming unstable
+  // at that moment. Skip it while the user is actively in that modal.
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('focus', () => {
+      if (showAddBusiness) return;
+      loadSubcategories('b2b');
+      fetchBusinesses();
+    });
+    return unsubscribe;
+  }, [navigation, showAddBusiness]);
 
   const b2bSubcategories = subcategories.filter(s => s.categoryId === 'b2b');
   const activeB2bSubcats = b2bSubcategories.length > 0 ? b2bSubcategories : fallbackB2bSubcategories;
@@ -152,23 +297,34 @@ export default function B2BHomeScreen({ navigation }: any) {
   const dynamicCategories = getDynamicCategories();
   const mainCategories = dynamicCategories.slice(0, 12);
   const pillCategories = dynamicCategories.slice(12);
+  // Same list the icon grid above already uses (admin-managed categories +
+  // any custom ones already posted under), just alphabetized for the
+  // dropdown specifically — the grid's own order (admin-managed first,
+  // then custom ones appended as discovered) stays as-is.
+  const sortedDropdownCategories = [...dynamicCategories].sort((a, b) => a.name.localeCompare(b.name));
 
-  const pickImages = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      alert('Permission to access the media library is required to pick photos!');
-      return;
-    }
 
-    let result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      quality: 0.8,
-    });
 
-    if (!result.canceled) {
-      const selectedUris = result.assets.map(asset => asset.uri);
-      setImages(prev => [...prev, ...selectedUris]);
+
+  // A gallery multi-select had no cap at all — several full-resolution
+  // photos could pile up in memory simultaneously before any of them were
+  // uploaded, compounding the OOM crash risk this app has seen on lower-
+  // RAM devices after a camera/gallery operation.
+  const MAX_PHOTOS = 5;
+  const handlePickImages = async () => {
+    const uris = await pickImages({ multiple: true, quality: 0.8 });
+    if (uris.length > 0) {
+      setImages(prev => {
+        const remaining = MAX_PHOTOS - prev.length;
+        if (remaining <= 0) {
+          Alert.alert('Photo Limit Reached', `You can add up to ${MAX_PHOTOS} photos.`);
+          return prev;
+        }
+        if (uris.length > remaining) {
+          Alert.alert('Photo Limit Reached', `Only ${remaining} more photo${remaining === 1 ? '' : 's'} could be added (max ${MAX_PHOTOS}).`);
+        }
+        return [...prev, ...uris.slice(0, remaining)];
+      });
     }
   };
 
@@ -199,11 +355,13 @@ export default function B2BHomeScreen({ navigation }: any) {
     setBrochure(null);
     setBrochureName('');
     setBizName('');
-    setBizCategory('');
     setSelectedDropdownCategory('');
     setCustomCategoryText('');
     setShowCategoryDropdown(false);
     setBizLocation(location || '');
+    setBizLocationLink('');
+    setBizLat(null);
+    setBizLng(null);
     setBizEmail('');
     setBizDescription('');
   };
@@ -211,20 +369,45 @@ export default function B2BHomeScreen({ navigation }: any) {
   const handleSubmit = async () => {
     const categoryToSend = selectedDropdownCategory === 'Other' ? customCategoryText.trim() : selectedDropdownCategory;
 
-    if (!bizName.trim() || !categoryToSend || !bizLocation.trim() || !bizEmail.trim()) {
+    if (!bizName.trim() || !categoryToSend || !bizLocation.trim() || (!isAgent && !bizEmail.trim())) {
       alert('Please fill out all required fields marked with *');
+      return;
+    }
+    // Was only checked for non-empty — "asdf" passed straight through as a
+    // business's contact email, with no way to actually reach them (this
+    // address is also what the admin verification email goes to, and what
+    // buyers see as a contact channel). Only enforced when an email was
+    // actually given — an agent-posted listing may legitimately have none.
+    if (bizEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bizEmail.trim())) {
+      alert('Please enter a valid business email address.');
       return;
     }
 
     setIsUploading(true);
+    // Split into two try/catches — previously a genuine image-upload
+    // failure and a real backend-validation failure both showed the exact
+    // same generic "Failed to list business", giving no way to tell which
+    // step actually failed or why.
+    let uploadedImages: string[] = [];
+    let uploadedBrochure: string | null = null;
     try {
-      const uploadedImages = await Promise.all(images.map(uri => uploadImage(uri)));
-      const uploadedBrochure = brochure ? await uploadImage(brochure) : null;
+      uploadedImages = await Promise.all(images.map(uri => uploadImage(uri)));
+      uploadedBrochure = brochure ? await uploadImage(brochure) : null;
+    } catch (error: any) {
+      console.error('Error uploading B2B images:', error);
+      alert(`Failed to upload one or more images: ${error?.message || 'unknown error'}. Please check your connection and try again.`);
+      setIsUploading(false);
+      return;
+    }
 
+    try {
       await apiClient.post('/b2b', {
         name: bizName,
         category: categoryToSend,
         location: bizLocation,
+        locationLink: bizLocationLink.trim() || null,
+        lat: bizLat,
+        lng: bizLng,
         email: bizEmail,
         phone: bizPhone,
         description: bizDescription,
@@ -235,9 +418,10 @@ export default function B2BHomeScreen({ navigation }: any) {
       handleClose();
       // Re-fetch businesses to update categories dynamically on B2B home page
       fetchBusinesses();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error listing business:', error);
-      alert('Failed to list business. Please try again.');
+      const serverMessage = error?.response?.data?.message;
+      alert(serverMessage ? `Failed to list business: ${serverMessage}` : 'Failed to list business. Please check your connection and try again.');
     } finally {
       setIsUploading(false);
     }
@@ -260,34 +444,36 @@ export default function B2BHomeScreen({ navigation }: any) {
           <TouchableOpacity onPress={() => navigation.navigate('B2BDashboard')}>
             <LucideIcon name="Briefcase" size={24} color={colors.textMain} />
           </TouchableOpacity>
-          <TouchableOpacity>
-            <LucideIcon name="Bell" size={26} color={colors.textMain} />
-          </TouchableOpacity>
         </View>
       </View>
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: tabBarClearance }}>
 
         {/* Search Bar - IndiaMART/JustDial style */}
         <View style={styles.searchSection}>
-          <View style={styles.searchBox}>
-            <View style={{ marginLeft: 10, marginRight: 4 }}>
-              <LucideIcon name="Search" size={22} color={colors.textMuted} />
+          <TouchableOpacity 
+            style={styles.searchBox}
+            activeOpacity={0.9}
+            onPress={() => navigation.navigate('B2BSearch')}
+          >
+            <View style={{ marginLeft: 14, marginRight: 8 }}>
+              <LucideIcon name="Search" size={20} color={colors.textMuted} />
             </View>
-            <TextInput 
-              placeholder="Search products, businesses or services" 
-              style={styles.searchInput}
-              placeholderTextColor={colors.textMuted}
-              onTouchStart={() => navigation.navigate('B2BSearch')}
-            />
-            {/* Mic (voice search) button disabled — kept commented, not deleted.
-            <TouchableOpacity style={styles.micBtn}>
-              <LucideIcon name="Mic" size={20} color="#fff" />
-            </TouchableOpacity>
-            */}
-          </View>
+            <Text style={{ flex: 1, fontSize: 15, color: colors.textMuted }}>
+              Search products, businesses...
+            </Text>
+          </TouchableOpacity>
         </View>
+
+
+
+        {loadError && (
+          <TouchableOpacity style={styles.errorBanner} onPress={fetchBusinesses}>
+            <LucideIcon name="AlertTriangle" size={18} color={colors.danger} />
+            <Text style={styles.errorBannerText}>Couldn't load businesses. Tap to retry.</Text>
+          </TouchableOpacity>
+        )}
 
         {/* Prominent "Add Business" Banner */}
         <View style={styles.bannerContainer}>
@@ -322,17 +508,17 @@ export default function B2BHomeScreen({ navigation }: any) {
           {mainCategories.map((cat, i) => {
             const imageAsset = B2B_IMAGES[cat.id] || B2B_IMAGES[cat.id.replace(/-/g, '_')];
             return (
-              <TouchableOpacity 
-                key={i} 
-                style={styles.gridItem}
+              <TouchableOpacity
+                key={i}
+                style={[styles.gridItem, { width: `${categoryItemWidthPercent}%` }]}
                 onPress={() => navigation.navigate('B2BSearch', { category: cat.name })}
               >
                 <View style={[styles.iconCircle, { overflow: 'hidden', backgroundColor: '#f8fafc', alignItems: 'center', justifyContent: 'center' }]}>
                   {imageAsset ? (
-                    <Image 
-                      source={imageAsset} 
-                      style={{ width: '85%', height: '85%' }} 
-                      resizeMode="contain"
+                    <Image
+                      source={imageAsset}
+                      style={{ width: '85%', height: '85%' }}
+                      contentFit="contain"
                     />
                   ) : (
                     <LucideIcon name={mapIonIconToLucide(cat.icon)} size={28} color={colors.primary} />
@@ -358,10 +544,10 @@ export default function B2BHomeScreen({ navigation }: any) {
                 onPress={() => navigation.navigate('B2BSearch', { category: cat.name })}
               >
                 {imageAsset ? (
-                  <Image 
-                    source={imageAsset} 
-                    style={{ width: 22, height: 22, borderRadius: 11, marginRight: 6 }} 
-                    resizeMode="contain"
+                  <Image
+                    source={imageAsset}
+                    style={{ width: 22, height: 22, borderRadius: 11, marginRight: 6 }}
+                    contentFit="contain"
                   />
                 ) : (
                   <LucideIcon name={mapIonIconToLucide(cat.icon)} size={16} color={colors.warning} />
@@ -412,7 +598,13 @@ export default function B2BHomeScreen({ navigation }: any) {
               {showCategoryDropdown && (
                 <View style={styles.dropdownContainer}>
                   <ScrollView nestedScrollEnabled={true} style={{ maxHeight: 200 }}>
-                    {activeB2bSubcats.map((cat, idx) => (
+                    {/* Was activeB2bSubcats — the static/admin-managed list
+                        only, so a custom category someone typed via "Other"
+                        never showed up here for the next person to pick, even
+                        though it already appeared elsewhere on this same
+                        screen (the icon grid) via dynamicCategories, which
+                        scans existing businesses for custom category names. */}
+                    {sortedDropdownCategories.map((cat, idx) => (
                       <TouchableOpacity 
                         key={idx}
                         style={styles.dropdownOption}
@@ -449,15 +641,62 @@ export default function B2BHomeScreen({ navigation }: any) {
                 </View>
               )}
               
-              <Text style={styles.label}>City & State <Text style={{color:"red"}}>*</Text></Text>
-              <TextInput 
-                style={styles.input} 
-                placeholder="e.g. Mumbai, MH" 
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={styles.label}>Business Location <Text style={{color:"red"}}>*</Text></Text>
+                <TouchableOpacity
+                  onPress={handleUseCurrentLocation}
+                  disabled={isLocating}
+                  activeOpacity={0.7}
+                  style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primaryLight, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 16 }}
+                >
+                  {isLocating ? (
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  ) : (
+                    <LucideIcon name="Navigation" size={13} color={colors.primary} />
+                  )}
+                  <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700', marginLeft: 5 }}>
+                    {isLocating ? 'Locating...' : 'Use Current Location'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <TextInput
+                style={styles.input}
+                placeholder="e.g. Mumbai, MH"
                 value={bizLocation}
-                onChangeText={setBizLocation}
+                // Editing the text after using "Use Current Location" would
+                // otherwise leave the old GPS lat/lng attached to a now-
+                // different address.
+                onChangeText={(v) => { setBizLocation(v); setBizLat(null); setBizLng(null); }}
               />
 
-              <Text style={styles.label}>Business Email <Text style={{color:"red"}}>*</Text></Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={styles.label}>Google Maps Link (Optional)</Text>
+                <TouchableOpacity
+                  onPress={handlePasteLocationLink}
+                  activeOpacity={0.7}
+                  style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primaryLight, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 16 }}
+                >
+                  <LucideIcon name="Clipboard" size={13} color={colors.primary} />
+                  <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700', marginLeft: 5 }}>
+                    Paste Link
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <TextInput
+                style={styles.input}
+                placeholder="Paste Google Maps URL"
+                value={bizLocationLink}
+                onChangeText={(v) => {
+                  setBizLocationLink(v);
+                  const coords = parseGoogleMapsCoordinates(v);
+                  if (coords) {
+                    setBizLat(coords.lat);
+                    setBizLng(coords.lng);
+                  }
+                }}
+              />
+
+              <Text style={styles.label}>Business Email {!isAgent && <Text style={{color:"red"}}>*</Text>}</Text>
               <TextInput 
                 style={styles.input} 
                 placeholder="contact@company.com" 
@@ -467,12 +706,13 @@ export default function B2BHomeScreen({ navigation }: any) {
               />
 
               <Text style={styles.label}>Mobile Number</Text>
-              <TextInput 
-                style={styles.input} 
-                placeholder="+91 9876543210" 
-                keyboardType="phone-pad" 
+              <TextInput
+                style={styles.input}
+                placeholder="9876543210"
+                keyboardType="number-pad"
+                maxLength={10}
                 value={bizPhone}
-                onChangeText={setBizPhone}
+                onChangeText={handleBizPhoneChange}
               />
               
               <Text style={styles.label}>Brief Description</Text>
@@ -499,7 +739,7 @@ export default function B2BHomeScreen({ navigation }: any) {
                     ))}
                   </ScrollView>
                 )}
-                <TouchableOpacity style={styles.uploadBtn} onPress={pickImages}>
+                <TouchableOpacity style={styles.uploadBtn} onPress={handlePickImages}>
                   <LucideIcon name="Camera" size={32} color={colors.primary} />
                   <Text style={styles.uploadBtnText}>Upload Images</Text>
                 </TouchableOpacity>
@@ -606,6 +846,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 10,
   },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 20,
+    marginBottom: 10,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  errorBannerText: {
+    color: colors.danger,
+    fontSize: 13,
+    fontWeight: '600',
+    flex: 1,
+  },
   addBusinessBanner: {
     backgroundColor: colors.primary,
     borderRadius: 20,
@@ -655,7 +913,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   gridItem: {
-    width: '31%',
     backgroundColor: colors.surface,
     borderRadius: 16,
     padding: 15,
@@ -823,4 +1080,132 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.textMain,
   },
+  homeFiltersBar: {
+    marginTop: 12,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  homeAreaSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 12,
+    height: 40,
+  },
+  homeAreaInput: {
+    flex: 1,
+    height: '100%',
+    marginLeft: 6,
+    fontSize: 13,
+    color: colors.textMain,
+  },
+  homeFilterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    gap: 4,
+  },
+  homeFilterChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  homeFilterChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMain,
+  },
+  homeFilterChipTextActive: {
+    color: '#FFFFFF',
+  },
+  homeEmptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 35,
+
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  homeEmptyTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: colors.textMain,
+    marginTop: 10,
+  },
+  homeEmptyText: {
+    fontSize: 13,
+    color: colors.textMuted,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  dropdownPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 4,
+    maxWidth: '48%',
+  },
+  dropdownPillActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  dropdownPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMain,
+    maxWidth: 90,
+  },
+  dropdownPillTextActive: {
+    color: '#FFFFFF',
+  },
+  dropdownMenuBox: {
+    marginTop: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingVertical: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  menuItemText: {
+    fontSize: 13,
+    color: colors.textMain,
+    fontWeight: '500',
+  },
+  menuItemTextActive: {
+    color: colors.primary,
+    fontWeight: '700',
+  },
 });
+
+

@@ -1,45 +1,126 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Linking, Alert } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, ScrollView, TouchableOpacity, Linking, Alert, ActivityIndicator } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { amenitiesList } from './data/mockData';
 import { useStore } from '../../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
+import apiClient from '../../api/client';
+import { useTranslation } from '../../constants/translations';
+import { useResponsive } from '../../lib/useResponsive';
 
 export default function AmenitiesScreen({ navigation, route }) {
   const { id } = route.params || {};
-  const { properties } = useStore();
+  const { properties, user } = useStore(
+    useShallow((state) => ({ properties: state.properties, user: state.user }))
+  );
+  const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
+  const { isTablet, gridColumns } = useResponsive();
+  const amenityColumns = isTablet ? gridColumns : 2;
+  const amenityItemWidth = `${100 / amenityColumns - 3}%`;
+  const [startingChat, setStartingChat] = useState(false);
 
-  // Find property by ID, or fallback to first
-  const property = properties.find((p) => p.id === id) || properties[0];
+  // Was `properties.find(...) || properties[0]` — a stale/unmatched id (or
+  // empty properties array) silently fell through to a DIFFERENT property,
+  // showing its amenities/contact/schedule actions as if for the one the
+  // user actually opened. Same not-found guard RentalsPropertyDetailScreen
+  // already has. All hooks above are called unconditionally regardless.
+  const property = properties.find((p) => p.id === id || p._id === id) || null;
 
-  // List of nearby places with icons and distances
-  const nearbyPlaces = [
-    { name: 'Khar Metro Station', distance: '1.2 km', icon: 'subway-outline' },
-    { name: 'Lilavati Hospital', distance: '1.8 km', icon: 'medical-outline' },
-    { name: 'Starbucks Cafe', distance: '500 m', icon: 'cafe-outline' },
-    { name: 'D Mart Grocery', distance: '300 m', icon: 'cart-outline' },
-    { name: 'Khar Gymkhana', distance: '1.1 km', icon: 'trophy-outline' },
-  ];
+  if (!property) {
+    return (
+      <View style={{ flex: 1 }} className="bg-bg items-center justify-center p-5">
+        <Text className="text-base font-bold text-text-primary mb-4">{t('rentalsdetail_unavailable')}</Text>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          className="px-5 py-2.5 bg-primary rounded-xl"
+        >
+          <Text className="text-white font-bold">{t('rentalsdetail_go_back')}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   // Check if an amenity is available in this property
   const hasAmenity = (name) => {
-    return property.amenities.some(a => a.toLowerCase() === name.toLowerCase());
+    return (property.amenities || []).some(a => a.toLowerCase() === name.toLowerCase());
   };
 
   const handleCall = () => {
-    if (property.owner?.phone) {
-      Alert.alert('Calling Owner', `Connecting you to ${property.owner.name} (${property.owner.phone})...`);
+    const phone = property.ownerPhone || property.owner?.phone;
+    if (phone) {
+      Linking.openURL(`tel:${phone}`);
     } else {
-      Alert.alert('Contact Locked', 'Owner contact details unlock after you schedule and pay for a visit.');
+      Alert.alert(t('rentalsamenities_contact_locked_title'), t('rentalsamenities_contact_locked_body'));
     }
   };
 
-  const handleChat = () => {
-    navigation.navigate('RentalsChats');
+  // Mirrors RentalsPropertyDetailScreen's handleStartChat — this button
+  // previously just dumped the user on the generic all-chats inbox instead
+  // of actually starting/opening a chat with this property's owner.
+  const handleChat = async () => {
+    if (!user) {
+      Alert.alert(t('rentalsamenities_login_required_title'), t('rentalsamenities_login_required_body'));
+      return;
+    }
+
+    // Agent-posted listings have no real point of contact — ownerId is the
+    // agent's own account. Backend enforces this too (chat.ts).
+    if (property.postedByAgent) {
+      Alert.alert(t('rentalsamenities_unavailable_title'), t('rentalsamenities_unavailable_body'));
+      return;
+    }
+    const ownerId = property.ownerId || property.owner?.id || property.owner?._id;
+    const myId = user.id || user._id;
+    if (!ownerId) {
+      Alert.alert(t('rentalsamenities_unavailable_title'), t('rentalsamenities_unavailable_body'));
+      return;
+    }
+    if (myId === ownerId) {
+      Alert.alert(t('rentalsamenities_invalid_action_title'), t('rentalsamenities_invalid_action_body'));
+      return;
+    }
+
+    // Same unlock signal handleCall above uses — only present once a paid
+    // booking for this property exists (see redactOwnerContact).
+    if (!(property.ownerPhone || property.owner?.phone)) {
+      Alert.alert(t('rentalsamenities_contact_locked_title'), t('rentalsamenities_chat_locked_body'));
+      return;
+    }
+
+    setStartingChat(true);
+    try {
+      const response = await apiClient.post('/chat/property/start', { propertyId: property.id || property._id });
+      const chatObj = response.data;
+      const chatId = chatObj?.id || chatObj?._id;
+      if (!chatId) throw new Error('Invalid chat response');
+      navigation.navigate('RentalsChatRoom', { chatId, property, otherUser: property.owner });
+    } catch (error) {
+      console.error('[Chat] Failed to start:', error?.response?.data || error?.message);
+      Alert.alert(t('error'), error?.response?.data?.message || t('rentalsamenities_chat_error_fallback'));
+    } finally {
+      setStartingChat(false);
+    }
   };
 
   const handleSchedule = () => {
     navigation.navigate('RentalsSchedule', { id: property.id });
+  };
+
+  const handleViewOnMap = () => {
+    if (property.lat != null && property.lng != null) {
+      // Real coordinates from the poster's GPS fix — opens Maps right at
+      // the actual pin instead of Maps having to guess from free text.
+      Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${property.lat},${property.lng}`);
+      return;
+    }
+    if (!property.location) {
+      Alert.alert(t('rentalsamenities_location_unavailable_title'), t('rentalsamenities_location_unavailable_body'));
+      return;
+    }
+    const query = encodeURIComponent(property.location);
+    Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`);
   };
 
   return (
@@ -52,19 +133,19 @@ export default function AmenitiesScreen({ navigation, route }) {
         >
           <Ionicons name="arrow-back" size={20} color="#111827" />
         </TouchableOpacity>
-        <Text className="text-lg font-bold text-text-primary">Amenities</Text>
+        <Text className="text-lg font-bold text-text-primary">{t('rentalsamenities_title')}</Text>
       </View>
 
       <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} className="px-5 pt-4">
         {/* Amenities Section */}
-        <Text className="text-base font-bold text-text-primary mb-3">Amenities Grid</Text>
+        <Text className="text-base font-bold text-text-primary mb-3">{t('rentalsamenities_grid_heading')}</Text>
         <View className="flex-row flex-wrap justify-between mb-6">
           {amenitiesList.map((item) => {
             const active = hasAmenity(item.name);
             return (
               <View
                 key={item.id}
-                style={{ width: '47%' }}
+                style={{ width: amenityItemWidth }}
                 className={`flex-row items-center p-3.5 rounded-xl mb-3 border ${
                   active
                     ? 'bg-primary-light border-primary/20'
@@ -85,7 +166,7 @@ export default function AmenitiesScreen({ navigation, route }) {
                     {item.name}
                   </Text>
                   <Text className="text-[10px] text-text-secondary mt-0.5">
-                    {active ? 'Available' : 'N/A'}
+                    {active ? t('rentalsamenities_available') : t('rentalsamenities_na')}
                   </Text>
                 </View>
               </View>
@@ -93,44 +174,23 @@ export default function AmenitiesScreen({ navigation, route }) {
           })}
         </View>
 
-        {/* Nearby Places Section */}
-        <Text className="text-base font-bold text-text-primary mb-3">Nearby Places</Text>
-        <View className="bg-gray-50 rounded-2xl p-4 mb-6 border border-gray-100/50">
-          {nearbyPlaces.map((place, idx) => (
-            <View
-              key={idx}
-              className={`flex-row items-center justify-between py-3 ${
-                idx !== nearbyPlaces.length - 1 ? 'border-b border-gray-200/50' : ''
-              }`}
-            >
-              <View className="flex-row items-center">
-                <View className="w-8 h-8 rounded-lg bg-primary/10 items-center justify-center mr-3">
-                  <Ionicons name={place.icon} size={16} color="#083281" />
-                </View>
-                <Text className="text-sm font-semibold text-text-primary">{place.name}</Text>
-              </View>
-              <Text className="text-xs font-bold text-text-secondary">{place.distance}</Text>
-            </View>
-          ))}
-        </View>
-
         {/* View on Map Button */}
         <TouchableOpacity
-          onPress={() => Alert.alert('View on Map', 'Opening Google Maps...')}
+          onPress={handleViewOnMap}
           activeOpacity={0.7}
           className="border border-primary rounded-xl py-3 items-center justify-center mb-10"
           style={{ borderRadius: 12 }}
         >
-          <Text className="text-primary font-bold text-sm">View on Map</Text>
+          <Text className="text-primary font-bold text-sm">{t('rentalsamenities_view_on_map')}</Text>
         </TouchableOpacity>
         
         <View style={{ height: 100 }} />
       </ScrollView>
 
       {/* Sticky Bottom Actions */}
-      <View 
-        style={{ position: 'absolute', bottom: 0, left: 0, right: 0 }}
-        className="bg-white px-5 pt-3 pb-8 border-t border-gray-100 flex-row gap-3"
+      <View
+        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 20 + Math.max(insets.bottom, 20) }}
+        className="bg-white px-5 pt-3 border-t border-gray-100 flex-row gap-3"
       >
         <TouchableOpacity
           onPress={handleCall}
@@ -140,13 +200,20 @@ export default function AmenitiesScreen({ navigation, route }) {
           <Ionicons name="call" size={20} color="#083281" />
         </TouchableOpacity>
         
-        <TouchableOpacity
-          onPress={handleChat}
-          className="w-12 h-12 rounded-xl bg-gray-50 items-center justify-center border border-gray-100"
-          style={{ borderRadius: 12 }}
-        >
-          <Ionicons name="chatbubble-ellipses" size={20} color="#083281" />
-        </TouchableOpacity>
+        {!property.postedByAgent && (
+          <TouchableOpacity
+            onPress={handleChat}
+            disabled={startingChat}
+            className="w-12 h-12 rounded-xl bg-gray-50 items-center justify-center border border-gray-100"
+            style={{ borderRadius: 12 }}
+          >
+            {startingChat ? (
+              <ActivityIndicator size="small" color="#083281" />
+            ) : (
+              <Ionicons name="chatbubble-ellipses" size={20} color="#083281" />
+            )}
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity
           onPress={handleSchedule}
@@ -154,7 +221,7 @@ export default function AmenitiesScreen({ navigation, route }) {
           className="flex-1 bg-primary rounded-xl items-center justify-center"
           style={{ borderRadius: 12 }}
         >
-          <Text className="text-white font-bold text-sm">Schedule Visit</Text>
+          <Text className="text-white font-bold text-sm">{t('rentalsamenities_schedule_visit')}</Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>

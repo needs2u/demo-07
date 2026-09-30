@@ -4,9 +4,11 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Image,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+// expo-image instead of RN's plain Image — real disk/memory caching,
+// consistent with the rest of the app's image usage.
+import { Image } from 'expo-image';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
@@ -25,19 +27,19 @@ interface Slide {
 const SLIDES_TEMPLATES = [
   {
     id: 1,
-    image: require('../../assets/n2pics/welcome1.png'),
+    image: require('../../assets/1.jpeg'),
     color: '#063970',
     bgClass: 'bg-primary-50',
   },
   {
     id: 2,
-    image: require('../../assets/n2pics/proff.png'),
+    image: require('../../assets/2.jpeg'),
     color: '#2CA01C',
     bgClass: 'bg-[#eaf5e8]',
   },
   {
     id: 3,
-    image: require('../../assets/n2pics/loctracking.png'),
+    image: require('../../assets/2.jpeg'),
     color: '#f59e0b',
     bgClass: 'bg-amber-50',
   },
@@ -48,6 +50,7 @@ export const OnboardingScreen: React.FC<
 > = ({ navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
 
   const translatedSlides = [
@@ -112,10 +115,13 @@ export const OnboardingScreen: React.FC<
       {/* Slide Content */}
       <View className="items-center justify-center flex-1 my-6 w-full">
         {/* Main Onboarding Image */}
-        <Image
-          source={currentSlide.image}
-          style={[styles.mainImage, { height: Math.min(380, screenWidth * 0.9) }]}
-        />
+        <View style={[styles.imageFrame, { width: isTablet ? layout.maxContentWidth : '100%', alignSelf: 'center', height: Math.min(320, (isTablet ? layout.maxContentWidth : screenWidth) * 0.75) }]}>
+          <Image
+            source={currentSlide.image}
+            style={styles.mainImage}
+            contentFit="cover"
+          />
+        </View>
 
         {/* Title and Description */}
         <View className="mt-10 px-4">
@@ -129,8 +135,13 @@ export const OnboardingScreen: React.FC<
         </View>
       </View>
 
-      {/* Footer controls */}
-      <View className="w-full items-center mb-4 space-y-6">
+      {/* Footer controls — explicit insets.bottom on top of SafeAreaView's
+          own (same reasoning as SplashScreen.tsx's identical fix: on some
+          Android devices, the safe-area library under-reports the
+          gesture-nav inset, and this screen previously had no explicit
+          fallback at all, so the Get Started/Next button rendered under
+          the gesture bar on those devices). */}
+      <View className="w-full items-center mb-4 space-y-6" style={{ paddingBottom: Math.max(insets.bottom, 20) }}>
         {/* Pagination Dots */}
         <View className="flex-row space-x-2">
           {translatedSlides.map((slide, index) => (
@@ -168,11 +179,14 @@ export const OnboardingScreen: React.FC<
 };
 
 const styles = StyleSheet.create({
+  imageFrame: {
+    borderRadius: 24,
+    overflow: 'hidden',
+    backgroundColor: '#f8fafc',
+  },
   mainImage: {
-    width: '200%',
-    maxHeight: 380,
-    resizeMode: 'contain',
-    // borderColor:'blue'
+    width: '100%',
+    height: '100%',
   },
 
   activeDot: {

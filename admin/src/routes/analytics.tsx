@@ -24,7 +24,11 @@ function Analytics() {
   });
 
   const cityStats = stats?.cityStats?.map((c: any) => ({ city: c.name, bookings: c.bookings })) || [];
-  const revenueSeries = stats?.revenueSeries?.map((r: any) => ({ d: r.date, rev: r.value, bookings: r.value / 100 })) || [];
+  // Backend returns { date, revenue, bookings } per point — this was
+  // reading a `.value` field that doesn't exist, so `rev` was always
+  // undefined and `bookings` always NaN, rendering an empty/broken line
+  // chart regardless of date range.
+  const revenueSeries = stats?.revenueSeries?.map((r: any) => ({ d: r.date, rev: r.revenue, bookings: r.bookings })) || [];
   const heatmapMatrix = stats?.heatmapMatrix || {};
   const heatmapCounts = Object.values(heatmapMatrix).flat() as number[];
   const heatmapMax = heatmapCounts.length > 0 ? Math.max(...heatmapCounts, 1) : 1;

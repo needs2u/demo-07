@@ -8,6 +8,7 @@ import { Siren, Phone } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { averageResolutionTime } from "@/lib/utils";
 
 export const Route = createFileRoute("/emergency")({
   head: () => ({ meta: [{ title: "Emergency — needs2u Admin" }, { name: "description", content: "Priority dispatch for emergency services with SLA tracking." }] }),
@@ -65,7 +66,7 @@ function Emergency() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <KpiCard label="Open Tickets" value={tickets.filter((t: any) => t.status !== 'Resolved').length.toString()} delta="" trend="warn" hint="Active" />
           <KpiCard label="Resolved Tickets" value={tickets.filter((t: any) => t.status === 'Resolved').length.toString()} delta="" trend="up" />
-          <KpiCard label="Avg Dispatch" value="2m 04s" delta="-12s" trend="up" />
+          <KpiCard label="Avg Dispatch" value={averageResolutionTime(tickets)} delta="" trend="up" />
           <KpiCard label="Resolved (24h)" value={tickets.filter((t: any) => t.status === 'Resolved').length.toString()} delta="" trend="up" />
         </div>
 
@@ -102,7 +103,13 @@ function Emergency() {
                   <td className="px-3 py-2 num text-muted-foreground">{new Date(i.createdAt).toLocaleTimeString()}</td>
                   <td className="px-3 py-2 text-right">
                     {i.status !== 'Resolved' ? (
-                      <button onClick={() => updateIncident.mutate({ id: i.id, status: 'Resolved' })} className="rounded border border-input bg-background px-2 py-0.5 text-[11px] hover:bg-accent">Resolve</button>
+                      <button
+                        onClick={() => updateIncident.mutate({ id: i.id, status: 'Resolved' })}
+                        disabled={updateIncident.isPending && updateIncident.variables?.id === i.id}
+                        className="rounded border border-input bg-background px-2 py-0.5 text-[11px] hover:bg-accent disabled:opacity-50 disabled:pointer-events-none"
+                      >
+                        {updateIncident.isPending && updateIncident.variables?.id === i.id ? "Resolving..." : "Resolve"}
+                      </button>
                     ) : (
                        <span className="text-muted-foreground">Done</span>
                     )}

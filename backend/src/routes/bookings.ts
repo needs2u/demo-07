@@ -1,14 +1,59 @@
 import express, { Request, Response, RequestHandler } from 'express';
+import crypto from 'crypto';
+import fetch from 'node-fetch';
 import prisma from '../prismaClient';
-import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 import { getDistanceFromLatLonInKm } from '../utils/geo';
 import { sanitizeWorker } from '../utils/sanitizeWorker';
 
 
 const router = express.Router();
 
+// Catalog lets a sub-service override its parent subcategory's
+// serviceRequestType ("Direct Worker" broadcasts to workers, "Our Team"
+// routes to admin for manual assignment — see admin1's catalog.tsx), but
+// nothing downstream ever actually consulted it: booking creation and the
+// "Our Team" badge/assignment gating both only checked the subcategory's
+// own flag, silently ignoring any sub-service-level override an admin had
+// configured. A bundle of several different sub-services (CartScreen can
+// combine picks from one subcategory into a single booking) routes to "Our
+// Team" if ANY of them require it — safer than auto-broadcasting a
+// sub-service an admin explicitly marked for manual assignment.
+function resolveServiceRequestType(
+  subcategory: { serviceRequestType?: string | null } | null | undefined,
+  matchedSubServices: { serviceRequestType?: string | null }[]
+): 'Direct Worker' | 'Our Team' {
+  if (matchedSubServices.length > 0) {
+    return matchedSubServices.some(s => s.serviceRequestType === 'Our Team') ? 'Our Team' : 'Direct Worker';
+  }
+  return (subcategory?.serviceRequestType === 'Our Team') ? 'Our Team' : 'Direct Worker';
+}
+
+// Same resolution, but for a booking already in the database — matches its
+// stored subServicePreference (a display-name string, comma-separated for a
+// bundle; see the identical convention/caveat in createBooking below)
+// against the subcategory's own subServices instead of doing fresh lookups.
+function resolveStoredServiceRequestType(
+  subcategory: { serviceRequestType?: string | null; subServices?: { name: string; serviceRequestType?: string | null }[] } | null | undefined,
+  subServicePreference: string | null | undefined
+): 'Direct Worker' | 'Our Team' {
+  const subServices = subcategory?.subServices;
+  if (!subServicePreference || !subServices?.length) {
+    return resolveServiceRequestType(subcategory, []);
+  }
+  const prefNames = String(subServicePreference).split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  const matched = subServices.filter(s => prefNames.includes(s.name.trim().toLowerCase()));
+  return resolveServiceRequestType(subcategory, matched);
+}
+
 const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    // Admins see every booking here — only with one of the Bookings pages.
+    if (req.user?.role === 'admin' && !(await adminHasPage(req, BOOKING_PAGES))) {
+      res.status(403).json({ message: 'Access denied. Your role does not have access to this page.' });
+      return;
+    }
     const bookings = await prisma.booking.findMany({
       where: req.user?.role === 'admin' ? undefined : {
         OR: [
@@ -18,10 +63,14 @@ const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): P
       },
       include: {
         worker: true,
-        subcategory: true,
-        user: true,
+        subcategory: { include: { subServices: true } },
+        // select, not `true` — a bare `true` here previously fetched the
+        // full User row (passwordHash included), which then leaked into
+        // the response below via the `...b` spread since only `worker`
+        // gets overridden/sanitized after the spread, not `user`.
+        user: { select: { id: true, name: true, phone: true } },
         property: true,
-        propertyOwner: true,
+        propertyOwner: { select: { id: true, name: true, phone: true } },
         callLogs: true
       },
       orderBy: { createdAt: 'desc' }
@@ -33,6 +82,7 @@ const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): P
       worker: b.worker ? sanitizeWorker(b.worker) : null,
       workerId: b.worker ? { ...sanitizeWorker(b.worker), _id: b.worker.id } : null,
       subcategoryId: b.subcategory ? { ...b.subcategory, _id: b.subcategory.id } : null,
+      resolvedServiceRequestType: resolveStoredServiceRequestType(b.subcategory, b.subServicePreference),
       serviceName: b.property ? `Property Visit - ${b.property.title}` : (b.subcategory?.name || 'General Service'),
       customerId: b.user ? { name: b.user.name, phone: b.user.phone, _id: b.user.id } : null,
       propertyId: b.property ? { ...b.property, _id: b.property.id } : null,
@@ -44,15 +94,31 @@ const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): P
   }
 };
 
-const getAllBookings: RequestHandler = async (req: Request, res: Response): Promise<void> => {
+// The Roles & Access matrix defines 'bookings.read', and an admin can be
+// scoped to a single category — neither ever had any effect here before:
+// every admin token just saw every booking in every category regardless of
+// their role's permissions or assigned category. categoryId, when the
+// calling admin has one, restricts to bookings whose subcategory is in that
+// category; 'rentals' is treated as matching property-visit bookings too,
+// since those have no subcategory of their own (see Booking.subcategoryId's
+// nullability) but are still that category's own domain of work.
+const getAllBookings: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    const categoryId = req.user?.categoryId;
     const bookings = await prisma.booking.findMany({
+      where: categoryId ? {
+        OR: [
+          { subcategory: { categoryId } },
+          ...(categoryId === 'rentals' ? [{ propertyId: { not: null } }] : []),
+        ],
+      } : undefined,
       include: {
         worker: true,
-        subcategory: true,
-        user: true,
+        subcategory: { include: { subServices: true } },
+        // select, not `true` — see identical note in getMyBookings above.
+        user: { select: { id: true, name: true, phone: true } },
         property: true,
-        propertyOwner: true,
+        propertyOwner: { select: { id: true, name: true, phone: true } },
         callLogs: true
       },
       orderBy: { createdAt: 'desc' }
@@ -63,6 +129,7 @@ const getAllBookings: RequestHandler = async (req: Request, res: Response): Prom
       worker: b.worker ? sanitizeWorker(b.worker) : null,
       workerId: b.worker ? { ...sanitizeWorker(b.worker), _id: b.worker.id } : null,
       subcategoryId: b.subcategory ? { ...b.subcategory, _id: b.subcategory.id } : null,
+      resolvedServiceRequestType: resolveStoredServiceRequestType(b.subcategory, b.subServicePreference),
       serviceName: b.property ? `Property Visit - ${b.property.title}` : (b.subcategory?.name || 'General Service'),
       customerId: b.user ? { name: b.user.name, _id: b.user.id } : null,
       propertyId: b.property ? { ...b.property, _id: b.property.id } : null,
@@ -74,13 +141,92 @@ const getAllBookings: RequestHandler = async (req: Request, res: Response): Prom
   }
 };
 
+// A rate/amount pair can mean "this many percent of base" or "this many
+// rupees flat" depending on its *Type sibling field (gstType, convenienceType,
+// platformFeeType, insuranceType all follow this same convention) — shared
+// by both the property-visit and regular-booking server-side recalculation
+// below so the two don't drift out of sync with each other.
+const resolveFeeAmount = (rate: number | null | undefined, type: string | null | undefined, base: number): number => {
+  const r = rate || 0;
+  return type === 'flat' ? r : base * (r / 100);
+};
+
+// A sub-service's own pricing fields (set by admin on the specific option,
+// e.g. "Gas Refilling" under "AC & Cooling Services") take priority over its
+// parent Subcategory's wherever admin actually set one — null means
+// "inherit the parent". Mirrors resolveEffectivePricing in the customer
+// app's subServiceCatalog.ts so the two never disagree about which value
+// wins; this is the server-side half of that same fix.
+const resolveEffectivePricing = (subService: any, parent: any): any => {
+  if (!subService) return parent;
+  return {
+    ...parent,
+    price: subService.price ?? parent?.price,
+    discount: subService.discount ?? parent?.discount,
+    discountType: subService.discountType ?? parent?.discountType,
+    gstRate: subService.gstRate ?? parent?.gstRate,
+    gstType: subService.gstType ?? parent?.gstType,
+    convenienceRate: subService.convenienceRate ?? parent?.convenienceRate,
+    convenienceType: subService.convenienceType ?? parent?.convenienceType,
+    insuranceFee: subService.insuranceFee ?? parent?.insuranceFee,
+    insuranceType: subService.insuranceType ?? parent?.insuranceType,
+    platformFee: subService.platformFee ?? parent?.platformFee,
+    platformFeeType: subService.platformFeeType ?? parent?.platformFeeType,
+    visitationFee: subService.visitationFee ?? parent?.visitationFee,
+    chargesType: subService.chargesType ?? parent?.chargesType,
+  };
+};
+
+// Delivery/Logistics vehicle types price from distance + admin-configured
+// per-km Settings rows, not subcategory.price — shared by both the general
+// price-floor check and the delivery-specific one below so a delivery
+// booking is never double-validated against subcategory.price too (which
+// isn't how its fare is actually computed and would produce a bogus floor).
+const DELIVERY_VEHICLE_RATE_KEYS: Record<string, { baseKey: string; perKmKey: string }> = {
+  '2 wheeler': { baseKey: 'DELIVERY_BIKE_BASE_PRICE', perKmKey: 'DELIVERY_BIKE_PER_KM' },
+  '3 wheeler': { baseKey: 'DELIVERY_AUTO_BASE_PRICE', perKmKey: 'DELIVERY_AUTO_PER_KM' },
+  'mini truck': { baseKey: 'DELIVERY_TROLLEY_BASE_PRICE', perKmKey: 'DELIVERY_TROLLEY_PER_KM' },
+  'truck': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
+  '14ft truck (pro)': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
+  '20ft container (max)': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
+};
+
 const createBooking: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, totalAmount, paymentMethod, priorityFee, lat, lng, baseAmount, gstAmount, convenienceFee, insuranceFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount } = req.body;
-    
+    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, notes, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, visitationFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
+
     // Ensure user exists before connecting
     if (!req.user?.id) {
       res.status(401).json({ message: 'Unauthorized' });
+      return;
+    }
+
+    // admin/src/routes/settings.tsx's Maintenance mode switch previously did
+    // nothing but flip local state and show a toast — "Suspend new bookings
+    // across all apps" wasn't backed by anything anywhere. This is the one
+    // enforcement point that makes it real.
+    const maintenanceSetting = await prisma.setting.findUnique({ where: { key: 'MAINTENANCE_MODE' } });
+    if (maintenanceSetting?.value === 'true') {
+      res.status(503).json({ message: 'New bookings are temporarily paused for maintenance. Please try again shortly.' });
+      return;
+    }
+
+    // Captured into a local so the $transaction callback below can use it
+    // — TS narrowing on `req.user?.id` doesn't survive into a nested
+    // closure (req.user could theoretically be reassigned before the
+    // callback runs), so `req.user.id` inside it is typed as possibly
+    // undefined even though it's already guaranteed safe here.
+    const userId = req.user.id;
+
+    // address is a required column, but was previously trusted blind — an
+    // empty/whitespace string (or one that's missing entirely) used to slip
+    // straight into prisma.booking.create and only fail with an opaque
+    // Prisma validation error, or worse, succeed with junk. lat/lng are
+    // legitimately optional on the schema (not every flow geocodes), so
+    // they're intentionally not required here — this only guards the one
+    // field the DB itself treats as mandatory.
+    if (!propertyId && (!address || !String(address).trim())) {
+      res.status(400).json({ message: 'A service address is required.' });
       return;
     }
 
@@ -88,6 +234,8 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     let finalBaseAmount = baseAmount || 0;
     let finalGstAmount = gstAmount || 0;
     let finalConvenienceFee = convenienceFee || 0;
+    let finalPlatformFee = platformFee || 0;
+    let finalVisitationFee = visitationFee !== undefined ? Number(visitationFee) : 0;
 
     const user = await prisma.user.findUnique({ where: { id: req.user.id } });
     if (!user) {
@@ -110,8 +258,44 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       }
     }
 
-    // Secure calculation for Property Visits using Wallet
-    if (paymentMethod === 'Wallet' && propertyId && subcategoryId) {
+    // A request that times out client-side (slow connection, etc.) has
+    // often still reached and been fully processed by the server — the
+    // customer app shows "network error" and lets the customer retry, with
+    // no way to know the visit was already booked and paid for. Treat an
+    // identical very-recent request (same user, same property, same visit
+    // slot, not cancelled) as that same booking instead of creating (and
+    // charging for) a duplicate.
+    if (propertyId) {
+      const recentDuplicate = await prisma.booking.findFirst({
+        where: {
+          userId: user.id,
+          propertyId,
+          date,
+          time,
+          status: { not: 'Cancelled' },
+          createdAt: { gte: new Date(Date.now() - 10 * 60 * 1000) }
+        },
+        orderBy: { createdAt: 'desc' },
+        include: { worker: true, subcategory: true }
+      });
+      if (recentDuplicate) {
+        res.status(200).json({
+          ...recentDuplicate,
+          _id: recentDuplicate.id,
+          worker: recentDuplicate.worker ? sanitizeWorker(recentDuplicate.worker) : null,
+          workerId: recentDuplicate.worker ? { ...sanitizeWorker(recentDuplicate.worker), _id: recentDuplicate.worker.id } : null,
+          subcategoryId: recentDuplicate.subcategory ? { ...recentDuplicate.subcategory, _id: recentDuplicate.subcategory.id } : null
+        });
+        return;
+      }
+    }
+
+    // Secure calculation for Property Visits — recompute server-side
+    // regardless of payment method (was gated to Wallet-only, which was
+    // fine while Wallet was the only option; now that UPI is available
+    // too, a client sending a mismatched totalAmount over UPI would have
+    // skipped this validation entirely).
+    if (propertyId && subcategoryId) {
       if (subcategory) {
         const pastVisits = await prisma.booking.count({
           where: { userId: user.id, subcategoryId, status: { not: 'Cancelled' } }
@@ -119,54 +303,268 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         
         const freeVisitsAllowed = subcategory.freeVisitsPerUser || 0;
         const isFree = pastVisits < freeVisitsAllowed;
-        
+
         finalBaseAmount = isFree ? 0 : (subcategory.price || 0);
-        finalGstAmount = isFree ? 0 : (finalBaseAmount * ((subcategory.gstRate || 0) / 100));
-        finalConvenienceFee = isFree ? 0 : (finalBaseAmount * ((subcategory.convenienceRate || 0) / 100));
-        finalTotalAmount = finalBaseAmount + finalGstAmount + finalConvenienceFee;
+        // GST is now charged on (base + convenience + platform fee), not on
+        // the raw base alone — was computed independently off finalBaseAmount
+        // the same way convenience/platform fee is, which meant GST came
+        // entirely out of the platform's own margin instead of being passed
+        // through to the customer on top of it (e.g. base ₹59 + convenience
+        // ₹9 + GST-on-59 ₹11 = ₹79, undercharging vs. the intended ₹59 + ₹9
+        // + GST-on-68 ₹12.24 = ₹80.24 — the platform was absorbing GST on
+        // its own convenience fee instead of collecting it).
+        finalConvenienceFee = isFree ? 0 : resolveFeeAmount(subcategory.convenienceRate, subcategory.convenienceType, finalBaseAmount);
+        finalPlatformFee = isFree ? 0 : resolveFeeAmount(subcategory.platformFee, subcategory.platformFeeType, finalBaseAmount);
+        finalGstAmount = isFree ? 0 : resolveFeeAmount(subcategory.gstRate, subcategory.gstType, finalBaseAmount + finalConvenienceFee + finalPlatformFee);
+        finalTotalAmount = finalBaseAmount + finalGstAmount + finalConvenienceFee + finalPlatformFee;
       }
     }
 
-    // Deduct from wallet if using wallet
-    if (paymentMethod === 'Wallet' && finalTotalAmount > 0) {
-      if (user.walletBalance < finalTotalAmount) {
-        res.status(400).json({ message: 'Insufficient wallet balance. Please recharge.' });
-        return;
-      }
-      // Deduct the balance
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { walletBalance: { decrement: finalTotalAmount } }
-      });
-      // Create transaction
-      await prisma.transaction.create({
-        data: {
-          userId: user.id,
-          title: propertyId ? 'Property Visit Payment' : 'Service Booking Payment',
-          amount: finalTotalAmount,
-          type: 'debit',
-          status: 'Success'
+    const isDeliveryVehicle = !!(subcategory && DELIVERY_VEHICLE_RATE_KEYS[subcategory.name.trim().toLowerCase()]);
+
+    // subServicePreference is only ever a display name (no real sub-service
+    // id is threaded through the booking flow), so this is a best-effort
+    // case-insensitive match within the subcategory — same convention the
+    // customer app uses to key its own lookup. No match (name doesn't
+    // correspond to a real sub-service, or none was selected) just falls
+    // back to the subcategory's own rates via resolveEffectivePricing.
+    let matchedSubService: any = null;
+    // Every sub-service actually matched against subServicePreference (one
+    // for a single pick, several for a CartScreen bundle) — feeds the
+    // serviceRequestType routing decision below, so a bundle containing an
+    // "Our Team" sub-service isn't accidentally broadcast to workers just
+    // because the single-match variable above stays null for a bundle.
+    let matchedSubServicesForRouting: { serviceRequestType?: string | null }[] = [];
+    // CartScreen bundles several sub-service picks under one subcategory
+    // into ONE combined booking, joined into subServicePreference as a
+    // comma-separated list (e.g. "Tap Repair, Flush Tank Repair") — that
+    // never exact-matches any single subService row below, so this used to
+    // silently fall through to the subcategory's flat price as the price
+    // floor regardless of what the bundle's real (often cheaper, per-item)
+    // rates add up to. Same bug class as the coupon/discount floor bug
+    // already fixed — a legitimately-priced bundle could get rejected as
+    // "price doesn't match". Summing each matched item's own price gives an
+    // honest floor for the bundle instead.
+    let combinedSubServicesFloor: number | null = null;
+    if (subcategory && subServicePreference) {
+      const prefNames = String(subServicePreference).split(',').map((s) => s.trim()).filter(Boolean);
+      if (prefNames.length > 1) {
+        const matches = await prisma.subService.findMany({
+          where: { subcategoryId: subcategory.id, name: { in: prefNames, mode: 'insensitive' } }
+        });
+        if (matches.length > 0) {
+          combinedSubServicesFloor = matches.reduce((sum, s) => sum + (s.price || 0), 0);
         }
-      });
+        matchedSubServicesForRouting = matches;
+      } else if (prefNames.length === 1) {
+        matchedSubService = await prisma.subService.findFirst({
+          where: { subcategoryId: subcategory.id, name: { equals: prefNames[0], mode: 'insensitive' } }
+        });
+        if (matchedSubService) matchedSubServicesForRouting = [matchedSubService];
+      }
     }
+    const effectivePricing = resolveEffectivePricing(matchedSubService, subcategory);
 
-    // Deduct Reward Coins if used
-    if (coinsUsed && coinsUsed > 0) {
-      if (user.rewardCoins < coinsUsed) {
-        res.status(400).json({ message: 'Insufficient reward coins.' });
+    // Secure calculation for regular service bookings (not a property visit,
+    // not delivery — that has its own distance-based floor check below,
+    // since its fare doesn't come from subcategory.price at all).
+    // Previously the server just trusted whatever gstAmount/convenienceFee/
+    // totalAmount the client sent for this, the most common booking type —
+    // a tampered request could under-report fees or the total outright. As
+    // with the delivery check, this only rejects a total LOWER than what
+    // the selected sub-service's (or, absent one, the subcategory's) own
+    // configured price/rates produce, rather than requiring an exact match,
+    // since legitimate extras (priorityFee, quantity) can push it higher.
+    if (!propertyId && !isDeliveryVehicle && (combinedSubServicesFloor != null || (effectivePricing && effectivePricing.price != null))) {
+      // A bundled multi-item group's own summed price stands in for
+      // effectivePricing.price × quantity — quantity there means "this one
+      // sub-service repeated N times", which doesn't apply to a bundle of
+      // DIFFERENT items; combinedSubServicesFloor already reflects the sum
+      // of what was actually requested.
+      const expectedBase = combinedSubServicesFloor != null ? combinedSubServicesFloor : (effectivePricing.price || 0) * (quantity || 1);
+      // GST floor now computed on (base + convenience + platform fee), not
+      // on the raw base alone — see the identical fix/reasoning in the
+      // property-visit block above. Order matters here: convenience/platform
+      // must be computed first so GST's base can include them.
+      const expectedConvenience = resolveFeeAmount(effectivePricing.convenienceRate, effectivePricing.convenienceType, expectedBase);
+      const expectedPlatformFee = resolveFeeAmount(effectivePricing.platformFee, effectivePricing.platformFeeType, expectedBase);
+      const expectedInsuranceFee = resolveFeeAmount(effectivePricing.insuranceFee, effectivePricing.insuranceType, expectedBase);
+      const expectedVisitationFee = Number(effectivePricing.visitationFee || 0);
+      const expectedGst = resolveFeeAmount(effectivePricing.gstRate, effectivePricing.gstType, expectedBase + expectedConvenience + expectedPlatformFee + expectedInsuranceFee + expectedVisitationFee);
+      const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0);
+      const expectedFloor = Math.max(0, expectedBase + expectedGst + expectedConvenience + expectedPlatformFee + expectedInsuranceFee + expectedVisitationFee - totalDiscounts);
+
+      if (finalTotalAmount > 0 && finalTotalAmount < expectedFloor - 5) {
+        res.status(400).json({ message: 'The submitted price does not match this service\'s configured rate. Please try booking again.' });
         return;
       }
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { rewardCoins: { decrement: coinsUsed } }
-      });
+    }
+
+    // Price floor for Delivery/Logistics bookings — the client computes the
+    // fare from admin-configurable per-km rates plus the trip distance, and
+    // (unlike property visits) that was never checked server-side, so a
+    // tampered request could book any delivery vehicle at an arbitrary
+    // price. Full recomputation isn't possible here because out-of-station
+    // and packers/movers surcharges are legitimate customer-selected extras
+    // with no corresponding field on Booking to verify them against — so
+    // this only rejects a submitted price that's LOWER than the base fare
+    // (base price + distance charge), which is the actual exploit, while
+    // still allowing it to be higher for those extras.
+    if (!propertyId && isDeliveryVehicle && subcategory) {
+      const rateKeys = DELIVERY_VEHICLE_RATE_KEYS[subcategory.name.trim().toLowerCase()];
+
+      if (rateKeys) {
+        const settingsRows = await prisma.setting.findMany({
+          where: { key: { in: [rateKeys.baseKey, rateKeys.perKmKey, 'DELIVERY_BASE_KM'] } }
+        });
+        const settingsMap: Record<string, string> = {};
+        settingsRows.forEach((s) => { settingsMap[s.key] = s.value; });
+
+        const baseKmAllowance = settingsMap['DELIVERY_BASE_KM'] ? Number(settingsMap['DELIVERY_BASE_KM']) : 2;
+        const basePrice = settingsMap[rateKeys.baseKey] ? Number(settingsMap[rateKeys.baseKey]) : 0;
+        const perKmRate = settingsMap[rateKeys.perKmKey] ? Number(settingsMap[rateKeys.perKmKey]) : 0;
+
+        let distanceKm = 5; // Same default the client falls back to when coords are missing.
+        if (lat && lng && dropLat && dropLng) {
+          distanceKm = Math.max(1, Math.round(getDistanceFromLatLonInKm(lat, lng, dropLat, dropLng) * 10) / 10);
+        }
+
+        const extraKm = Math.max(0, distanceKm - baseKmAllowance);
+        const distanceCharge = Math.round(extraKm * perKmRate);
+        const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0);
+        const expectedBaseFare = Math.max(0, basePrice + distanceCharge - totalDiscounts);
+
+        if (finalTotalAmount > 0 && finalTotalAmount < expectedBaseFare - 5) {
+          res.status(400).json({ message: 'The submitted price does not match the expected fare for this trip. Please try booking again.' });
+          return;
+        }
+      }
+    }
+
+    // A UPI booking is only ever created by the app AFTER Razorpay's own
+    // checkout reports success (see RazorpayCheckoutScreen.tsx / the
+    // PAYMENT_SUCCESS_ listeners) — nothing creates one on cancel/failure.
+    // The signature is re-verified here, independently, so a booking can
+    // only ever be marked Paid off a genuine, cryptographically-confirmed
+    // payment rather than trusting whatever the client claims — the same
+    // HMAC check /api/razorpay/verify-payment does. If the amount is 0
+    // (a free visit) there's nothing to have paid for, so this is skipped.
+    // DeliveryFlowScreen also offers a Card option, uppercased to 'CARD'
+    // before it reaches here — same Razorpay checkout, same proof shape,
+    // so it needs the exact same verification UPI gets. Previously only
+    // 'UPI' was checked, so a genuinely-paid Card booking was created but
+    // left at paymentStatus 'Pending' forever with no razorpay ids stored.
+    let upiPaymentVerified = false;
+    if ((paymentMethod === 'UPI' || paymentMethod === 'CARD') && finalTotalAmount > 0) {
+      if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+        res.status(400).json({ message: 'Missing payment verification details.' });
+        return;
+      }
+      const expectedSignature = crypto
+        .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || '')
+        .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+        .digest('hex');
+      if (expectedSignature !== razorpaySignature) {
+        res.status(400).json({ message: 'Payment verification failed.' });
+        return;
+      }
+
+      // The signature only proves this orderId/paymentId pair is genuinely
+      // from Razorpay — it says nothing about the AMOUNT actually paid, and
+      // CartScreen's multi-group checkout pays for the whole cart ONCE via
+      // Razorpay but then forwards that same proof to N separate booking-
+      // creation calls (one per subcategory group). Without this check,
+      // every group independently passes verification and gets marked
+      // Paid, with nothing stopping the sum of their totals from exceeding
+      // what was actually charged once. Fetching the order directly from
+      // Razorpay (not trusting anything client-supplied) gives the real
+      // amount_paid; summing this order's already-created bookings against
+      // it catches an over-claim regardless of how many calls split it.
+      const keyId = process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY;
+      const keySecret = process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET;
+      if (keyId && keySecret) {
+        try {
+          const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
+          const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpayOrderId}`, {
+            headers: { Authorization: authHeader }
+          });
+          const orderData: any = await orderRes.json();
+          if (orderRes.ok && typeof orderData?.amount_paid === 'number') {
+            const amountPaidRupees = orderData.amount_paid / 100;
+            const alreadyBookedAgg = await prisma.booking.aggregate({
+              where: { razorpayOrderId, paymentStatus: 'Paid' },
+              _sum: { totalAmount: true }
+            });
+            const alreadyBooked = alreadyBookedAgg._sum.totalAmount || 0;
+            if (alreadyBooked + finalTotalAmount > amountPaidRupees + 5) {
+              res.status(400).json({ message: 'This payment has already been fully applied to a booking.' });
+              return;
+            }
+          }
+        } catch (rzpLookupErr) {
+          // Can't reach Razorpay to double-check the amount — the HMAC
+          // signature above is still a genuine cryptographic guarantee this
+          // payment is real, so proceed rather than block a legitimate
+          // booking over a network hiccup on this secondary check.
+          console.error('Razorpay order amount verification failed (proceeding on signature alone):', rzpLookupErr);
+        }
+      }
+
+      upiPaymentVerified = true;
+    }
+
+    // Wallet balance check up front — the actual decrement now happens
+    // inside the same transaction as the booking create below (was two
+    // separate awaits: decrement, then create. If create() threw for ANY
+    // reason — a bad subcategory/worker connect, a DB hiccup — the
+    // customer's wallet balance was already gone with no booking and no
+    // automatic refund, since nothing tied the two writes together).
+    if (paymentMethod === 'Wallet' && finalTotalAmount > 0 && user.walletBalance < finalTotalAmount) {
+      res.status(400).json({ message: 'Insufficient wallet balance. Please recharge.' });
+      return;
+    }
+    if (coinsUsed && coinsUsed > 0 && user.rewardCoins < coinsUsed) {
+      res.status(400).json({ message: 'Insufficient reward coins.' });
+      return;
+    }
+    // CartScreen caps redemption at 10% of the total client-side, but
+    // nothing here enforced that — a modified client could send any
+    // coinsUsed value up to the user's full balance and effectively get
+    // bookings far cheaper than intended.
+    if (coinsUsed && coinsUsed > 0 && coinsUsed > finalTotalAmount * 0.1 + 0.5) {
+      res.status(400).json({ message: 'Reward coins can only cover up to 10% of the booking total.' });
+      return;
     }
 
     const startOtp = Math.floor(1000 + Math.random() * 9000).toString();
 
-    const booking = await prisma.booking.create({
+    const booking = await prisma.$transaction(async (tx) => {
+      if (paymentMethod === 'Wallet' && finalTotalAmount > 0) {
+        await tx.user.update({
+          where: { id: user.id },
+          data: { walletBalance: { decrement: finalTotalAmount } }
+        });
+        await tx.transaction.create({
+          data: {
+            userId: user.id,
+            title: propertyId ? 'Property Visit Payment' : 'Service Booking Payment',
+            amount: finalTotalAmount,
+            type: 'debit',
+            status: 'Success'
+          }
+        });
+      }
+
+      if (coinsUsed && coinsUsed > 0) {
+        await tx.user.update({
+          where: { id: user.id },
+          data: { rewardCoins: { decrement: coinsUsed } }
+        });
+      }
+
+      return tx.booking.create({
       data: {
-        user: { connect: { id: req.user.id } },
+        user: { connect: { id: userId } },
         subcategory: subcategoryId ? { connect: { id: subcategoryId } } : undefined,
         worker: workerId ? { connect: { id: workerId } } : undefined,
         property: propertyId ? { connect: { id: propertyId } } : undefined,
@@ -174,33 +572,44 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         date,
         time,
         address,
+        notes: notes ? String(notes).trim().slice(0, 1000) : undefined,
         totalAmount: finalTotalAmount,
         baseAmount: finalBaseAmount,
         gstAmount: finalGstAmount,
         convenienceFee: finalConvenienceFee,
         insuranceFee: insuranceFee || 0,
+        platformFee: finalPlatformFee,
+        visitationFee: finalVisitationFee,
         chargesType: chargesType || 'Inclusive',
         paymentMethod: paymentMethod || 'UPI',
         priorityFee: priorityFee || 0,
+        quantity: quantity || 1,
         subServicePreference,
         lat,
         lng,
+        dropAddress,
+        dropLat,
+        dropLng,
         couponCode,
         discountAmount: discountAmount || 0,
         coinsUsed: coinsUsed || 0,
         finalAmount: finalAmount !== undefined ? finalAmount : finalTotalAmount,
         status: 'Pending',
-        // Wallet is deducted synchronously above, so it's genuinely paid the
-        // moment the row is created. UPI/Card start Pending and only become
-        // Paid once /api/razorpay/verify-payment confirms a real signature
-        // for this booking — Cash stays Pending until cash/QR is collected.
-        paymentStatus: paymentMethod === 'Wallet' ? 'Paid' : 'Pending',
+        // Wallet is deducted in the same transaction just above, so it's
+        // genuinely paid the moment the row is created. UPI is marked Paid
+        // here only once its Razorpay signature has been independently
+        // re-verified above (upiPaymentVerified) — Cash, and any unverified
+        // UPI amount > 0, stays Pending.
+        paymentStatus: (paymentMethod === 'Wallet' || upiPaymentVerified) ? 'Paid' : 'Pending',
+        razorpayOrderId: upiPaymentVerified ? razorpayOrderId : undefined,
+        razorpayPaymentId: upiPaymentVerified ? razorpayPaymentId : undefined,
         startOtp
       },
-      include: {
-        worker: true,
-        subcategory: true
-      }
+        include: {
+          worker: true,
+          subcategory: true
+        }
+      });
     });
     res.status(201).json({
       ...booking,
@@ -213,42 +622,47 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // A property-visit booking always routes to the property owner (set above
     // via propertyOwnerId), and a service explicitly marked "Our Team" routes
     // to admin for manual call + assignment — neither should page workers.
+    // The matched sub-service's own override (if this booking picked one)
+    // takes precedence over the parent subcategory's setting — see
+    // resolveServiceRequestType above.
     const isPropertyBooking = !!propertyId;
-    const isOurTeam = !isPropertyBooking && subcategory?.serviceRequestType === 'Our Team';
+    const isOurTeam = !isPropertyBooking && resolveServiceRequestType(subcategory, matchedSubServicesForRouting) === 'Our Team';
 
     if (!isPropertyBooking && !isOurTeam) {
-      // Notify workers via Socket.io
-      const ioInstance = req.app.get('io');
-      if (ioInstance) {
-        ioInstance.emit('new_job_request', {
-          bookingId: booking.id,
-          subcategoryId: booking.subcategoryId,
-          serviceName: booking.subcategory?.name || 'Service Request',
-          address: booking.address,
-          totalAmount: booking.totalAmount,
-          date: booking.date,
-          time: booking.time,
-          message: 'New job available in your area!'
-        });
-      } else {
-        console.warn('Socket.io instance not found on app!');
-      }
-
-      // Send Expo Push Notifications
+      // Real-time popup and push notifications both need the same
+      // eligibility computation (online + registered for this exact
+      // subcategory + within range), so compute it once and target both
+      // channels off the same list — previously the socket broadcast used
+      // a blind `io.emit(...)` reaching every online worker regardless of
+      // their registered skills, while only the push step was actually
+      // scoped correctly.
       if (booking.subcategoryId) {
         try {
           const eligibleWorkers = await prisma.worker.findMany({
             where: {
               onlineStatus: true,
-              expoPushToken: { not: null },
+              // A worker who's finished onboarding but hasn't had their
+              // KYC reviewed yet was receiving real job offers same as any
+              // approved worker — admin approval had no effect on this
+              // query at all.
+              isVerified: true,
               subcategories: {
                 some: { id: booking.subcategoryId }
               }
-            }
+            },
+            select: { id: true, lat: true, lng: true, expoPushToken: true }
           });
 
           let finalWorkers = eligibleWorkers;
-          if (lat !== undefined && lng !== undefined) {
+          // Was `lat !== undefined && lng !== undefined` — a booking whose
+          // lat/lng came through as explicit `null` (not simply omitted)
+          // passed that check, then fed null into the distance formula.
+          // JS coerces null to 0 in arithmetic, not NaN, so this silently
+          // computed every worker's distance from (0, 0) — off the coast of
+          // Africa, thousands of km from any real worker — meaning the <= 5km
+          // filter excluded every worker, every time, with no error and no
+          // trace of why zero people got notified.
+          if (typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng)) {
             finalWorkers = eligibleWorkers.filter(w => {
               if (w.lat === null || w.lng === null) return false;
               const dist = getDistanceFromLatLonInKm(lat, lng, w.lat, w.lng);
@@ -256,16 +670,48 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
             });
           }
 
-          const messages = finalWorkers.map(worker => ({
-            to: worker.expoPushToken,
-            sound: 'default',
-            title: 'New Job Request!',
-            body: `A customer requested ${booking.subcategory?.name || 'a service'} nearby. Tap to view.`,
-            data: { bookingId: booking.id, type: 'new_job' },
-          }));
+          const ioInstance = req.app.get('io');
+          if (ioInstance && finalWorkers.length > 0) {
+            // Each worker's socket already joins its own `worker_<id>` room
+            // on connect (see App.tsx) — emitting to that set of rooms
+            // instead of broadcasting reaches only the workers actually
+            // eligible for this specific subcategory.
+            ioInstance.to(finalWorkers.map(w => `worker_${w.id}`)).emit('new_job_request', {
+              bookingId: booking.id,
+              subcategoryId: booking.subcategoryId,
+              serviceName: booking.subcategory?.name || 'Service Request',
+              // The specific sub-service picked (e.g. "AC Repair" vs "AC Gas
+              // Refill" under the same "AC & Cooling Services" subcategory) —
+              // without this, every job broadcast for a subcategory looks
+              // identical to a worker, even when it's a genuinely different job.
+              subServicePreference: booking.subServicePreference,
+              address: booking.address,
+              totalAmount: booking.totalAmount,
+              date: booking.date,
+              time: booking.time,
+              quantity: booking.quantity,
+              lat: booking.lat,
+              lng: booking.lng,
+              message: 'New job available in your area!'
+            });
+          }
 
-          if (messages.length > 0) {
-            await fetch('https://exp.host/--/api/v2/push/send', {
+          const pushableWorkers = finalWorkers.filter(w => w.expoPushToken);
+          if (pushableWorkers.length > 0) {
+            const messages = pushableWorkers.map(worker => ({
+              to: worker.expoPushToken,
+              sound: 'default',
+              title: 'New Job Request!',
+              body: `A customer requested ${booking.subcategory?.name || 'a service'}${booking.subServicePreference ? ` - ${booking.subServicePreference}` : ''} nearby. Tap to view.`,
+              data: { bookingId: booking.id, type: 'new_job' },
+            }));
+
+            // Previously never checked the response at all — Expo's relay can
+            // 200 OK the HTTP request itself while still reporting individual
+            // message failures (invalid/expired token, DeviceNotRegistered,
+            // etc.) inside the JSON body, which this silently ignored and
+            // logged "Sent" regardless. Now actually surfaces what happened.
+            const pushRes = await fetch('https://exp.host/--/api/v2/push/send', {
               method: 'POST',
               headers: {
                 'Accept': 'application/json',
@@ -274,11 +720,75 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
               },
               body: JSON.stringify(messages),
             });
-            console.log(`Sent push notifications to ${messages.length} workers.`);
+            const pushResult: any = await pushRes.json().catch(() => null);
+            if (!pushRes.ok) {
+              console.error(`New-job push send failed (HTTP ${pushRes.status}):`, JSON.stringify(pushResult));
+            } else {
+              const tickets: any[] = Array.isArray(pushResult?.data) ? pushResult.data : [];
+              const errors = tickets.filter(t => t?.status === 'error');
+              console.log(`New-job push: ${tickets.length - errors.length}/${messages.length} accepted by Expo.`);
+              if (errors.length > 0) {
+                console.error('New-job push errors:', JSON.stringify(errors));
+              }
+            }
           }
-        } catch (pushError) {
-          console.error('Error sending push notifications:', pushError);
+        } catch (notifyError) {
+          console.error('Error notifying eligible workers:', notifyError);
         }
+      }
+    } else if (isPropertyBooking && propertyOwnerId) {
+      // Property visits skip the worker-paging block above entirely, so
+      // the owner otherwise has no way to know a visit was requested and
+      // paid for short of manually checking My Properties. Kept as a
+      // separate minimal lookup (not an `include` on the booking query
+      // above) so the owner's User record — passwordHash included —
+      // never ends up spread into the booking response sent back to the
+      // customer who just booked the visit.
+      try {
+        const [ownerForNotify, propertyForNotify] = await Promise.all([
+          prisma.user.findUnique({ where: { id: propertyOwnerId }, select: { expoPushToken: true } }),
+          prisma.property.findUnique({ where: { id: propertyId }, select: { title: true, postedByAgent: true } })
+        ]);
+
+        // propertyOwnerId is the agent's own account for an agent-posted
+        // listing, not a real point of contact for this specific property
+        // (same reasoning as chat being disabled for these) — the agent
+        // isn't meant to be pulled into ongoing tenant activity after
+        // posting, so this notification is skipped entirely rather than
+        // routed to them. The tenant's only path to the real owner stays
+        // the phone number submitted on the listing.
+        if (!propertyForNotify?.postedByAgent) {
+          const propertyTitle = propertyForNotify?.title || 'your property';
+
+          await prisma.notification.create({
+            data: {
+              userId: propertyOwnerId,
+              title: 'New Visit Request',
+              message: `A visit has been requested for "${propertyTitle}" on ${date} at ${time}.`,
+              type: 'booking'
+            }
+          });
+
+          if (ownerForNotify?.expoPushToken) {
+            await fetch('https://exp.host/--/api/v2/push/send', {
+              method: 'POST',
+              headers: {
+                'Accept': 'application/json',
+                'Accept-encoding': 'gzip, deflate',
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify([{
+                to: ownerForNotify.expoPushToken,
+                sound: 'default',
+                title: 'New Visit Request',
+                body: `Someone wants to visit "${propertyTitle}" on ${date} at ${time}.`,
+                data: { bookingId: booking.id, type: 'property_visit_request' },
+              }]),
+            });
+          }
+        }
+      } catch (notifyError) {
+        console.error('Error notifying property owner of new visit request:', notifyError);
       }
     }
 
@@ -292,6 +802,16 @@ const updateBookingStatus: RequestHandler = async (req: AuthRequest, res: Respon
   try {
     const { status, rating, review, cancelReason } = req.body;
     const isAdmin = req.user?.role === 'admin';
+
+    // This route only ever checked `role === 'admin'` for the bypass below,
+    // never the admin's assigned Role permissions — so an admin scoped to
+    // e.g. read-only Bookings (no 'bookings.write') could still force through
+    // Cancelled/Completed/Verified/Quality Issue on any booking, making that
+    // permission toggle in the Roles UI a no-op for this route.
+    if (isAdmin && !(await adminHasPage(req, BOOKING_PAGES))) {
+      res.status(403).json({ message: 'Access denied. Your role does not have access to this page.' });
+      return;
+    }
 
     const whereClause: any = { id: req.params.id as string };
     if (!isAdmin) {
@@ -342,9 +862,18 @@ const updateBookingStatus: RequestHandler = async (req: AuthRequest, res: Respon
       return;
     }
 
+    // 'Verified'/'Quality Issue' are admin's post-completion QA outcome, not
+    // a real lifecycle transition — writing them into `status` used to
+    // silently pull a Completed booking out of every "Completed" count
+    // (worker payout history, customer's Completed tab, this same admin
+    // page's own KPI tile) the moment it got QA-approved. Store them on the
+    // separate qualityStatus field instead and leave the real status alone.
+    const isQualityReview = status === 'Verified' || status === 'Quality Issue';
     const booking = await prisma.booking.update({
       where: { id: req.params.id as string },
-      data: { status, rating, review, cancelReason },
+      data: isQualityReview
+        ? { qualityStatus: status }
+        : { status, rating, review, cancelReason },
       include: { worker: true, subcategory: true }
     });
 
@@ -356,14 +885,26 @@ const updateBookingStatus: RequestHandler = async (req: AuthRequest, res: Respon
       console.log(`Booking cancellation: id=${booking.id} by=${cancelledBy} previousStatus=${existing.status} workerId=${booking.workerId || 'none'}`);
 
       const ioInstance = req.app.get('io');
-      if (ioInstance && booking.workerId) {
-        ioInstance.to(`tracking_${booking.id}`).emit(`booking_status_updated_${booking.id}`, { status: booking.status, cancelledBy });
-        ioInstance.emit('update_booking_status', { bookingId: booking.id, status: booking.status, cancelledBy });
+      if (ioInstance) {
+        if (booking.workerId) {
+          // A worker is already assigned/tracking this job — tell them
+          // directly, on the room their LiveTracking-equivalent screen joins.
+          ioInstance.to(`tracking_${booking.id}`).emit(`booking_status_updated_${booking.id}`, { status: booking.status, cancelledBy, cancelReason: booking.cancelReason });
+          ioInstance.emit('update_booking_status', { bookingId: booking.id, status: booking.status, cancelledBy, cancelReason: booking.cancelReason });
+        } else {
+          // Still Pending — no worker has accepted yet, so nobody is in a
+          // tracking room for it. Broadcast so any worker currently seeing
+          // this job (Dashboard's available-jobs list, or an open
+          // IncomingJobModal popup) drops it, the same way 'job_taken' does
+          // when another worker accepts it first.
+          ioInstance.emit('job_cancelled', { bookingId: booking.id, cancelReason: booking.cancelReason, cancelledBy });
+        }
       }
 
       // Push notification so a backgrounded/closed worker app still finds
       // out — the socket events above only reach an app that's currently
-      // connected.
+      // connected. Only relevant once a worker is actually assigned; a
+      // still-Pending booking was never pushed to any specific worker.
       if (booking.workerId && booking.worker?.expoPushToken) {
         try {
           await fetch('https://exp.host/--/api/v2/push/send', {
@@ -377,8 +918,10 @@ const updateBookingStatus: RequestHandler = async (req: AuthRequest, res: Respon
               to: booking.worker.expoPushToken,
               sound: 'default',
               title: 'Booking Cancelled',
-              body: `The customer has cancelled the ${booking.subcategory?.name || 'service'} booking.`,
-              data: { type: 'BOOKING_CANCELLED', bookingId: booking.id },
+              body: booking.cancelReason
+                ? `The customer has cancelled the ${booking.subcategory?.name || 'service'} booking. Reason: ${booking.cancelReason}`
+                : `The customer has cancelled the ${booking.subcategory?.name || 'service'} booking.`,
+              data: { type: 'BOOKING_CANCELLED', bookingId: booking.id, cancelReason: booking.cancelReason || null },
             }]),
           });
         } catch (pushError) {
@@ -513,7 +1056,10 @@ const assignWorkerToBooking: RequestHandler = async (req: AuthRequest, res: Resp
 
     const updated = await prisma.booking.findUnique({
       where: { id: bookingId },
-      include: { user: true, subcategory: true, worker: true }
+      // select, not `true` — same passwordHash-leak reasoning as
+      // getMyBookings/getAllBookings above; res.json below spreads this
+      // raw and only overrides `worker`, not `user`.
+      include: { user: { select: { id: true, name: true, phone: true } }, subcategory: true, worker: true }
     });
     if (!updated) {
       res.status(404).json({ message: 'Booking not found' });
@@ -565,23 +1111,32 @@ const addTip: RequestHandler = async (req: AuthRequest, res: Response): Promise<
   try {
     const id = req.params.id as string;
     const { amount } = req.body;
-    
+
+    // Was never validated — a negative or non-numeric amount silently
+    // corrupted priorityFee/totalAmount (a negative "tip" would reduce the
+    // booking's own recorded total).
+    const tipAmount = Number(amount);
+    if (!Number.isFinite(tipAmount) || tipAmount <= 0) {
+      res.status(400).json({ message: 'Tip amount must be a positive number.' });
+      return;
+    }
+
     const existing = await prisma.booking.findUnique({ where: { id } });
     if (!existing) {
       res.status(404).json({ message: 'Booking not found' });
       return;
     }
-    
+
     if (existing.userId !== req.user?.id) {
       res.status(403).json({ message: 'Forbidden' });
       return;
     }
-    
+
     const updated = await prisma.booking.update({
       where: { id },
       data: {
-        priorityFee: (existing.priorityFee || 0) + amount,
-        totalAmount: existing.totalAmount + amount
+        priorityFee: (existing.priorityFee || 0) + tipAmount,
+        totalAmount: existing.totalAmount + tipAmount
       }
     });
     
@@ -654,11 +1209,11 @@ const addReview: RequestHandler = async (req: AuthRequest, res: Response): Promi
   }
 };
 
-router.get('/all', getAllBookings as RequestHandler);
+router.get('/all', authenticateToken as RequestHandler, requirePermission(...BOOKING_PAGES) as RequestHandler, getAllBookings as RequestHandler);
 router.get('/', authenticateToken as RequestHandler, getMyBookings as RequestHandler);
 router.post('/', authenticateToken as RequestHandler, createBooking as RequestHandler);
 router.patch('/:id/status', authenticateToken as RequestHandler, updateBookingStatus as RequestHandler);
-router.patch('/:id/assign-worker', authenticateToken as RequestHandler, requireAdmin as RequestHandler, assignWorkerToBooking as RequestHandler);
+router.patch('/:id/assign-worker', authenticateToken as RequestHandler, requirePermission(...BOOKING_PAGES) as RequestHandler, assignWorkerToBooking as RequestHandler);
 router.patch('/:id/tip', authenticateToken as RequestHandler, addTip as RequestHandler);
 router.patch('/:id/review', authenticateToken as RequestHandler, addReview as RequestHandler);
 

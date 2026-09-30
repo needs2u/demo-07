@@ -38,7 +38,7 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
   onClose,
   onSpeechResult,
   placeholderHint = "Say e.g. 'Cleaning', 'Plumber', 'Electrician'...",
-  sampleSuggestions = ['House Cleaning', 'Maid & Cook', 'Electrician', 'Plumber', 'AC Servicing', 'Daily Worker']
+  sampleSuggestions = ['House Cleaning', 'Maid & Cook', 'Electrician', 'Plumber', 'AC Servicing', 'Daily Helper']
 }) => {
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
@@ -288,7 +288,7 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
                 <LucideIcon name="X" size={16} color="#ffffff" />
               </TouchableOpacity>
             </View>
-            <Text style={styles.headerSubtitle}>Instant Voice Search for Services & Workers</Text>
+            <Text style={styles.headerSubtitle}>Instant Voice Search for Services & Helpers</Text>
           </LinearGradient>
 
           {/* Main Visualizer Container */}

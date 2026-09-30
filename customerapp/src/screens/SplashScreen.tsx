@@ -1,16 +1,28 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image, Modal } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, TouchableOpacity, StyleSheet, Image, Modal, ScrollView } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { TRANSLATIONS } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
 
 export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
-  const { language, setLanguage, isLanguageSelected, setIsLanguageSelected, checkAuth, isAuthenticated, isAuthLoading } = useStore();
+  const insets = useSafeAreaInsets();
+  const { language, setLanguage, isLanguageSelected, setIsLanguageSelected, checkAuth, isAuthenticated, isAuthLoading } = useStore(
+    useShallow((state) => ({
+      language: state.language,
+      setLanguage: state.setLanguage,
+      isLanguageSelected: state.isLanguageSelected,
+      setIsLanguageSelected: state.setIsLanguageSelected,
+      checkAuth: state.checkAuth,
+      isAuthenticated: state.isAuthenticated,
+      isAuthLoading: state.isAuthLoading,
+    }))
+  );
   const [modalVisible, setModalVisible] = React.useState(false);
 
   React.useEffect(() => {
@@ -33,6 +45,24 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
 
   const t = TRANSLATIONS[language] || TRANSLATIONS.en;
 
+  // Returning, already-logged-in users hit this screen for a moment while
+  // checkAuth() resolves (it calls /auth/me over the network, so this isn't
+  // instant) before the redirect effect above sends them to Home. Show just
+  // the logo instead of the full Welcome layout (illustration, slogan,
+  // language button) so that window isn't mistaken for a real screen.
+  if (isAuthLoading || isAuthenticated) {
+    return (
+      <SafeAreaView className="flex-1 bg-white items-center justify-center">
+        <StatusBar style="dark" />
+        <Image
+          source={require('../../assets/n2pics/logo-full-color.png')}
+          style={{ width: 176, height: 176, borderRadius: 24 }}
+          resizeMode="contain"
+        />
+      </SafeAreaView>
+    );
+  }
+
   const languages = [
     { code: 'en' as const, label: 'English', subLabel: 'English' },
     { code: 'te' as const, label: 'తెలుగు', subLabel: 'Telugu' },
@@ -43,9 +73,19 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
   ];
 
   return (
-    <SafeAreaView className="flex-1 bg-white justify-between px-6 py-8">
+    <SafeAreaView className="flex-1 bg-white">
       <StatusBar style="dark" />
-      
+      {/* ScrollView instead of a fixed justify-between layout — on shorter
+          screens/tablets the illustration + both buttons didn't all fit,
+          so the Login/Signup button (the second, outline one) was getting
+          clipped or squeezed off the bottom of the visible screen with no
+          way to reach it. Scrolling guarantees it's always reachable, while
+          flexGrow + justify-between keeps the same spaced-out look on
+          screens where everything already fits. */}
+      <ScrollView
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'space-between', paddingHorizontal: 24, paddingVertical: 32 }}
+        showsVerticalScrollIndicator={false}
+      >
       {/* Header utility bar (Language button) */}
       <View className="flex-row justify-end w-full px-2">
         <TouchableOpacity 
@@ -62,7 +102,7 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
       <View className="items-center mt-4">
         <Image
           source={require('../../assets/n2pics/logo-full-color.png')}
-          style={{ width: 176, height: 176 }}
+          style={{ width: 176, height: 176, borderRadius: 24 }}
           resizeMode="contain"
         />
         <Text className="text-slate-500 font-medium text-base -mt-2 text-center">
@@ -71,15 +111,24 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
       </View>
 
       {/* Illustration Area — Welcome image */}
-      <View className="items-center justify-center my-6" style={[styles.illustrationContainer, { height: Math.min(380, screenWidth * 0.8) }]}>
+      <View className="items-center justify-center my-6" style={[styles.illustrationContainer, { width: isTablet ? layout.maxContentWidth : '100%', alignSelf: 'center', height: Math.min(380, (isTablet ? layout.maxContentWidth : screenWidth) * 0.8) }]}>
         <Image
           source={require('../../assets/1.jpeg')}
-          style={{ width: '100%', height: '100%', resizeMode: 'contain' }}
+          style={{ width: '100%', height: '100%', resizeMode: 'cover', borderRadius: 28, overflow: 'hidden' }}
         />
       </View>
 
-      {/* Action Buttons Section */}
-      <View className="w-full mb-4" style={{ minHeight: 120, justifyContent: 'flex-end' }}>
+      {/* Action Buttons Section — explicit insets.bottom on top of the
+          SafeAreaView's own bottom inset, since the Login/Signup button
+          here was still rendering under the gesture bar on some devices.
+          Math.max(insets.bottom, 20): on some Android devices/OS versions,
+          react-native-safe-area-context reports insets.bottom as 0 (or
+          too small) for the gesture-nav area even though it's still there
+          on screen — plain `16 + insets.bottom` degrades to just 16px on
+          those devices, not enough clearance, so this floors it at the
+          same 20px minimum already used elsewhere in the app
+          (DeliveryFlowScreen.tsx) for the same reason. */}
+      <View className="w-full" style={{ minHeight: 120, justifyContent: 'flex-end', marginBottom: 16 + Math.max(insets.bottom, 20) }}>
         {!(isAuthLoading || isAuthenticated) && (
           <View className="w-full space-y-4">
             {/* Get Started Button */}
@@ -101,6 +150,7 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
           </View>
         )}
       </View>
+      </ScrollView>
 
       {/* Language Selection Modal */}
       <Modal
