@@ -6,6 +6,29 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   en: {
     // Common terms
     back: 'Back',
+    base_rate: 'Base Rate',
+    visitation_charges: 'Visitation Charges',
+    service_duration: 'Duration',
+    quantity: 'Quantity',
+    booking_details: 'Booking Details',
+    total: 'Total Amount',
+    select_time: 'Select Time Slot',
+    select_payment_method: 'Payment Method',
+    view_partner_profile: 'View Partner Profile',
+    select_workers_desc: 'Select how many helpers are needed for the service',
+    total_workers: 'Total Helpers',
+    loading: 'Loading...',
+    rentalsapply_fields_required: 'Please fill in all your details before submitting.',
+    rentalspost_invalid_price: 'Please enter a valid price greater than 0.',
+    rentalspost_add_photo_title: 'Photo Required',
+    rentalspost_add_photo_body: 'Please add at least one photo before saving.',
+    rentalspost_no_brokerage_label: 'No Brokerage',
+    rentalspost_no_brokerage_hint: "Turn off if a broker's fee applies to this listing.",
+    rentalspost_location_permission_title: 'Location Permission',
+    rentalspost_location_permission_body: 'Allow location access to detect your current address.',
+    rentalspost_location_failed_title: 'Location Unavailable',
+    rentalspost_location_failed_body: 'Could not determine your address. Please enter it manually.',
+    rentalspost_amenity_name_placeholder: 'Amenity name',
     skip: 'Skip',
     next: 'Next',
     get_started: 'Get Started',
@@ -650,6 +673,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     Available: 'Available',
     Busy: 'Busy',
     Instantly: 'Instantly',
+    Instant: 'Instant',
     booking_details_not_found: 'Booking Details not found',
     booking_completed: 'Booking Completed!',
     payment_details: 'Payment Details',
@@ -852,6 +876,29 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   te: {
     // Common terms
     back: 'వెనుకకు',
+    base_rate: 'ప్రాథమిక ధర',
+    visitation_charges: 'సందర్శన రుసుము',
+    service_duration: 'వ్యవధి',
+    quantity: 'పరిమాణం',
+    booking_details: 'బుకింగ్ వివరాలు',
+    total: 'మొత్తం రుసుము',
+    select_time: 'సమయాన్ని ఎంచుకోండి',
+    select_payment_method: 'చెల్లింపు విధానం',
+    view_partner_profile: 'భాగస్వామి ప్రొఫైల్ చూడండి',
+    select_workers_desc: 'సేవకు ఎంతమంది సహాయకులు కావాలో ఎంచుకోండి',
+    total_workers: 'మొత్తం సహాయకులు',
+    loading: 'లోడ్ అవుతోంది...',
+    rentalsapply_fields_required: 'సమర్పించే ముందు దయచేసి మీ అన్ని వివరాలను నమోదు చేయండి.',
+    rentalspost_invalid_price: 'దయచేసి 0 కంటే ఎక్కువ చెల్లుబాటు అయ్యే ధరను నమోదు చేయండి.',
+    rentalspost_add_photo_title: 'ఫోటో అవసరం',
+    rentalspost_add_photo_body: 'సేవ్ చేయడానికి ముందు కనీసం ఒక ఫోటోనైనా జోడించండి.',
+    rentalspost_no_brokerage_label: 'నో బ్రోకరేజ్',
+    rentalspost_no_brokerage_hint: 'బ్రోకర్ రుసుము వర్తిస్తే ఆఫ్ చేయండి.',
+    rentalspost_location_permission_title: 'లొకేషన్ అనుమతి',
+    rentalspost_location_permission_body: 'మీ ప్రస్తుత చిరునామాను గుర్తించడానికి లొకేషన్ అనుమతించండి.',
+    rentalspost_location_failed_title: 'లొకేషన్ అందుబాటులో లేదు',
+    rentalspost_location_failed_body: 'మీ చిరునామాను గుర్తించలేకపోయాము. దయచేసి మాన్యువల్‌గా నమోదు చేయండి.',
+    rentalspost_amenity_name_placeholder: 'సదుపాయం పేరు',
     skip: 'దాటవేయి',
     next: 'తరువాత',
     get_started: 'ప్రారంభించండి',
@@ -1450,6 +1497,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     Available: 'అందుబాటులో ఉంది',
     Busy: 'బిజీ',
     Instantly: 'తక్షణమే',
+    Instant: 'తక్షణం',
     booking_details_not_found: 'బుకింగ్ వివరాలు కనుగొనబడలేదు',
     booking_completed: 'బుకింగ్ పూర్తయింది!',
     payment_details: 'చెల్లింపు వివరాలు',
@@ -1671,6 +1719,29 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   hi: {
     // Common terms
     back: 'पीछे',
+    base_rate: 'मूल दर',
+    visitation_charges: 'विजिट शुल्क',
+    service_duration: 'अवधि',
+    quantity: 'मात्रा',
+    booking_details: 'बुकिंग विवरण',
+    total: 'कुल राशि',
+    select_time: 'समय स्लॉट चुनें',
+    select_payment_method: 'भुगतान का तरीका',
+    view_partner_profile: 'पार्टनर प्रोफ़ाइल देखें',
+    select_workers_desc: 'सेवा के लिए कितने सहायकों की आवश्यकता है चुनें',
+    total_workers: 'कुल सहायक',
+    loading: 'लोड हो रहा है...',
+    rentalsapply_fields_required: 'कृपया सबमिट करने से पहले अपने सभी विवरण भरें।',
+    rentalspost_invalid_price: 'कृपया 0 से अधिक मान्य मूल्य दर्ज करें।',
+    rentalspost_add_photo_title: 'फ़ोटो आवश्यक है',
+    rentalspost_add_photo_body: 'कृपया सहेजने से पहले कम से कम एक फ़ोटो जोड़ें।',
+    rentalspost_no_brokerage_label: 'कोई ब्रोकरेज नहीं',
+    rentalspost_no_brokerage_hint: 'यदि ब्रोकर शुल्क लागू होता है तो बंद करें।',
+    rentalspost_location_permission_title: 'स्थान अनुमति',
+    rentalspost_location_permission_body: 'अपना वर्तमान पता खोजने के लिए स्थान की अनुमति दें।',
+    rentalspost_location_failed_title: 'स्थान अनुपलब्ध',
+    rentalspost_location_failed_body: 'आपका पता निर्धारित नहीं किया जा सका। कृपया इसे मैन्युअल रूप से दर्ज करें।',
+    rentalspost_amenity_name_placeholder: 'सुविधा का नाम',
     skip: 'छोड़ें',
     next: 'आगे',
     get_started: 'शुरू करें',
@@ -2269,6 +2340,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     Available: 'उपलब्ध',
     Busy: 'व्यस्त',
     Instantly: 'तुरंत',
+    Instant: 'तुरंत',
     booking_details_not_found: 'बुकिंग विवरण नहीं मिला',
     booking_completed: 'बुकिंग पूरी हो गई!',
     payment_details: 'भुगतान विवरण',
@@ -2490,6 +2562,29 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   ta: {
     // Common terms
     back: 'பின்னால்',
+    base_rate: 'அடிப்படை கட்டணம்',
+    visitation_charges: 'வருகைக் கட்டணம்',
+    service_duration: 'கால அளவு',
+    quantity: 'அளவு',
+    booking_details: 'முன்பதிவு விவரங்கள்',
+    total: 'மொத்த தொகை',
+    select_time: 'நேரத்தைத் தேர்ந்தெடுக்கவும்',
+    select_payment_method: 'கட்டண முறை',
+    view_partner_profile: 'பங்காளர் சுயவிவரத்தைப் பார்க்கவும்',
+    select_workers_desc: 'சேவைக்கு எத்தனை உதவியாளர்கள் தேவை என்பதைத் தேர்ந்தெடுக்கவும்',
+    total_workers: 'மொத்த உதவியாளர்கள்',
+    loading: 'ஏற்றுகிறது...',
+    rentalsapply_fields_required: 'சமர்ப்பிக்கும் முன் உங்கள் விவரங்கள் அனைத்தையும் நிரப்பவும்.',
+    rentalspost_invalid_price: '0-ஐ விட அதிகமான சரியான விலையை உள்ளிடவும்.',
+    rentalspost_add_photo_title: 'புகைப்படம் தேவை',
+    rentalspost_add_photo_body: 'சேமிப்பதற்கு முன் குறைந்தது ஒரு புகைப்படத்தையாவது சேர்க்கவும்.',
+    rentalspost_no_brokerage_label: 'புரோக்கரேஜ் இல்லை',
+    rentalspost_no_brokerage_hint: 'புரோக்கர் கட்டணம் பொருந்தினால் அணைக்கவும்.',
+    rentalspost_location_permission_title: 'இருப்பிட அனுமதி',
+    rentalspost_location_permission_body: 'உங்கள் தற்போதைய முகவரியைக் கண்டறிய இருப்பிடத்தை அனுமதிக்கவும்.',
+    rentalspost_location_failed_title: 'இருப்பிடம் கிடைக்கவில்லை',
+    rentalspost_location_failed_body: 'உங்கள் முகவரியைக் கண்டறிய முடியவில்லை. தயவுசெய்து கைமுறையாக உள்ளிடவும்.',
+    rentalspost_amenity_name_placeholder: 'வசதி பெயர்',
     skip: 'தவிர்',
     next: 'அடுத்து',
     get_started: 'தொடங்குங்கள்',
@@ -3088,6 +3183,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     Available: 'Available',
     Busy: 'Busy',
     Instantly: 'Instantly',
+    Instant: 'உடனடி',
     booking_details_not_found: 'Booking Details not found',
     booking_completed: 'Booking Completed!',
     payment_details: 'Payment Details',
@@ -3309,6 +3405,29 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   ml: {
     // Common terms
     back: 'പിന്നോട്ട്',
+    base_rate: 'അടിസ്ഥാന നിരക്ക്',
+    visitation_charges: 'സന്ദർശന ഫീസ്',
+    service_duration: 'ദൈർഘ്യം',
+    quantity: 'അളവ്',
+    booking_details: 'ബുക്കിംഗ് വിവരങ്ങൾ',
+    total: 'ആകെ തുക',
+    select_time: 'സമയം തിരഞ്ഞെടുക്കുക',
+    select_payment_method: 'പേയ്‌മെന്റ് രീതി',
+    view_partner_profile: 'പങ്കാളി പ്രൊഫൈൽ കാണുക',
+    select_workers_desc: 'സേവനത്തിന് എത്ര സഹായികളെ വേണമെന്ന് തിരഞ്ഞെടുക്കുക',
+    total_workers: 'ആകെ സഹായികൾ',
+    loading: 'ലോഡ് ചെയ്യുന്നു...',
+    rentalsapply_fields_required: 'സമർപ്പിക്കുന്നതിന് മുമ്പ് നിങ്ങളുടെ എല്ലാ വിവരങ്ങളും പൂരിപ്പിക്കുക.',
+    rentalspost_invalid_price: '0-ൽ കൂടുതൽ സാധുവായ ഒരു വില നൽകുക.',
+    rentalspost_add_photo_title: 'ഫോട്ടോ ആവശ്യമാണ്',
+    rentalspost_add_photo_body: 'സേവ് ചെയ്യുന്നതിന് മുമ്പ് കുറഞ്ഞത് ഒരു ഫോട്ടോയെങ്കിലും ചേർക്കുക.',
+    rentalspost_no_brokerage_label: 'ബ്രോക്കറേജ് ഇല്ല',
+    rentalspost_no_brokerage_hint: 'ബ്രോക്കർ ഫീസ് ബാധകമാണെങ്കിൽ ഓഫാക്കുക.',
+    rentalspost_location_permission_title: 'ലൊക്കേഷൻ അനുമതി',
+    rentalspost_location_permission_body: 'നിങ്ങളുടെ നിലവിലെ വിലാസം കണ്ടെത്താൻ ലൊക്കേഷൻ അനുവദിക്കുക.',
+    rentalspost_location_failed_title: 'ലൊക്കേഷൻ ലഭ്യമല്ല',
+    rentalspost_location_failed_body: 'വിലാസം നിർണ്ണയിക്കാൻ കഴിഞ്ഞില്ല. ദയവായി നേരിട്ട് നൽകുക.',
+    rentalspost_amenity_name_placeholder: 'സൗകര്യത്തിന്റെ പേര്',
     skip: 'ഒഴിവാക്കുക',
     next: 'അടുത്തത്',
     get_started: 'ആരംഭിക്കുക',
@@ -3907,6 +4026,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     Available: 'Available',
     Busy: 'Busy',
     Instantly: 'Instantly',
+    Instant: 'തൽക്ഷണം',
     booking_details_not_found: 'Booking Details not found',
     booking_completed: 'Booking Completed!',
     payment_details: 'Payment Details',
@@ -4128,6 +4248,29 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   kn: {
     // Common terms
     back: 'ಹಿಂದಕ್ಕೆ',
+    base_rate: 'ಮೂಲ ದರ',
+    visitation_charges: 'ಭೇಟಿ ಶುಲ್ಕ',
+    service_duration: 'ಅವಧಿ',
+    quantity: 'ಪ್ರಮಾಣ',
+    booking_details: 'ಬುಕಿಂಗ್ ವಿವರಗಳು',
+    total: 'ಒಟ್ಟು ಮೊತ್ತ',
+    select_time: 'ಸಮಯದ ಸ್ಲಾಟ್ ಆಯ್ಕೆಮಾಡಿ',
+    select_payment_method: 'ಪಾವತಿ ವಿಧಾನ',
+    view_partner_profile: 'ಪಾಲುದಾರರ ಪ್ರೊಫೈಲ್ ವೀಕ್ಷಿಸಿ',
+    select_workers_desc: 'ಸೇವೆಗೆ ಎಷ್ಟು ಸಹಾಯಕರು ಬೇಕು ಎಂಬುದನ್ನು ಆಯ್ಕೆಮಾಡಿ',
+    total_workers: 'ಒಟ್ಟು ಸಹಾಯಕರು',
+    loading: 'ಲೋಡ್ ಆಗುತ್ತಿದೆ...',
+    rentalsapply_fields_required: 'ಸಲ್ಲಿಸುವ ಮೊದಲು ದಯವಿಟ್ಟು ನಿಮ್ಮ ಎಲ್ಲಾ ವಿವರಗಳನ್ನು ಭರ್ತಿ ಮಾಡಿ.',
+    rentalspost_invalid_price: 'ದಯವಿಟ್ಟು 0 ಕ್ಕಿಂತ ಹೆಚ್ಚಿನ ಮಾನ್ಯ ಬೆಲೆಯನ್ನು ನಮೂದಿಸಿ.',
+    rentalspost_add_photo_title: 'ಫೋಟೋ ಅಗತ್ಯವಿದೆ',
+    rentalspost_add_photo_body: 'ಉಳಿಸುವ ಮೊದಲು ದಯವಿಟ್ಟು ಕನಿಷ್ಠ ಒಂದು ಫೋಟೋ ಸೇರಿಸಿ.',
+    rentalspost_no_brokerage_label: 'ಬ್ರೋಕರೇಜ್ ಇಲ್ಲ',
+    rentalspost_no_brokerage_hint: 'ಬ್ರೋಕರ್ ಶುಲ್ಕ ಅನ್ವಯಿಸಿದರೆ ಆಫ್ ಮಾಡಿ.',
+    rentalspost_location_permission_title: 'ಸ್ಥಳ ಅನುಮತಿ',
+    rentalspost_location_permission_body: 'ನಿಮ್ಮ ಪ್ರಸ್ತುತ ವಿಳಾಸವನ್ನು ಪತ್ತೆಹಚ್ಚಲು ಸ್ಥಳವನ್ನು ಅನುಮತಿಸಿ.',
+    rentalspost_location_failed_title: 'ಸ್ಥಳ ಲಭ್ಯವಿಲ್ಲ',
+    rentalspost_location_failed_body: 'ವಿಳಾಸವನ್ನು ನಿರ್ಧರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಹಸ್ತಚಾಲಿತವಾಗಿ ನಮೂದಿಸಿ.',
+    rentalspost_amenity_name_placeholder: 'ಸೌಲಭ್ಯದ ಹೆಸರು',
     skip: 'ಅಳಿಸು',
     next: 'ಮುಂದೆ',
     get_started: 'ಪ್ರಾರಂಭಿಸಿ',
@@ -4726,6 +4869,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     Available: 'ಲಭ್ಯವಿದೆ',
     Busy: 'ಕಾರ್ಯನಿರತ',
     Instantly: 'ತಕ್ಷಣವೇ',
+    Instant: 'ತಕ್ಷಣ',
     booking_details_not_found: 'ಬುಕಿಂಗ್ ವಿವರಗಳು ಕಂಡುಬಂದಿಲ್ಲ',
     booking_completed: 'ಬುಕಿಂಗ್ ಪೂರ್ಣಗೊಂಡಿದೆ!',
     payment_details: 'پಾವತಿ ವಿವರಗಳು',
@@ -4946,13 +5090,28 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   }
 };
 
+export const formatKeyToReadable = (key: string): string => {
+  if (!key || typeof key !== 'string') return '';
+  return key
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+};
+
 export const useTranslation = () => {
   const language = useStore((state) => state.language);
   
   const t = (key: string): string => {
+    if (!key || typeof key !== 'string') return '';
     const dict = TRANSLATIONS[language] || TRANSLATIONS.en;
     if (dict && dict[key]) return dict[key];
-    return TRANSLATIONS.en[key] || key;
+    if (TRANSLATIONS.en && TRANSLATIONS.en[key]) return TRANSLATIONS.en[key];
+    // If the key has underscores (e.g. variable names like "base_rate", "service_duration", etc.),
+    // format them into human-readable text ("Base Rate", "Service Duration") instead of raw variables
+    if (key.includes('_')) {
+      return formatKeyToReadable(key);
+    }
+    return key;
   };
   
   return { t, language };

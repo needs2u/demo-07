@@ -516,6 +516,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                   const cardCurrentPrice = Math.max(0, cardBasePrice - cardDiscountAmount);
                   const cardOriginalPrice = (subcat.strikeoutPrice && subcat.strikeoutPrice > cardCurrentPrice) ? subcat.strikeoutPrice : cardBasePrice;
                   const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
+                  const isHouseHelper = subcat.categoryId === 'house-workers' || cat.id === 'house-workers';
 
                   return (
                     <TouchableOpacity
@@ -536,8 +537,32 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                           borderColor: '#94a3b8',
                         }}
                       >
-                        <View style={{ width: '100%', height: catCardImageHeight, overflow: 'hidden', padding: 0 }}>
+                        <View style={{ width: '100%', height: catCardImageHeight, overflow: 'hidden', padding: 0, position: 'relative' }}>
                           <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+                          {isHouseHelper && (
+                            <View
+                              style={{
+                                position: 'absolute',
+                                top: 4,
+                                left: 4,
+                                backgroundColor: '#FEF3C7',
+                                borderColor: '#F59E0B',
+                                borderWidth: 0.8,
+                                borderRadius: 8,
+                                paddingHorizontal: 4,
+                                paddingVertical: 1.5,
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                zIndex: 10,
+                                elevation: 2,
+                              }}
+                            >
+                              <LucideIcon name="Zap" size={8} color="#D97706" fill="#F59E0B" style={{ marginRight: 2 }} />
+                              <Text style={{ fontSize: 7.5, color: '#B45309', fontWeight: '900' }}>
+                                {t('Instant') || 'Instant'}
+                              </Text>
+                            </View>
+                          )}
                         </View>
                         <View className="flex-1 justify-start items-center px-1.5 w-full pt-1">
                           <Text

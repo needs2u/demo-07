@@ -122,6 +122,7 @@ model Subcategory {
   // kept as-is, not repurposed, since it isn't what this drives).
   platformFee     Float?  @default(0)
   platformFeeType String? @default("flat") // percent or flat
+  visitationFee   Float?  @default(0)
   chargesType   String?  @default("Inclusive") // Inclusive or Exclusive
   platformCommission Float? @default(18)
   freeVisitsPerUser  Int?   @default(0)
@@ -166,6 +167,7 @@ model SubService {
   insuranceType String?  // percent or flat
   platformFee     Float?  // see Subcategory.platformFee — same inherit-if-null behavior
   platformFeeType String? // percent or flat
+  visitationFee   Float?  // inherits parent Subcategory visitationFee if null
   chargesType   String?  // Inclusive or Exclusive
   estimatedTime String?
   serviceCode   String?  @unique
@@ -289,6 +291,7 @@ model Booking {
   convenienceFee Float?   @default(0)
   insuranceFee   Float?   @default(0)
   platformFee    Float?   @default(0)
+  visitationFee  Float?   @default(0)
   chargesType    String?  @default("Inclusive")
   paymentMethod  String   @default("UPI")
   // paymentMethod records intent at booking time (chosen before an online

@@ -20,6 +20,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import * as SystemUI from 'expo-system-ui';
 import AppNavigator from './src/navigation/AppNavigator';
 import AnimatedAppSplash from './src/components/AnimatedAppSplash';
+import ErrorBoundary from './src/components/ErrorBoundary';
 import { useStore } from './src/store/useStore';
 
 // Belt-and-suspenders alongside app.json's top-level "backgroundColor" (which
@@ -201,7 +202,9 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <AnimatedAppSplash>
-        <AppNavigator />
+        <ErrorBoundary>
+          <AppNavigator />
+        </ErrorBoundary>
       </AnimatedAppSplash>
     </SafeAreaProvider>
   );

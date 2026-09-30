@@ -26,6 +26,7 @@ export interface Subcategory {
   insuranceType?: 'percent' | 'flat';
   platformFee?: number;
   platformFeeType?: 'percent' | 'flat';
+  visitationFee?: number;
   chargesType?: 'Inclusive' | 'Exclusive';
   estimatedTime?: string;
   quantity?: number;

@@ -72,6 +72,7 @@ type Service = {
   insuranceType?: "percent" | "flat";
   platformFee?: number;
   platformFeeType?: "percent" | "flat";
+  visitationFee?: number;
   chargesType?: "Inclusive" | "Exclusive";
   freeVisitsPerUser?: number;
   deliveryBasePrice?: number;
@@ -197,6 +198,7 @@ function Catalog() {
         insuranceType: s.insuranceType || "flat",
         platformFee: s.platformFee !== undefined ? Number(s.platformFee) : 0,
         platformFeeType: s.platformFeeType || "flat",
+        visitationFee: s.visitationFee !== undefined ? Number(s.visitationFee) : 0,
         chargesType: s.chargesType || "Inclusive",
         freeVisitsPerUser: s.freeVisitsPerUser || 0,
         estimatedTime: s.estimatedTime || "1 hr",
@@ -287,6 +289,7 @@ function Catalog() {
       price: "", discount: "", discountType: "percent",
       gstRate: "", gstType: "percent", convenienceRate: "", convenienceType: "percent",
       insuranceFee: "", insuranceType: "flat", platformFee: "", platformFeeType: "flat",
+      visitationFee: "",
       chargesType: "Inclusive", estimatedTime: "", serviceCode: "", isTrending: false, isRecommended: false,
       serviceRequestType: "Direct Worker",
       whatsIncludedStr: "", whatsNotIncludedStr: "", whyChooseUsStr: "", trustSafetyStr: "",
@@ -302,6 +305,7 @@ function Catalog() {
       convenienceRate: ss.convenienceRate ?? "", convenienceType: ss.convenienceType || "percent",
       insuranceFee: ss.insuranceFee ?? "", insuranceType: ss.insuranceType || "flat",
       platformFee: ss.platformFee ?? "", platformFeeType: ss.platformFeeType || "flat",
+      visitationFee: ss.visitationFee ?? "",
       chargesType: ss.chargesType || "Inclusive", estimatedTime: ss.estimatedTime || "",
       serviceCode: ss.serviceCode || "", isTrending: !!ss.isTrending, isRecommended: !!ss.isRecommended,
       serviceRequestType: ss.serviceRequestType || "Direct Worker",
@@ -337,6 +341,7 @@ function Catalog() {
         insuranceType: editingSubService.insuranceType || null,
         platformFee: numOrNull(editingSubService.platformFee),
         platformFeeType: editingSubService.platformFeeType || null,
+        visitationFee: numOrNull(editingSubService.visitationFee),
         chargesType: editingSubService.chargesType || null,
         estimatedTime: editingSubService.estimatedTime || null,
         serviceCode: (editingSubService.serviceCode || "").trim() || null,
@@ -456,6 +461,7 @@ function Catalog() {
         insuranceType: editingSrv.insuranceType || "flat",
         platformFee: Number(editingSrv.platformFee) || 0,
         platformFeeType: editingSrv.platformFeeType || "flat",
+        visitationFee: Number(editingSrv.visitationFee) || 0,
         chargesType: editingSrv.chargesType || "Inclusive",
         freeVisitsPerUser: Number(editingSrv.freeVisitsPerUser) || 0,
         estimatedTime: editingSrv.estimatedTime || "1 hr",
@@ -573,6 +579,7 @@ function Catalog() {
       categoryId: catId, price: 0, discount: 0, discountType: "percent", 
       gstRate: 18, gstType: "percent", convenienceRate: 10, convenienceType: "percent",
       insuranceFee: 0, insuranceType: "flat", platformFee: 0, platformFeeType: "flat",
+      visitationFee: 0,
       chargesType: "Inclusive", freeVisitsPerUser: 0, estimatedTime: "1 hr",
       cities: [], isTrending: false, isRecommended: false, serviceRequestType: "Direct Worker", serviceCode: "",
       whatsIncludedStr: "",
@@ -1122,6 +1129,21 @@ function Catalog() {
             )}
 
             {isStandardService && (
+              <div className="space-y-1.5 flex flex-col">
+                <Label>Visitation Charges (₹)</Label>
+                <Input 
+                  type="number" 
+                  value={editingSrv.visitationFee ?? 0} 
+                  onChange={e => setEditingSrv(s => ({...s, visitationFee: Number(e.target.value)}))} 
+                  placeholder="e.g. 100" 
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Standard visitation fee for this service. Sub-services inherit this unless overridden.
+                </p>
+              </div>
+            )}
+
+            {isStandardService && (
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <Label>Charges Type</Label>
@@ -1375,6 +1397,19 @@ function Catalog() {
                   </select>
                 </div>
               </div>
+            </div>
+
+            <div className="space-y-1.5 flex flex-col">
+              <Label>Visitation Charges (₹)</Label>
+              <Input 
+                type="number" 
+                value={editingSubService.visitationFee ?? ""} 
+                onChange={e => setEditingSubService((s: any) => ({ ...s, visitationFee: e.target.value }))} 
+                placeholder={`Blank = inherit ₹${activeSubServiceParent?.visitationFee ?? 0}`} 
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Overrides parent service visitation fee when set. Blank inherits ₹{activeSubServiceParent?.visitationFee ?? 0}.
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-4">

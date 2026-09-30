@@ -30,6 +30,7 @@ export interface SubServiceRow {
   insuranceType: 'percent' | 'flat' | null;
   platformFee: number | null;
   platformFeeType: 'percent' | 'flat' | null;
+  visitationFee: number | null;
   chargesType: 'Inclusive' | 'Exclusive' | null;
 }
 
@@ -54,6 +55,7 @@ export function resolveEffectivePricing(subService: SubServiceRow | undefined, p
     insuranceType: subService.insuranceType ?? parent?.insuranceType,
     platformFee: subService.platformFee ?? parent?.platformFee,
     platformFeeType: subService.platformFeeType ?? parent?.platformFeeType,
+    visitationFee: subService.visitationFee ?? parent?.visitationFee,
     chargesType: subService.chargesType ?? parent?.chargesType,
   };
 }

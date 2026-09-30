@@ -554,7 +554,7 @@ function BookingsPage() {
                           <div style="text-align: right">
                             <p>Date: ${selectedBooking.date}</p>
                             <p>Status: ${selectedBooking.status}</p>
-                            <p>Payment: ${selectedBooking.paymentMethod || 'Cash'}</p>
+                            <p>Payment: ${selectedBooking.paymentMethod === 'COD' ? 'Cash on Delivery (COD)' : (selectedBooking.paymentMethod || 'Cash')}</p>
                           </div>
                         </div>
                         
@@ -630,7 +630,7 @@ function BookingsPage() {
                   const platformFeeAmount = selectedBooking.platformFee !== undefined ? selectedBooking.platformFee.toFixed(2) : (total * (platformFeeRate / 100)).toFixed(2);
                   const net = (total - Number(gstAmount) - Number(convenienceAmount) - Number(insuranceAmount) - Number(platformFeeAmount)).toFixed(2);
                   const totalDeductions = (Number(gstAmount) + Number(convenienceAmount) + Number(insuranceAmount) + Number(platformFeeAmount)).toFixed(2);
-                  const isCash = !selectedBooking.paymentMethod || selectedBooking.paymentMethod === 'Cash';
+                  const isCash = !selectedBooking.paymentMethod || selectedBooking.paymentMethod === 'Cash' || selectedBooking.paymentMethod === 'COD';
                   
                   // Map and Tracking
                   const hasTracking = selectedBooking.workerStartLat && selectedBooking.lat;

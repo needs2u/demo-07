@@ -1180,6 +1180,35 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                       contentFit="contain"
                     />
 
+                    {item.categoryId === 'house-workers' && (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          top: 8,
+                          left: 8,
+                          backgroundColor: '#FEF3C7',
+                          borderColor: '#F59E0B',
+                          borderWidth: 1,
+                          borderRadius: 12,
+                          paddingHorizontal: 7,
+                          paddingVertical: 2.5,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          shadowColor: '#000',
+                          shadowOffset: { width: 0, height: 1 },
+                          shadowOpacity: 0.15,
+                          shadowRadius: 2,
+                          elevation: 3,
+                          zIndex: 10,
+                        }}
+                      >
+                        <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
+                        <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
+                          {t.Instant || 'Instant'}
+                        </Text>
+                      </View>
+                    )}
+
                     {/* Rating Badge (Top Right) */}
                     <View className="absolute top-2.5 right-2.5 bg-white/95 px-2 py-0.5 rounded-full flex-row items-center border border-slate-100 shadow-sm">
                       <LucideIcon name="Star" size={layout.iconSize(10)} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
@@ -1237,8 +1266,36 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                       // touching this call).
                       contentFit="contain"
                     />
+                    {item.categoryId === 'house-workers' && (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          top: 8,
+                          left: 8,
+                          backgroundColor: '#FEF3C7',
+                          borderColor: '#F59E0B',
+                          borderWidth: 1,
+                          borderRadius: 12,
+                          paddingHorizontal: 7,
+                          paddingVertical: 2.5,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          shadowColor: '#000',
+                          shadowOffset: { width: 0, height: 1 },
+                          shadowOpacity: 0.15,
+                          shadowRadius: 2,
+                          elevation: 3,
+                          zIndex: 10,
+                        }}
+                      >
+                        <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
+                        <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
+                          {t.Instant || 'Instant'}
+                        </Text>
+                      </View>
+                    )}
                     {!!item.discount && (
-                      <View className="absolute top-3 left-3 bg-red-500 px-2 py-1 rounded">
+                      <View className="absolute top-3 right-3 bg-red-500 px-2 py-1 rounded">
                         <Text style={{ fontSize: typography.small + 1 }} className="text-white font-bold">
                           {item.discountType === 'flat' ? `₹${item.discount} OFF` : `${item.discount}% OFF`}
                         </Text>

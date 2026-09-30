@@ -299,15 +299,20 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   const exclusions = getExclusions();
 
   const handleBookNow = () => {
-    if (subcat) {
-      setSelectedSubcategory(subcat);
-    }
-    navigation.navigate('Booking', {
-      workerId: 'broadcast',
-      formRequirements: {
-        subServicePreference: selectedOption || subcat?.name || 'General'
+    try {
+      if (subcat) {
+        setSelectedSubcategory(subcat);
       }
-    });
+      navigation.navigate('Booking', {
+        workerId: 'broadcast',
+        subcategoryId: subcat?.id || subcategoryId,
+        formRequirements: {
+          subServicePreference: selectedOption || subcat?.name || 'General'
+        }
+      } as any);
+    } catch (err) {
+      console.error('Error navigating to Booking:', err);
+    }
   };
 
   // Distinct sub-service selections under the same subcategory (e.g. "AC
@@ -452,11 +457,39 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                 style={{ marginBottom: spacing.md }}
                 className="bg-white rounded-[24px] border border-slate-400 flex-row items-stretch shadow-sm shadow-slate-100/20 overflow-hidden"
               >
-                <Image
-                  source={cardImage}
-                  style={{ width: isTablet ? 150 : 120, height: '100%', minHeight: 130 }}
-                  contentFit="cover"
-                />
+                <View style={{ width: isTablet ? 150 : 120, height: '100%', minHeight: 130, position: 'relative', overflow: 'hidden' }}>
+                  <Image
+                    source={cardImage}
+                    style={{ width: '100%', height: '100%' }}
+                    contentFit="cover"
+                  />
+                  <View
+                    style={{
+                      position: 'absolute',
+                      top: 8,
+                      left: 8,
+                      backgroundColor: '#FEF3C7',
+                      borderColor: '#F59E0B',
+                      borderWidth: 1,
+                      borderRadius: 12,
+                      paddingHorizontal: 7,
+                      paddingVertical: 2.5,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      shadowColor: '#000',
+                      shadowOffset: { width: 0, height: 1 },
+                      shadowOpacity: 0.15,
+                      shadowRadius: 2,
+                      elevation: 3,
+                      zIndex: 10,
+                    }}
+                  >
+                    <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
+                    <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
+                      {t('Instant') || 'Instant'}
+                    </Text>
+                  </View>
+                </View>
 
                 <View className="flex-1 flex-row items-center pl-2 pr-4 py-3.5">
                   <View className="flex-1 justify-between pr-2">
@@ -483,8 +516,14 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                         </View>
                       </View>
 
-                      <View className="flex-row items-center mt-2">
-                        <View className="bg-primary-50/50 rounded-md px-1.5 py-0.5 flex-row items-center border border-[#083281]/30">
+                      <View className="flex-row items-center mt-2 space-x-1.5 flex-wrap">
+                        <View className="bg-amber-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-amber-200/80 mr-1 mb-1">
+                          <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" className="mr-1" />
+                          <Text className="text-amber-800 font-extrabold text-[9px]">
+                            {t('Instant') || 'Instant'}
+                          </Text>
+                        </View>
+                        <View className="bg-primary-50/50 rounded-md px-1.5 py-0.5 flex-row items-center border border-[#083281]/30 mb-1">
                           <LucideIcon name="ShieldCheck" size={11} color="#083281" className="mr-1" />
                           <Text className="text-slate-600 font-extrabold text-[9px]">30-Day Warranty</Text>
                         </View>
@@ -539,6 +578,32 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
             style={styles.bannerImage}
             contentFit="cover"
           />
+          <View
+            style={{
+              position: 'absolute',
+              top: 14,
+              right: 14,
+              backgroundColor: '#FEF3C7',
+              borderColor: '#F59E0B',
+              borderWidth: 1,
+              borderRadius: 14,
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              flexDirection: 'row',
+              alignItems: 'center',
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 2 },
+              shadowOpacity: 0.2,
+              shadowRadius: 3,
+              elevation: 4,
+              zIndex: 10,
+            }}
+          >
+            <LucideIcon name="Zap" size={12} color="#D97706" fill="#F59E0B" style={{ marginRight: 4 }} />
+            <Text style={{ fontSize: 11, color: '#B45309', fontWeight: '900', letterSpacing: 0.5 }}>
+              {t('Instant') || 'Instant'}
+            </Text>
+          </View>
         </View>
 
         {/* Main Service Header Detail */}
@@ -561,6 +626,10 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
 
           {/* Trust Badges */}
           <View className="flex-row items-center flex-wrap gap-2 mt-5">
+            <View className="flex-row items-center px-2 py-1 bg-amber-50 rounded-full border border-amber-200/80">
+              <LucideIcon name="Zap" size={11} color="#D97706" fill="#F59E0B" className="mr-1" />
+              <Text className="text-amber-800 font-extrabold text-[9px]">{t('Instant') || 'Instant'}</Text>
+            </View>
             <View className="flex-row items-center px-2 py-1 bg-slate-50 rounded-full border border-slate-100">
               <LucideIcon name="ShieldCheck" size={11} color="#083281" className="mr-1" />
               <Text className="text-slate-700 font-extrabold text-[9px]">Verified</Text>

@@ -638,6 +638,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
 
     const isDirectToDetails = subcat.categoryId === 'house-workers' || subcat.categoryId === 'daily-workers';
+    const isHouseHelper = subcat.categoryId === 'house-workers';
 
     const subcatSub = subcat.id.includes('electrician')
       ? 'Installation • Repair • Maintenance'
@@ -662,12 +663,42 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
         style={{ width: cardWidth }}
         className="bg-white rounded-[24px] border border-slate-400 mb-3 flex-row items-stretch shadow-sm shadow-slate-100/10 overflow-hidden"
       >
-        <ExpoImage
-          source={fallbackImage}
-          style={{ width: imageWidth, height: '100%' }}
-          contentFit="cover"
-          recyclingKey={subcat.id}
-        />
+        <View style={{ width: imageWidth, height: '100%', position: 'relative', overflow: 'hidden' }}>
+          <ExpoImage
+            source={fallbackImage}
+            style={{ width: '100%', height: '100%' }}
+            contentFit="cover"
+            recyclingKey={subcat.id}
+          />
+          {isHouseHelper && (
+            <View
+              style={{
+                position: 'absolute',
+                top: 8,
+                left: 8,
+                backgroundColor: '#FEF3C7',
+                borderColor: '#F59E0B',
+                borderWidth: 1,
+                borderRadius: 12,
+                paddingHorizontal: 7,
+                paddingVertical: 2.5,
+                flexDirection: 'row',
+                alignItems: 'center',
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 1 },
+                shadowOpacity: 0.15,
+                shadowRadius: 2,
+                elevation: 3,
+                zIndex: 10,
+              }}
+            >
+              <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
+              <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
+                {t('Instant') || 'Instant'}
+              </Text>
+            </View>
+          )}
+        </View>
         <View className="flex-1 justify-between pl-2 pr-4 py-3.5">
           <View>
             <Text className="text-slate-800 font-extrabold leading-5" style={{ fontSize: typography.headline + 1 }} numberOfLines={1}>
@@ -691,12 +722,20 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
             </View>
 
             {isDirectToDetails ? (
-              <View className="flex-row items-center mt-2 space-x-1.5">
-                <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30">
+              <View className="flex-row items-center mt-2 space-x-1.5 flex-wrap">
+                {isHouseHelper && (
+                  <View className="bg-amber-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-amber-200/80 mr-1 mb-1">
+                    <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" className="mr-1" />
+                    <Text className="text-amber-800 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>
+                      {t('Instant') || 'Instant'}
+                    </Text>
+                  </View>
+                )}
+                <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30 mb-1">
                   <LucideIcon name="ShieldCheck" size={11} color="#10B981" className="mr-1" />
                   <Text className="text-emerald-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Verified</Text>
                 </View>
-                <View className="bg-blue-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-blue-100/30">
+                <View className="bg-blue-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-blue-100/30 mb-1">
                   <LucideIcon name="Award" size={11} color="#3B82F6" className="mr-1" />
                   <Text className="text-blue-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Experts</Text>
                 </View>

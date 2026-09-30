@@ -320,6 +320,11 @@ interface AppState {
   // Tab Bar Visibility
   isTabBarVisible: boolean;
   setTabBarVisible: (visible: boolean) => void;
+
+  // Platform & Payment Settings
+  codFee: number;
+  codEnabled: boolean;
+  loadPlatformSettings: () => Promise<void>;
 }
 
 const processSubcategories = (subcats: any[]) => {
@@ -403,6 +408,7 @@ export const useStore = create<AppState>((set, get) => ({
       // finished the real fetch), so the "Top Services" grid doesn't show
       // one image then swap to a different one moments later.
       get().loadCategories();
+      get().loadPlatformSettings();
 
       if (token) {
         // Fetch fresh user data from backend, in the background — not
@@ -1063,9 +1069,11 @@ export const useStore = create<AppState>((set, get) => ({
   loadCoupons: async () => {
     try {
       const res = await apiClient.get('/coupons');
-      set({ coupons: res.data });
+      const list = Array.isArray(res.data) ? res.data : (Array.isArray(res.data?.coupons) ? res.data.coupons : []);
+      set({ coupons: list });
     } catch (err: any) {
       console.error('Failed to load coupons', err);
+      set({ coupons: [] });
     }
   },
   validateCoupon: async (code, cartTotal, categoryId, subcategoryId) => {
@@ -1273,5 +1281,24 @@ export const useStore = create<AppState>((set, get) => ({
     }
 
     set({ properties: combined, isLoading: false });
+  },
+
+  // Platform & Payment Settings
+  codFee: 20,
+  codEnabled: true,
+  loadPlatformSettings: async () => {
+    try {
+      const res = await apiClient.get('/settings');
+      if (Array.isArray(res.data)) {
+        const codFeeSetting = res.data.find((s: any) => s.key === 'COD_FEE');
+        const codEnabledSetting = res.data.find((s: any) => s.key === 'COD_ENABLED');
+        set({
+          codFee: codFeeSetting && !isNaN(Number(codFeeSetting.value)) ? Number(codFeeSetting.value) : 20,
+          codEnabled: codEnabledSetting ? codEnabledSetting.value !== 'false' : true,
+        });
+      }
+    } catch (e) {
+      // Default fallback: ₹20 and enabled
+    }
   }
 }));

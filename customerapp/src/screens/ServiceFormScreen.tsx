@@ -10,7 +10,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
-import { useSubServiceOptions, getEffectiveSubServiceCategoryId } from '../lib/subServiceCatalog';
+import { useSubServiceOptions, getEffectiveSubServiceCategoryId, resolveEffectivePricing } from '../lib/subServiceCatalog';
 import { resolveThumbnailUrl } from '../api/client';
 
 interface CustomFilterOption {
@@ -939,10 +939,16 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
   const { t, language } = useTranslation();
 
   const translateFormText = (text: string): string => {
+    if (!text || typeof text !== 'string') return '';
     if (language && FORM_TRANSLATIONS[language] && FORM_TRANSLATIONS[language][text]) {
       return FORM_TRANSLATIONS[language][text];
     }
-    return t(text) || text;
+    const res = t(text);
+    if (res && res !== text) return res;
+    if (text.includes('_')) {
+      return text.replace(/[_-]+/g, ' ').trim().replace(/\b\w/g, c => c.toUpperCase());
+    }
+    return res || text;
   };
 
   const subcat = subcategories.find((s) => s.id === subcategoryId);
@@ -1406,29 +1412,27 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                     const customId = `${subcat?.id || 'service'}-${opt.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
                     const isInCart = cart.some(x => x.id === customId);
 
-                    // subcat.price is the base/original price; discount is
-                    // applied on top of it (same convention as
-                    // BookingScreen.tsx, which uses this exact calculation
-                    // for what actually gets charged) — this card used to
-                    // fabricate a fake "strikeout" price as 1.8x the real
-                    // price on every card, regardless of whether any real
-                    // discount was configured at all.
-                    const cardBasePrice = subcat?.price || 299;
-                    const cardDiscountAmount = subcat?.discount
-                      ? (subcat.discountType === 'flat' ? subcat.discount : (cardBasePrice * subcat.discount) / 100)
+                    // Resolves the specific sub-service's own price, discount, and strikeout price
+                    // from subServiceCatalog (falling back to parent subcat if not specifically overridden),
+                    // matching the exact calculation in HouseWorkerDetailsScreen.
+                    const optRow = subServiceCatalog.rowsByName[opt.trim().toLowerCase()];
+                    const optPricing = resolveEffectivePricing(optRow, subcat);
+                    const cardBasePrice = optPricing?.price || 299;
+                    const cardDiscountAmount = optPricing?.discount
+                      ? (optPricing.discountType === 'flat' ? optPricing.discount : (cardBasePrice * optPricing.discount) / 100)
                       : 0;
                     const cardCurrentPrice = Math.max(0, cardBasePrice - cardDiscountAmount);
                     // A directly admin-entered strikeout price (no discount
                     // math needed on their end) takes priority over the
                     // discount-derived one when set.
-                    const cardOriginalPrice = (subcat?.strikeoutPrice && subcat.strikeoutPrice > cardCurrentPrice) ? subcat.strikeoutPrice : cardBasePrice;
+                    const cardOriginalPrice = (optPricing?.strikeoutPrice && optPricing.strikeoutPrice > cardCurrentPrice) ? optPricing.strikeoutPrice : cardBasePrice;
                     const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
 
                     const metadata = {
                       rating: '4.8',
                       reviews: '1.2K',
                       duration: subcat?.estimatedTime || '1 - 2 Hours',
-                      price: `₹${subcat?.price || 299}`,
+                      price: `₹${cardCurrentPrice.toFixed(0)}`,
                       iconName: 'Grid',
                       iconColor: '#083281',
                       iconBg: '#EEF2FF',
@@ -1438,12 +1442,13 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                     const handleBookOption = () => {
                       if (!isInCart) {
                         addToCart({
+                          ...optPricing,
                           id: customId,
                           categoryId: subcat?.categoryId || '',
                           name: `${subcat?.name || 'Service'} - ${translateFormText(opt)}`,
                           description: subcat?.description || '',
                           icon: subcat?.icon || 'Settings',
-                          price: subcat?.price || 299,
+                          price: cardCurrentPrice,
                           estimatedTime: metadata.duration,
                           imageKey: subcatImageKey,
                         });

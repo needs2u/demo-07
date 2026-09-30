@@ -172,6 +172,7 @@ const resolveEffectivePricing = (subService: any, parent: any): any => {
     insuranceType: subService.insuranceType ?? parent?.insuranceType,
     platformFee: subService.platformFee ?? parent?.platformFee,
     platformFeeType: subService.platformFeeType ?? parent?.platformFeeType,
+    visitationFee: subService.visitationFee ?? parent?.visitationFee,
     chargesType: subService.chargesType ?? parent?.chargesType,
   };
 };
@@ -192,7 +193,7 @@ const DELIVERY_VEHICLE_RATE_KEYS: Record<string, { baseKey: string; perKmKey: st
 
 const createBooking: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, notes, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
+    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, notes, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, visitationFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
 
     // Ensure user exists before connecting
     if (!req.user?.id) {
@@ -234,6 +235,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     let finalGstAmount = gstAmount || 0;
     let finalConvenienceFee = convenienceFee || 0;
     let finalPlatformFee = platformFee || 0;
+    let finalVisitationFee = visitationFee !== undefined ? Number(visitationFee) : 0;
 
     const user = await prisma.user.findUnique({ where: { id: req.user.id } });
     if (!user) {
@@ -386,9 +388,11 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       // must be computed first so GST's base can include them.
       const expectedConvenience = resolveFeeAmount(effectivePricing.convenienceRate, effectivePricing.convenienceType, expectedBase);
       const expectedPlatformFee = resolveFeeAmount(effectivePricing.platformFee, effectivePricing.platformFeeType, expectedBase);
-      const expectedGst = resolveFeeAmount(effectivePricing.gstRate, effectivePricing.gstType, expectedBase + expectedConvenience + expectedPlatformFee);
+      const expectedInsuranceFee = resolveFeeAmount(effectivePricing.insuranceFee, effectivePricing.insuranceType, expectedBase);
+      const expectedVisitationFee = Number(effectivePricing.visitationFee || 0);
+      const expectedGst = resolveFeeAmount(effectivePricing.gstRate, effectivePricing.gstType, expectedBase + expectedConvenience + expectedPlatformFee + expectedInsuranceFee + expectedVisitationFee);
       const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0);
-      const expectedFloor = Math.max(0, expectedBase + expectedGst + expectedConvenience + expectedPlatformFee - totalDiscounts);
+      const expectedFloor = Math.max(0, expectedBase + expectedGst + expectedConvenience + expectedPlatformFee + expectedInsuranceFee + expectedVisitationFee - totalDiscounts);
 
       if (finalTotalAmount > 0 && finalTotalAmount < expectedFloor - 5) {
         res.status(400).json({ message: 'The submitted price does not match this service\'s configured rate. Please try booking again.' });
@@ -575,6 +579,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         convenienceFee: finalConvenienceFee,
         insuranceFee: insuranceFee || 0,
         platformFee: finalPlatformFee,
+        visitationFee: finalVisitationFee,
         chargesType: chargesType || 'Inclusive',
         paymentMethod: paymentMethod || 'UPI',
         priorityFee: priorityFee || 0,

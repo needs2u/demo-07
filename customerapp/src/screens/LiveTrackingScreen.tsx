@@ -675,9 +675,9 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
                 ₹{Number(totalAmount || 0).toFixed(0)}
               </Text>
               <View className="flex-row items-center mt-0.5 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
-                <LucideIcon name="CreditCard" size={9} color="#059669" className="mr-1" />
+                <LucideIcon name={paymentMethod.toUpperCase().includes('CASH') || paymentMethod.toUpperCase().includes('COD') ? 'Banknote' : 'CreditCard'} size={9} color="#059669" className="mr-1" />
                 <Text className="text-emerald-800 font-bold text-[10px] uppercase">
-                  {paymentMethod.includes('CASH') || paymentMethod.includes('COD') ? 'Cash' : paymentMethod}
+                  {paymentMethod.toUpperCase().includes('CASH') || paymentMethod.toUpperCase().includes('COD') ? 'Cash on Delivery' : paymentMethod}
                 </Text>
               </View>
             </View>

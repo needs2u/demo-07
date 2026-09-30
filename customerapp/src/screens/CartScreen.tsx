@@ -240,7 +240,10 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     deductWalletFunds,
     revertWalletDeduction,
     coupons,
-    loadCoupons
+    loadCoupons,
+    codFee,
+    codEnabled,
+    loadPlatformSettings
   } = useStore(
     useShallow((state) => ({
       cart: state.cart,
@@ -261,6 +264,9 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       revertWalletDeduction: state.revertWalletDeduction,
       coupons: state.coupons,
       loadCoupons: state.loadCoupons,
+      codFee: state.codFee,
+      codEnabled: state.codEnabled,
+      loadPlatformSettings: state.loadPlatformSettings,
     }))
   );
 
@@ -270,7 +276,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
   // Payment states
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'UPI' | 'Wallet'>('UPI');
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'UPI' | 'Wallet' | 'COD'>('UPI');
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [paymentStep, setPaymentStep] = useState<'init' | 'processing' | 'success'>('init');
   
@@ -288,6 +294,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   const [useCoins, setUseCoins] = useState(false);
 
   useEffect(() => {
+    loadPlatformSettings();
     if (coupons.length === 0) {
       loadCoupons();
     }
@@ -350,10 +357,11 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     const convenience = resolveFeeAmount(pricing?.convenienceRate ?? 10, pricing?.convenienceType ?? 'percent', itemBase);
     const platform = resolveFeeAmount(pricing?.platformFee ?? 0, pricing?.platformFeeType ?? 'flat', itemBase);
     const insurance = resolveFeeAmount(pricing?.insuranceFee ?? 0, pricing?.insuranceType ?? 'flat', itemBase);
-    const gst = resolveFeeAmount(pricing?.gstRate ?? 18, pricing?.gstType ?? 'percent', itemBase + convenience + platform + insurance);
+    const visitation = resolveFeeAmount(pricing?.visitationFee ?? 0, 'flat', itemBase);
+    const gst = resolveFeeAmount(pricing?.gstRate ?? 18, pricing?.gstType ?? 'percent', itemBase + convenience + platform + insurance + visitation);
     const chargesType = pricing?.chargesType ?? 'Inclusive';
 
-    return { resolvedSubcategoryId, resolvedSubcat, optionName, itemBase, gst, convenience, platform, insurance, chargesType };
+    return { resolvedSubcategoryId, resolvedSubcat, optionName, itemBase, gst, convenience, platform, insurance, visitation, chargesType };
   };
 
   const itemPricings = cart.map(resolveItemPricing);
@@ -361,6 +369,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   const convenienceFeeTotal = Math.round(itemPricings.reduce((sum, p) => sum + p.convenience, 0));
   const platformFee = Math.round(itemPricings.reduce((sum, p) => sum + p.platform, 0));
   const insuranceFeeTotal = Math.round(itemPricings.reduce((sum, p) => sum + p.insurance, 0));
+  const visitationFeeTotal = Math.round(itemPricings.reduce((sum, p) => sum + (p.visitation || 0), 0));
 
   // Dynamic discount from applied coupon
   const discountAmount = appliedCoupon?.discountAmount || 0;
@@ -369,7 +378,9 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   const maxCoinsToUse = Math.min(rewardCoins || 0, Math.floor(totalAmount * 0.1)); // Example limit: 10% of total
   const coinsUsed = useCoins ? maxCoinsToUse : 0;
 
-  const grandTotal = Math.max(0, totalAmount + gstAmount + platformFee + convenienceFeeTotal + insuranceFeeTotal - discountAmount - coinsUsed);
+  const isCodSelected = selectedPaymentMethod === 'COD';
+  const activeCodFee = isCodSelected ? (codFee !== undefined ? codFee : 20) : 0;
+  const grandTotal = Math.max(0, totalAmount + gstAmount + platformFee + convenienceFeeTotal + insuranceFeeTotal + visitationFeeTotal + activeCodFee - discountAmount - coinsUsed);
 
   const handleApplyCoupon = async (codeToApply?: string) => {
     const code = codeToApply || couponCode;
@@ -436,6 +447,11 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   const handleProceedPayment = async () => {
     setIsPaymentModalOpen(false);
 
+    if (selectedPaymentMethod === 'COD') {
+      await executeFinalBooking('COD');
+      return;
+    }
+
     if (selectedPaymentMethod === 'Wallet') {
       const walletTxId = deductWalletFunds(grandTotal);
       if (!walletTxId) {
@@ -476,7 +492,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     }
   };
 
-  const executeFinalBooking = async (method: 'UPI' | 'Wallet', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }, walletTxId?: string) => {
+  const executeFinalBooking = async (method: 'UPI' | 'Wallet' | 'COD', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }, walletTxId?: string) => {
     setIsPlaceOrderLoading(true);
     // Was one big try/catch around the entire per-group loop — group 2
     // throwing meant the catch block's generic "Failed to place booking"
@@ -504,6 +520,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
         else groups.set(resolvedSubcategoryId, [item]);
       }
 
+      let isFirstGroup = true;
       for (const [resolvedSubcategoryId, items] of groups) {
         const resolvedSubcat = subcategories.find((s: any) => (s.id || s._id) === resolvedSubcategoryId);
 
@@ -532,6 +549,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
         let groupConvenienceFee = 0;
         let groupPlatformFee = 0;
         let groupInsuranceFee = 0;
+        let groupVisitationFee = 0;
         let groupQuantity = 0;
         for (const item of items) {
           const p = resolveItemPricing(item);
@@ -540,16 +558,20 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           groupConvenienceFee += p.convenience;
           groupPlatformFee += p.platform;
           groupInsuranceFee += p.insurance;
+          groupVisitationFee += (p.visitation || 0);
           groupQuantity += item.quantity || 1;
         }
         groupGst = Math.round(groupGst);
         groupConvenienceFee = Math.round(groupConvenienceFee);
         groupPlatformFee = Math.round(groupPlatformFee);
         groupInsuranceFee = Math.round(groupInsuranceFee);
+        groupVisitationFee = Math.round(groupVisitationFee);
         const groupShare = totalAmount > 0 ? groupBase / totalAmount : items.length / cart.length;
         const groupDiscount = Math.round(discountAmount * groupShare);
         const groupCoinsUsed = Math.round((useCoins ? coinsUsed : 0) * groupShare);
-        const groupTotal = Math.max(0, groupBase + groupGst + groupConvenienceFee + groupPlatformFee + groupInsuranceFee - groupDiscount - groupCoinsUsed);
+        const groupCodFee = (method === 'COD' && isFirstGroup) ? activeCodFee : 0;
+        isFirstGroup = false;
+        const groupTotal = Math.max(0, groupBase + groupGst + groupConvenienceFee + groupPlatformFee + groupInsuranceFee + groupVisitationFee + groupCodFee - groupDiscount - groupCoinsUsed);
 
         // All items in the group share one visit, so one slot/address for
         // the whole booking — selected under this same subcategory key in
@@ -576,6 +598,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           convenienceFee: groupConvenienceFee,
           platformFee: groupPlatformFee,
           insuranceFee: groupInsuranceFee,
+          visitationFee: groupVisitationFee,
           chargesType: groupChargesType,
           priorityFee: 0,
           quantity: groupQuantity,
@@ -1236,6 +1259,13 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                       </View>
                     )}
 
+                    {visitationFeeTotal > 0 && (
+                      <View className="flex-row justify-between items-center mb-2.5">
+                        <Text className="text-slate-500 font-semibold text-xs">Visitation Charges</Text>
+                        <Text className="text-slate-700 font-bold text-xs">₹{Number(visitationFeeTotal || 0).toFixed(0)}</Text>
+                      </View>
+                    )}
+
                     {discountAmount > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
                         <Text className="text-[#2CA01C] font-semibold text-xs">Coupon Discount</Text>
@@ -1247,6 +1277,13 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                       <View className="flex-row justify-between items-center mb-2.5">
                         <Text className="text-amber-600 font-semibold text-xs">Coins Used</Text>
                         <Text className="text-amber-600 font-bold text-xs">-₹{Number(coinsUsed || 0).toFixed(0)}</Text>
+                      </View>
+                    )}
+
+                    {isCodSelected && activeCodFee > 0 && (
+                      <View className="flex-row justify-between items-center mb-2.5">
+                        <Text className="text-slate-500 font-semibold text-xs">Cash on Delivery Fee</Text>
+                        <Text className="text-amber-600 font-bold text-xs">+₹{Number(activeCodFee || 0).toFixed(0)}</Text>
                       </View>
                     )}
 
@@ -1363,6 +1400,34 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                   {selectedPaymentMethod === 'Wallet' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
                 </View>
               </TouchableOpacity>
+
+              {/* Cash on Delivery Option */}
+              {codEnabled && (
+                <TouchableOpacity
+                  onPress={() => setSelectedPaymentMethod('COD')}
+                  className={`flex-row items-center justify-between p-4 rounded-2xl border ${
+                    selectedPaymentMethod === 'COD' ? 'border-[#083281] bg-blue-50/10' : 'border-slate-200'
+                  }`}
+                >
+                  <View className="flex-row items-center">
+                    <View className="bg-amber-50/70 p-2.5 rounded-xl mr-3">
+                      <LucideIcon name="Banknote" size={20} color="#d97706" />
+                    </View>
+                    <View>
+                      <View className="flex-row items-center">
+                        <Text className="text-slate-800 font-extrabold text-sm">Cash on Delivery</Text>
+                        <View className="bg-amber-100 px-1.5 py-0.5 rounded ml-2">
+                          <Text className="text-amber-800 font-bold text-[9px]">+₹{codFee || 20}</Text>
+                        </View>
+                      </View>
+                      <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Pay in cash when service is delivered</Text>
+                    </View>
+                  </View>
+                  <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'COD' ? 'border-[#083281]' : 'border-slate-350'}`}>
+                    {selectedPaymentMethod === 'COD' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
+                  </View>
+                </TouchableOpacity>
+              )}
             </View>
 
             {/* Total Pay Info */}
@@ -1378,7 +1443,9 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                 className="py-4 rounded-2xl items-center justify-center"
                 onPress={handleProceedPayment}
               >
-                <Text className="text-white font-extrabold text-sm">Pay & Book</Text>
+                <Text className="text-white font-extrabold text-sm">
+                  {selectedPaymentMethod === 'COD' ? 'Confirm Booking (Cash on Delivery)' : 'Pay & Book'}
+                </Text>
               </TouchableOpacity>
 
               <TouchableOpacity

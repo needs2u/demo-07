@@ -87,7 +87,7 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
         </div>
       ` : '';
 
-      const isCash = !job.paymentMethod || job.paymentMethod === 'Cash';
+      const isCash = !job.paymentMethod || job.paymentMethod === 'Cash' || job.paymentMethod === 'COD';
 
       const htmlContent = `
         <html>

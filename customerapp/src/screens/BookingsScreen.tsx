@@ -318,7 +318,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         </View>
         <View className="items-end">
           <Text className="text-[#083281] font-extrabold text-sm">₹{Number(item.amount || 0).toFixed(0)}</Text>
-          <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{t(item.paymentMethod) || item.paymentMethod}</Text>
+          <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{item.paymentMethod === 'COD' ? 'Cash on Delivery' : (t(item.paymentMethod) || item.paymentMethod)}</Text>
         </View>
       </View>
 
@@ -531,7 +531,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
           </View>
           <View className="items-end">
             <Text className="text-[#083281] font-extrabold text-sm">₹{Number(item.amount || 0).toFixed(0)}</Text>
-            <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{t(item.paymentMethod) || item.paymentMethod}</Text>
+            <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{item.paymentMethod === 'COD' ? 'Cash on Delivery' : (t(item.paymentMethod) || item.paymentMethod)}</Text>
           </View>
         </TouchableOpacity>
 

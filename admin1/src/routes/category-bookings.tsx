@@ -605,7 +605,7 @@ function CategoryBookingsPage() {
                   const insuranceAmount = selectedBooking.insuranceFee !== undefined ? selectedBooking.insuranceFee.toFixed(2) : "0.00";
                   const net = (total - Number(gstAmount) - Number(convenienceAmount) - Number(insuranceAmount)).toFixed(2);
                   const totalDeductions = (Number(gstAmount) + Number(convenienceAmount) + Number(insuranceAmount)).toFixed(2);
-                  const isCash = !selectedBooking.paymentMethod || selectedBooking.paymentMethod === 'Cash';
+                  const isCash = !selectedBooking.paymentMethod || selectedBooking.paymentMethod === 'Cash' || selectedBooking.paymentMethod === 'COD';
                   
                   // Map and Tracking
                   const hasTracking = selectedBooking.workerStartLat && selectedBooking.lat;
