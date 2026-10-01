@@ -553,6 +553,23 @@ const migrateLegacyRolePermissions = async () => {
     console.error('[Roles] Could not convert legacy role permissions:', err);
   }
 };
+// Auto-migrate schema: ensure columns exist in production database so Prisma queries never fail with P2022
+const ensureDatabaseColumns = async () => {
+  try {
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "visitationFee" DOUBLE PRECISION;
+      ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "visitationFee" DOUBLE PRECISION;
+      ALTER TABLE "SubService" ADD COLUMN IF NOT EXISTS "visitationFee" DOUBLE PRECISION;
+      ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "ownerAltPhone" TEXT;
+      ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "altPhone" TEXT;
+    `);
+    console.log('[DB Sync] Verified and ensured all required database columns exist.');
+  } catch (err) {
+    console.error('[DB Sync] Error auto-ensuring database columns:', err);
+  }
+};
+ensureDatabaseColumns();
+
 // Set SKIP_ROLE_MIGRATION=true for a local copy against the live database, so
 // roles are only converted when the new code is actually deployed.
 if (process.env.SKIP_ROLE_MIGRATION !== 'true') migrateLegacyRolePermissions();

@@ -7,14 +7,16 @@ export const getSettings = async (req: Request, res: Response) => {
     const hasCodFee = settings.some(s => s.key === 'COD_FEE');
     if (!hasCodFee) {
       try {
-        const codSetting = await prisma.setting.create({
-          data: {
+        const codSetting = await prisma.setting.upsert({
+          where: { key: 'COD_FEE' },
+          update: {},
+          create: {
             key: 'COD_FEE',
             value: '20',
             description: 'Cash on delivery extra fee in INR'
           }
         });
-        settings.push(codSetting);
+        if (!settings.some(s => s.id === codSetting.id)) settings.push(codSetting);
       } catch (err) {
         settings.push({
           id: 'default-cod-fee',
@@ -29,14 +31,16 @@ export const getSettings = async (req: Request, res: Response) => {
     const hasCodEnabled = settings.some(s => s.key === 'COD_ENABLED');
     if (!hasCodEnabled) {
       try {
-        const codEnabledSetting = await prisma.setting.create({
-          data: {
+        const codEnabledSetting = await prisma.setting.upsert({
+          where: { key: 'COD_ENABLED' },
+          update: {},
+          create: {
             key: 'COD_ENABLED',
             value: 'true',
             description: 'Enable or disable Cash on Delivery'
           }
         });
-        settings.push(codEnabledSetting);
+        if (!settings.some(s => s.id === codEnabledSetting.id)) settings.push(codEnabledSetting);
       } catch (err) {
         settings.push({
           id: 'default-cod-enabled',
