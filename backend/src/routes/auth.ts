@@ -290,12 +290,15 @@ const resetPasswordHandler: RequestHandler = async (req, res): Promise<void> => 
       return;
     }
 
-    if (otp) {
-      const verification = await verifyTwilioOTP(identifier, otp);
-      if (verification.status !== 'approved') {
-        res.status(400).json({ message: verification.message || 'Invalid or expired OTP code' });
-        return;
-      }
+    if (!otp) {
+      res.status(400).json({ message: 'Verification code (OTP) is required' });
+      return;
+    }
+
+    const verification = await verifyTwilioOTP(identifier, otp);
+    if (verification.status !== 'approved') {
+      res.status(400).json({ message: verification.message || 'Invalid or expired OTP code' });
+      return;
     }
 
     const salt = await bcrypt.genSalt(10);
@@ -327,12 +330,109 @@ const resetPasswordHandler: RequestHandler = async (req, res): Promise<void> => 
   }
 };
 
+const sendChangePasswordOtpHandler = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    if (!req.user?.id) {
+      res.status(401).json({ message: 'Unauthorized' });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.id }
+    });
+
+    if (!user) {
+      res.status(404).json({ message: 'User account not found' });
+      return;
+    }
+
+    const identifier = user.email || user.phone;
+    if (!identifier) {
+      res.status(400).json({ message: 'No registered email or phone found for this account' });
+      return;
+    }
+
+    await sendTwilioOTP(identifier, user.email || undefined);
+
+    const maskedTarget = user.email
+      ? user.email.replace(/^(.)(.*)(@.*)$/, (_m, first, middle, domain) => `${first}${'*'.repeat(Math.max(1, middle.length))}${domain}`)
+      : user.phone;
+
+    res.status(200).json({
+      success: true,
+      message: `Verification code sent to ${maskedTarget}`,
+      target: maskedTarget,
+      email: user.email || null,
+      phone: user.phone || null
+    });
+  } catch (error: any) {
+    console.error('Error sending change password OTP:', error);
+    res.status(500).json({ message: error?.message || 'Failed to send OTP' });
+  }
+};
+
+const changePasswordHandler = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    if (!req.user?.id) {
+      res.status(401).json({ message: 'Unauthorized' });
+      return;
+    }
+
+    const { otp, newPassword } = req.body;
+    if (!otp) {
+      res.status(400).json({ message: 'Verification code (OTP) is required' });
+      return;
+    }
+
+    if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 6) {
+      res.status(400).json({ message: 'New password must be at least 6 characters long' });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.id }
+    });
+
+    if (!user) {
+      res.status(404).json({ message: 'User account not found' });
+      return;
+    }
+
+    const identifier = user.email || user.phone;
+    if (!identifier) {
+      res.status(400).json({ message: 'No registered email or phone found on this account' });
+      return;
+    }
+
+    const verification = await verifyTwilioOTP(identifier, otp);
+    if (verification.status !== 'approved') {
+      res.status(400).json({ message: verification.message || 'Invalid or expired OTP code' });
+      return;
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(newPassword, salt);
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash }
+    });
+
+    res.status(200).json({ success: true, message: 'Password updated successfully!' });
+  } catch (error: any) {
+    console.error('Error changing password:', error);
+    res.status(500).json({ message: error?.message || 'Failed to change password' });
+  }
+};
+
 router.post('/register', register);
 router.post('/login', login);
 router.post('/send-otp', sendOtpHandler);
 router.post('/verify-otp', verifyOtpHandler);
 router.post('/google-login', googleLoginHandler);
 router.post('/reset-password', resetPasswordHandler);
+router.post('/send-change-password-otp', authenticateToken, sendChangePasswordOtpHandler as RequestHandler);
+router.post('/change-password', authenticateToken, changePasswordHandler as RequestHandler);
 router.get('/me', authenticateToken, getMe as RequestHandler);
 
 const updateMe = async (req: AuthRequest, res: Response): Promise<void> => {

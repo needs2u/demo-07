@@ -2,6 +2,7 @@ import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
+import { sendBatchExpoPushNotifications, sendExpoPushNotification } from '../utils/push';
 
 const router = express.Router();
 
@@ -11,10 +12,7 @@ function requireAdminAuth(req: Request, res: Response, next: () => void) {
 }
 
 // The notification's own userId/workerId (a route param here) belongs to
-// the caller, or the caller is an admin — GET /user/:userId, GET
-// /worker/:workerId, and the two read-all routes previously had no auth at
-// all, so any caller who knew/guessed an id could read or mark-read that
-// person's full notification history (which includes booking details).
+// the caller, or the caller is an admin
 function requireOwnerOrAdmin(paramName: string) {
   return (req: Request, res: Response, next: () => void) => {
     authenticateToken(req as AuthRequest, res, () => {
@@ -28,6 +26,55 @@ function requireOwnerOrAdmin(paramName: string) {
   };
 }
 
+// Template Interface
+export interface NotificationTemplate {
+  id: string;
+  name: string;
+  title: string;
+  body: string;
+  category: 'Offer' | 'Update' | 'Reminder' | 'Alert' | 'Promo';
+  targetAudience: 'ALL' | 'CUSTOMERS' | 'WORKERS';
+  icon?: string;
+  imageUrl?: string;
+  route?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// Helper to get templates from Setting table
+const getStoredTemplates = async (): Promise<NotificationTemplate[]> => {
+  try {
+    const setting = await prisma.setting.findUnique({
+      where: { key: 'NOTIFICATION_TEMPLATES' },
+    });
+    if (setting && setting.value) {
+      const parsed = JSON.parse(setting.value);
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
+    }
+    return [];
+  } catch (err) {
+    console.error('Error fetching notification templates:', err);
+    return [];
+  }
+};
+
+const saveStoredTemplates = async (templates: NotificationTemplate[]): Promise<void> => {
+  await prisma.setting.upsert({
+    where: { key: 'NOTIFICATION_TEMPLATES' },
+    update: { value: JSON.stringify(templates) },
+    create: {
+      key: 'NOTIFICATION_TEMPLATES',
+      value: JSON.stringify(templates),
+      description: 'Saved push notification templates for campaigns and offers',
+    },
+  });
+};
+
+// -------------------------------------------------------------
+// USER & WORKER NOTIFICATION FETCHING / READ STATUS
+// -------------------------------------------------------------
 
 // Get all notifications for a user
 const getUserNotifications: RequestHandler = async (req, res): Promise<void> => {
@@ -35,7 +82,7 @@ const getUserNotifications: RequestHandler = async (req, res): Promise<void> => 
     const userId = req.params.userId as string;
     const notifications = await prisma.notification.findMany({
       where: { userId },
-      orderBy: { createdAt: 'desc' }
+      orderBy: { createdAt: 'desc' },
     });
     res.json(notifications);
   } catch (err: any) {
@@ -49,7 +96,7 @@ const getWorkerNotifications: RequestHandler = async (req, res): Promise<void> =
     const workerId = req.params.workerId as string;
     const notifications = await prisma.notification.findMany({
       where: { workerId },
-      orderBy: { createdAt: 'desc' }
+      orderBy: { createdAt: 'desc' },
     });
     res.json(notifications);
   } catch (err: any) {
@@ -74,7 +121,7 @@ const markAsRead: RequestHandler = async (req, res): Promise<void> => {
     }
     const notification = await prisma.notification.update({
       where: { id },
-      data: { isRead: true }
+      data: { isRead: true },
     });
     res.json(notification);
   } catch (err: any) {
@@ -88,7 +135,7 @@ const markAllAsRead: RequestHandler = async (req, res): Promise<void> => {
     const userId = req.params.userId as string;
     await prisma.notification.updateMany({
       where: { userId, isRead: false },
-      data: { isRead: true }
+      data: { isRead: true },
     });
     res.json({ message: 'All notifications marked as read' });
   } catch (err: any) {
@@ -96,15 +143,13 @@ const markAllAsRead: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
-// Mark all notifications as read for a worker — workerapp's Notifications
-// screen only had a customer-facing "read-all" route to call, so its own
-// "Mark all read" button only updated local state and never persisted.
+// Mark all notifications as read for a worker
 const markAllAsReadForWorker: RequestHandler = async (req, res): Promise<void> => {
   try {
     const workerId = req.params.workerId as string;
     await prisma.notification.updateMany({
       where: { workerId, isRead: false },
-      data: { isRead: true }
+      data: { isRead: true },
     });
     res.json({ message: 'All notifications marked as read' });
   } catch (err: any) {
@@ -112,31 +157,128 @@ const markAllAsReadForWorker: RequestHandler = async (req, res): Promise<void> =
   }
 };
 
-// Broadcast a new notification campaign to all users
+// -------------------------------------------------------------
+// CAMPAIGN DISPATCH (IN-APP + REAL EXPO MOBILE PUSH)
+// -------------------------------------------------------------
+
 const createCampaign: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const { title, message, channel, audience } = req.body;
-    
-    // In a real app we would use a queue and audience targeting. 
-    // For this prototype, we'll fetch all users (or workers) and create notifications.
-    const users = await prisma.user.findMany({ select: { id: true } });
-    
-    const notificationsToCreate = users.map(user => ({
-      title,
-      message,
-      type: 'promo',
-      userId: user.id
-    }));
+    const { title, message, channel, audience, category, imageUrl, route } = req.body;
+
+    if (!title || !message) {
+      res.status(400).json({ message: 'Title and message are required' });
+      return;
+    }
+
+    const targetAudience = (audience || 'ALL').toUpperCase();
+    const notificationType = (category || 'promo').toLowerCase();
+
+    // 1. Fetch target recipients
+    const shouldTargetUsers = targetAudience === 'ALL' || targetAudience === 'CUSTOMERS' || targetAudience === 'ALL ACTIVE USERS';
+    const shouldTargetWorkers = targetAudience === 'ALL' || targetAudience === 'WORKERS' || targetAudience === 'ALL ACTIVE USERS';
+
+    const [users, workers] = await Promise.all([
+      shouldTargetUsers
+        ? prisma.user.findMany({
+            where: { isDeleted: false },
+            select: { id: true, expoPushToken: true },
+          })
+        : Promise.resolve([]),
+      shouldTargetWorkers
+        ? prisma.worker.findMany({
+            where: { isDeleted: false },
+            select: { id: true, expoPushToken: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    // 2. Create in-app notifications
+    const notificationsToCreate: Array<{ title: string; message: string; type: string; userId?: string; workerId?: string }> = [];
+
+    users.forEach((u) => {
+      notificationsToCreate.push({
+        title,
+        message,
+        type: notificationType,
+        userId: u.id,
+      });
+    });
+
+    workers.forEach((w) => {
+      notificationsToCreate.push({
+        title,
+        message,
+        type: notificationType,
+        workerId: w.id,
+      });
+    });
 
     if (notificationsToCreate.length > 0) {
       await prisma.notification.createMany({
-        data: notificationsToCreate
+        data: notificationsToCreate,
       });
     }
 
-    res.status(201).json({ message: 'Campaign dispatched', audience: users.length });
+    // 3. Collect mobile Expo push tokens and dispatch real push notifications
+    const pushMessages: Array<{ to: string; title: string; body: string; sound?: 'default'; priority?: 'high'; data?: any }> = [];
+
+    users.forEach((u) => {
+      if (u.expoPushToken && u.expoPushToken.trim()) {
+        pushMessages.push({
+          to: u.expoPushToken.trim(),
+          title,
+          body: message,
+          sound: 'default',
+          priority: 'high',
+          data: {
+            type: notificationType,
+            route: route || undefined,
+            imageUrl: imageUrl || undefined,
+            target: 'user',
+            createdAt: new Date().toISOString(),
+          },
+        });
+      }
+    });
+
+    workers.forEach((w) => {
+      if (w.expoPushToken && w.expoPushToken.trim()) {
+        pushMessages.push({
+          to: w.expoPushToken.trim(),
+          title,
+          body: message,
+          sound: 'default',
+          priority: 'high',
+          data: {
+            type: notificationType,
+            route: route || undefined,
+            imageUrl: imageUrl || undefined,
+            target: 'worker',
+            createdAt: new Date().toISOString(),
+          },
+        });
+      }
+    });
+
+    let pushResult = { successCount: 0, failureCount: 0 };
+    if (pushMessages.length > 0) {
+      pushResult = await sendBatchExpoPushNotifications(pushMessages);
+    }
+
+    const totalAudience = users.length + workers.length;
+
+    res.status(201).json({
+      success: true,
+      message: 'Campaign dispatched successfully',
+      audience: totalAudience,
+      sent: totalAudience,
+      channel: channel || 'Push',
+      pushTokensFound: pushMessages.length,
+      pushDelivered: pushResult.successCount,
+    });
   } catch (err: any) {
-    res.status(500).json({ message: err.message });
+    console.error('Error dispatching campaign:', err);
+    res.status(500).json({ message: err.message || 'Failed to dispatch campaign' });
   }
 };
 
@@ -146,41 +288,38 @@ const getCampaigns: RequestHandler = async (req, res): Promise<void> => {
     const grouped = await prisma.notification.groupBy({
       by: ['title', 'message', 'type'],
       _count: {
-        _all: true
+        _all: true,
       },
       _max: {
-        createdAt: true
+        createdAt: true,
       },
       orderBy: {
         _max: {
-          createdAt: 'desc'
-        }
-      }
+          createdAt: 'desc',
+        },
+      },
     });
 
-    // Was `ctr: (Math.random() * 5 + 1).toFixed(1) + "%"` — a fake number
-    // re-rolled on every request, never based on anything a user did. There's
-    // no click-tracking in this app (no notification links carry tracking
-    // ids), but `isRead` genuinely reflects whether the user opened it, so
-    // "read rate" is a real, if narrower, substitute — one extra count query
-    // per campaign group (campaign lists are small/admin-only, so this is fine).
-    const campaigns = await Promise.all(grouped.map(async (g, i) => {
-      const readCount = await prisma.notification.count({
-        where: { title: g.title, message: g.message, type: g.type, isRead: true }
-      });
-      const sentCount = g._count._all;
-      return {
-        id: `CMP-${g._max.createdAt ? new Date(g._max.createdAt).getTime().toString().slice(-6) : i}`,
-        name: g.title,
-        channel: "Push", // The only channel this app actually sends through — createCampaign only ever creates in-app Notification rows, regardless of what channel was requested.
-        audience: sentCount.toString(),
-        sent: sentCount.toString(),
-        readCount,
-        readRate: sentCount > 0 ? ((readCount / sentCount) * 100).toFixed(1) + "%" : "0.0%",
-        status: "Completed",
-        createdAt: g._max.createdAt
-      };
-    }));
+    const campaigns = await Promise.all(
+      grouped.map(async (g, i) => {
+        const readCount = await prisma.notification.count({
+          where: { title: g.title, message: g.message, type: g.type, isRead: true },
+        });
+        const sentCount = g._count._all;
+        return {
+          id: `CMP-${g._max.createdAt ? new Date(g._max.createdAt).getTime().toString().slice(-6) : i}`,
+          name: g.title,
+          channel: 'Push',
+          category: g.type,
+          audience: sentCount.toString(),
+          sent: sentCount.toString(),
+          readCount,
+          readRate: sentCount > 0 ? ((readCount / sentCount) * 100).toFixed(1) + '%' : '0.0%',
+          status: 'Completed',
+          createdAt: g._max.createdAt,
+        };
+      })
+    );
 
     res.json(campaigns);
   } catch (err: any) {
@@ -188,11 +327,189 @@ const getCampaigns: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
-// POST / previously had no auth at all — anyone who found the API base URL
-// could push arbitrary notification content to every registered user with
-// a single request.
+// Get overall stats (audience counts, push token devices, etc.)
+const getNotificationStats: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const [totalUsers, totalWorkers, usersWithPush, workersWithPush, totalNotifications, unreadCount] =
+      await Promise.all([
+        prisma.user.count({ where: { isDeleted: false } }),
+        prisma.worker.count({ where: { isDeleted: false } }),
+        prisma.user.count({ where: { isDeleted: false, expoPushToken: { not: null } } }),
+        prisma.worker.count({ where: { isDeleted: false, expoPushToken: { not: null } } }),
+        prisma.notification.count(),
+        prisma.notification.count({ where: { isRead: false } }),
+      ]);
+
+    const totalAudience = totalUsers + totalWorkers;
+    const totalPushDevices = usersWithPush + workersWithPush;
+    const readNotifications = totalNotifications - unreadCount;
+    const avgReadRate =
+      totalNotifications > 0 ? ((readNotifications / totalNotifications) * 100).toFixed(1) : '0.0';
+
+    res.json({
+      totalAudience,
+      totalUsers,
+      totalWorkers,
+      usersWithPush,
+      workersWithPush,
+      totalPushDevices,
+      totalNotifications,
+      readNotifications,
+      unreadNotifications: unreadCount,
+      avgReadRate: `${avgReadRate}%`,
+    });
+  } catch (err: any) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// -------------------------------------------------------------
+// TEMPLATES CRUD
+// -------------------------------------------------------------
+
+// GET all templates
+const getTemplates: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const templates = await getStoredTemplates();
+    res.json(templates);
+  } catch (err: any) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// CREATE new template
+const createTemplate: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const { name, title, body, category, targetAudience, icon, imageUrl, route } = req.body;
+
+    if (!name || !title || !body) {
+      res.status(400).json({ message: 'Name, title, and body are required' });
+      return;
+    }
+
+    const templates = await getStoredTemplates();
+
+    const newTemplate: NotificationTemplate = {
+      id: `tpl-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      name: name.trim(),
+      title: title.trim(),
+      body: body.trim(),
+      category: category || 'Offer',
+      targetAudience: targetAudience || 'ALL',
+      icon: icon || 'Tag',
+      imageUrl: imageUrl?.trim() || undefined,
+      route: route?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    templates.unshift(newTemplate);
+    await saveStoredTemplates(templates);
+
+    res.status(201).json(newTemplate);
+  } catch (err: any) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// UPDATE template
+const updateTemplate: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const { name, title, body, category, targetAudience, icon, imageUrl, route } = req.body;
+
+    const templates = await getStoredTemplates();
+    const index = templates.findIndex((t) => t.id === id);
+
+    if (index === -1) {
+      res.status(404).json({ message: 'Template not found' });
+      return;
+    }
+
+    templates[index] = {
+      ...templates[index],
+      name: name !== undefined ? name.trim() : templates[index].name,
+      title: title !== undefined ? title.trim() : templates[index].title,
+      body: body !== undefined ? body.trim() : templates[index].body,
+      category: category || templates[index].category,
+      targetAudience: targetAudience || templates[index].targetAudience,
+      icon: icon !== undefined ? icon : templates[index].icon,
+      imageUrl: imageUrl !== undefined ? imageUrl?.trim() : templates[index].imageUrl,
+      route: route !== undefined ? route?.trim() : templates[index].route,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await saveStoredTemplates(templates);
+    res.json(templates[index]);
+  } catch (err: any) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// DELETE template
+const deleteTemplate: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const templates = await getStoredTemplates();
+    const filtered = templates.filter((t) => t.id !== id);
+
+    if (filtered.length === templates.length) {
+      res.status(404).json({ message: 'Template not found' });
+      return;
+    }
+
+    await saveStoredTemplates(filtered);
+    res.json({ success: true, message: 'Template deleted successfully' });
+  } catch (err: any) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// SEND DIRECTLY FROM TEMPLATE
+const sendFromTemplate: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const templates = await getStoredTemplates();
+    const template = templates.find((t) => t.id === id);
+
+    if (!template) {
+      res.status(404).json({ message: 'Template not found' });
+      return;
+    }
+
+    // Reuse createCampaign logic
+    req.body = {
+      title: template.title,
+      message: template.body,
+      channel: 'Push',
+      audience: template.targetAudience,
+      category: template.category,
+      imageUrl: template.imageUrl,
+      route: template.route,
+    };
+
+    await createCampaign(req, res, () => {});
+  } catch (err: any) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// -------------------------------------------------------------
+// ROUTES REGISTRATION
+// -------------------------------------------------------------
+
 router.post('/', requireAdminAuth, createCampaign);
 router.get('/campaigns', requireAdminAuth, getCampaigns);
+router.get('/stats', requireAdminAuth, getNotificationStats);
+
+// Templates CRUD routes
+router.get('/templates', requireAdminAuth, getTemplates);
+router.post('/templates', requireAdminAuth, createTemplate);
+router.put('/templates/:id', requireAdminAuth, updateTemplate);
+router.delete('/templates/:id', requireAdminAuth, deleteTemplate);
+router.post('/templates/:id/send', requireAdminAuth, sendFromTemplate);
+
+// User & Worker personal notification routes
 router.get('/user/:userId', requireOwnerOrAdmin('userId'), getUserNotifications);
 router.get('/worker/:workerId', requireOwnerOrAdmin('workerId'), getWorkerNotifications);
 router.patch('/:id/read', authenticateToken as RequestHandler, markAsRead);
