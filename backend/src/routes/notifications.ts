@@ -277,9 +277,43 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
 
     const totalAudience = users.length + workers.length;
 
+    const newCampaign = {
+      id: `CMP-${Date.now().toString().slice(-6)}`,
+      name: title.trim(),
+      message: message.trim(),
+      channel: 'Push',
+      category: (category || 'Offer').toUpperCase(),
+      audience: totalAudience.toString(),
+      sent: totalAudience.toString(),
+      readCount: 0,
+      readRate: '0.0%',
+      status: 'Completed',
+      createdAt: new Date().toISOString(),
+    };
+
+    try {
+      const setting = await prisma.setting.findUnique({ where: { key: 'NOTIFICATION_CAMPAIGNS' } });
+      const existing = setting?.value ? JSON.parse(setting.value) : [];
+      if (Array.isArray(existing)) {
+        existing.unshift(newCampaign);
+        await prisma.setting.upsert({
+          where: { key: 'NOTIFICATION_CAMPAIGNS' },
+          update: { value: JSON.stringify(existing.slice(0, 50)) },
+          create: {
+            key: 'NOTIFICATION_CAMPAIGNS',
+            value: JSON.stringify([newCampaign]),
+            description: 'History of dispatched push notification campaigns',
+          },
+        });
+      }
+    } catch (saveErr) {
+      console.warn('Error saving campaign to history:', saveErr);
+    }
+
     res.status(201).json({
       success: true,
       message: 'Campaign dispatched successfully',
+      campaign: newCampaign,
       audience: totalAudience,
       sent: totalAudience,
       channel: channel || 'Push',
@@ -292,11 +326,25 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
-// Get aggregated campaigns (single efficient query without N+1 count pool exhaustion)
+// Get aggregated campaigns (excludes internal system alerts like 'Listing Submitted' and includes message body)
 const getCampaigns: RequestHandler = async (req, res): Promise<void> => {
   try {
+    // 1. Fetch campaigns from stored history
+    const setting = await prisma.setting.findUnique({ where: { key: 'NOTIFICATION_CAMPAIGNS' } });
+    if (setting?.value) {
+      const parsed = JSON.parse(setting.value);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        res.json(parsed);
+        return;
+      }
+    }
+
+    // 2. Fallback: Aggregate only promotional/broadcast campaign types (exclude internal 'system' and booking alerts)
     const grouped = await prisma.notification.groupBy({
       by: ['title', 'message', 'type', 'isRead'],
+      where: {
+        type: { in: ['offer', 'promo', 'broadcast', 'update', 'campaign'] },
+      },
       _count: {
         _all: true,
       },
@@ -308,7 +356,7 @@ const getCampaigns: RequestHandler = async (req, res): Promise<void> => {
           createdAt: 'desc',
         },
       },
-      take: 200,
+      take: 50,
     });
 
     const campaignMap = new Map<
@@ -362,6 +410,7 @@ const getCampaigns: RequestHandler = async (req, res): Promise<void> => {
         return {
           id: `CMP-${c.createdAt ? new Date(c.createdAt).getTime().toString().slice(-6) : i}`,
           name: c.title,
+          message: c.message,
           channel: 'Push',
           category: c.category,
           audience: sentCount.toString(),
