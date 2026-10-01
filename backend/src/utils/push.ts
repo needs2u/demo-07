@@ -17,15 +17,28 @@ export const sendExpoPushNotification = async (
 ): Promise<void> => {
   if (!to || typeof to !== 'string' || !to.trim()) return;
   try {
-    await fetch('https://exp.host/--/api/v2/push/send', {
+    const payload = [
+      {
+        to: to.trim(),
+        sound: 'default',
+        title,
+        body,
+        channelId: 'default',
+        priority: 'high',
+        data: data || {},
+      },
+    ];
+    const res = await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',
       headers: {
         'Accept': 'application/json',
         'Accept-encoding': 'gzip, deflate',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify([{ to: to.trim(), sound: 'default', title, body, data: data || {} }]),
+      body: JSON.stringify(payload),
     });
+    const result = await res.json().catch(() => null);
+    console.log(`[Expo Push] To ${to.slice(0, 25)}... HTTP ${res.status}:`, JSON.stringify(result));
   } catch (err) {
     console.error('Error sending push notification:', err);
   }
@@ -38,10 +51,16 @@ export const sendBatchExpoPushNotifications = async (
     return { successCount: 0, failureCount: 0 };
   }
 
-  // Filter valid tokens
-  const validMessages = messages.filter(
-    (m) => m.to && typeof m.to === 'string' && m.to.trim().length > 0
-  );
+  // Filter valid tokens and ensure default channel and priority
+  const validMessages = messages
+    .filter((m) => m.to && typeof m.to === 'string' && m.to.trim().length > 0)
+    .map((m) => ({
+      ...m,
+      to: m.to.trim(),
+      sound: m.sound !== undefined ? m.sound : 'default',
+      channelId: m.channelId || 'default',
+      priority: m.priority || 'high',
+    }));
 
   let successCount = 0;
   let failureCount = 0;
@@ -61,7 +80,20 @@ export const sendBatchExpoPushNotifications = async (
       });
 
       if (response.ok) {
-        successCount += chunk.length;
+        const ticketData = await response.json().catch(() => null);
+        console.log(`[Expo Batch Chunk Success] HTTP ${response.status}:`, JSON.stringify(ticketData));
+        if (ticketData?.data && Array.isArray(ticketData.data)) {
+          ticketData.data.forEach((ticket: any) => {
+            if (ticket.status === 'ok') {
+              successCount++;
+            } else {
+              console.warn('[Expo Push Ticket Error]:', ticket.message, ticket.details);
+              failureCount++;
+            }
+          });
+        } else {
+          successCount += chunk.length;
+        }
       } else {
         const errorText = await response.text();
         console.error('Expo push API non-200 response:', errorText);
@@ -81,6 +113,8 @@ export const sendBatchExpoPushNotifications = async (
                 },
                 body: JSON.stringify([msg]),
               });
+              const singleTicket = await singleRes.json().catch(() => null);
+              console.log(`[Expo Single Push] To ${msg.to.slice(0, 25)}... HTTP ${singleRes.status}:`, JSON.stringify(singleTicket));
               if (singleRes.ok) {
                 successCount++;
               } else {

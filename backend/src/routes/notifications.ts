@@ -2,7 +2,7 @@ import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
-import { sendBatchExpoPushNotifications, sendExpoPushNotification } from '../utils/push';
+import { sendBatchExpoPushNotifications, sendExpoPushNotification, PushMessagePayload } from '../utils/push';
 
 const router = express.Router();
 
@@ -220,8 +220,8 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
     }
 
     // 3. Collect mobile Expo push tokens and dispatch real push notifications
-    const userPushMessages: Array<{ to: string; title: string; body: string; sound?: 'default'; priority?: 'high'; data?: any }> = [];
-    const workerPushMessages: Array<{ to: string; title: string; body: string; sound?: 'default'; priority?: 'high'; data?: any }> = [];
+    const userPushMessages: PushMessagePayload[] = [];
+    const workerPushMessages: PushMessagePayload[] = [];
 
     users.forEach((u) => {
       if (u.expoPushToken && u.expoPushToken.trim()) {
@@ -231,6 +231,7 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
           body: message,
           sound: 'default',
           priority: 'high',
+          channelId: 'default',
           data: {
             type: notificationType,
             route: route || undefined,
@@ -250,6 +251,7 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
           body: message,
           sound: 'default',
           priority: 'high',
+          channelId: 'default',
           data: {
             type: notificationType,
             route: route || undefined,

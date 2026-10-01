@@ -441,7 +441,7 @@ const updateMe = async (req: AuthRequest, res: Response): Promise<void> => {
       res.status(401).json({ message: 'Unauthorized' });
       return;
     }
-    const { name, email, phone, avatar, password, newPassword } = req.body;
+    const { name, email, phone, avatar, password, newPassword, expoPushToken } = req.body;
     
     // Check if email is being updated to an existing one
     if (email) {
@@ -467,6 +467,7 @@ const updateMe = async (req: AuthRequest, res: Response): Promise<void> => {
         ...(phone && { phone }),
         ...(avatar && { avatar }),
         ...(passwordHash && { passwordHash }),
+        ...(expoPushToken !== undefined && { expoPushToken }),
       }
     });
 
