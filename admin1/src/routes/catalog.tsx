@@ -1,6 +1,6 @@
 // Categories & Services catalog management route.
 import { createFileRoute } from "@tanstack/react-router";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -130,10 +130,36 @@ function Catalog() {
     return { basePrice: deliveryDistanceSettings.trolleyBase, perKm: deliveryDistanceSettings.trolleyPerKm, baseKm: deliveryDistanceSettings.baseKm, keyPrefix: 'TROLLEY' };
   };
 
+  const [expandedCat, setExpandedCat] = useState<string | null>(null);
+
+  // Modals state
+  const [catDialogOpen, setCatDialogOpen] = useState(false);
+  const [srvDialogOpen, setSrvDialogOpen] = useState(false);
+
+  // Sub-services (leaf-level items within a subcategory, e.g. "Gas Refilling" under "AC & Cooling Services")
+  const [subServiceCounts, setSubServiceCounts] = useState<Record<string, number>>({});
+  const [subServiceDialogOpen, setSubServiceDialogOpen] = useState(false);
+  const [activeSubServiceParent, setActiveSubServiceParent] = useState<Service | null>(null);
+  const [subServiceList, setSubServiceList] = useState<any[]>([]);
+  const [subServiceListLoading, setSubServiceListLoading] = useState(false);
+  const [subServiceFormOpen, setSubServiceFormOpen] = useState(false);
+  const [editingSubService, setEditingSubService] = useState<any>({});
+  const [subServiceUploading, setSubServiceUploading] = useState(false);
+
+  // Saving states
+  const [savingCategory, setSavingCategory] = useState(false);
+  const [savingService, setSavingService] = useState(false);
+  const [savingSubService, setSavingSubService] = useState(false);
+
+  // Track if any modal is open so background refreshes don't interrupt active editing or cause input focus jumps
+  const isModalOpenRef = useRef(false);
+  isModalOpenRef.current = catDialogOpen || srvDialogOpen || subServiceDialogOpen || subServiceFormOpen;
+
   // `silent` skips the loading-spinner toggle for background refreshes
   // (interval/focus below) — otherwise the whole catalog would flicker to
   // a full loading state every 30s even while an admin is just browsing it.
   const loadData = async (silent = false) => {
+    if (silent && isModalOpenRef.current) return;
     try {
       if (!silent) setLoading(true);
       const [cats, subs, settingsData] = await Promise.all([
@@ -224,30 +250,18 @@ function Catalog() {
     // Was a one-shot fetch on mount only — a category/service added or
     // edited elsewhere never appeared here until a manual reload.
     loadData();
-    const intervalId = setInterval(() => loadData(true), 30_000);
-    const onFocus = () => loadData(true);
+    const intervalId = setInterval(() => {
+      if (!isModalOpenRef.current) loadData(true);
+    }, 30_000);
+    const onFocus = () => {
+      if (!isModalOpenRef.current) loadData(true);
+    };
     window.addEventListener('focus', onFocus);
     return () => {
       clearInterval(intervalId);
       window.removeEventListener('focus', onFocus);
     };
   }, []);
-
-  const [expandedCat, setExpandedCat] = useState<string | null>(null);
-
-  // Modals state
-  const [catDialogOpen, setCatDialogOpen] = useState(false);
-  const [srvDialogOpen, setSrvDialogOpen] = useState(false);
-
-  // Sub-services (leaf-level items within a subcategory, e.g. "Gas Refilling" under "AC & Cooling Services")
-  const [subServiceCounts, setSubServiceCounts] = useState<Record<string, number>>({});
-  const [subServiceDialogOpen, setSubServiceDialogOpen] = useState(false);
-  const [activeSubServiceParent, setActiveSubServiceParent] = useState<Service | null>(null);
-  const [subServiceList, setSubServiceList] = useState<any[]>([]);
-  const [subServiceListLoading, setSubServiceListLoading] = useState(false);
-  const [subServiceFormOpen, setSubServiceFormOpen] = useState(false);
-  const [editingSubService, setEditingSubService] = useState<any>({});
-  const [subServiceUploading, setSubServiceUploading] = useState(false);
 
   useEffect(() => {
     if (!expandedCat) return;
@@ -319,11 +333,22 @@ function Catalog() {
 
   // Blank/empty on any of these means "inherit the parent service's value" —
   // only send a real value when the admin actually set one.
-  const numOrNull = (v: any) => (v === "" || v === undefined || v === null ? null : Number(v));
+  const numOrNull = (v: any) => {
+    if (v === "" || v === undefined || v === null) return null;
+    const n = Number(v);
+    return Number.isNaN(n) ? null : n;
+  };
+
+  const numOrZero = (v: any) => {
+    if (v === "" || v === undefined || v === null) return 0;
+    const n = Number(v);
+    return Number.isNaN(n) ? 0 : n;
+  };
 
   const handleSaveSubService = async () => {
     if (!activeSubServiceParent) return;
     if (!editingSubService.name?.trim()) return toast.error("Name is required");
+    setSavingSubService(true);
     try {
       const payload = {
         name: editingSubService.name.trim(),
@@ -364,6 +389,8 @@ function Catalog() {
       await refreshSubServiceList();
     } catch (e: any) {
       toast.error(e?.response?.data?.message || "Error saving sub-service");
+    } finally {
+      setSavingSubService(false);
     }
   };
 
@@ -401,6 +428,7 @@ function Catalog() {
   // Category Actions
   const handleSaveCategory = async () => {
     if (!editingCat.title?.trim()) return toast.error("Title is required");
+    setSavingCategory(true);
     try {
       const payload = {
         title: editingCat.title,
@@ -421,8 +449,10 @@ function Catalog() {
       }
       setCatDialogOpen(false);
       loadData();
-    } catch (e) {
-      toast.error("Error saving category");
+    } catch (e: any) {
+      toast.error(e?.response?.data?.message || "Error saving category");
+    } finally {
+      setSavingCategory(false);
     }
   };
 
@@ -442,28 +472,28 @@ function Catalog() {
   const handleSaveService = async () => {
     if (!editingSrv.name?.trim()) return toast.error("Name is required");
     if (!editingSrv.categoryId) return toast.error("Category is required");
-    
+    setSavingService(true);
     try {
       const payload: any = {
         name: editingSrv.name, 
         description: editingSrv.description || "",
         icon: editingSrv.icon || "Tools",
         imageKey: editingSrv.imageKey || "",
-        price: Number(editingSrv.price) || 0,
-        discount: Number(editingSrv.discount) || 0,
+        price: numOrZero(editingSrv.price),
+        discount: numOrZero(editingSrv.discount),
         discountType: editingSrv.discountType || "percent",
-        strikeoutPrice: editingSrv.strikeoutPrice ?? null,
-        gstRate: editingSrv.gstRate !== undefined ? Number(editingSrv.gstRate) : 0,
+        strikeoutPrice: numOrNull(editingSrv.strikeoutPrice),
+        gstRate: numOrZero(editingSrv.gstRate),
         gstType: editingSrv.gstType || "percent",
-        convenienceRate: editingSrv.convenienceRate !== undefined ? Number(editingSrv.convenienceRate) : 0,
+        convenienceRate: numOrZero(editingSrv.convenienceRate),
         convenienceType: editingSrv.convenienceType || "percent",
-        insuranceFee: Number(editingSrv.insuranceFee) || 0,
+        insuranceFee: numOrZero(editingSrv.insuranceFee),
         insuranceType: editingSrv.insuranceType || "flat",
-        platformFee: Number(editingSrv.platformFee) || 0,
+        platformFee: numOrZero(editingSrv.platformFee),
         platformFeeType: editingSrv.platformFeeType || "flat",
-        visitationFee: Number(editingSrv.visitationFee) || 0,
+        visitationFee: numOrZero(editingSrv.visitationFee),
         chargesType: editingSrv.chargesType || "Inclusive",
-        freeVisitsPerUser: Number(editingSrv.freeVisitsPerUser) || 0,
+        freeVisitsPerUser: numOrZero(editingSrv.freeVisitsPerUser),
         estimatedTime: editingSrv.estimatedTime || "1 hr",
         isTrending: Boolean(editingSrv.isTrending),
         isRecommended: Boolean(editingSrv.isRecommended),
@@ -512,9 +542,15 @@ function Catalog() {
           perKmKey = 'DELIVERY_TRUCK_PER_KM';
         }
 
-        const baseVal = editingSrv.deliveryBasePrice !== undefined ? Number(editingSrv.deliveryBasePrice) : (Number(editingSrv.price) || 40);
-        const perKmVal = editingSrv.deliveryPerKmRate !== undefined ? Number(editingSrv.deliveryPerKmRate) : 12;
-        const baseKmVal = editingSrv.deliveryBaseKm !== undefined ? Number(editingSrv.deliveryBaseKm) : 2;
+        const baseVal = editingSrv.deliveryBasePrice !== undefined && editingSrv.deliveryBasePrice !== "" 
+          ? Number(editingSrv.deliveryBasePrice) 
+          : (numOrZero(editingSrv.price) || 40);
+        const perKmVal = editingSrv.deliveryPerKmRate !== undefined && editingSrv.deliveryPerKmRate !== "" 
+          ? Number(editingSrv.deliveryPerKmRate) 
+          : 12;
+        const baseKmVal = editingSrv.deliveryBaseKm !== undefined && editingSrv.deliveryBaseKm !== "" 
+          ? Number(editingSrv.deliveryBaseKm) 
+          : 2;
 
         payload.price = baseVal;
 
@@ -536,6 +572,8 @@ function Catalog() {
       loadData();
     } catch (e: any) {
       toast.error(e?.response?.data?.message || "Error saving service");
+    } finally {
+      setSavingService(false);
     }
   };
 
@@ -576,11 +614,11 @@ function Catalog() {
     const catId = categoryId || categories[0]?.id;
     setEditingSrv({ 
       name: "", description: "", icon: "Tools", imageKey: "", 
-      categoryId: catId, price: 0, discount: 0, discountType: "percent", 
-      gstRate: 18, gstType: "percent", convenienceRate: 10, convenienceType: "percent",
-      insuranceFee: 0, insuranceType: "flat", platformFee: 0, platformFeeType: "flat",
-      visitationFee: 0,
-      chargesType: "Inclusive", freeVisitsPerUser: 0, estimatedTime: "1 hr",
+      categoryId: catId, price: "" as any, discount: "" as any, discountType: "percent", 
+      gstRate: "18" as any, gstType: "percent", convenienceRate: "10" as any, convenienceType: "percent",
+      insuranceFee: "" as any, insuranceType: "flat", platformFee: "" as any, platformFeeType: "flat",
+      visitationFee: "" as any,
+      chargesType: "Inclusive", freeVisitsPerUser: "" as any, estimatedTime: "1 hr",
       cities: [], isTrending: false, isRecommended: false, serviceRequestType: "Direct Worker", serviceCode: "",
       whatsIncludedStr: "",
       whatsNotIncludedStr: "",
@@ -594,9 +632,18 @@ function Catalog() {
     const pricing = getDeliveryPricingForService(srv.name);
     setEditingSrv({
       ...srv,
-      deliveryBasePrice: pricing.basePrice,
-      deliveryPerKmRate: pricing.perKm,
-      deliveryBaseKm: pricing.baseKm,
+      price: srv.price ?? ("" as any),
+      discount: srv.discount ?? ("" as any),
+      strikeoutPrice: srv.strikeoutPrice ?? ("" as any),
+      gstRate: srv.gstRate ?? ("" as any),
+      convenienceRate: srv.convenienceRate ?? ("" as any),
+      insuranceFee: srv.insuranceFee ?? ("" as any),
+      platformFee: srv.platformFee ?? ("" as any),
+      visitationFee: srv.visitationFee ?? ("" as any),
+      freeVisitsPerUser: srv.freeVisitsPerUser ?? ("" as any),
+      deliveryBasePrice: (pricing.basePrice ?? "") as any,
+      deliveryPerKmRate: (pricing.perKm ?? "") as any,
+      deliveryBaseKm: (pricing.baseKm ?? "") as any,
       whatsIncludedStr: (srv.whatsIncluded || []).join('\n'),
       whatsNotIncludedStr: (srv.whatsNotIncluded || []).join('\n'),
       whyChooseUsStr: (srv.whyChooseUs || []).join('\n'),
@@ -856,7 +903,16 @@ function Catalog() {
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setCatDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleSaveCategory}>Save Category</Button>
+            <Button disabled={savingCategory} onClick={handleSaveCategory}>
+              {savingCategory ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Saving...
+                </>
+              ) : (
+                editingCat.id ? "Save Changes" : "Create Category"
+              )}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -929,8 +985,8 @@ function Catalog() {
                     <Label className="text-xs">Base Fare (₹)</Label>
                     <Input
                       type="number"
-                      value={editingSrv.deliveryBasePrice ?? editingSrv.price ?? 40}
-                      onChange={e => setEditingSrv(s => ({ ...s, deliveryBasePrice: Number(e.target.value) }))}
+                      value={editingSrv.deliveryBasePrice ?? editingSrv.price ?? ""}
+                      onChange={e => setEditingSrv(s => ({ ...s, deliveryBasePrice: e.target.value as any }))}
                       placeholder="e.g. 40"
                     />
                   </div>
@@ -938,8 +994,8 @@ function Catalog() {
                     <Label className="text-xs">Included Base Distance (KM)</Label>
                     <Input
                       type="number"
-                      value={editingSrv.deliveryBaseKm ?? deliveryDistanceSettings.baseKm}
-                      onChange={e => setEditingSrv(s => ({ ...s, deliveryBaseKm: Number(e.target.value) }))}
+                      value={editingSrv.deliveryBaseKm ?? ""}
+                      onChange={e => setEditingSrv(s => ({ ...s, deliveryBaseKm: e.target.value as any }))}
                       placeholder="e.g. 2"
                     />
                   </div>
@@ -949,8 +1005,8 @@ function Catalog() {
                     <Label className="text-xs">Rate per KM (₹/km)</Label>
                     <Input
                       type="number"
-                      value={editingSrv.deliveryPerKmRate ?? 12}
-                      onChange={e => setEditingSrv(s => ({ ...s, deliveryPerKmRate: Number(e.target.value) }))}
+                      value={editingSrv.deliveryPerKmRate ?? ""}
+                      onChange={e => setEditingSrv(s => ({ ...s, deliveryPerKmRate: e.target.value as any }))}
                       placeholder="e.g. 12"
                     />
                   </div>
@@ -967,7 +1023,7 @@ function Catalog() {
                   <div className="space-y-1">
                     <Label className="text-xs">GST Tax Rate</Label>
                     <div className="flex gap-2">
-                      <Input type="number" className="flex-1" value={editingSrv.gstRate ?? 18} onChange={e => setEditingSrv(s => ({...s, gstRate: Number(e.target.value)}))} placeholder="e.g. 18" />
+                      <Input type="number" className="flex-1" value={editingSrv.gstRate ?? ""} onChange={e => setEditingSrv(s => ({...s, gstRate: e.target.value as any}))} placeholder="e.g. 18" />
                       <select className="w-20 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.gstType || "percent"} onChange={e => setEditingSrv(s => ({...s, gstType: e.target.value as "percent"|"flat"}))}>
                         <option value="percent">%</option>
                         <option value="flat">₹</option>
@@ -977,7 +1033,7 @@ function Catalog() {
                   <div className="space-y-1">
                     <Label className="text-xs">Convenience Fee Rate</Label>
                     <div className="flex gap-2">
-                      <Input type="number" className="flex-1" value={editingSrv.convenienceRate ?? 10} onChange={e => setEditingSrv(s => ({...s, convenienceRate: Number(e.target.value)}))} placeholder="e.g. 10" />
+                      <Input type="number" className="flex-1" value={editingSrv.convenienceRate ?? ""} onChange={e => setEditingSrv(s => ({...s, convenienceRate: e.target.value as any}))} placeholder="e.g. 10" />
                       <select className="w-20 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.convenienceType || "percent"} onChange={e => setEditingSrv(s => ({...s, convenienceType: e.target.value as "percent"|"flat"}))}>
                         <option value="percent">%</option>
                         <option value="flat">₹</option>
@@ -988,7 +1044,7 @@ function Catalog() {
                 <div className="space-y-1">
                   <Label className="text-xs">Platform Fee</Label>
                   <div className="flex gap-2">
-                    <Input type="number" className="flex-1" value={editingSrv.platformFee ?? 0} onChange={e => setEditingSrv(s => ({...s, platformFee: Number(e.target.value)}))} placeholder="e.g. 0" />
+                    <Input type="number" className="flex-1" value={editingSrv.platformFee ?? ""} onChange={e => setEditingSrv(s => ({...s, platformFee: e.target.value as any}))} placeholder="e.g. 0" />
                     <select className="w-20 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.platformFeeType || "flat"} onChange={e => setEditingSrv(s => ({...s, platformFeeType: e.target.value as "percent"|"flat"}))}>
                       <option value="flat">₹</option>
                       <option value="percent">%</option>
@@ -1003,7 +1059,7 @@ function Catalog() {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <Label>Price (₹)</Label>
-                    <Input type="number" value={editingSrv.price || ""} onChange={e => setEditingSrv(s => ({...s, price: Number(e.target.value)}))} />
+                    <Input type="number" value={editingSrv.price ?? ""} onChange={e => setEditingSrv(s => ({...s, price: e.target.value as any}))} placeholder="e.g. 500" />
                   </div>
                   <div className="space-y-1.5">
                     <Label>Estimated Time</Label>
@@ -1013,7 +1069,7 @@ function Catalog() {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <Label>Discount</Label>
-                    <Input type="number" value={editingSrv.discount || ""} onChange={e => setEditingSrv(s => ({...s, discount: Number(e.target.value)}))} placeholder="e.g. 10" />
+                    <Input type="number" value={editingSrv.discount ?? ""} onChange={e => setEditingSrv(s => ({...s, discount: e.target.value as any}))} placeholder="e.g. 10" />
                   </div>
                   <div className="space-y-1.5">
                     <Label>Discount Type</Label>
@@ -1025,13 +1081,13 @@ function Catalog() {
                 </div>
                 <div className="space-y-1.5">
                   <Label>Strikeout Price (₹)</Label>
-                  <Input type="number" value={editingSrv.strikeoutPrice ?? ""} onChange={e => setEditingSrv(s => ({...s, strikeoutPrice: e.target.value === "" ? null : Number(e.target.value)}))} placeholder="e.g. 999 — the crossed-out price shown in the app" />
+                  <Input type="number" value={editingSrv.strikeoutPrice ?? ""} onChange={e => setEditingSrv(s => ({...s, strikeoutPrice: e.target.value as any}))} placeholder="e.g. 999 — the crossed-out price shown in the app" />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <Label>GST Tax Rate</Label>
                     <div className="flex gap-2">
-                      <Input type="number" className="flex-1" value={editingSrv.gstRate ?? 0} onChange={e => setEditingSrv(s => ({...s, gstRate: Number(e.target.value)}))} placeholder="e.g. 0" />
+                      <Input type="number" className="flex-1" value={editingSrv.gstRate ?? ""} onChange={e => setEditingSrv(s => ({...s, gstRate: e.target.value as any}))} placeholder="e.g. 0" />
                       <select className="w-20 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.gstType || "percent"} onChange={e => setEditingSrv(s => ({...s, gstType: e.target.value as "percent"|"flat"}))}>
                         <option value="percent">%</option>
                         <option value="flat">₹</option>
@@ -1041,7 +1097,7 @@ function Catalog() {
                   <div className="space-y-1.5">
                     <Label>Convenience Fee Rate</Label>
                     <div className="flex gap-2">
-                      <Input type="number" className="flex-1" value={editingSrv.convenienceRate ?? 0} onChange={e => setEditingSrv(s => ({...s, convenienceRate: Number(e.target.value)}))} placeholder="e.g. 0" />
+                      <Input type="number" className="flex-1" value={editingSrv.convenienceRate ?? ""} onChange={e => setEditingSrv(s => ({...s, convenienceRate: e.target.value as any}))} placeholder="e.g. 0" />
                       <select className="w-20 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.convenienceType || "percent"} onChange={e => setEditingSrv(s => ({...s, convenienceType: e.target.value as "percent"|"flat"}))}>
                         <option value="percent">%</option>
                         <option value="flat">₹</option>
@@ -1058,18 +1114,18 @@ function Catalog() {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <Label>Price per Visit (₹)</Label>
-                    <Input type="number" value={editingSrv.price || ""} onChange={e => setEditingSrv(s => ({...s, price: Number(e.target.value)}))} placeholder="e.g. 199" />
+                    <Input type="number" value={editingSrv.price ?? ""} onChange={e => setEditingSrv(s => ({...s, price: e.target.value as any}))} placeholder="e.g. 199" />
                   </div>
                   <div className="space-y-1.5">
                     <Label>Free Visits / User</Label>
-                    <Input type="number" value={editingSrv.freeVisitsPerUser ?? 0} onChange={e => setEditingSrv(s => ({...s, freeVisitsPerUser: Number(e.target.value)}))} placeholder="e.g. 2" />
+                    <Input type="number" value={editingSrv.freeVisitsPerUser ?? ""} onChange={e => setEditingSrv(s => ({...s, freeVisitsPerUser: e.target.value as any}))} placeholder="e.g. 2" />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <Label>GST Tax Rate</Label>
                     <div className="flex gap-2">
-                      <Input type="number" className="flex-1" value={editingSrv.gstRate ?? 0} onChange={e => setEditingSrv(s => ({...s, gstRate: Number(e.target.value)}))} placeholder="e.g. 0" />
+                      <Input type="number" className="flex-1" value={editingSrv.gstRate ?? ""} onChange={e => setEditingSrv(s => ({...s, gstRate: e.target.value as any}))} placeholder="e.g. 0" />
                       <select className="w-20 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.gstType || "percent"} onChange={e => setEditingSrv(s => ({...s, gstType: e.target.value as "percent"|"flat"}))}>
                         <option value="percent">%</option>
                         <option value="flat">₹</option>
@@ -1079,7 +1135,7 @@ function Catalog() {
                   <div className="space-y-1.5">
                     <Label>Convenience Fee Rate</Label>
                     <div className="flex gap-2">
-                      <Input type="number" className="flex-1" value={editingSrv.convenienceRate ?? 0} onChange={e => setEditingSrv(s => ({...s, convenienceRate: Number(e.target.value)}))} placeholder="e.g. 0" />
+                      <Input type="number" className="flex-1" value={editingSrv.convenienceRate ?? ""} onChange={e => setEditingSrv(s => ({...s, convenienceRate: e.target.value as any}))} placeholder="e.g. 0" />
                       <select className="w-20 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.convenienceType || "percent"} onChange={e => setEditingSrv(s => ({...s, convenienceType: e.target.value as "percent"|"flat"}))}>
                         <option value="percent">%</option>
                         <option value="flat">₹</option>
@@ -1090,7 +1146,7 @@ function Catalog() {
                 <div className="space-y-1.5">
                   <Label>Platform Fee</Label>
                   <div className="flex gap-2">
-                    <Input type="number" className="flex-1" value={editingSrv.platformFee ?? 0} onChange={e => setEditingSrv(s => ({...s, platformFee: Number(e.target.value)}))} placeholder="e.g. 0" />
+                    <Input type="number" className="flex-1" value={editingSrv.platformFee ?? ""} onChange={e => setEditingSrv(s => ({...s, platformFee: e.target.value as any}))} placeholder="e.g. 0" />
                     <select className="w-20 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.platformFeeType || "flat"} onChange={e => setEditingSrv(s => ({...s, platformFeeType: e.target.value as "percent"|"flat"}))}>
                       <option value="flat">₹</option>
                       <option value="percent">%</option>
@@ -1108,7 +1164,7 @@ function Catalog() {
                 <div className="space-y-1.5 flex flex-col">
                   <Label>Insurance Fee</Label>
                   <div className="flex gap-2">
-                    <Input type="number" className="flex-1" value={editingSrv.insuranceFee ?? 0} onChange={e => setEditingSrv(s => ({...s, insuranceFee: Number(e.target.value)}))} placeholder="e.g. 50" />
+                    <Input type="number" className="flex-1" value={editingSrv.insuranceFee ?? ""} onChange={e => setEditingSrv(s => ({...s, insuranceFee: e.target.value as any}))} placeholder="e.g. 50" />
                     <select className="w-24 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.insuranceType || "flat"} onChange={e => setEditingSrv(s => ({...s, insuranceType: e.target.value as "percent"|"flat"}))}>
                       <option value="flat">₹ Flat</option>
                       <option value="percent">% Pcnt</option>
@@ -1118,7 +1174,7 @@ function Catalog() {
                 <div className="space-y-1.5 flex flex-col">
                   <Label>Platform Fee</Label>
                   <div className="flex gap-2">
-                    <Input type="number" className="flex-1" value={editingSrv.platformFee ?? 0} onChange={e => setEditingSrv(s => ({...s, platformFee: Number(e.target.value)}))} placeholder="e.g. 0" />
+                    <Input type="number" className="flex-1" value={editingSrv.platformFee ?? ""} onChange={e => setEditingSrv(s => ({...s, platformFee: e.target.value as any}))} placeholder="e.g. 0" />
                     <select className="w-24 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.platformFeeType || "flat"} onChange={e => setEditingSrv(s => ({...s, platformFeeType: e.target.value as "percent"|"flat"}))}>
                       <option value="flat">₹ Flat</option>
                       <option value="percent">% Pcnt</option>
@@ -1133,8 +1189,8 @@ function Catalog() {
                 <Label>Visitation Charges (₹)</Label>
                 <Input 
                   type="number" 
-                  value={editingSrv.visitationFee ?? 0} 
-                  onChange={e => setEditingSrv(s => ({...s, visitationFee: Number(e.target.value)}))} 
+                  value={editingSrv.visitationFee ?? ""} 
+                  onChange={e => setEditingSrv(s => ({...s, visitationFee: e.target.value as any}))} 
                   placeholder="e.g. 100" 
                 />
                 <p className="text-[11px] text-muted-foreground">
@@ -1257,7 +1313,16 @@ function Catalog() {
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setSrvDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleSaveService}>Save Service</Button>
+            <Button disabled={savingService} onClick={handleSaveService}>
+              {savingService ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Saving...
+                </>
+              ) : (
+                "Save Service"
+              )}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1530,7 +1595,16 @@ function Catalog() {
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setSubServiceFormOpen(false)}>Cancel</Button>
-            <Button onClick={handleSaveSubService}>{editingSubService.id ? "Update" : "Add"} Sub-Service</Button>
+            <Button disabled={savingSubService} onClick={handleSaveSubService}>
+              {savingSubService ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Saving...
+                </>
+              ) : (
+                `${editingSubService.id ? "Update" : "Add"} Sub-Service`
+              )}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

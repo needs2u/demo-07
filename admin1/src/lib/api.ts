@@ -62,9 +62,14 @@ export const apiClient = axios.create({
 });
 
 apiClient.interceptors.request.use((config) => {
-  const token = localStorage.getItem('admin_token');
-  if (token && config.headers) {
-    config.headers.Authorization = `Bearer ${token}`;
+  const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
+  if (token) {
+    if (config.headers && typeof (config.headers as any).set === 'function') {
+      (config.headers as any).set('Authorization', `Bearer ${token}`);
+    } else {
+      config.headers = config.headers || {};
+      config.headers['Authorization'] = `Bearer ${token}`;
+    }
   }
   return config;
 });
