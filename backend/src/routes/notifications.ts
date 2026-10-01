@@ -220,11 +220,12 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
     }
 
     // 3. Collect mobile Expo push tokens and dispatch real push notifications
-    const pushMessages: Array<{ to: string; title: string; body: string; sound?: 'default'; priority?: 'high'; data?: any }> = [];
+    const userPushMessages: Array<{ to: string; title: string; body: string; sound?: 'default'; priority?: 'high'; data?: any }> = [];
+    const workerPushMessages: Array<{ to: string; title: string; body: string; sound?: 'default'; priority?: 'high'; data?: any }> = [];
 
     users.forEach((u) => {
       if (u.expoPushToken && u.expoPushToken.trim()) {
-        pushMessages.push({
+        userPushMessages.push({
           to: u.expoPushToken.trim(),
           title,
           body: message,
@@ -243,7 +244,7 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
 
     workers.forEach((w) => {
       if (w.expoPushToken && w.expoPushToken.trim()) {
-        pushMessages.push({
+        workerPushMessages.push({
           to: w.expoPushToken.trim(),
           title,
           body: message,
@@ -261,8 +262,15 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
     });
 
     let pushResult = { successCount: 0, failureCount: 0 };
-    if (pushMessages.length > 0) {
-      pushResult = await sendBatchExpoPushNotifications(pushMessages);
+    if (userPushMessages.length > 0) {
+      const uRes = await sendBatchExpoPushNotifications(userPushMessages);
+      pushResult.successCount += uRes.successCount;
+      pushResult.failureCount += uRes.failureCount;
+    }
+    if (workerPushMessages.length > 0) {
+      const wRes = await sendBatchExpoPushNotifications(workerPushMessages);
+      pushResult.successCount += wRes.successCount;
+      pushResult.failureCount += wRes.failureCount;
     }
 
     const totalAudience = users.length + workers.length;
@@ -273,7 +281,7 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
       audience: totalAudience,
       sent: totalAudience,
       channel: channel || 'Push',
-      pushTokensFound: pushMessages.length,
+      pushTokensFound: userPushMessages.length + workerPushMessages.length,
       pushDelivered: pushResult.successCount,
     });
   } catch (err: any) {
@@ -282,11 +290,11 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
-// Get aggregated campaigns (group by title)
+// Get aggregated campaigns (single efficient query without N+1 count pool exhaustion)
 const getCampaigns: RequestHandler = async (req, res): Promise<void> => {
   try {
     const grouped = await prisma.notification.groupBy({
-      by: ['title', 'message', 'type'],
+      by: ['title', 'message', 'type', 'isRead'],
       _count: {
         _all: true,
       },
@@ -298,32 +306,75 @@ const getCampaigns: RequestHandler = async (req, res): Promise<void> => {
           createdAt: 'desc',
         },
       },
+      take: 200,
     });
 
-    const campaigns = await Promise.all(
-      grouped.map(async (g, i) => {
-        const readCount = await prisma.notification.count({
-          where: { title: g.title, message: g.message, type: g.type, isRead: true },
-        });
-        const sentCount = g._count._all;
-        return {
-          id: `CMP-${g._max.createdAt ? new Date(g._max.createdAt).getTime().toString().slice(-6) : i}`,
-          name: g.title,
-          channel: 'Push',
+    const campaignMap = new Map<
+      string,
+      {
+        title: string;
+        message: string;
+        category: string;
+        sent: number;
+        readCount: number;
+        createdAt?: Date | null;
+      }
+    >();
+
+    for (const g of grouped) {
+      const key = `${g.title}:::${g.message}:::${g.type}`;
+      const existing = campaignMap.get(key);
+      const count = g._count._all || 0;
+      const isRead = g.isRead;
+      const latestDate = g._max.createdAt;
+
+      if (!existing) {
+        campaignMap.set(key, {
+          title: g.title,
+          message: g.message,
           category: g.type,
+          sent: count,
+          readCount: isRead ? count : 0,
+          createdAt: latestDate,
+        });
+      } else {
+        existing.sent += count;
+        if (isRead) {
+          existing.readCount += count;
+        }
+        if (latestDate && (!existing.createdAt || latestDate > existing.createdAt)) {
+          existing.createdAt = latestDate;
+        }
+      }
+    }
+
+    const campaigns = Array.from(campaignMap.values())
+      .sort((a, b) => {
+        const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return timeB - timeA;
+      })
+      .map((c, i) => {
+        const sentCount = c.sent;
+        const readCount = c.readCount;
+        return {
+          id: `CMP-${c.createdAt ? new Date(c.createdAt).getTime().toString().slice(-6) : i}`,
+          name: c.title,
+          channel: 'Push',
+          category: c.category,
           audience: sentCount.toString(),
           sent: sentCount.toString(),
           readCount,
           readRate: sentCount > 0 ? ((readCount / sentCount) * 100).toFixed(1) + '%' : '0.0%',
           status: 'Completed',
-          createdAt: g._max.createdAt,
+          createdAt: c.createdAt,
         };
-      })
-    );
+      });
 
     res.json(campaigns);
   } catch (err: any) {
-    res.status(500).json({ message: err.message });
+    console.error('Error fetching campaigns:', err);
+    res.status(500).json({ message: err.message || 'Failed to fetch campaigns' });
   }
 };
 
@@ -332,17 +383,17 @@ const getNotificationStats: RequestHandler = async (req, res): Promise<void> => 
   try {
     const [totalUsers, totalWorkers, usersWithPush, workersWithPush, totalNotifications, unreadCount] =
       await Promise.all([
-        prisma.user.count({ where: { isDeleted: false } }),
-        prisma.worker.count({ where: { isDeleted: false } }),
-        prisma.user.count({ where: { isDeleted: false, expoPushToken: { not: null } } }),
-        prisma.worker.count({ where: { isDeleted: false, expoPushToken: { not: null } } }),
-        prisma.notification.count(),
-        prisma.notification.count({ where: { isRead: false } }),
+        prisma.user.count({ where: { isDeleted: false } }).catch(() => 0),
+        prisma.worker.count({ where: { isDeleted: false } }).catch(() => 0),
+        prisma.user.count({ where: { isDeleted: false, expoPushToken: { not: null } } }).catch(() => 0),
+        prisma.worker.count({ where: { isDeleted: false, expoPushToken: { not: null } } }).catch(() => 0),
+        prisma.notification.count().catch(() => 0),
+        prisma.notification.count({ where: { isRead: false } }).catch(() => 0),
       ]);
 
     const totalAudience = totalUsers + totalWorkers;
     const totalPushDevices = usersWithPush + workersWithPush;
-    const readNotifications = totalNotifications - unreadCount;
+    const readNotifications = Math.max(0, totalNotifications - unreadCount);
     const avgReadRate =
       totalNotifications > 0 ? ((readNotifications / totalNotifications) * 100).toFixed(1) : '0.0';
 
@@ -359,7 +410,8 @@ const getNotificationStats: RequestHandler = async (req, res): Promise<void> => 
       avgReadRate: `${avgReadRate}%`,
     });
   } catch (err: any) {
-    res.status(500).json({ message: err.message });
+    console.error('Error fetching notification stats:', err);
+    res.status(500).json({ message: err.message || 'Failed to fetch stats' });
   }
 };
 

@@ -65,7 +65,34 @@ export const sendBatchExpoPushNotifications = async (
       } else {
         const errorText = await response.text();
         console.error('Expo push API non-200 response:', errorText);
-        failureCount += chunk.length;
+
+        // If batch was rejected due to mixed experience IDs or batch constraints,
+        // fallback to individual delivery so every token from any project is delivered
+        if (errorText.includes('PUSH_TOO_MANY_EXPERIENCE_IDS') || chunk.length > 1) {
+          console.log(`[Push] Falling back to individual delivery for ${chunk.length} messages...`);
+          for (const msg of chunk) {
+            try {
+              const singleRes = await fetch('https://exp.host/--/api/v2/push/send', {
+                method: 'POST',
+                headers: {
+                  'Accept': 'application/json',
+                  'Accept-encoding': 'gzip, deflate',
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify([msg]),
+              });
+              if (singleRes.ok) {
+                successCount++;
+              } else {
+                failureCount++;
+              }
+            } catch {
+              failureCount++;
+            }
+          }
+        } else {
+          failureCount += chunk.length;
+        }
       }
     } catch (err) {
       console.error('Error sending batch push notifications chunk:', err);
