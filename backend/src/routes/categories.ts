@@ -110,19 +110,41 @@ const getSubServices: RequestHandler = async (req, res): Promise<void> => {
 const createSubService: RequestHandler = async (req, res): Promise<void> => {
   try {
     const data = { ...req.body, subcategoryId: req.params.subId as string };
+    delete data.id;
+    delete data._id;
+    delete data.createdAt;
+    delete data.updatedAt;
+    if (typeof data.serviceCode === 'string' && data.serviceCode.trim() === '') data.serviceCode = null;
     const subService = await prisma.subService.create({ data });
     res.status(201).json({ ...subService, _id: subService.id });
-  } catch (error) {
-    res.status(500).json({ message: 'Error creating sub-service' });
+  } catch (error: any) {
+    if (error?.code === 'P2002' && error?.meta?.target?.includes?.('serviceCode')) {
+      res.status(400).json({ message: 'That service code is already in use by another sub-service.' });
+      return;
+    }
+    console.error('Error creating sub-service:', error);
+    res.status(500).json({ message: error?.message || 'Error creating sub-service' });
   }
 };
 
 const updateSubService: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const subService = await prisma.subService.update({ where: { id: req.params.serviceId as string }, data: req.body });
+    const data = { ...req.body };
+    delete data.id;
+    delete data._id;
+    delete data.subcategoryId;
+    delete data.createdAt;
+    delete data.updatedAt;
+    if (typeof data.serviceCode === 'string' && data.serviceCode.trim() === '') data.serviceCode = null;
+    const subService = await prisma.subService.update({ where: { id: req.params.serviceId as string }, data });
     res.json({ ...subService, _id: subService.id });
-  } catch (error) {
-    res.status(500).json({ message: 'Error updating sub-service' });
+  } catch (error: any) {
+    if (error?.code === 'P2002' && error?.meta?.target?.includes?.('serviceCode')) {
+      res.status(400).json({ message: 'That service code is already in use by another sub-service.' });
+      return;
+    }
+    console.error('Error updating sub-service:', error);
+    res.status(500).json({ message: error?.message || 'Error updating sub-service' });
   }
 };
 

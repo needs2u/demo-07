@@ -30,7 +30,7 @@ const getRequester = (req: any): { id: string | null; isAdmin: boolean } => {
 // override fields (`ownerName`/`ownerPhone`) — the latter are mandatory on
 // every listing posted via the app, so skipping them here made the payment
 // gate meaningless: the phone number was already visible before paying.
-const redactOwnerContact = <T extends { ownerId?: string | null; owner?: any; ownerName?: string | null; ownerPhone?: string | null }>(
+const redactOwnerContact = <T extends { ownerId?: string | null; owner?: any; ownerName?: string | null; ownerPhone?: string | null; ownerAltPhone?: string | null }>(
   property: T,
   requester: { id: string | null; isAdmin: boolean },
   paidPropertyIds: Set<string>,
@@ -42,7 +42,7 @@ const redactOwnerContact = <T extends { ownerId?: string | null; owner?: any; ow
 
   // Name stays visible either way (same as owner.name below) — only the
   // phone number is the actual bypass risk.
-  const redacted: T = { ...property, ownerPhone: null };
+  const redacted: T = { ...property, ownerPhone: null, ownerAltPhone: null };
   if (property.owner) {
     redacted.owner = { ...property.owner, phone: null, email: null };
   }
@@ -228,6 +228,7 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
       hostelType,
       ownerName,
       ownerPhone,
+      ownerAltPhone,
       tenantPreference,
       availability
     } = req.body || {};
@@ -271,6 +272,7 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
       availability: availability ? String(availability) : null,
       ownerName: ownerName ? String(ownerName) : null,
       ownerPhone: ownerPhone ? String(ownerPhone) : null,
+      ownerAltPhone: ownerAltPhone ? String(ownerAltPhone) : null,
       ownerId: req.user.id,
     };
 
@@ -344,6 +346,14 @@ const updateProperty: RequestHandler = async (req: AuthRequest, res: Response): 
       // Verified and rejected are mutually exclusive statuses.
       if (updateData.verified === true) updateData.rejected = false;
       if (updateData.rejected === true) updateData.verified = false;
+    }
+
+    // Sanitize phone fields if provided
+    if ('ownerPhone' in updateData) {
+      updateData.ownerPhone = updateData.ownerPhone ? String(updateData.ownerPhone).trim() : null;
+    }
+    if ('ownerAltPhone' in updateData) {
+      updateData.ownerAltPhone = updateData.ownerAltPhone ? String(updateData.ownerAltPhone).trim() : null;
     }
 
     const property = await prisma.property.update({
