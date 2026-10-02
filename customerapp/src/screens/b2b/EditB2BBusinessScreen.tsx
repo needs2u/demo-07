@@ -39,7 +39,8 @@ const fallbackB2bSubcategories = [
 ];
 
 export default function EditB2BBusinessScreen({ route }: any) {
-  const { business } = route.params;
+  const business = route.params?.business;
+  const isEditing = !!business?.id;
   const navigation = useNavigation<any>();
   const { isTablet, layout } = useResponsive();
   const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
@@ -135,6 +136,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
     return val.replace(/[^0-9]/g, '').slice(-10);
   };
   const [phone, setPhone] = useState(formatPhone(business?.phone || ''));
+  const [altPhone, setAltPhone] = useState(formatPhone(business?.altPhone || ''));
   const [description, setDescription] = useState(business?.description || '');
   
   // Image & Brochure states
@@ -149,6 +151,13 @@ export default function EditB2BBusinessScreen({ route }: any) {
     const cleaned = text.replace(/[^0-9]/g, '');
     if (cleaned.length <= 10) {
       setPhone(cleaned);
+    }
+  };
+
+  const handleAltPhoneChange = (text: string) => {
+    const cleaned = text.replace(/[^0-9]/g, '');
+    if (cleaned.length <= 10) {
+      setAltPhone(cleaned);
     }
   };
 
@@ -197,7 +206,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
   const handleUpdate = async () => {
     const categoryToSend = selectedDropdownCategory === 'Other' ? customCategoryText.trim() : selectedDropdownCategory;
 
-    if (!name || !categoryToSend || !location || (!isAgent && !email)) {
+    if (!name || !categoryToSend || !location) {
       Alert.alert('Error', 'Please fill all required fields');
       return;
     }
@@ -221,25 +230,46 @@ export default function EditB2BBusinessScreen({ route }: any) {
         uploadedBrochure = await uploadImage(brochure);
       }
 
-      await apiClient.put(`/b2b/${business.id}`, {
-        name,
-        category: categoryToSend,
-        location,
-        lat,
-        lng,
-        email,
-        phone,
-        description,
-        images: uploadedImages,
-        brochure: uploadedBrochure
-      });
-      
-      Alert.alert('Success', 'Business updated successfully', [
-        { text: 'OK', onPress: () => navigation.goBack() }
-      ]);
-    } catch (error) {
+      if (isEditing) {
+        await apiClient.put(`/b2b/${business.id}`, {
+          name,
+          category: categoryToSend,
+          location,
+          lat,
+          lng,
+          email,
+          phone,
+          altPhone: altPhone || null,
+          description,
+          images: uploadedImages,
+          brochure: uploadedBrochure
+        });
+        
+        Alert.alert('Success', 'Business updated successfully', [
+          { text: 'OK', onPress: () => navigation.goBack() }
+        ]);
+      } else {
+        await apiClient.post('/b2b', {
+          name,
+          category: categoryToSend,
+          location,
+          lat,
+          lng,
+          email,
+          phone,
+          altPhone: altPhone || null,
+          description,
+          images: uploadedImages,
+          brochure: uploadedBrochure
+        });
+        
+        Alert.alert('Success', 'Your business has been submitted successfully! It will be live once verified by our team.', [
+          { text: 'OK', onPress: () => navigation.goBack() }
+        ]);
+      }
+    } catch (error: any) {
       console.error('Update failed', error);
-      Alert.alert('Error', 'Failed to update business details.');
+      Alert.alert('Error', error.response?.data?.message || (isEditing ? 'Failed to update business details.' : 'Failed to post business.'));
     } finally {
       setLoading(false);
       setIsUploading(false);
@@ -252,7 +282,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginRight: 15 }}>
           <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
         </TouchableOpacity>
-        <Text style={globalStyles.heading}>Edit Business</Text>
+        <Text style={globalStyles.heading}>{isEditing ? 'Edit Business' : 'Post New Business'}</Text>
       </View>
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
@@ -344,7 +374,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
             onChangeText={(v) => { setLocation(v); setLat(null); setLng(null); }}
           />
 
-          <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Email {!isAgent && <Text style={{color:"red"}}>*</Text>}</Text>
+          <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Email (Optional)</Text>
           <TextInput
             style={globalStyles.input}
             placeholder="e.g. hello@acme.com"
@@ -359,6 +389,16 @@ export default function EditB2BBusinessScreen({ route }: any) {
             placeholder="e.g. 9876543210"
             value={phone}
             onChangeText={handlePhoneChange}
+            keyboardType="number-pad"
+            maxLength={10}
+          />
+
+          <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Alternative Number (Optional)</Text>
+          <TextInput
+            style={globalStyles.input}
+            placeholder="e.g. 9876543210"
+            value={altPhone}
+            onChangeText={handleAltPhoneChange}
             keyboardType="number-pad"
             maxLength={10}
           />
@@ -424,7 +464,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
             {loading ? (
               <ActivityIndicator color="#fff" />
             ) : (
-              <Text style={globalStyles.btnPrimaryText}>Save Changes</Text>
+              <Text style={globalStyles.btnPrimaryText}>{isEditing ? 'Save Changes' : 'Post Business Now'}</Text>
             )}
           </TouchableOpacity>
         </View>

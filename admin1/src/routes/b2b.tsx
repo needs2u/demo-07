@@ -233,7 +233,7 @@ function B2BBusinesses() {
           })()}
         </div>
         <div className="space-y-1.5"><Label>Location</Label><Input value={state.location} onChange={e => setState({...state, location: e.target.value})} placeholder="City, State" /></div>
-        <div className="space-y-1.5"><Label>Email</Label><Input type="email" value={state.email} onChange={e => setState({...state, email: e.target.value})} placeholder="contact@company.com" /></div>
+        <div className="space-y-1.5"><Label>Email (Optional)</Label><Input type="email" value={state.email} onChange={e => setState({...state, email: e.target.value})} placeholder="contact@company.com" /></div>
         <div className="space-y-1.5"><Label>Phone</Label><Input value={state.phone || ''} onChange={e => setState({...state, phone: e.target.value})} placeholder="+91 9876543210" /></div>
         <div className="space-y-1.5"><Label>Alternative Phone</Label><Input value={state.altPhone || ''} onChange={e => setState({...state, altPhone: e.target.value})} placeholder="Optional alternative phone" /></div>
         <div className="space-y-1.5">
@@ -362,7 +362,7 @@ function B2BBusinesses() {
               {renderBusinessForm(newBusiness, setNewBusiness)}
               <DialogFooter>
                 <Button variant="ghost" onClick={() => setCreateOpen(false)}>Cancel</Button>
-                <Button onClick={() => createMutation.mutate(newBusiness)} disabled={!newBusiness.name || !newBusiness.email || isUploading}>Create Business</Button>
+                <Button onClick={() => createMutation.mutate(newBusiness)} disabled={!newBusiness.name || isUploading}>Create Business</Button>
               </DialogFooter>
             </DialogContent>
           </Dialog>

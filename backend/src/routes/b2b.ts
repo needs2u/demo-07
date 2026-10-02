@@ -210,12 +210,9 @@ router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, r
     const isAdmin = currentUser?.role === 'admin';
     const isAgent = currentUser?.role === 'agent';
 
-    // Email is only mandatory for a regular customer's own listing. An
-    // 'agent' account posts businesses on the platform's behalf and may not
-    // have a dedicated contact email per listing — same relaxation Property
-    // listings already give agent-posted rentals for owner contact details.
-    if (!name || !category || !location || (!isAgent && !email)) {
-      res.status(400).json({ message: 'Name, Category, and Location are required fields' + (isAgent ? '' : ', along with Email') });
+    // Name, Category, and Location are required. Email is optional.
+    if (!name || !category || !location) {
+      res.status(400).json({ message: 'Name, Category, and Location are required fields' });
       return;
     }
 
