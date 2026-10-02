@@ -507,7 +507,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
         <View className="mb-6 bg-gray-50 p-4 rounded-2xl border border-gray-100">
           <View className="flex-row justify-between mb-2">
             <Text className="text-sm text-text-secondary">{t('rentalsschedule_base_price')}</Text>
-            <Text className="text-sm font-medium text-text-primary">₹{baseAmount.toFixed(0)}</Text>
+            <Text className="text-sm font-medium text-text-primary">₹{baseAmount.toFixed(2)}</Text>
           </View>
           {/* GST, Platform Fee, and Convenience Fee were three separate
               line items — combined into one "GST & Convenience" line so
@@ -516,12 +516,12 @@ export default function ScheduleVisitScreen({ navigation, route }) {
           {(gstAmount + platformFee + convenienceFee) > 0 && (
             <View className="flex-row justify-between mb-3">
               <Text className="text-sm text-text-secondary">GST & Convenience</Text>
-              <Text className="text-sm font-medium text-text-primary">₹{(gstAmount + platformFee + convenienceFee).toFixed(0)}</Text>
+              <Text className="text-sm font-medium text-text-primary">₹{(gstAmount + platformFee + convenienceFee).toFixed(2)}</Text>
             </View>
           )}
           <View className="flex-row justify-between pt-3 border-t border-gray-200">
             <Text className="text-sm font-bold text-text-primary">{t('rentalsschedule_total_amount')}</Text>
-            <Text className="text-sm font-bold text-primary">₹{totalAmount.toFixed(0)}</Text>
+            <Text className="text-sm font-bold text-primary">₹{totalAmount.toFixed(2)}</Text>
           </View>
           {isFree && (
             <View className="mt-3 bg-[#eaf5e8] rounded-lg p-2 items-center">
@@ -565,7 +565,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
                   <View className="ml-3">
                     <Text className="text-sm font-semibold text-text-primary">{t('tab_wallet')}</Text>
                     <Text className={`text-xs font-bold ${walletBalance < totalAmount ? 'text-red-500' : 'text-[#2CA01C]'}`}>
-                      {t('rentalsschedule_balance').replace('{amount}', walletBalance.toFixed(0))}
+                      {t('rentalsschedule_balance').replace('{amount}', walletBalance.toFixed(2))}
                     </Text>
                   </View>
                 </View>
@@ -600,7 +600,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
             <ActivityIndicator color="#FFFFFF" />
           ) : (
             <Text className="text-white font-bold text-base">
-              {totalAmount > 0 ? t('rentalsschedule_confirm_visit_pay').replace('{amount}', totalAmount.toFixed(0)) : t('rentalsschedule_confirm_visit')}
+              {totalAmount > 0 ? t('rentalsschedule_confirm_visit_pay').replace('{amount}', totalAmount.toFixed(2)) : t('rentalsschedule_confirm_visit')}
             </Text>
           )}
         </TouchableOpacity>

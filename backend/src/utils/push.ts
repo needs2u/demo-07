@@ -7,7 +7,33 @@ export interface PushMessagePayload {
   priority?: 'default' | 'normal' | 'high';
   channelId?: string;
   data?: Record<string, unknown>;
+  // Shown as the big picture on Android; iOS needs a notification service extension.
+  richContent?: { image: string };
 }
+
+export interface PushTicketRef {
+  id: string;
+  to: string;
+}
+
+export interface PushSendResult {
+  successCount: number;
+  failureCount: number;
+  // Expo error code (DeviceNotRegistered, InvalidCredentials, ...) -> count
+  errors: Record<string, number>;
+  // Tokens Expo says can never receive a push again — callers should clear them.
+  invalidTokens: string[];
+  // Accepted tickets, for checkExpoPushReceipts() once FCM/APNs has responded.
+  tickets: PushTicketRef[];
+}
+
+const EXPO_SEND_URL = 'https://exp.host/--/api/v2/push/send';
+const EXPO_RECEIPTS_URL = 'https://exp.host/--/api/v2/push/getReceipts';
+const EXPO_HEADERS = {
+  'Accept': 'application/json',
+  'Accept-encoding': 'gzip, deflate',
+  'Content-Type': 'application/json',
+};
 
 export const sendExpoPushNotification = async (
   to: string,
@@ -28,13 +54,9 @@ export const sendExpoPushNotification = async (
         data: data || {},
       },
     ];
-    const res = await fetch('https://exp.host/--/api/v2/push/send', {
+    const res = await fetch(EXPO_SEND_URL, {
       method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'Accept-encoding': 'gzip, deflate',
-        'Content-Type': 'application/json',
-      },
+      headers: EXPO_HEADERS,
       body: JSON.stringify(payload),
     });
     const result = await res.json().catch(() => null);
@@ -44,11 +66,33 @@ export const sendExpoPushNotification = async (
   }
 };
 
+const recordError = (result: PushSendResult, code: string, count = 1) => {
+  result.errors[code] = (result.errors[code] || 0) + count;
+  result.failureCount += count;
+};
+
+// Tickets come back in the same order as the messages that were sent.
+const recordTickets = (result: PushSendResult, chunk: PushMessagePayload[], tickets: any[]) => {
+  chunk.forEach((msg, idx) => {
+    const ticket = tickets[idx];
+    if (ticket?.status === 'ok') {
+      result.successCount++;
+      if (ticket.id) result.tickets.push({ id: ticket.id, to: msg.to });
+      return;
+    }
+    const code = ticket?.details?.error || 'UnknownError';
+    console.warn('[Expo Push Ticket Error]:', code, ticket?.message);
+    if (code === 'DeviceNotRegistered') result.invalidTokens.push(msg.to);
+    recordError(result, code);
+  });
+};
+
 export const sendBatchExpoPushNotifications = async (
   messages: PushMessagePayload[]
-): Promise<{ successCount: number; failureCount: number }> => {
+): Promise<PushSendResult> => {
+  const result: PushSendResult = { successCount: 0, failureCount: 0, errors: {}, invalidTokens: [], tickets: [] };
   if (!messages || messages.length === 0) {
-    return { successCount: 0, failureCount: 0 };
+    return result;
   }
 
   // Filter valid tokens and ensure default channel and priority
@@ -62,37 +106,24 @@ export const sendBatchExpoPushNotifications = async (
       priority: m.priority || 'high',
     }));
 
-  let successCount = 0;
-  let failureCount = 0;
   const CHUNK_SIZE = 100; // Expo maximum messages per HTTP batch
 
   for (let i = 0; i < validMessages.length; i += CHUNK_SIZE) {
     const chunk = validMessages.slice(i, i + CHUNK_SIZE);
     try {
-      const response = await fetch('https://exp.host/--/api/v2/push/send', {
+      const response = await fetch(EXPO_SEND_URL, {
         method: 'POST',
-        headers: {
-          'Accept': 'application/json',
-          'Accept-encoding': 'gzip, deflate',
-          'Content-Type': 'application/json',
-        },
+        headers: EXPO_HEADERS,
         body: JSON.stringify(chunk),
       });
 
       if (response.ok) {
         const ticketData = await response.json().catch(() => null);
-        console.log(`[Expo Batch Chunk Success] HTTP ${response.status}:`, JSON.stringify(ticketData));
-        if (ticketData?.data && Array.isArray(ticketData.data)) {
-          ticketData.data.forEach((ticket: any) => {
-            if (ticket.status === 'ok') {
-              successCount++;
-            } else {
-              console.warn('[Expo Push Ticket Error]:', ticket.message, ticket.details);
-              failureCount++;
-            }
-          });
+        console.log(`[Expo Batch Chunk] HTTP ${response.status}:`, JSON.stringify(ticketData));
+        if (Array.isArray(ticketData?.data)) {
+          recordTickets(result, chunk, ticketData.data);
         } else {
-          successCount += chunk.length;
+          recordError(result, ticketData?.errors?.[0]?.code || 'UnknownError', chunk.length);
         }
       } else {
         const errorText = await response.text();
@@ -104,35 +135,72 @@ export const sendBatchExpoPushNotifications = async (
           console.log(`[Push] Falling back to individual delivery for ${chunk.length} messages...`);
           for (const msg of chunk) {
             try {
-              const singleRes = await fetch('https://exp.host/--/api/v2/push/send', {
+              const singleRes = await fetch(EXPO_SEND_URL, {
                 method: 'POST',
-                headers: {
-                  'Accept': 'application/json',
-                  'Accept-encoding': 'gzip, deflate',
-                  'Content-Type': 'application/json',
-                },
+                headers: EXPO_HEADERS,
                 body: JSON.stringify([msg]),
               });
               const singleTicket = await singleRes.json().catch(() => null);
               console.log(`[Expo Single Push] To ${msg.to.slice(0, 25)}... HTTP ${singleRes.status}:`, JSON.stringify(singleTicket));
-              if (singleRes.ok) {
-                successCount++;
+              if (singleRes.ok && Array.isArray(singleTicket?.data)) {
+                recordTickets(result, [msg], singleTicket.data);
               } else {
-                failureCount++;
+                recordError(result, singleTicket?.errors?.[0]?.code || `HTTP_${singleRes.status}`);
               }
             } catch {
-              failureCount++;
+              recordError(result, 'NetworkError');
             }
           }
         } else {
-          failureCount += chunk.length;
+          recordError(result, `HTTP_${response.status}`, chunk.length);
         }
       }
     } catch (err) {
       console.error('Error sending batch push notifications chunk:', err);
-      failureCount += chunk.length;
+      recordError(result, 'NetworkError', chunk.length);
     }
   }
 
-  return { successCount, failureCount };
+  return result;
+};
+
+// A ticket only means Expo accepted the message. Whether FCM/APNs actually
+// took it (missing FCM credentials, uninstalled app, ...) only shows up in the
+// receipt, which is available a few seconds after sending.
+export const checkExpoPushReceipts = async (
+  tickets: PushTicketRef[]
+): Promise<{ delivered: number; failed: number; pending: number; errors: Record<string, number>; invalidTokens: string[] }> => {
+  const summary = { delivered: 0, failed: 0, pending: 0, errors: {} as Record<string, number>, invalidTokens: [] as string[] };
+  const CHUNK_SIZE = 1000; // Expo maximum receipt ids per request
+
+  for (let i = 0; i < tickets.length; i += CHUNK_SIZE) {
+    const chunk = tickets.slice(i, i + CHUNK_SIZE);
+    try {
+      const response = await fetch(EXPO_RECEIPTS_URL, {
+        method: 'POST',
+        headers: EXPO_HEADERS,
+        body: JSON.stringify({ ids: chunk.map((t) => t.id) }),
+      });
+      const receipts = (await response.json().catch(() => null))?.data || {};
+      for (const ticket of chunk) {
+        const receipt = receipts[ticket.id];
+        if (!receipt) {
+          summary.pending++;
+        } else if (receipt.status === 'ok') {
+          summary.delivered++;
+        } else {
+          const code = receipt.details?.error || 'UnknownError';
+          console.warn('[Expo Push Receipt Error]:', code, receipt.message);
+          if (code === 'DeviceNotRegistered') summary.invalidTokens.push(ticket.to);
+          summary.errors[code] = (summary.errors[code] || 0) + 1;
+          summary.failed++;
+        }
+      }
+    } catch (err) {
+      console.error('Error fetching push receipts:', err);
+      summary.pending += chunk.length;
+    }
+  }
+
+  return summary;
 };

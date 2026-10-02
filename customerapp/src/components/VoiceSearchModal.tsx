@@ -1,29 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, Modal, TouchableOpacity, StyleSheet, Animated, Easing, TextInput, ScrollView, Platform, NativeModules } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { View, Text, Modal, TouchableOpacity, StyleSheet, Animated, Easing, TextInput, Linking } from 'react-native';
 import { LucideIcon } from './LucideIcon';
 import { LinearGradient } from 'expo-linear-gradient';
-
-// Safely check if native module exists in binary before requiring to prevent Expo Go runtime error
-let ExpoSpeechRecognitionModule: any = null;
-let useSpeechRecognitionEvent: any = (_event: string, _callback: Function) => {};
-
-const isNativeSpeechAvailable =
-  Platform.OS !== 'web' &&
-  Boolean(NativeModules?.ExpoSpeechRecognition || NativeModules?.ExpoSpeechRecognitionModule);
-
-if (isNativeSpeechAvailable) {
-  try {
-    const SpeechRec = require('expo-speech-recognition');
-    if (SpeechRec) {
-      ExpoSpeechRecognitionModule = SpeechRec.ExpoSpeechRecognitionModule;
-      if (typeof SpeechRec.useSpeechRecognitionEvent === 'function') {
-        useSpeechRecognitionEvent = SpeechRec.useSpeechRecognitionEvent;
-      }
-    }
-  } catch (e) {
-    console.log('Native speech recognition module skipped in Expo Go.');
-  }
-}
+import { useVoiceRecognition } from '../lib/useVoiceRecognition';
 
 interface VoiceSearchModalProps {
   visible: boolean;
@@ -40,38 +19,26 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
   placeholderHint = "Say e.g. 'Cleaning', 'Plumber', 'Electrician'...",
   sampleSuggestions = ['House Cleaning', 'Maid & Cook', 'Electrician', 'Plumber', 'AC Servicing', 'Daily Helper']
 }) => {
-  const [isListening, setIsListening] = useState(false);
-  const [transcript, setTranscript] = useState('');
-  const [statusMessage, setStatusMessage] = useState('Listening... Speak into microphone');
-  const [errorOccurred, setErrorOccurred] = useState(false);
-  const recognitionRef = useRef<any>(null);
+  const applyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Native Expo Speech Recognition Event Handlers (Safe Fallback)
-  if (typeof useSpeechRecognitionEvent === 'function') {
-    try {
-      useSpeechRecognitionEvent('result', (event: any) => {
-        if (event && event.results && event.results.length > 0) {
-          const text = event.results[0]?.transcript || '';
-          if (text) {
-            setTranscript(text);
-            setStatusMessage(`Transcribed: "${text}"`);
-          }
-        }
-      });
-
-      useSpeechRecognitionEvent('error', (event: any) => {
-        console.log('Native speech recognition error:', event.error);
-        setErrorOccurred(true);
-        setStatusMessage('🎙️ Voice active. Speak clearly or tap options below.');
-      });
-
-      useSpeechRecognitionEvent('end', () => {
-        setIsListening(false);
-      });
-    } catch (e) {
-      console.warn('Native speech recognition listener error:', e);
-    }
-  }
+  const {
+    isListening,
+    transcript,
+    setTranscript,
+    statusMessage,
+    errorOccurred,
+    permissionBlocked,
+    start: startListening,
+    stop: stopListening,
+    reset,
+  } = useVoiceRecognition({
+    active: visible,
+    // Brief pause so the user sees what was heard before the search runs
+    onFinalResult: (text) => {
+      if (applyTimer.current) clearTimeout(applyTimer.current);
+      applyTimer.current = setTimeout(() => handleApply(text), 600);
+    },
+  });
 
   // Pulse & Wave Animations
   const pulse1 = useRef(new Animated.Value(1)).current;
@@ -87,9 +54,7 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
 
   useEffect(() => {
     if (visible) {
-      setTranscript('');
-      setErrorOccurred(false);
-      setStatusMessage('Listening... Speak clearly now');
+      reset();
       startListening();
 
       // Start Pulse Animations
@@ -140,125 +105,16 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
       return () => {
         p1.stop(); p2.stop(); p3.stop();
         b1.stop(); b2.stop(); b3.stop(); b4.stop(); b5.stop();
+        if (applyTimer.current) clearTimeout(applyTimer.current);
+        stopListening(true);
       };
-    } else {
-      stopListening();
     }
   }, [visible]);
 
-  const startListening = async () => {
-    try {
-      // 1. Native Mobile Speech Recognition (Standalone APK/AAB / iOS)
-      if (ExpoSpeechRecognitionModule && typeof ExpoSpeechRecognitionModule.requestPermissionsAsync === 'function') {
-        try {
-          const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-          if (perm.granted) {
-            ExpoSpeechRecognitionModule.start({
-              lang: 'en-IN',
-              interimResults: true,
-              maxAlternatives: 1,
-            });
-            setIsListening(true);
-            setStatusMessage('🎙️ Native Mic Active! Speak into microphone now...');
-            return;
-          }
-        } catch (e) {
-          console.warn('ExpoSpeechRecognitionModule native init:', e);
-        }
-      }
-
-      // 2. Web / WebView Browser Speech Recognition Fallback
-      if (typeof window !== 'undefined') {
-        if (navigator?.mediaDevices?.getUserMedia) {
-          try {
-            await navigator.mediaDevices.getUserMedia({ audio: true });
-            setStatusMessage('🎙️ Microphone Active! Speak into mic now...');
-          } catch (micErr: any) {
-            console.warn('Microphone permission denied:', micErr);
-          }
-        }
-
-        const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-        if (SpeechRecognition) {
-          if (recognitionRef.current) {
-            try { recognitionRef.current.abort(); } catch (e) {}
-          }
-          const recognition = new SpeechRecognition();
-          recognition.continuous = false;
-          recognition.interimResults = true;
-          recognition.maxAlternatives = 1;
-          recognition.lang = 'en-IN';
-
-          recognition.onstart = () => {
-            setIsListening(true);
-            setErrorOccurred(false);
-            setStatusMessage('🎙️ Microphone Active! Speak into mic now...');
-          };
-
-          recognition.onresult = (event: any) => {
-            if (!event || !event.results) return;
-            let currentText = '';
-            for (let i = 0; i < event.results.length; ++i) {
-              if (event.results[i] && event.results[i][0]) {
-                currentText += event.results[i][0].transcript + ' ';
-              }
-            }
-            const trimmed = currentText.trim();
-            if (trimmed) {
-              setTranscript(trimmed);
-              setStatusMessage(`Transcribed: "${trimmed}"`);
-            }
-          };
-
-          recognition.onerror = (event: any) => {
-            console.log('Speech error:', event.error);
-            setErrorOccurred(true);
-            if (event.error === 'not-allowed' || event.error === 'permission-denied') {
-              setStatusMessage('⚠️ Mic permission blocked by browser. Click "Allow Mic" or tap options below.');
-            } else if (event.error === 'no-speech') {
-              setStatusMessage('🎙️ Listening... Speak clearly now or tap options below.');
-            } else {
-              setStatusMessage('🎙️ Voice active. Speak clearly or tap options below.');
-            }
-          };
-
-          recognition.onend = () => {
-            setIsListening(false);
-          };
-
-          recognition.start();
-          recognitionRef.current = recognition;
-          setIsListening(true);
-          return;
-        }
-      }
-      setIsListening(true);
-      setStatusMessage('🎙️ Voice Active — Speak or tap options below');
-    } catch (err) {
-      console.warn('Speech Recognition exception:', err);
-      setIsListening(true);
-      setStatusMessage('🎙️ Voice Active — Speak or tap options below');
-    }
-  };
-
-  const stopListening = () => {
-    try {
-      if (ExpoSpeechRecognitionModule && typeof ExpoSpeechRecognitionModule.stop === 'function') {
-        ExpoSpeechRecognitionModule.stop();
-      }
-    } catch (e) {}
-    try {
-      if (recognitionRef.current) {
-        recognitionRef.current.stop();
-        recognitionRef.current = null;
-      }
-    } catch (e) {}
-    setIsListening(false);
-  };
-
   const handleApply = (queryText?: string) => {
     const textToSubmit = (queryText || transcript).trim();
-    stopListening();
+    if (applyTimer.current) clearTimeout(applyTimer.current);
+    stopListening(true);
     if (textToSubmit) {
       onSpeechResult(textToSubmit);
     }
@@ -322,6 +178,11 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
             <Text style={[styles.statusMsg, errorOccurred ? styles.statusError : null]}>
               {statusMessage}
             </Text>
+            {permissionBlocked && (
+              <TouchableOpacity onPress={() => Linking.openSettings()} style={styles.settingsButton}>
+                <Text style={styles.settingsButtonText}>Open Settings</Text>
+              </TouchableOpacity>
+            )}
 
             {/* Audio Waveform Bar Spectrum */}
             {isListening && (
@@ -356,22 +217,24 @@ export const VoiceSearchModal: React.FC<VoiceSearchModalProps> = ({
             </View>
 
             {/* Voice Suggestions */}
-            <View style={styles.suggestionsContainer}>
-              <Text style={styles.suggestionHeader}>Quick Voice Suggestions:</Text>
-              <View style={styles.pillsWrap}>
-                {sampleSuggestions.map((item, idx) => (
-                  <TouchableOpacity
-                    key={idx}
-                    activeOpacity={0.8}
-                    style={styles.pillButton}
-                    onPress={() => handleApply(item)}
-                  >
-                    <LucideIcon name="Mic" size={11} color="#083281" />
-                    <Text style={styles.pillLabel}>{item}</Text>
-                  </TouchableOpacity>
-                ))}
+            {sampleSuggestions.length > 0 && (
+              <View style={styles.suggestionsContainer}>
+                <Text style={styles.suggestionHeader}>Quick Voice Suggestions:</Text>
+                <View style={styles.pillsWrap}>
+                  {sampleSuggestions.map((item, idx) => (
+                    <TouchableOpacity
+                      key={idx}
+                      activeOpacity={0.8}
+                      style={styles.pillButton}
+                      onPress={() => handleApply(item)}
+                    >
+                      <LucideIcon name="Mic" size={11} color="#083281" />
+                      <Text style={styles.pillLabel}>{item}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
               </View>
-            </View>
+            )}
           </View>
 
           {/* Footer Action Buttons */}
@@ -523,6 +386,18 @@ const styles = StyleSheet.create({
   },
   statusError: {
     color: '#D97706'
+  },
+  settingsButton: {
+    backgroundColor: '#083281',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    marginBottom: 8
+  },
+  settingsButtonText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700'
   },
   soundwaveRow: {
     flexDirection: 'row',

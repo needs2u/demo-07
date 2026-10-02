@@ -991,21 +991,17 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                   <LucideIcon name="X" size={16} color="#94a3b8" />
                 </TouchableOpacity>
               ) : null}
-              {/* Mic (voice search) button disabled — kept commented, not deleted.
               <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1.5 bg-slate-100 rounded-full active:scale-95">
                 <LucideIcon name="Mic" size={16} color="#083281" />
               </TouchableOpacity>
-              */}
             </View>
           </View>
         </LinearGradient>
-        {/*
         <VoiceSearchModal
           visible={voiceModalOpen}
           onClose={() => setVoiceModalOpen(false)}
           onSpeechResult={(result) => setSearchQuery(result)}
         />
-        */}
         <View className="bg-white px-5 pt-4 flex-1" style={{ borderTopLeftRadius: 28, borderTopRightRadius: 28, marginTop: 20 }}>
           {/* Active Booking Banners — one per active service, so booking
               several services at once (e.g. from Cart) shows all of them
@@ -1224,7 +1220,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
                     <View className="flex-row justify-between items-center mt-1">
                       <Text style={{ fontSize: typography.headline }} className="text-slate-900 font-bold">
-                        ₹{Number(item.price || 0).toFixed(0)}
+                        ₹{Number(item.price || 0).toFixed(2)}
                       </Text>
                       <View style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.xs }} className="bg-indigo-50 rounded-full border border-indigo-100/30">
                         <Text style={{ fontSize: typography.caption }} className="text-indigo-600 font-bold uppercase tracking-wider">Book</Text>
@@ -1315,7 +1311,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     </View>
 
                     <View className="flex-row items-center justify-between mt-2.5 pt-2 border-t border-slate-50">
-                      <Text style={{ fontSize: typography.headline }} className="text-[#10B981] font-bold">₹{Number(item.price || 0).toFixed(0)}</Text>
+                      <Text style={{ fontSize: typography.headline }} className="text-[#10B981] font-bold">₹{Number(item.price || 0).toFixed(2)}</Text>
                       <View className="bg-[#10B981] p-2 rounded-lg">
                         <LucideIcon name="ArrowRight" size={layout.iconSize(11)} color="#ffffff" />
                       </View>

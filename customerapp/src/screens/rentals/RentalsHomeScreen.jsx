@@ -231,6 +231,7 @@ export default function HomeScreen({ navigation, route }) {
         <SearchBar
           onPress={() => navigation.navigate('RentalsSearch', { openFilters: 'false' })}
           onFilterPress={() => navigation.navigate('RentalsSearch', { openFilters: 'true' })}
+          onVoiceResult={(text) => navigation.navigate('RentalsSearch', { openFilters: 'false', query: text })}
           editable={false}
         />
 

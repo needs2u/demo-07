@@ -166,7 +166,7 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
         <View>
           <Text className="text-slate-400 text-xs font-semibold">{t('pricing')}</Text>
           <View className="flex-row items-baseline mt-0.5">
-            <Text className="text-slate-800 font-extrabold text-2xl">₹{Number(worker.pricePerDay || 0).toFixed(0)}</Text>
+            <Text className="text-slate-800 font-extrabold text-2xl">₹{Number(worker.pricePerDay || 0).toFixed(2)}</Text>
             <Text className="text-slate-400 font-bold text-sm ml-1">/ {t('day')}</Text>
           </View>
         </View>

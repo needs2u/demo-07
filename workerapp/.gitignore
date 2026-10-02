@@ -38,9 +38,9 @@ yarn-error.*
 .env*.local
 
 # Firebase credentials — service account private keys must never be
-# committed; google-services.json isn't needed by this project (Expo's
-# push relay is used instead of the native Firebase SDK) but is excluded
-# too since it's still project-identifying.
+# committed. google-services.json IS required for Android push (Expo's
+# push relay delivers through FCM, see app.config.js) but is excluded too
+# since it's still project-identifying — keep a local copy for builds.
 google-services.json
 *firebase-adminsdk*.json
 

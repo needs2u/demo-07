@@ -3,6 +3,7 @@ import { View, Text, ScrollView, TouchableOpacity, FlatList, TextInput, Keyboard
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import SearchBar from './components/SearchBar';
+import { VoiceSearchButton } from '../../components/VoiceSearchButton';
 import FilterChip from './components/FilterChip';
 import PropertyListCard from './components/PropertyListCard';
 import PrimaryButton from './components/PrimaryButton';
@@ -12,7 +13,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../constants/translations';
 
 export default function SearchScreen({ navigation, route }) {
-  const { openFilters } = route.params || {};
+  const { openFilters, query: initialQuery } = route.params || {};
 
   const { subcategories, properties, favoritePropertyIds, toggleFavorite } = useStore(
     useShallow((state) => ({
@@ -27,7 +28,11 @@ export default function SearchScreen({ navigation, route }) {
   const dbCategories = subcategories.filter(s => s.categoryId === 'rentals').map(s => s.name);
   const propertyTypes = dbCategories.length > 0 ? [...dbCategories, 'Others'] : filterOptions.propertyTypes;
 
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialQuery || '');
+
+  useEffect(() => {
+    if (route.params?.query) setSearchQuery(route.params.query);
+  }, [route.params?.query]);
   const [selectedPurpose, setSelectedPurpose] = useState('All'); // 'All' | 'Rent' | 'Sale'
   const [budgetMin, setBudgetMin] = useState(5000);
   const [budgetMax, setBudgetMax] = useState(50000);
@@ -471,6 +476,10 @@ export default function SearchScreen({ navigation, route }) {
           }}
           placeholder={t('rentalssearch_search_placeholder')}
           onFilterPress={() => setShowFilters(!showFilters)}
+          onVoiceResult={(text) => {
+            setSearchQuery(text);
+            if (showFilters) setShowFilters(false);
+          }}
         />
       </View>
 
@@ -526,6 +535,11 @@ export default function SearchScreen({ navigation, route }) {
                     <Ionicons name="close-circle" size={18} color="#9CA3AF" />
                   </TouchableOpacity>
                 )}
+                <VoiceSearchButton
+                  onResult={setAreaQuery}
+                  placeholderHint="Say a locality e.g. Madhapur"
+                  sampleSuggestions={[]}
+                />
               </View>
 
               {/* Quick Selectable Area Chips */}

@@ -253,9 +253,22 @@ function Notifications() {
       queryClient.invalidateQueries({ queryKey: ["campaigns"] });
       queryClient.invalidateQueries({ queryKey: ["notification-stats"] });
       setComposeOpen(false);
-      toast.success("Mobile Push Dispatched! 🚀", {
-        description: `Delivered to ${data.audience || 0} in-app feeds (${data.pushTokensFound || 0} active push devices reached)`,
-      });
+      const inApp = `Saved to ${data.audience || 0} in-app feeds.`;
+      if (!data.pushTokensFound) {
+        toast.warning("No push sent — no registered devices", {
+          description: `${inApp} None of the targeted accounts has a push token, so nothing reached a phone.`,
+          duration: 10000,
+        });
+      } else if (data.pushFailed) {
+        toast.warning(`Push sent to ${data.pushDelivered || 0} of ${data.pushTokensFound} devices`, {
+          description: `${inApp} ${data.pushError || `${data.pushFailed} failed.`}`,
+          duration: 10000,
+        });
+      } else {
+        toast.success("Mobile Push Dispatched! 🚀", {
+          description: `${inApp} Push sent to ${data.pushDelivered || 0} devices.`,
+        });
+      }
       setComposeForm({
         title: "",
         message: "",
@@ -539,6 +552,16 @@ function Notifications() {
                           <span className="inline-flex items-center gap-1 rounded bg-blue-500/10 px-2 py-0.5 text-[10.5px] font-medium text-blue-600 border border-blue-500/20">
                             <Smartphone className="h-3 w-3" /> Push
                           </span>
+                          {typeof c.pushTokens === "number" && (
+                            <div
+                              className={`mt-1 text-[10.5px] ${
+                                c.pushFailed || !c.pushTokens ? "text-amber-600" : "text-muted-foreground"
+                              }`}
+                              title={c.pushError || undefined}
+                            >
+                              {c.pushTokens ? `${c.pushSent || 0}/${c.pushTokens} devices` : "No devices"}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3">
                           <span className="inline-flex items-center gap-1 rounded bg-slate-500/10 px-2 py-0.5 text-[10.5px] font-medium text-slate-700 dark:text-slate-300">

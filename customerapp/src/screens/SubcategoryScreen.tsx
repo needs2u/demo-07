@@ -88,23 +88,29 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
   const [searchQuery, setSearchQuery] = useState('');
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
+  const currentCategory = categories.find((c) => c.id === categoryId);
+  const isB2BCategory = categoryId === 'b2b' || 
+    categoryId?.toLowerCase().includes('b2b') || 
+    currentCategory?.title?.toLowerCase().includes('b2b') || 
+    (currentCategory as any)?.name?.toLowerCase().includes('b2b');
+
   useEffect(() => {
-    if (categoryId === 'b2b') {
+    if (isB2BCategory) {
       navigation.replace('B2BMain');
     }
-  }, [categoryId]);
+  }, [isB2BCategory]);
 
   // Previously only refetched when categoryId itself changed, so revisiting
   // the same category (e.g. Skilled -> back -> Skilled again) kept showing
   // whatever was fetched the first time — an admin price/image/service edit
   // never appeared without a full app reload. Refetch on every focus too.
   useEffect(() => {
-    if (categoryId === 'b2b') return;
+    if (isB2BCategory) return;
     const unsubscribe = navigation.addListener('focus', () => {
       loadSubcategories(categoryId);
     });
     return unsubscribe;
-  }, [navigation, categoryId]);
+  }, [navigation, categoryId, isB2BCategory]);
 
 
 
@@ -113,8 +119,6 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
     await loadAllSubcategories();
     setRefreshing(false);
   };
-
-  const currentCategory = categories.find((c) => c.id === categoryId);
   // t() returns the key itself when no translation exists, so it's never
   // falsy — `t(s.id) || s.name` would always keep the (possibly untranslated,
   // raw-id) result and never actually reach s.name. Only fall through to the
@@ -170,10 +174,11 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center flex-1">
             <TouchableOpacity
-              className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95"
+              className="p-2.5 rounded-full mr-4 active:scale-95 shadow-sm shadow-blue-500/20"
+              style={{ backgroundColor: '#1D4ED8' }}
               onPress={() => navigation.goBack()}
             >
-              <LucideIcon name="ArrowLeft" size={18} color="#334155" />
+              <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
             </TouchableOpacity>
             <Text className="text-slate-800 font-extrabold text-lg">
               {t(currentCategory?.id || '') || currentCategory?.title || t('subcategories')}
@@ -210,21 +215,17 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                 <LucideIcon name="X" size={15} color="#94a3b8" />
               </TouchableOpacity>
             ) : null}
-            {/* Mic (voice search) button disabled — kept commented, not deleted.
             <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 active:scale-90">
                 <LucideIcon name="Mic" size={16} color="#083281" />
             </TouchableOpacity>
-            */}
           </View>
         </View>
       </View>
-      {/*
       <VoiceSearchModal
         visible={voiceModalOpen}
         onClose={() => setVoiceModalOpen(false)}
         onSpeechResult={(result) => setSearchQuery(result)}
       />
-      */}
  
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
       <ScrollView
@@ -364,14 +365,14 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
               <CardContainer
                 key={subcat.id}
                 {...containerProps}
-                style={{ width: cardWidth === '100%' ? '100%' : (cardWidth as any), marginBottom: spacing.md }}
-                className="bg-white rounded-[24px] border border-slate-400 flex-row items-stretch shadow-sm shadow-slate-100/20 overflow-hidden"
+                style={{ width: cardWidth === '100%' ? '100%' : (cardWidth as any), marginBottom: spacing.md, minHeight: 136 }}
+                className="bg-white rounded-[24px] border border-slate-100/80 flex-row shadow-sm shadow-slate-100/20 overflow-hidden"
               >
-                {/* Left side Service Cover Image (Stretched dynamically with NO padding) */}
-                <View style={{ width: imageWidth, height: '100%', position: 'relative', overflow: 'hidden' }}>
+                {/* Left side Service Cover Image */}
+                <View style={{ width: imageWidth, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
                   <Image
                     source={finalImage}
-                    style={{ width: '100%', height: '100%' }}
+                    style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
                     contentFit="cover"
                     cachePolicy="memory-disk"
                   />
@@ -406,7 +407,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                 </View>
 
                 {/* Right side Details layout */}
-                <View className="flex-1 justify-between pl-2 pr-4 py-3.5">
+                <View className="flex-1 justify-between pl-3 pr-4 py-3">
                   <View>
                     {/* Title */}
                     <Text className="text-slate-800 font-extrabold leading-5" style={{ fontSize: typography.headline + 1 }} numberOfLines={1}>
@@ -432,34 +433,17 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                       </View>
                     </View>
 
-                    {/* Verified & Experts / Warranty Badge */}
-                    {isDirectToDetails ? (
-                      <View className="flex-row items-center mt-2 space-x-1.5 flex-wrap">
-                        {isHouseHelper && (
-                          <View className="bg-amber-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-amber-200/80 mr-1 mb-1">
-                            <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" className="mr-1" />
-                            <Text className="text-amber-800 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>
-                              {t('Instant') || 'Instant'}
-                            </Text>
-                          </View>
-                        )}
-                        <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30 mb-1">
-                          <LucideIcon name="ShieldCheck" size={11} color="#10B981" className="mr-1" />
-                          <Text className="text-emerald-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Verified</Text>
-                        </View>
-                        <View className="bg-blue-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-blue-100/30 mb-1">
-                          <LucideIcon name="Award" size={11} color="#3B82F6" className="mr-1" />
-                          <Text className="text-blue-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Experts</Text>
-                        </View>
+                    {/* Verified & Experts Badges */}
+                    <View className="flex-row items-center mt-2 space-x-1.5 flex-wrap">
+                      <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30 mr-1 mb-1">
+                        <LucideIcon name="ShieldCheck" size={11} color="#10B981" className="mr-1" />
+                        <Text className="text-emerald-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Verified</Text>
                       </View>
-                    ) : (
-                      <View className="flex-row items-center mt-2">
-                        <View className="bg-primary-50/50 rounded-md px-1.5 py-0.5 flex-row items-center border border-blue-100/30">
-                          <LucideIcon name="ShieldCheck" size={11} color="#3B82F6" className="mr-1" />
-                          <Text className="text-slate-600 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>30-Day Warranty</Text>
-                        </View>
+                      <View className="bg-blue-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-blue-100/30 mb-1">
+                        <LucideIcon name="Award" size={11} color="#3B82F6" className="mr-1" />
+                        <Text className="text-blue-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Experts</Text>
                       </View>
-                    )}
+                    </View>
                   </View>
 
                   {/* Starting Price and Book Now button row */}
@@ -470,11 +454,11 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                       </Text>
                       <View className="flex-row items-baseline">
                         <Text className="text-primary-600 font-bold leading-5" style={{ fontSize: typography.body + 2 }}>
-                          ₹{cardCurrentPrice.toFixed(0)}
+                          ₹{cardCurrentPrice.toFixed(2)}
                         </Text>
                         {cardHasDiscount && (
                           <Text className="font-medium text-neutral-500 line-through ml-1.5" style={{ fontSize: typography.small + 2 }}>
-                            ₹{cardOriginalPrice.toFixed(0)}
+                            ₹{cardOriginalPrice.toFixed(2)}
                           </Text>
                         )}
                       </View>

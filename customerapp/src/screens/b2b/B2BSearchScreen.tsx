@@ -1,6 +1,7 @@
 import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity, KeyboardAvoidingView, Platform, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
+import { VoiceSearchButton } from '../../components/VoiceSearchButton';
 import { colors, globalStyles } from './b2bStyles';
 import B2BBusinessCard from '../../components/b2b/B2BBusinessCard';
 import { useStore } from '../../store/useStore';
@@ -63,7 +64,7 @@ export default function B2BSearchScreen({ route, navigation }: any) {
   // Filter States
   const initialCategory = route?.params?.category || 'All';
   const [activeFilter, setActiveFilter] = useState(initialCategory);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(route?.params?.query || '');
   const [verificationFilter, setVerificationFilter] = useState<'all' | 'verified' | 'unverified'>('all');
   const [locationFilter, setLocationFilter] = useState<string>('All');
   const [areaSearchQuery, setAreaSearchQuery] = useState('');
@@ -102,6 +103,12 @@ export default function B2BSearchScreen({ route, navigation }: any) {
       setActiveFilter(route.params.category);
     }
   }, [route?.params?.category]);
+
+  useEffect(() => {
+    if (route?.params?.query) {
+      setSearchQuery(route.params.query);
+    }
+  }, [route?.params?.query]);
 
   const b2bSubcategories = subcategories.filter(s => s.categoryId === 'b2b');
   const activeB2bSubcats = b2bSubcategories.length > 0 ? b2bSubcategories : fallbackB2bSubcategories;
@@ -276,6 +283,12 @@ export default function B2BSearchScreen({ route, navigation }: any) {
                 <LucideIcon name="X" size={18} color={colors.textMuted} />
               </TouchableOpacity>
             )}
+            <VoiceSearchButton
+              onResult={setSearchQuery}
+              size={18}
+              placeholderHint="Say a business or product..."
+              sampleSuggestions={['Textiles', 'Machinery', 'Electronics', 'Packaging', 'Furniture']}
+            />
           </View>
 
           <TouchableOpacity
@@ -350,6 +363,11 @@ export default function B2BSearchScreen({ route, navigation }: any) {
                   <LucideIcon name="X" size={16} color={colors.textMuted} />
                 </TouchableOpacity>
               )}
+              <VoiceSearchButton
+                onResult={setAreaSearchQuery}
+                placeholderHint="Say a locality e.g. Madhapur"
+                sampleSuggestions={[]}
+              />
             </View>
 
             {availableAreas.length > 1 && (

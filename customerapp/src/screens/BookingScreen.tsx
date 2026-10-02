@@ -629,8 +629,8 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
         Alert.alert(
           t('insufficient_funds'),
           t('insufficient_funds_msg')
-            .replace('{balance}', Number(walletBalance || 0).toFixed(0))
-            .replace('{fee}', Number(finalAmount || 0).toFixed(0)),
+            .replace('{balance}', Number(walletBalance || 0).toFixed(2))
+            .replace('{fee}', Number(finalAmount || 0).toFixed(2)),
           [{ text: t('ok') }]
         );
         return;
@@ -721,10 +721,11 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       <View className="bg-white px-5 py-4 border-b border-slate-100/80 flex-row items-center justify-between" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <View className="flex-row items-center flex-1">
           <TouchableOpacity
-            className="bg-white p-2.5 rounded-full mr-4 border border-slate-100 active:scale-95"
+            className="p-2.5 rounded-full mr-4 active:scale-95 shadow-sm shadow-blue-500/20"
+            style={{ backgroundColor: '#1D4ED8' }}
             onPress={() => navigation.goBack()}
           >
-            <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
+            <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
           </TouchableOpacity>
           <Text className="text-slate-800 font-extrabold text-lg">{t('booking_details') === 'booking_details' ? 'Booking Details' : t('booking_details')}</Text>
         </View>
@@ -1079,7 +1080,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                 <View style={styles.priceRow}>
                   <Text style={styles.priceLabel}>{t('base_rate') || 'Base Rate'}</Text>
                   <View className="flex-row items-center">
-                    <Text style={styles.priceValue}>₹{Number(effectiveWorkerRate || 0).toFixed(0)}</Text>
+                    <Text style={styles.priceValue}>₹{Number(effectiveWorkerRate || 0).toFixed(2)}</Text>
                   </View>
                 </View>
                 
@@ -1099,8 +1100,8 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
                 {totalDiscount > 0 && (
                   <View style={styles.priceRow}>
-                    <Text style={[styles.priceLabel, { color: '#059669' }]}>Discount ({pricing?.discountType === 'flat' ? `₹${pricing?.discount} OFF` : `${pricing?.discount}% OFF`})</Text>
-                    <Text style={[styles.priceValue, { color: '#059669' }]}>- ₹{Number(totalDiscount || 0).toFixed(0)}</Text>
+                    <Text style={[styles.priceLabel, { color: '#059669' }]}>Discount ({pricing?.discountType === 'flat' ? `₹${Number(pricing?.discount || 0).toFixed(2)} OFF` : `${pricing?.discount}% OFF`})</Text>
+                    <Text style={[styles.priceValue, { color: '#059669' }]}>- ₹{Number(totalDiscount || 0).toFixed(2)}</Text>
                   </View>
                 )}
                 
@@ -1111,49 +1112,49 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                 {(gstAmount + platformFeeAmount + convenienceFeeAmount) > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={styles.priceLabel}>GST & Convenience</Text>
-                    <Text style={styles.priceValue}>₹{(gstAmount + platformFeeAmount + convenienceFeeAmount).toFixed(0)}</Text>
+                    <Text style={styles.priceValue}>₹{(gstAmount + platformFeeAmount + convenienceFeeAmount).toFixed(2)}</Text>
                   </View>
                 )}
 
                 {insuranceFeeAmount > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={styles.priceLabel}>Insurance Fee ({insuranceType === 'percent' ? `${insuranceFeeVal}%` : 'Flat'})</Text>
-                    <Text style={styles.priceValue}>₹{insuranceFeeAmount.toFixed(0)}</Text>
+                    <Text style={styles.priceValue}>₹{insuranceFeeAmount.toFixed(2)}</Text>
                   </View>
                 )}
 
                 {visitationFeeAmount > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={styles.priceLabel}>{t('visitation_charges') || 'Visitation Charges'}</Text>
-                    <Text style={styles.priceValue}>+₹{visitationFeeAmount.toFixed(0)}</Text>
+                    <Text style={styles.priceValue}>+₹{visitationFeeAmount.toFixed(2)}</Text>
                   </View>
                 )}
 
                 {priorityFee > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={styles.priceLabel}>{t('Priority Fee') || 'Priority Tip'}</Text>
-                    <Text style={styles.priceValue}>+₹{Number(priorityFee || 0).toFixed(0)}</Text>
+                    <Text style={styles.priceValue}>+₹{Number(priorityFee || 0).toFixed(2)}</Text>
                   </View>
                 )}
 
                 {isCodActive && effectiveCodFee > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={styles.priceLabel}>Cash on Delivery Fee</Text>
-                    <Text style={[styles.priceValue, { color: '#d97706' }]}>+₹{Number(effectiveCodFee || 0).toFixed(0)}</Text>
+                    <Text style={[styles.priceValue, { color: '#d97706' }]}>+₹{Number(effectiveCodFee || 0).toFixed(2)}</Text>
                   </View>
                 )}
 
                 {appliedCoupon && appliedCoupon.discountAmount > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={[styles.priceLabel, { color: '#2CA01C' }]}>Coupon Discount</Text>
-                    <Text style={[styles.priceValue, { color: '#2CA01C' }]}>-₹{appliedCoupon.discountAmount.toFixed(0)}</Text>
+                    <Text style={[styles.priceValue, { color: '#2CA01C' }]}>-₹{appliedCoupon.discountAmount.toFixed(2)}</Text>
                   </View>
                 )}
 
                 {coinsDiscount > 0 && (
                   <View style={styles.priceRow}>
                     <Text style={[styles.priceLabel, { color: '#d97706' }]}>Reward Coins Discount</Text>
-                    <Text style={[styles.priceValue, { color: '#d97706' }]}>-₹{coinsDiscount.toFixed(0)}</Text>
+                    <Text style={[styles.priceValue, { color: '#d97706' }]}>-₹{coinsDiscount.toFixed(2)}</Text>
                   </View>
                 )}
                     
@@ -1161,7 +1162,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
                 <View style={[styles.priceRow, { marginTop: 4 }]}>
                   <Text style={[styles.priceLabel, { fontWeight: '900', color: '#1e293b' }]}>{t('total') || 'Total Amount'}</Text>
-                  <Text style={[styles.priceValue, { fontWeight: '900', color: '#083281', fontSize: 18 }]}>₹{Number(finalAmount || 0).toFixed(0)}</Text>
+                  <Text style={[styles.priceValue, { fontWeight: '900', color: '#083281', fontSize: 18 }]}>₹{Number(finalAmount || 0).toFixed(2)}</Text>
                 </View>
               </View>
             </View>
@@ -1215,35 +1216,74 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
               {/* Available Coupons Slider */}
               {Array.isArray(coupons) && coupons.filter(c => c && c.isActive).length > 0 && !appliedCoupon && (
                 <View className="mb-6">
-                  <Text className="text-slate-800 font-bold text-sm mb-3">Available Coupons</Text>
+                  <View className="flex-row items-center justify-between mb-3">
+                    <Text className="text-slate-800 font-bold text-sm">Available Coupons</Text>
+                    <TouchableOpacity onPress={() => navigation.navigate('Coupons')} activeOpacity={0.7}>
+                      <Text className="text-[#083281] font-bold text-xs">View All</Text>
+                    </TouchableOpacity>
+                  </View>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: 20 }}>
                     {coupons.filter(c => c && c.isActive).map((coupon) => {
-                      const gradient = ['#0f172a', '#1e293b'];
+                      const title = coupon.discountType === 'percentage' ? `Flat ${coupon.discountValue}% OFF` : `₹${coupon.discountValue} Cashback`;
+                      const subtitle = coupon.minOrderValue ? `On orders above ₹${coupon.minOrderValue}` : 'Valid on selected services';
+
                       return (
                         <TouchableOpacity
                           key={coupon.id || coupon._id || coupon.code}
                           onPress={() => {
                             if (coupon.code) handleApplyCoupon(coupon.code);
                           }}
-                          style={{ width: 200, height: 90, marginRight: 12 }}
+                          activeOpacity={0.85}
+                          style={{ width: 260, height: 125, marginRight: 14 }}
                         >
-                          <LinearGradient
-                            colors={gradient as any}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 1 }}
-                            style={{ flex: 1, borderRadius: 16, padding: 12, justifyContent: 'space-between' }}
+                          <View
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              borderRadius: 20,
+                              overflow: 'hidden',
+                              borderWidth: 1,
+                              borderColor: '#A7F3D0',
+                              shadowColor: '#059669',
+                              shadowOffset: { width: 0, height: 4 },
+                              shadowOpacity: 0.12,
+                              shadowRadius: 8,
+                              elevation: 3,
+                              backgroundColor: '#E6F9EE',
+                            }}
                           >
-                            <View>
-                              <Text className="text-white/80 font-bold text-[10px] uppercase tracking-wider mb-1">{coupon.discountType === 'percentage' ? `Flat ${coupon.discountValue}% OFF` : `₹${coupon.discountValue} Cashback`}</Text>
-                              <Text className="text-white font-extrabold text-sm" numberOfLines={1}>{coupon.minOrderValue ? `On orders above ₹${coupon.minOrderValue}` : 'Valid on selected services'}</Text>
-                            </View>
-                            <View className="flex-row items-center justify-between pt-2 border-t border-white/20">
-                              <View className="bg-white/20 px-2 py-0.5 rounded border border-white/10">
-                                <Text className="text-white font-bold text-[8px] tracking-wider">{coupon.code}</Text>
+                            {/* Coupon Background Image */}
+                            <Image
+                              source={require('../../assets/coupon_bg.png')}
+                              style={StyleSheet.absoluteFill}
+                              contentFit="cover"
+                            />
+
+                            {/* Content Area (Left 58% to leave room for 3D gift box & badge on the right) */}
+                            <View style={{ width: '58%', height: '100%', paddingLeft: 14, paddingRight: 6, paddingTop: 38, paddingBottom: 10, justifyContent: 'space-between' }}>
+                              <View>
+                                <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#064E3B', letterSpacing: -0.2 }} numberOfLines={1}>
+                                  {title}
+                                </Text>
+                                <Text style={{ fontSize: 9.5, fontWeight: '600', color: '#047857', marginTop: 2 }} numberOfLines={1}>
+                                  {subtitle}
+                                </Text>
                               </View>
-                              <Text className="text-white font-extrabold text-[10px]">TAP TO APPLY</Text>
+
+                              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, borderTopWidth: 1, borderTopColor: 'rgba(5, 150, 105, 0.2)' }}>
+                                <View style={{ backgroundColor: '#ffffff', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: '#A7F3D0' }}>
+                                  <Text style={{ fontSize: 9, fontWeight: '900', color: '#065F46', letterSpacing: 0.8 }}>
+                                    {coupon.code}
+                                  </Text>
+                                </View>
+                                <View style={{ backgroundColor: '#059669', paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 6 }}>
+                                  <Text style={{ fontSize: 8.5, fontWeight: '900', color: '#ffffff', letterSpacing: 0.5 }}>
+                                    APPLY
+                                  </Text>
+                                </View>
+                              </View>
                             </View>
-                          </LinearGradient>
+                          </View>
                         </TouchableOpacity>
                       );
                     })}
@@ -1260,7 +1300,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                     </View>
                     <View>
                       <Text className="text-slate-800 font-bold text-sm">Use Reward Coins</Text>
-                      <Text className="text-amber-700 text-xs mt-0.5">Balance: {rewardCoins} Coins (₹{rewardCoins})</Text>
+                      <Text className="text-amber-700 text-xs mt-0.5">Balance: {rewardCoins} Coins (₹{Number(rewardCoins || 0).toFixed(2)})</Text>
                     </View>
                   </View>
                   <TouchableOpacity
@@ -1287,8 +1327,8 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   />
                   <Text className="text-slate-800 font-extrabold text-sm">
                     {paymentMethod === 'Wallet' 
-                      ? `${t('Wallet')} (₹${Number(walletBalance || 0).toFixed(0)})` 
-                      : (paymentMethod === 'COD' ? `Cash on Delivery (+₹${codFee || 20})` : (t(paymentMethod) || paymentMethod))}
+                      ? `${t('Wallet')} (₹${Number(walletBalance || 0).toFixed(2)})` 
+                      : (paymentMethod === 'COD' ? `Cash on Delivery (+₹${Number(codFee || 20).toFixed(2)})` : (t(paymentMethod) || paymentMethod))}
                   </Text>
                 </View>
               </View>
@@ -1540,7 +1580,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   </View>
                   <View>
                     <Text className="text-slate-800 font-extrabold text-sm">Wallet Balance</Text>
-                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(0)}</Text>
+                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(2)}</Text>
                   </View>
                 </View>
                 <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'Wallet' ? 'border-[#083281]' : 'border-slate-300'}`}>
@@ -1564,7 +1604,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                       <View className="flex-row items-center">
                         <Text className="text-slate-800 font-extrabold text-sm">Cash on Delivery</Text>
                         <View className="bg-amber-100 px-1.5 py-0.5 rounded ml-2">
-                          <Text className="text-amber-800 font-bold text-[9px]">+₹{codFee || 20}</Text>
+                          <Text className="text-amber-800 font-bold text-[9px]">+₹{Number(codFee || 20).toFixed(2)}</Text>
                         </View>
                       </View>
                       <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Pay in cash when service is delivered</Text>
@@ -1580,7 +1620,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
             {/* Total Pay Info */}
             <View className="flex-row justify-between items-center w-full mb-6 bg-white/50 p-4 rounded-2xl border border-slate-100">
               <Text className="text-slate-500 font-bold text-xs">Total Amount:</Text>
-              <Text className="text-[#083281] font-extrabold text-lg">₹{Number(finalAmount || 0).toFixed(0)}</Text>
+              <Text className="text-[#083281] font-extrabold text-lg">₹{Number(finalAmount || 0).toFixed(2)}</Text>
             </View>
 
             {/* Action Buttons */}

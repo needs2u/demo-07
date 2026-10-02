@@ -83,10 +83,11 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
       <View className="bg-white px-5 py-4 border-b border-slate-100/80 flex-row items-center justify-between">
         <View className="flex-row items-center flex-1">
           <TouchableOpacity 
-            className="bg-slate-50 p-2.5 rounded-full mr-4 border border-slate-100 active:scale-95"
+            className="p-2.5 rounded-full mr-4 active:scale-95 shadow-sm shadow-blue-500/20"
+            style={{ backgroundColor: '#1D4ED8' }}
             onPress={() => navigation.goBack()}
           >
-            <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
+            <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
           </TouchableOpacity>
           <Text className="text-slate-800 font-extrabold text-lg flex-1">
             {t(currentSubcat?.id || '') || currentSubcat?.name || t('worker_list')}
@@ -255,7 +256,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
             <View className="items-end justify-between h-16">
               <View>
                 <Text className="text-[#083281] font-extrabold text-sm text-right">
-                  ₹{Number(item.pricePerDay || 0).toFixed(0)}
+                  ₹{Number(item.pricePerDay || 0).toFixed(2)}
                 </Text>
                 <Text className="text-slate-400 text-xxs font-semibold text-right">
                   / {t('day')}

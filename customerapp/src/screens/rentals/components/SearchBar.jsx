@@ -1,8 +1,9 @@
 import React from 'react';
 import { View, TextInput, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { VoiceSearchButton } from '../../../components/VoiceSearchButton';
 
-export default function SearchBar({ value, onChangeText, placeholder = 'Search properties, locations...', onPress, onFilterPress, editable = true }) {
+export default function SearchBar({ value, onChangeText, placeholder = 'Search properties, locations...', onPress, onFilterPress, onVoiceResult, editable = true }) {
 
   return (
     <View className="mx-5 mb-4 bg-white flex-row items-center px-4 py-2 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
@@ -35,6 +36,15 @@ export default function SearchBar({ value, onChangeText, placeholder = 'Search p
           style={{ padding: 0 }}
         />
       )}
+
+      {onVoiceResult ? (
+        <VoiceSearchButton
+          onResult={onVoiceResult}
+          size={18}
+          placeholderHint="Say a locality or property type..."
+          sampleSuggestions={['Madhapur', 'Gachibowli', 'Kondapur', '2 BHK', 'PG Hostel']}
+        />
+      ) : null}
       
       <TouchableOpacity 
         onPress={onFilterPress || (() => {})}

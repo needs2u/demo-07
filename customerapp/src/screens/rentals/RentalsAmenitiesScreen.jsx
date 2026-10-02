@@ -49,10 +49,23 @@ export default function AmenitiesScreen({ navigation, route }) {
 
   const handleCall = () => {
     const phone = property.ownerPhone || property.owner?.phone;
-    if (phone) {
-      Linking.openURL(`tel:${phone}`);
-    } else {
+    const altPhone = property.ownerAltPhone;
+    if (!phone && !altPhone) {
       Alert.alert(t('rentalsamenities_contact_locked_title'), t('rentalsamenities_contact_locked_body'));
+      return;
+    }
+    if (phone && altPhone) {
+      Alert.alert(
+        'Contact Owner',
+        'Choose a number to call:',
+        [
+          { text: `Primary: ${phone}`, onPress: () => Linking.openURL(`tel:${phone}`) },
+          { text: `Alternative: ${altPhone}`, onPress: () => Linking.openURL(`tel:${altPhone}`) },
+          { text: t('cancel') || 'Cancel', style: 'cancel' },
+        ]
+      );
+    } else {
+      Linking.openURL(`tel:${phone || altPhone}`);
     }
   };
 

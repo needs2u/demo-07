@@ -45,7 +45,7 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
       if (ok) {
         Alert.alert(
           t('recharge_success_title'),
-          t('recharge_success_msg').replace('{amount}', amount.toFixed(0)),
+          t('recharge_success_msg').replace('{amount}', amount.toFixed(2)),
           [{ text: t('recharge_success_btn') }]
         );
       } else {
@@ -134,7 +134,7 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
               </View>
 
               <Text className="text-white text-4xl font-extrabold tracking-tight">
-                ₹{walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                ₹{walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </Text>
               
               <Text className="text-blue-200 text-xxs font-bold uppercase tracking-wider mt-4">
@@ -211,7 +211,7 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
 
             <View className="items-end">
               <Text className={`font-extrabold text-sm ${item.type === 'credit' ? 'text-[#2CA01C]' : 'text-slate-800'}`}>
-                {item.type === 'credit' ? '+' : '-'}₹{Number(item.amount || 0).toFixed(0)}
+                {item.type === 'credit' ? '+' : '-'}₹{Number(item.amount || 0).toFixed(2)}
               </Text>
               <Text className="text-slate-400 text-xxs font-bold mt-0.5 uppercase tracking-wide">
                 {item.status}

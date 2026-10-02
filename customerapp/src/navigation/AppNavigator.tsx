@@ -42,6 +42,8 @@ import N2UProductScreen from '../screens/N2UProductScreen';
 import HelpScreen from '../screens/HelpScreen';
 import WalletScreen from '../screens/WalletScreen';
 import RewardsScreen from '../screens/RewardsScreen';
+import CouponsScreen from '../screens/CouponsScreen';
+import TicketsScreen from '../screens/TicketsScreen';
 import ServicesScreen from '../screens/ServicesScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import CategoriesScreen from '../screens/CategoriesScreen';
@@ -61,6 +63,7 @@ import LiveTrackingScreen from '../screens/LiveTrackingScreen';
 import BookingCompletedScreen from '../screens/BookingCompletedScreen';
 
 import EditProfileScreen from '../screens/EditProfileScreen';
+import ChangePasswordScreen from '../screens/ChangePasswordScreen';
 import PrivacySafetyScreen from '../screens/PrivacySafetyScreen';
 import TermsOfServiceScreen from '../screens/TermsOfServiceScreen';
 import SupportFAQScreen from '../screens/SupportFAQScreen';
@@ -103,6 +106,9 @@ Notifications?.setNotificationHandler({
     shouldShowList: true,
   }),
 });
+
+// Screens the admin portal's push composer can deep-link to
+const CAMPAIGN_PUSH_ROUTES = ['Coupons', 'Services', 'RentalsHome', 'B2BMain', 'Wallet'];
 
 async function registerForPushNotificationsAsync(): Promise<string | null> {
   // In Expo Go, skip remote push token registration entirely — the module
@@ -742,6 +748,9 @@ export const AppNavigator = () => {
       const data = response.notification.request.content.data as any;
       if (data?.bookingId) {
         navigationRef.current?.navigate('LiveTracking', { bookingId: data.bookingId });
+      } else if (CAMPAIGN_PUSH_ROUTES.includes(data?.route)) {
+        // Admin campaign "Tap Action Route"
+        navigationRef.current?.navigate(data.route);
       }
     });
     return () => sub.remove();
@@ -811,6 +820,7 @@ export const AppNavigator = () => {
 
         {/* Profile & Legal Pages */}
         <Stack.Screen name="EditProfile" component={EditProfileScreen} />
+        <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
         <Stack.Screen name="PrivacySafety" component={PrivacySafetyScreen} />
         <Stack.Screen name="TermsOfService" component={TermsOfServiceScreen} />
         <Stack.Screen name="SupportFAQ" component={SupportFAQScreen} />
@@ -824,12 +834,14 @@ export const AppNavigator = () => {
         <Stack.Screen name="Notifications" component={NotificationScreen} />
         <Stack.Screen name="Wallet" component={WalletScreen} />
         <Stack.Screen name="Rewards" component={RewardsScreen} />
+        <Stack.Screen name="Coupons" component={CouponsScreen} />
         <Stack.Screen name="Services" component={ServicesScreen} />
         <Stack.Screen name="Cart" component={CartScreen} />
         <Stack.Screen name="ServiceForm" component={ServiceFormScreen} />
         <Stack.Screen name="HouseWorkerDetails" component={HouseWorkerDetailsScreen} />
         <Stack.Screen name="Subscriptions" component={SubscriptionsScreen} />
         <Stack.Screen name="Bookings" component={BookingsScreen} />
+        <Stack.Screen name="Tickets" component={TicketsScreen} />
 
         {/* Rentals Flow - Original screens */}
         <Stack.Screen name="RentalsSearch" component={RentalsSearchScreen} options={{ headerShown: false }} />

@@ -165,7 +165,7 @@ const CartItemCard: React.FC<CardProps> = ({ item, onRemove, onUpdateQty }) => {
         {/* Price on left side (no starting at text) */}
         <View className="mt-4 pl-1">
           <Text className="text-amber-700 font-bold text-[22px]">
-            ₹{Number(item.price || 299).toFixed(0)}
+            ₹{Number(item.price || 299).toFixed(2)}
           </Text>
         </View>
       </View>
@@ -365,11 +365,11 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   };
 
   const itemPricings = cart.map(resolveItemPricing);
-  const gstAmount = Math.round(itemPricings.reduce((sum, p) => sum + p.gst, 0));
-  const convenienceFeeTotal = Math.round(itemPricings.reduce((sum, p) => sum + p.convenience, 0));
-  const platformFee = Math.round(itemPricings.reduce((sum, p) => sum + p.platform, 0));
-  const insuranceFeeTotal = Math.round(itemPricings.reduce((sum, p) => sum + p.insurance, 0));
-  const visitationFeeTotal = Math.round(itemPricings.reduce((sum, p) => sum + (p.visitation || 0), 0));
+  const gstAmount = Number(itemPricings.reduce((sum, p) => sum + p.gst, 0).toFixed(2));
+  const convenienceFeeTotal = Number(itemPricings.reduce((sum, p) => sum + p.convenience, 0).toFixed(2));
+  const platformFee = Number(itemPricings.reduce((sum, p) => sum + p.platform, 0).toFixed(2));
+  const insuranceFeeTotal = Number(itemPricings.reduce((sum, p) => sum + p.insurance, 0).toFixed(2));
+  const visitationFeeTotal = Number(itemPricings.reduce((sum, p) => sum + (p.visitation || 0), 0).toFixed(2));
 
   // Dynamic discount from applied coupon
   const discountAmount = appliedCoupon?.discountAmount || 0;
@@ -457,7 +457,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       if (!walletTxId) {
         Alert.alert(
           'Insufficient Funds',
-          `Your wallet balance (₹${Number(walletBalance || 0).toFixed(0)}) is lower than the service fee (₹${Number(grandTotal || 0).toFixed(0)}). Please recharge your wallet or choose a different payment method.`,
+          `Your wallet balance (₹${Number(walletBalance || 0).toFixed(2)}) is lower than the service fee (₹${Number(grandTotal || 0).toFixed(2)}). Please recharge your wallet or choose a different payment method.`,
           [{ text: 'OK' }]
         );
         return;
@@ -561,14 +561,14 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           groupVisitationFee += (p.visitation || 0);
           groupQuantity += item.quantity || 1;
         }
-        groupGst = Math.round(groupGst);
-        groupConvenienceFee = Math.round(groupConvenienceFee);
-        groupPlatformFee = Math.round(groupPlatformFee);
-        groupInsuranceFee = Math.round(groupInsuranceFee);
-        groupVisitationFee = Math.round(groupVisitationFee);
+        groupGst = Number(groupGst.toFixed(2));
+        groupConvenienceFee = Number(groupConvenienceFee.toFixed(2));
+        groupPlatformFee = Number(groupPlatformFee.toFixed(2));
+        groupInsuranceFee = Number(groupInsuranceFee.toFixed(2));
+        groupVisitationFee = Number(groupVisitationFee.toFixed(2));
         const groupShare = totalAmount > 0 ? groupBase / totalAmount : items.length / cart.length;
-        const groupDiscount = Math.round(discountAmount * groupShare);
-        const groupCoinsUsed = Math.round((useCoins ? coinsUsed : 0) * groupShare);
+        const groupDiscount = Number((discountAmount * groupShare).toFixed(2));
+        const groupCoinsUsed = Number(((useCoins ? coinsUsed : 0) * groupShare).toFixed(2));
         const groupCodFee = (method === 'COD' && isFirstGroup) ? activeCodFee : 0;
         isFirstGroup = false;
         const groupTotal = Math.max(0, groupBase + groupGst + groupConvenienceFee + groupPlatformFee + groupInsuranceFee + groupVisitationFee + groupCodFee - groupDiscount - groupCoinsUsed);
@@ -738,10 +738,11 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       <View className="bg-white px-5 py-4 flex-row items-center justify-between border-b border-slate-100/70 shadow-sm shadow-slate-100/10 z-20">
         <View className="flex-row items-center flex-1 mr-2">
           <TouchableOpacity 
-            className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-3 active:scale-95 shadow-sm"
+            className="p-2.5 rounded-full mr-3 active:scale-95 shadow-sm shadow-blue-500/20"
+            style={{ backgroundColor: '#1D4ED8' }}
             onPress={() => navigation.goBack()}
           >
-            <LucideIcon name="ArrowLeft" size={18} color="#334155" />
+            <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
           </TouchableOpacity>
           <Text className="text-slate-800 font-extrabold text-lg flex-shrink" numberOfLines={1}>My Cart</Text>
         </View>
@@ -1098,7 +1099,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                               Slot: {selectedSlots[getSlotKey(item)]?.date}, {selectedSlots[getSlotKey(item)]?.time}
                             </Text>
                           </View>
-                          <Text className="text-slate-800 font-bold text-sm">₹{((item.price || 299) * (item.quantity || 1)).toFixed(0)}</Text>
+                          <Text className="text-slate-800 font-bold text-sm">₹{((item.price || 299) * (item.quantity || 1)).toFixed(2)}</Text>
                         </View>
                         {idx < cart.length - 1 && <View className="h-[1px] bg-slate-100/60" />}
                       </View>
@@ -1172,7 +1173,12 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                     {/* Available Coupons Slider */}
                     {coupons.filter(c => c.isActive).length > 0 && !appliedCoupon && (
                       <View className="mb-6">
-                        <Text className="text-slate-800 font-bold text-sm mb-3">Available Coupons</Text>
+                        <View className="flex-row items-center justify-between mb-3">
+                          <Text className="text-slate-800 font-bold text-sm">Available Coupons</Text>
+                          <TouchableOpacity onPress={() => navigation.navigate('Coupons')} activeOpacity={0.7}>
+                            <Text className="text-[#083281] font-bold text-xs">View All</Text>
+                          </TouchableOpacity>
+                        </View>
                         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: 20 }}>
                           {coupons.filter(c => c.isActive).map((coupon, index) => {
                             const gradient = COUPON_GRADIENTS[index % COUPON_GRADIENTS.length];
@@ -1185,26 +1191,57 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                                 onPress={() => {
                                   handleApplyCoupon(coupon.code);
                                 }}
-                                style={{ width: 200, height: 90, marginRight: 12 }}
+                                activeOpacity={0.85}
+                                style={{ width: 260, height: 125, marginRight: 14 }}
                               >
-                                <LinearGradient
-                                  colors={gradient as any}
-                                  start={{ x: 0, y: 0 }}
-                                  end={{ x: 1, y: 1 }}
-                                  style={{ borderRadius: 16, padding: 12, height: '100%', justifyContent: 'space-between' }}
+                                <View
+                                  style={{
+                                    width: '100%',
+                                    height: '100%',
+                                    borderRadius: 20,
+                                    overflow: 'hidden',
+                                    borderWidth: 1,
+                                    borderColor: '#A7F3D0',
+                                    shadowColor: '#059669',
+                                    shadowOffset: { width: 0, height: 4 },
+                                    shadowOpacity: 0.12,
+                                    shadowRadius: 8,
+                                    elevation: 3,
+                                    backgroundColor: '#E6F9EE',
+                                  }}
                                 >
-                                  <View>
-                                    <Text className="text-white font-bold text-sm">{title}</Text>
-                                    <Text className="text-white/80 font-semibold text-[9px] mt-0.5" numberOfLines={1}>{subtitle}</Text>
-                                  </View>
+                                  {/* Coupon Background Image */}
+                                  <Image
+                                    source={require('../../assets/coupon_bg.png')}
+                                    style={StyleSheet.absoluteFill}
+                                    contentFit="cover"
+                                  />
 
-                                  <View className="flex-row items-center justify-between pt-2 border-t border-white/20">
-                                    <View className="bg-white/20 px-2 py-0.5 rounded border border-white/10">
-                                      <Text className="text-white font-bold text-[8px] tracking-wider">{coupon.code}</Text>
+                                  {/* Content Area (Left 58% to leave room for 3D gift box & badge on the right) */}
+                                  <View style={{ width: '58%', height: '100%', paddingLeft: 14, paddingRight: 6, paddingTop: 38, paddingBottom: 10, justifyContent: 'space-between' }}>
+                                    <View>
+                                      <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#064E3B', letterSpacing: -0.2 }} numberOfLines={1}>
+                                        {title}
+                                      </Text>
+                                      <Text style={{ fontSize: 9.5, fontWeight: '600', color: '#047857', marginTop: 2 }} numberOfLines={1}>
+                                        {subtitle}
+                                      </Text>
                                     </View>
-                                    <Text className="text-white font-extrabold text-[10px]">TAP TO APPLY</Text>
+
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, borderTopWidth: 1, borderTopColor: 'rgba(5, 150, 105, 0.2)' }}>
+                                      <View style={{ backgroundColor: '#ffffff', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: '#A7F3D0' }}>
+                                        <Text style={{ fontSize: 9, fontWeight: '900', color: '#065F46', letterSpacing: 0.8 }}>
+                                          {coupon.code}
+                                        </Text>
+                                      </View>
+                                      <View style={{ backgroundColor: '#059669', paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 6 }}>
+                                        <Text style={{ fontSize: 8.5, fontWeight: '900', color: '#ffffff', letterSpacing: 0.5 }}>
+                                          APPLY
+                                        </Text>
+                                      </View>
+                                    </View>
                                   </View>
-                                </LinearGradient>
+                                </View>
                               </TouchableOpacity>
                             );
                           })}
@@ -1238,7 +1275,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                     
                     <View className="flex-row justify-between items-center mb-2.5">
                       <Text className="text-slate-500 font-semibold text-xs">Item Total</Text>
-                      <Text className="text-slate-700 font-bold text-xs">₹{Number(totalAmount || 0).toFixed(0)}</Text>
+                      <Text className="text-slate-700 font-bold text-xs">₹{Number(totalAmount || 0).toFixed(2)}</Text>
                     </View>
 
                     {/* GST, Platform Fee, and Convenience Fee were three
@@ -1248,42 +1285,42 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                     {(Number(gstAmount || 0) + Number(platformFee || 0) + Number(convenienceFeeTotal || 0)) > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
                         <Text className="text-slate-500 font-semibold text-xs">GST & Convenience</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{(Number(gstAmount || 0) + Number(platformFee || 0) + Number(convenienceFeeTotal || 0)).toFixed(0)}</Text>
+                        <Text className="text-slate-700 font-bold text-xs">₹{(Number(gstAmount || 0) + Number(platformFee || 0) + Number(convenienceFeeTotal || 0)).toFixed(2)}</Text>
                       </View>
                     )}
 
                     {insuranceFeeTotal > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
                         <Text className="text-slate-500 font-semibold text-xs">Insurance Fee</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{Number(insuranceFeeTotal || 0).toFixed(0)}</Text>
+                        <Text className="text-slate-700 font-bold text-xs">₹{Number(insuranceFeeTotal || 0).toFixed(2)}</Text>
                       </View>
                     )}
 
                     {visitationFeeTotal > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
                         <Text className="text-slate-500 font-semibold text-xs">Visitation Charges</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{Number(visitationFeeTotal || 0).toFixed(0)}</Text>
+                        <Text className="text-slate-700 font-bold text-xs">₹{Number(visitationFeeTotal || 0).toFixed(2)}</Text>
                       </View>
                     )}
 
                     {discountAmount > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
                         <Text className="text-[#2CA01C] font-semibold text-xs">Coupon Discount</Text>
-                        <Text className="text-[#2CA01C] font-bold text-xs">-₹{Number(discountAmount || 0).toFixed(0)}</Text>
+                        <Text className="text-[#2CA01C] font-bold text-xs">-₹{Number(discountAmount || 0).toFixed(2)}</Text>
                       </View>
                     )}
 
                     {coinsUsed > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
                         <Text className="text-amber-600 font-semibold text-xs">Coins Used</Text>
-                        <Text className="text-amber-600 font-bold text-xs">-₹{Number(coinsUsed || 0).toFixed(0)}</Text>
+                        <Text className="text-amber-600 font-bold text-xs">-₹{Number(coinsUsed || 0).toFixed(2)}</Text>
                       </View>
                     )}
 
                     {isCodSelected && activeCodFee > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
                         <Text className="text-slate-500 font-semibold text-xs">Cash on Delivery Fee</Text>
-                        <Text className="text-amber-600 font-bold text-xs">+₹{Number(activeCodFee || 0).toFixed(0)}</Text>
+                        <Text className="text-amber-600 font-bold text-xs">+₹{Number(activeCodFee || 0).toFixed(2)}</Text>
                       </View>
                     )}
 
@@ -1292,7 +1329,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                     <View className="flex-row justify-between items-center">
                       <Text className="text-slate-800 font-extrabold text-[15px]">Grand Total</Text>
                       <Text className="text-[#083281] font-bold text-lg">
-                        ₹{Number(grandTotal || 0).toFixed(0)}
+                        ₹{Number(grandTotal || 0).toFixed(2)}
                       </Text>
                     </View>
                   </View>
@@ -1393,7 +1430,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                   </View>
                   <View>
                     <Text className="text-slate-800 font-extrabold text-sm">Wallet Balance</Text>
-                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(0)}</Text>
+                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(2)}</Text>
                   </View>
                 </View>
                 <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'Wallet' ? 'border-[#083281]' : 'border-slate-350'}`}>
@@ -1417,7 +1454,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                       <View className="flex-row items-center">
                         <Text className="text-slate-800 font-extrabold text-sm">Cash on Delivery</Text>
                         <View className="bg-amber-100 px-1.5 py-0.5 rounded ml-2">
-                          <Text className="text-amber-800 font-bold text-[9px]">+₹{codFee || 20}</Text>
+                          <Text className="text-amber-800 font-bold text-[9px]">+₹{Number(codFee || 20).toFixed(2)}</Text>
                         </View>
                       </View>
                       <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Pay in cash when service is delivered</Text>
@@ -1433,7 +1470,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
             {/* Total Pay Info */}
             <View className="flex-row justify-between items-center w-full mb-6 bg-slate-50/50 p-4 rounded-2xl border border-slate-100">
               <Text className="text-slate-500 font-bold text-xs">Total Amount:</Text>
-              <Text className="text-[#083281] font-extrabold text-lg">₹{Number(grandTotal || 0).toFixed(0)}</Text>
+              <Text className="text-[#083281] font-extrabold text-lg">₹{Number(grandTotal || 0).toFixed(2)}</Text>
             </View>
 
             {/* Action Buttons */}

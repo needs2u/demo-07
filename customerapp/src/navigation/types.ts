@@ -41,6 +41,7 @@ export type RootStackParamList = {
   LiveTracking: { bookingId: string };
   BookingCompleted: { bookingId: string };
   EditProfile: undefined;
+  ChangePassword: undefined;
   PrivacySafety: undefined;
   TermsOfService: undefined;
   SupportFAQ: undefined;
@@ -52,14 +53,16 @@ export type RootStackParamList = {
   Notifications: undefined;
   Wallet: undefined;
   Rewards: undefined;
+  Coupons: undefined;
   Services: undefined;
   Cart: undefined;
   Subscriptions: undefined;
   Bookings: undefined;
+  Tickets: { initialView?: 'form' | 'list' } | undefined;
   
   // Rentals Flow - Original screens
   RentalsHome: { activeCategory?: string } | undefined;
-  RentalsSearch: { openFilters?: string } | undefined;
+  RentalsSearch: { openFilters?: string; query?: string } | undefined;
   RentalsListing: { selectedType?: string } | undefined;
   RentalsPropertyDetail: { id?: string } | undefined;
   RentalsPost: undefined;
@@ -74,7 +77,7 @@ export type RootStackParamList = {
 
   // B2B Screens
   B2BMain: undefined;
-  B2BSearch: { category?: string } | undefined;
+  B2BSearch: { category?: string; query?: string } | undefined;
   N2UCategories: { categoryId?: string; categoryName?: string } | undefined;
   N2UProduct: { product: any } | undefined;
   B2BProfile: { id: number; business?: any } | undefined;
@@ -94,7 +97,7 @@ export type MainTabParamList = {
   ProfileTab: undefined;
   RentalsHome: { activeCategory?: string } | undefined;
   B2BMain: undefined;
-  B2BSearch: { category?: string } | undefined;
+  B2BSearch: { category?: string; query?: string } | undefined;
   B2BDashboard: undefined;
 };
 

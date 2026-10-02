@@ -144,20 +144,16 @@ export default function N2UCategoriesScreen({ route, navigation }: Props) {
                   <LucideIcon name="X" size={16} color="#94a3b8" />
                 </TouchableOpacity>
               ) : null}
-              {/* Mic (voice search) button disabled — kept commented, not deleted.
               <TouchableOpacity onPress={() => setVoiceModalOpen(true)} style={{ padding: 4 }}>
                   <LucideIcon name="Mic" size={18} color="#083281" />
               </TouchableOpacity>
-              */}
             </View>
-            {/*
             <VoiceSearchModal
               visible={voiceModalOpen}
               onClose={() => setVoiceModalOpen(false)}
               onSpeechResult={(result) => setSearchQuery(result)}
               sampleSuggestions={['Textiles', 'Machinery', 'Chemicals', 'Electronics', 'Packaging']}
             />
-            */}
 
             {/* Products Grid */}
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
@@ -184,7 +180,7 @@ export default function N2UCategoriesScreen({ route, navigation }: Props) {
                           )}
                         </View>
                         <Text style={styles.gridItemText} numberOfLines={2}>{sub.name}</Text>
-                        <Text style={styles.priceText}>₹{Number(sub.price || 0).toFixed(0)}</Text>
+                        <Text style={styles.priceText}>₹{Number(sub.price || 0).toFixed(2)}</Text>
                       </TouchableOpacity>
                     ))}
                     {filteredProducts.length === 0 && (
