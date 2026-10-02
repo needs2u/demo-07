@@ -537,8 +537,6 @@ export default function SearchScreen({ navigation, route }) {
                 )}
                 <VoiceSearchButton
                   onResult={setAreaQuery}
-                  placeholderHint="Say a locality e.g. Madhapur"
-                  sampleSuggestions={[]}
                 />
               </View>
 

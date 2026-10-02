@@ -4,7 +4,7 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view
 import { COLORS } from '../theme/colors';
 import { Card, Button } from '../components/UI';
 import { ChevronLeftIcon, WrenchIcon, SearchIcon, MicIcon, XCircleIcon, ZapIcon, SnowflakeIcon, HammerIcon, BrushIcon, UserIcon, CheckIcon } from '../components/CustomIcons';
-import { VoiceSearchModal } from '../components/VoiceSearchModal';
+import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getCategories, getSubcategories, updateWorkerProfile } from '../lib/api';
@@ -82,7 +82,6 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
   );
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
-  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
   // "My Services & Specialties" editable picker — same pattern as
   // EditProfileScreen, so a worker can add/remove services directly from
@@ -335,18 +334,9 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
             <TouchableOpacity onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
               <XCircleIcon color={COLORS.textMuted} size={18} />
             </TouchableOpacity>
-          ) : (
-            <TouchableOpacity onPress={() => setVoiceModalOpen(true)} style={{ padding: 4 }}>
-              <MicIcon color={COLORS.primary} size={20} />
-            </TouchableOpacity>
-          )}
+          ) : null}
+          <VoiceSearchButton onResult={setSearchQuery} />
         </View>
-        <VoiceSearchModal
-          visible={voiceModalOpen}
-          onClose={() => setVoiceModalOpen(false)}
-          onSpeechResult={(result) => setSearchQuery(result)}
-          placeholderHint={t('regservices_voice_hint')}
-        />
 
         {/* My Services & Specialties — same editable tabs + checkbox picker
             as EditProfileScreen, so services can be added/removed directly

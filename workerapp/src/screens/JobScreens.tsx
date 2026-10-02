@@ -53,7 +53,7 @@ import {
   XCircleIcon,
   ClockIcon
 } from '../components/CustomIcons';
-import { VoiceSearchModal } from '../components/VoiceSearchModal';
+import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { useWorkerStore, Booking } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
@@ -144,7 +144,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [otpError, setOtpError] = useState('');
   const [checklist, setChecklist] = useState<boolean[]>([false, false, false, false, false]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [socketConnected, setSocketConnected] = useState(false);
   const [routeCoordinates, setRouteCoordinates] = useState<{latitude: number, longitude: number}[]>([]);
   const [routeDistance, setRouteDistance] = useState<number | null>(null);
@@ -770,19 +769,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <TouchableOpacity onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
                 <XCircleIcon color={COLORS.textMuted} size={18} />
               </TouchableOpacity>
-            ) : (
-              <TouchableOpacity onPress={() => setVoiceModalOpen(true)} style={{ padding: 4 }}>
-                <MicIcon color={COLORS.primary} size={20} />
-              </TouchableOpacity>
-            )}
+            ) : null}
+            <VoiceSearchButton onResult={setSearchQuery} />
           </View>
-          <VoiceSearchModal
-            visible={voiceModalOpen}
-            onClose={() => setVoiceModalOpen(false)}
-            onSpeechResult={(result) => setSearchQuery(result)}
-            placeholderHint={t('jobs_voice_hint')}
-            sampleSuggestions={['Cleaning', 'Electrician', 'Plumber', 'AC Service', 'Madhapur']}
-          />
 
           {/* Filter Pills */}
           <View style={styles.filterContainer}>

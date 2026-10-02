@@ -19,7 +19,7 @@ import { useTranslation } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
 import { Subcategory } from '../types';
 import { getServiceIcon } from '../constants/ServiceIcons';
-import { VoiceSearchModal } from '../components/VoiceSearchModal';
+import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { TOP_CATEGORIES_DATA } from './HomeScreen';
@@ -272,7 +272,6 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
 
   const { t, language } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
-  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [activeFilter, setActiveFilter] = useState('all');
   const filterScrollViewRef = useRef<ScrollView>(null);
   // Which chip is highlighted — normally mirrors activeFilter (set together
@@ -478,15 +477,8 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                 <LucideIcon name="X" size={13} color="#94a3b8" />
               </TouchableOpacity>
             ) : null}
-            <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 ml-1">
-                <LucideIcon name="Mic" size={16} color={micIconColor} />
-            </TouchableOpacity>
+            <VoiceSearchButton onResult={setSearchQuery} size={16} color={micIconColor} />
           </View>
-          <VoiceSearchModal
-            visible={voiceModalOpen}
-            onClose={() => setVoiceModalOpen(false)}
-            onSpeechResult={(result) => setSearchQuery(result)}
-          />
         </View>
 
         {/* Filter Chips */}

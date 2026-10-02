@@ -11,6 +11,7 @@ import { useTranslation } from '../constants/translations';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
 import * as Print from 'expo-print';
+import { renderPrintDocument, PrintRow } from '../lib/printDocument';
 import * as Sharing from 'expo-sharing';
 // SDK 57's main 'expo-file-system' export is the newer File/Directory/Paths
 // class API — cacheDirectory/copyAsync only exist on this explicit legacy
@@ -112,112 +113,58 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
 
   const handleDownloadInvoice = async (booking: any) => {
     try {
+      const customerAddress = typeof booking.address === 'object' ? `${booking.address.street || ''}, ${booking.address.city || ''}` : booking.address;
       const hasTracking = booking.workerStartLat && booking.lat;
-      const mapUrl = hasTracking 
-        ? `https://staticmap.openstreetmap.de/staticmap.php?center=${(booking.workerStartLat + booking.lat)/2},${(booking.workerStartLng + booking.lng)/2}&zoom=12&size=600x200&markers=${booking.workerStartLat},${booking.workerStartLng},lightblue-pushpin|${booking.lat},${booking.lng},red-pushpin`
-        : '';
-      
-      const trackingHtml = hasTracking ? `
-        <div style="margin-top: 20px; margin-bottom: 20px;">
-          <img src="${mapUrl}" style="width: 100%; height: 150px; object-fit: cover; border-radius: 8px; border: 1px solid #ddd;" />
-        </div>
-        <div style="margin-bottom: 20px; font-size: 13px; display: flex; justify-content: space-between; background: #f8fafc; padding: 15px; border-radius: 8px;">
-          <div style="width: 48%;">
-            <span style="color: #666; font-size: 11px;">Partner Start Location</span><br/>
-            <strong>${booking.workerStartAddress || 'Unknown Location'}</strong><br/>
-            <span style="color: #666; font-size: 11px;">${booking.startedAt ? new Date(booking.startedAt).toLocaleString() : 'Time N/A'}</span>
-          </div>
-          <div style="width: 48%; text-align: right;">
-            <span style="color: #666; font-size: 11px;">Customer Location</span><br/>
-            <strong>${typeof booking.address === 'object' ? `${booking.address.street || ''}, ${booking.address.city || ''}` : booking.address}</strong><br/>
-            <span style="color: #666; font-size: 11px;">${booking.completedAt ? new Date(booking.completedAt).toLocaleString() : 'Time N/A'}</span>
-          </div>
-        </div>
-      ` : '';
+      const tracking = hasTracking
+        ? {
+            mapUrl: `https://staticmap.openstreetmap.de/staticmap.php?center=${(booking.workerStartLat + booking.lat)/2},${(booking.workerStartLng + booking.lng)/2}&zoom=12&size=600x200&markers=${booking.workerStartLat},${booking.workerStartLng},lightblue-pushpin|${booking.lat},${booking.lng},red-pushpin`,
+            start: {
+              label: 'Partner Start Location',
+              address: booking.workerStartAddress || 'Unknown Location',
+              time: booking.startedAt ? new Date(booking.startedAt).toLocaleString() : 'Time N/A',
+            },
+            end: {
+              label: 'Customer Location',
+              address: customerAddress,
+              time: booking.completedAt ? new Date(booking.completedAt).toLocaleString() : 'Time N/A',
+            },
+          }
+        : null;
 
-      const htmlContent = `
-        <html>
-          <head>
-            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
-            <style>
-              body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; padding: 20px; color: #333; }
-              .header { text-align: center; border-bottom: 2px solid #083281; padding-bottom: 20px; margin-bottom: 20px; }
-              .logo { font-size: 24px; font-weight: bold; color: #083281; }
-              .title { font-size: 18px; color: #666; margin-top: 5px; }
-              .details-container { margin-bottom: 30px; }
-              .detail-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eee; }
-              .detail-label { font-weight: bold; color: #555; }
-              .detail-value { color: #222; }
-              .total-row { display: flex; justify-content: space-between; padding: 15px 0; border-top: 2px solid #333; margin-top: 20px; font-size: 18px; font-weight: bold; }
-              .footer { text-align: center; margin-top: 50px; color: #888; font-size: 12px; }
-            </style>
-          </head>
-          <body>
-            <div class="header">
-              <div class="logo">Needs2U Services</div>
-              <div class="title">Service Invoice / Receipt</div>
-            </div>
-            
-            <div class="details-container">
-              <div class="detail-row">
-                <span class="detail-label">Booking ID:</span>
-                <span class="detail-value">#${String(booking.id).slice(-6).toUpperCase()}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-label">Date:</span>
-                <span class="detail-value">${booking.date} at ${booking.time}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-label">Service:</span>
-                <span class="detail-value">${booking.subcategoryId?.name || booking.serviceName || 'Service'}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-label">Helper:</span>
-                <span class="detail-value">${booking.workerId?.name || 'Assigned Helper'}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-label">Payment Method:</span>
-                <span class="detail-value">${booking.paymentMethod}</span>
-              </div>
-              <div class="detail-row">
-                <span class="detail-label">Status:</span>
-                <span class="detail-value">${booking.status}</span>
-              </div>
-            </div>
+      const rows: PrintRow[] = [
+        {
+          label: `Service Cost (${booking.chargesType === 'Exclusive' ? 'Base Price' : 'Includes Taxes & Fees'})`,
+          amount: `₹${Number((booking.chargesType === 'Exclusive' ? (booking.baseAmount || booking.amount) : booking.amount) || 0).toFixed(2)}`,
+        },
+      ];
+      if ((booking.insuranceFee || 0) > 0) {
+        rows.push({ label: 'Insurance Fee', amount: `₹${Number(booking.insuranceFee || 0).toFixed(2)}`, kind: 'minor' });
+      }
+      if (((booking.gstAmount || 0) + (booking.convenienceFee || 0)) > 0) {
+        rows.push({ label: 'Taxes and Fees', amount: `₹${Number((booking.gstAmount || 0) + (booking.convenienceFee || 0)).toFixed(2)}`, kind: 'minor' });
+      }
 
-            ${trackingHtml}
-
-            <div class="details-container" style="margin-top: 20px; margin-bottom: 0px;">
-              <div class="detail-row">
-                <span class="detail-label">Service Cost (${booking.chargesType === 'Exclusive' ? 'Base Price' : 'Includes Taxes & Fees'}):</span>
-                <span class="detail-value">₹${Number((booking.chargesType === 'Exclusive' ? (booking.baseAmount || booking.amount) : booking.amount) || 0).toFixed(2)}</span>
-              </div>
-              ${(booking.insuranceFee || 0) > 0 ? `
-              <div class="detail-row" style="font-size: 14px; color: #666; border: none; padding: 4px 0;">
-                <span class="detail-label">Insurance Fee:</span>
-                <span class="detail-value">₹${Number(booking.insuranceFee || 0).toFixed(2)}</span>
-              </div>
-              ` : ''}
-              ${((booking.gstAmount || 0) + (booking.convenienceFee || 0)) > 0 ? `
-              <div class="detail-row" style="font-size: 14px; color: #666; border: none; padding: 4px 0;">
-                <span class="detail-label">Taxes and Fees:</span>
-                <span class="detail-value">₹${Number((booking.gstAmount || 0) + (booking.convenienceFee || 0)).toFixed(2)}</span>
-              </div>
-              ` : ''}
-            </div>
-
-            <div class="total-row">
-              <span>Total Amount Paid:</span>
-              <span>₹${Number(booking.amount || 0).toFixed(2)}</span>
-            </div>
-
-            <div class="footer">
-              <p>Thank you for choosing Needs2U Services!</p>
-              <p>If you have any questions, please contact our support.</p>
-            </div>
-          </body>
-        </html>
-      `;
+      const bookingRef = String(booking.id).slice(-6).toUpperCase();
+      const htmlContent = renderPrintDocument({
+        tone: 'invoice',
+        pageTitle: `Needs2U Invoice #${bookingRef}`,
+        heading: 'Service Invoice',
+        reference: `Receipt #${bookingRef}`,
+        meta: [
+          ['Booking ID', `#${bookingRef}`],
+          ['Date', `${booking.date} at ${booking.time}`],
+          ['Service', booking.subcategoryId?.name || booking.serviceName || 'Service'],
+          ['Service partner', booking.workerId?.name || 'Assigned Helper'],
+          ['Payment method', booking.paymentMethod],
+          ['Status', booking.status],
+          ['Service address', customerAddress],
+        ],
+        tracking,
+        rowsTitle: 'Payment Summary',
+        rows,
+        total: { label: 'Total Amount Paid', amount: `₹${Number(booking.amount || 0).toFixed(2)}` },
+        closingLine: 'Thank you for choosing Needs2U!',
+      });
 
       const { uri } = await Print.printToFileAsync({ html: htmlContent });
 

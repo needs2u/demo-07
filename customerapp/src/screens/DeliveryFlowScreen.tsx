@@ -2002,8 +2002,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       )}
                       <VoiceSearchButton
                         onResult={handlePickupAddressChange}
-                        placeholderHint="Say the pickup area or landmark..."
-                        sampleSuggestions={[]}
                       />
                     </View>
 
@@ -2106,8 +2104,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       )}
                       <VoiceSearchButton
                         onResult={handleDropAddressChange}
-                        placeholderHint="Say the dropoff area or landmark..."
-                        sampleSuggestions={[]}
                       />
                     </View>
 

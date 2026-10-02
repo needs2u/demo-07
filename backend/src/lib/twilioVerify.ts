@@ -1,5 +1,6 @@
 import { Resend } from 'resend';
 import prisma from '../prismaClient';
+import { renderEmail, getLogoAttachments, paragraph, sectionTitle, bullets, callout, otpBlock } from '../utils/emailLayout';
 
 const resend = new Resend(process.env.RESEND_API_KEY || 're_LYGA1ddE_HbFZcQ5WUNnqBQSWgPunH2jh');
 const FROM_EMAIL = 'noreply@needs2u.com';
@@ -43,21 +44,28 @@ export const sendTwilioOTP = async (identifier: string, email?: string): Promise
         from: `Needs2U <${FROM_EMAIL}>`,
         to: targetEmail,
         subject: 'Your Needs2U Verification Code',
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 8px;">
-            <h2 style="color: #4F46E5; text-align: center;">Needs2U Verification</h2>
-            <p>Hello,</p>
-            <p>Your one-time password (OTP) for verification is:</p>
-            <div style="text-align: center; margin: 30px 0;">
-               <span style="font-size: 32px; font-weight: bold; letter-spacing: 5px; color: #4F46E5; background-color: #F3F4F6; padding: 10px 20px; border-radius: 4px; border: 1px solid #E5E7EB;">
-                ${otpCode}
-              </span>
-            </div>
-            <p style="color: #6B7280; font-size: 14px;">This code is valid for 5 minutes. Please do not share this OTP with anyone.</p>
-            <hr style="border: 0; border-top: 1px solid #E5E7EB; margin: 20px 0;" />
-            <p style="color: #9CA3AF; font-size: 12px; text-align: center;">© 2026 Needs2U. All rights reserved.</p>
-          </div>
-        `
+        html: renderEmail({
+          preheader: `Your Needs2U verification code is ${otpCode}. It is valid for 5 minutes.`,
+          title: "Verify it's you",
+          subtitle: 'One-time password for your Needs2U account',
+          footerNote: 'You are receiving this email because a verification code was requested for this email address on Needs2U.',
+          bodyHtml: [
+            paragraph('Hello,'),
+            paragraph('Use the one-time password (OTP) below to continue in the Needs2U app.'),
+            otpBlock(otpCode, 'Valid for 5 minutes'),
+            sectionTitle('Keep your account safe'),
+            bullets([
+              '<strong>Never share this code</strong> with anyone. Needs2U staff will never ask you for it.',
+              'Enter it only inside the Needs2U app.',
+              'The code works once and expires 5 minutes after it was sent.',
+            ]),
+            callout(
+              "Didn't request this?",
+              'You can safely ignore this email. Someone may have entered your details by mistake, and your account stays secure as long as you do not share the code.'
+            ),
+          ].join(''),
+        }),
+        attachments: getLogoAttachments(),
       });
       
       if (response.error) {

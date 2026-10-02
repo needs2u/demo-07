@@ -1,4 +1,15 @@
 import { Resend } from 'resend';
+import {
+  renderEmail,
+  getLogoAttachments,
+  greeting,
+  paragraph,
+  sectionTitle,
+  steps,
+  bullets,
+  callout,
+  escapeHtml,
+} from './emailLayout';
 
 // Initialize Resend with the provided API key
 const resend = new Resend('re_f5ipvX9c_CUxmCA6PYyn563KmLetX6ndi');
@@ -7,107 +18,91 @@ const resend = new Resend('re_f5ipvX9c_CUxmCA6PYyn563KmLetX6ndi');
 // For production, change this to something like 'notifications@needs2u.com'
 const FROM_EMAIL = 'onboarding@resend.dev';
 
+const PARTNER_FOOTER_NOTE = 'You are receiving this email because you registered as a service partner on Needs2U.';
+
+const kycVerifiedHtml = (workerName: string) =>
+  renderEmail({
+    preheader: 'Your KYC is approved. Go online in the Needs2U Partner app and start accepting jobs.',
+    title: "You're verified!",
+    subtitle: 'Your Needs2U Partner account is now active',
+    tone: 'success',
+    footerNote: PARTNER_FOOTER_NOTE,
+    bodyHtml: [
+      greeting(workerName),
+      paragraph(
+        'Great news! We have reviewed your profile and documents, and your KYC verification is complete. Your Partner account is fully activated and you can start accepting service requests right away.'
+      ),
+      sectionTitle('What you can do now'),
+      bullets([
+        'Receive job requests near you for the services you registered.',
+        'Accept jobs, navigate to the customer and complete the work from the app.',
+        'Track every completed job and your earnings in the Earnings section.',
+      ]),
+      sectionTitle('Get started in 3 steps'),
+      steps(
+        [
+          'Open the <strong>Needs2U Partner</strong> app and switch yourself <strong>Online</strong>.',
+          'Keep <strong>location</strong> and <strong>notifications</strong> turned on so nearby jobs reach you instantly.',
+          'Accept a job, ask the customer for the start OTP when you arrive, and complete the service.',
+        ],
+        'success'
+      ),
+      sectionTitle('Tips to earn more'),
+      bullets([
+        'Stay online during busy hours so you are offered more jobs.',
+        'Arrive on time and upload clear before and after photos of your work.',
+        'Keep your services and bank details up to date so payouts are not delayed.',
+      ]),
+      paragraph('Welcome to the Needs2U partner community. We are glad to have you with us!'),
+    ].join(''),
+  });
+
+const kycRejectedHtml = (workerName: string, reason?: string) =>
+  renderEmail({
+    preheader: 'We could not complete your KYC verification. See the reason and how to fix it.',
+    title: 'Action needed on your KYC',
+    subtitle: 'We could not verify your documents yet',
+    tone: 'danger',
+    footerNote: PARTNER_FOOTER_NOTE,
+    bodyHtml: [
+      greeting(workerName),
+      paragraph(
+        'Thank you for your interest in joining Needs2U. We reviewed your application, but we could not complete your KYC verification this time.'
+      ),
+      callout('Reason for rejection', escapeHtml(reason || 'Document verification failed.'), 'danger'),
+      paragraph(
+        "Don't worry &mdash; this is easy to fix, and you do not need to register again. Correct the issue below and resubmit."
+      ),
+      sectionTitle('How to fix it'),
+      steps(
+        [
+          'Open the <strong>Needs2U Partner</strong> app and go to your <strong>Profile</strong>, then <strong>KYC</strong>.',
+          'Re-upload the required documents, or correct the details that were flagged above.',
+          'Submit again. Our team will review it and email you the result.',
+        ],
+        'danger'
+      ),
+      sectionTitle('Common reasons documents are not accepted'),
+      bullets([
+        'The photo is blurry, cropped, too dark or has glare on it.',
+        'The name or number on the document does not match your profile.',
+        'Only one side of the document was uploaded.',
+        'The document has expired or is not one of the accepted ID types.',
+      ], 'dot'),
+    ].join(''),
+  });
+
 export const sendKycEmail = async (
-  to: string, 
-  status: 'Verified' | 'Rejected', 
-  workerName: string, 
+  to: string,
+  status: 'Verified' | 'Rejected',
+  workerName: string,
   reason?: string
 ) => {
-  const subject = status === 'Verified' 
-    ? 'Welcome to Needs2u! Your Partner Account is Verified ✅' 
+  const subject = status === 'Verified'
+    ? 'Welcome to Needs2u! Your Partner Account is Verified ✅'
     : 'Action Required: Update your Needs2u Partner Profile ⚠️';
 
-  let htmlContent = '';
-
-  if (status === 'Verified') {
-    htmlContent = `
-<!DOCTYPE html>
-<html>
-<head>
-  <style>
-    body { font-family: 'Inter', sans-serif; background-color: #f9fafb; padding: 20px; color: #1f2937; }
-    .container { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
-    .header { background-color: #4F46E5; padding: 30px 20px; text-align: center; color: white; }
-    .header h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.5px; }
-    .header span { color: #facc15; } /* Yellow accent for the '2u' part */
-    .content { padding: 30px; }
-    .status-badge { display: inline-block; background-color: #DEF7EC; color: #03543F; padding: 6px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; margin-bottom: 20px; }
-    .btn { display: inline-block; background-color: #4F46E5; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; margin-top: 20px; }
-    .footer { text-align: center; padding: 20px; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      <h1>Needs<span>2u</span> Partner</h1>
-    </div>
-    <div class="content">
-      <div class="status-badge">✅ KYC Verification Approved</div>
-      <p>Hi <strong>${workerName}</strong>,</p>
-      <p>Great news! We have successfully reviewed your profile and documents. Your KYC verification is now complete and your Partner account is fully activated.</p>
-      <p>You are now ready to accept service requests and start earning on the Needs2u platform.</p>
-      
-      <h3 style="margin-top: 25px;">Next Steps:</h3>
-      <ul style="line-height: 1.6; color: #4b5563;">
-        <li>Open the Needs2u Worker App and go online.</li>
-        <li>Make sure your location permissions are enabled.</li>
-        <li>Accept nearby jobs and start earning!</li>
-      </ul>
-
-      <a href="needs2u-worker://home" class="btn">Open Worker App</a>
-    </div>
-    <div class="footer">
-      © 2026 Needs2u. All rights reserved.<br>
-      If you have any questions, please contact our partner support team.
-    </div>
-  </div>
-</body>
-</html>`;
-  } else {
-    htmlContent = `
-<!DOCTYPE html>
-<html>
-<head>
-  <style>
-    body { font-family: 'Inter', sans-serif; background-color: #f9fafb; padding: 20px; color: #1f2937; }
-    .container { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); }
-    .header { background-color: #DC2626; padding: 30px 20px; text-align: center; color: white; }
-    .header h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.5px; }
-    .header span { color: #facc15; }
-    .content { padding: 30px; }
-    .status-badge { display: inline-block; background-color: #FDE8E8; color: #9B1C1C; padding: 6px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; margin-bottom: 20px; }
-    .reason-box { background-color: #f3f4f6; border-left: 4px solid #DC2626; padding: 15px; margin: 20px 0; border-radius: 4px; }
-    .btn { display: inline-block; background-color: #1f2937; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; margin-top: 20px; }
-    .footer { text-align: center; padding: 20px; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      <h1>Needs<span>2u</span> Partner</h1>
-    </div>
-    <div class="content">
-      <div class="status-badge">⚠️ KYC Verification Incomplete</div>
-      <p>Hi <strong>${workerName}</strong>,</p>
-      <p>Thank you for your interest in joining Needs2u. We have reviewed your application, but unfortunately, we couldn't complete your KYC verification at this time.</p>
-      
-      <div class="reason-box">
-        <strong>Reason for rejection:</strong><br>
-        <span style="color: #4b5563; margin-top: 5px; display: inline-block;">${reason || 'Document verification failed.'}</span>
-      </div>
-
-      <p>Don't worry! You can fix this issue by re-uploading the required documents or correcting your details directly in the app.</p>
-
-      <a href="needs2u-worker://profile/kyc" class="btn">Update KYC Documents</a>
-    </div>
-    <div class="footer">
-      © 2026 Needs2u. All rights reserved.<br>
-      If you need help, please reach out to our partner support team.
-    </div>
-  </div>
-</body>
-</html>`;
-  }
+  const htmlContent = status === 'Verified' ? kycVerifiedHtml(workerName) : kycRejectedHtml(workerName, reason);
 
   try {
     const data = await resend.emails.send({
@@ -115,6 +110,7 @@ export const sendKycEmail = async (
       to,
       subject,
       html: htmlContent,
+      attachments: getLogoAttachments(),
     });
     console.log('Resend email sent successfully:', data);
     return data;

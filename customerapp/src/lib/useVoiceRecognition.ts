@@ -34,7 +34,7 @@ const DEFAULT_ERROR = "Couldn't hear you. Tap the mic to try again.";
 interface VoiceRecognitionOptions {
   // Speech events are global, so only the instance that is on screen reacts to them
   active: boolean;
-  onFinalResult: (text: string) => void;
+  onFinalResult?: (text: string) => void;
   lang?: string;
 }
 
@@ -70,7 +70,7 @@ export const useVoiceRecognition = ({ active, onFinalResult, lang = 'en-IN' }: V
     if (!text) return;
     setTranscript(text);
     setStatusMessage(`Heard: "${text}"`);
-    if (event.isFinal) onFinalResult(text);
+    if (event.isFinal) onFinalResult?.(text);
   });
 
   useSpeechEvent('error', (event: any) => {
@@ -116,7 +116,7 @@ export const useVoiceRecognition = ({ active, onFinalResult, lang = 'en-IN' }: V
       if (!text) return;
       setTranscript(text);
       setStatusMessage(`Heard: "${text}"`);
-      if (isFinal) onFinalResult(text);
+      if (isFinal) onFinalResult?.(text);
     };
     recognition.onerror = (event: any) => {
       if (event?.error === 'aborted') return;
@@ -180,7 +180,7 @@ export const useVoiceRecognition = ({ active, onFinalResult, lang = 'en-IN' }: V
         webRecognitionRef.current = null;
       }
     } catch (e) {}
-    setIsListening(false);
+    if (discard) setIsListening(false);
   };
 
   const reset = () => {

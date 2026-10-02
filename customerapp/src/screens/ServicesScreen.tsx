@@ -28,7 +28,7 @@ import { SERVICE_IMAGES } from '../constants/mockData';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
 import { useBottomTabBarClearance } from '../lib/tabBarShared';
-import { VoiceSearchModal } from '../components/VoiceSearchModal';
+import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { resolveThumbnailUrl } from '../api/client';
 import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
 
@@ -367,7 +367,6 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
   // Was a flat 60 — too little clearance for the floating pill tab bar's
   // actual footprint, so the last bit of content ended up hidden under it.
   const bottomTabBarClearance = useBottomTabBarClearance();
-  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
   // Rotating placeholders for search bar
   const placeholders = [
@@ -827,17 +826,10 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                 <LucideIcon name="X" size={14} color="#94a3b8" />
               </TouchableOpacity>
             ) : null}
-            <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 active:scale-90">
-                <LucideIcon name="Mic" size={14} color="#10B981" />
-            </TouchableOpacity>
+            <VoiceSearchButton onResult={setSearchQuery} size={14} color="#10B981" />
           </View>
         </View>
       </View>
-      <VoiceSearchModal
-        visible={voiceModalOpen}
-        onClose={() => setVoiceModalOpen(false)}
-        onSpeechResult={(result) => setSearchQuery(result)}
-      />
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
       <ReanimatedAnimated.ScrollView

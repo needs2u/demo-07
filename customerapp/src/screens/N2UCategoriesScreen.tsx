@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LucideIcon } from '../components/LucideIcon';
 import apiClient, { resolveImageUrl } from '../api/client';
-import { VoiceSearchModal } from '../components/VoiceSearchModal';
+import { VoiceSearchButton } from '../components/VoiceSearchButton';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'N2UCategories'>;
 
@@ -26,7 +26,6 @@ export default function N2UCategoriesScreen({ route, navigation }: Props) {
   const [b2bCategories, setB2bCategories] = useState<any[]>([]);
   const [selectedCatId, setSelectedCatId] = useState(categoryId || '');
   const [searchQuery, setSearchQuery] = useState('');
-  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   
   const [products, setProducts] = useState<any[]>([]);
   const [loadingCats, setLoadingCats] = useState(true);
@@ -144,16 +143,8 @@ export default function N2UCategoriesScreen({ route, navigation }: Props) {
                   <LucideIcon name="X" size={16} color="#94a3b8" />
                 </TouchableOpacity>
               ) : null}
-              <TouchableOpacity onPress={() => setVoiceModalOpen(true)} style={{ padding: 4 }}>
-                  <LucideIcon name="Mic" size={18} color="#083281" />
-              </TouchableOpacity>
+              <VoiceSearchButton onResult={setSearchQuery} size={18} color="#083281" />
             </View>
-            <VoiceSearchModal
-              visible={voiceModalOpen}
-              onClose={() => setVoiceModalOpen(false)}
-              onSpeechResult={(result) => setSearchQuery(result)}
-              sampleSuggestions={['Textiles', 'Machinery', 'Chemicals', 'Electronics', 'Packaging']}
-            />
 
             {/* Products Grid */}
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>

@@ -204,7 +204,7 @@ export default function CouponsScreen() {
             <View style={styles.textInputWrapper}>
               <TextInput
                 style={styles.textInput}
-                placeholder="Enter coupon code (e.g. N2U_1)"
+                placeholder="Enter coupon code"
                 placeholderTextColor="#94a3b8"
                 value={inputCode}
                 onChangeText={(val) => {
