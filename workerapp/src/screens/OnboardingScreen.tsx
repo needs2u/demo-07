@@ -493,12 +493,10 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     ['delivery-logistics', 'cat_delivery_logistics', 'delivery_logistics'].includes(id)
   );
 
-  // Shared between the Step 5 upload list and the Step 7 review screen so
-  // both always show the exact same set of required documents.
-  const documentFields: { label: string; key: keyof typeof docs }[] = [
+  const documentFields: { label: string; key: keyof typeof docs; optional?: boolean }[] = [
     { label: 'Aadhaar Card Front', key: 'aadhaarFront' },
     { label: 'Aadhaar Card Back', key: 'aadhaarBack' },
-    { label: 'PAN Card Front', key: 'panCard' },
+    { label: 'PAN Card Front', key: 'panCard', optional: true },
     { label: 'Passport Profile Photo', key: 'profilePhoto' },
     ...(isDeliverySelected ? [
       { label: 'Driving License Front', key: 'drivingLicense' as const },
@@ -627,11 +625,11 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         alert('Please enter a valid 12-digit Aadhaar number.');
         return;
       }
-      if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(panNumber.trim())) {
-        alert('Please enter a valid 10-character PAN number (e.g. ABCDE1234F).');
+      if (panNumber.trim() && !/^[A-Z]{5}\d{4}[A-Z]$/.test(panNumber.trim())) {
+        alert('Please enter a valid 10-character PAN number (e.g. ABCDE1234F) or leave it blank.');
         return;
       }
-      if (documentFields.some(d => !docs[d.key].uploaded)) {
+      if (documentFields.some(d => !d.optional && !docs[d.key].uploaded)) {
         alert('Please upload all required documents.');
         return;
       }
@@ -1285,8 +1283,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 style={{ marginBottom: 16 }}
               />
               <Input
-                label="PAN Number"
-                required
+                label="PAN Number (Optional)"
                 placeholder="ABCDE1234F"
                 value={panNumber}
                 onChangeText={(text) => setPanNumber(text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))}
@@ -1300,7 +1297,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 return (
                   <View key={doc.key} style={styles.uploadRow}>
                     <View style={styles.uploadInfo}>
-                      <Text style={styles.uploadLabel}>{doc.label}<Text style={styles.requiredAsterisk}> *</Text></Text>
+                      <Text style={styles.uploadLabel}>{doc.label}{!doc.optional && <Text style={styles.requiredAsterisk}> *</Text>}</Text>
                       <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
                         {isUploaded ? (
                           <>
@@ -1312,6 +1309,10 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                         ) : progress > 0 ? (
                           <Text style={[styles.uploadStatus, { color: COLORS.primary }]}>
                             Uploading {progress}%...
+                          </Text>
+                        ) : doc.optional ? (
+                          <Text style={[styles.uploadStatus, { color: COLORS.textMuted, marginLeft: 4 }]}>
+                            Optional
                           </Text>
                         ) : (
                           <>
@@ -1480,6 +1481,8 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                               <CheckCircleIcon size={13} color={COLORS.primaryDark} />
                               <Text style={[styles.summaryValSuccess, { marginLeft: 4 }]}>Uploaded</Text>
                             </>
+                          ) : doc.optional ? (
+                            <Text style={[styles.summaryValPending, { color: COLORS.textMuted, marginLeft: 4 }]}>Optional</Text>
                           ) : (
                             <>
                               <AlertTriangleIcon size={13} color={COLORS.warning} />

@@ -21,7 +21,7 @@ export const Route = createFileRoute("/b2b")({
 });
 
 const DEFAULT_BUSINESS = {
-  name: "", category: "", location: "", email: "", phone: "",
+  name: "", category: "", location: "", email: "", phone: "", altPhone: "",
   description: "", images: [], brochure: null, isVerified: true,
   rating: 5, reviews: 0, isSponsored: false
 };
@@ -233,8 +233,9 @@ function B2BBusinesses() {
           })()}
         </div>
         <div className="space-y-1.5"><Label>Location</Label><Input value={state.location} onChange={e => setState({...state, location: e.target.value})} placeholder="City, State" /></div>
-        <div className="space-y-1.5"><Label>Email</Label><Input type="email" value={state.email} onChange={e => setState({...state, email: e.target.value})} placeholder="contact@company.com" /></div>
+        <div className="space-y-1.5"><Label>Email (Optional)</Label><Input type="email" value={state.email} onChange={e => setState({...state, email: e.target.value})} placeholder="contact@company.com" /></div>
         <div className="space-y-1.5"><Label>Phone</Label><Input value={state.phone || ''} onChange={e => setState({...state, phone: e.target.value})} placeholder="+91 9876543210" /></div>
+        <div className="space-y-1.5"><Label>Alternative Phone</Label><Input value={state.altPhone || ''} onChange={e => setState({...state, altPhone: e.target.value})} placeholder="Optional alternative phone" /></div>
         <div className="space-y-1.5">
           <Label>Sponsored</Label>
           <select className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm" value={state.isSponsored ? "true" : "false"} onChange={e => setState({...state, isSponsored: e.target.value === "true"})}>
@@ -361,7 +362,7 @@ function B2BBusinesses() {
               {renderBusinessForm(newBusiness, setNewBusiness)}
               <DialogFooter>
                 <Button variant="ghost" onClick={() => setCreateOpen(false)}>Cancel</Button>
-                <Button onClick={() => createMutation.mutate(newBusiness)} disabled={!newBusiness.name || !newBusiness.email || isUploading}>Create Business</Button>
+                <Button onClick={() => createMutation.mutate(newBusiness)} disabled={!newBusiness.name || isUploading}>Create Business</Button>
               </DialogFooter>
             </DialogContent>
           </Dialog>
@@ -474,7 +475,13 @@ function B2BBusinesses() {
                         {selectedBusiness.phone && (
                           <div className="flex items-center gap-3 text-sm">
                             <Phone className="h-4 w-4 text-muted-foreground" />
-                            <span>{selectedBusiness.phone}</span>
+                            <span>{selectedBusiness.phone}{selectedBusiness.altPhone ? ` (Alt: ${selectedBusiness.altPhone})` : ''}</span>
+                          </div>
+                        )}
+                        {!selectedBusiness.phone && selectedBusiness.altPhone && (
+                          <div className="flex items-center gap-3 text-sm">
+                            <Phone className="h-4 w-4 text-muted-foreground" />
+                            <span>Alt: {selectedBusiness.altPhone}</span>
                           </div>
                         )}
                         <div className="flex items-center gap-3 text-sm">

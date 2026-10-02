@@ -199,7 +199,7 @@ router.get('/my-chats', authenticateToken as RequestHandler, async (req: AuthReq
 // POST to add/list a new B2B business
 router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { name, category, location, locationLink, lat, lng, email, phone, description, images, brochure, rating, reviews, isSponsored, isVerified } = req.body;
+    const { name, category, location, locationLink, lat, lng, email, phone, altPhone, description, images, brochure, rating, reviews, isSponsored, isVerified } = req.body;
 
     // A fresh DB read, not the JWT's role (which can be stale for up to 30
     // days after an admin promotion) — same reasoning as properties.ts's
@@ -210,12 +210,9 @@ router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, r
     const isAdmin = currentUser?.role === 'admin';
     const isAgent = currentUser?.role === 'agent';
 
-    // Email is only mandatory for a regular customer's own listing. An
-    // 'agent' account posts businesses on the platform's behalf and may not
-    // have a dedicated contact email per listing — same relaxation Property
-    // listings already give agent-posted rentals for owner contact details.
-    if (!name || !category || !location || (!isAgent && !email)) {
-      res.status(400).json({ message: 'Name, Category, and Location are required fields' + (isAgent ? '' : ', along with Email') });
+    // Name, Category, and Location are required. Email is optional.
+    if (!name || !category || !location) {
+      res.status(400).json({ message: 'Name, Category, and Location are required fields' });
       return;
     }
 
@@ -233,7 +230,8 @@ router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, r
         lat: lat !== undefined ? lat : null,
         lng: lng !== undefined ? lng : null,
         email: email || null,
-        phone,
+        phone: phone || null,
+        altPhone: altPhone || null,
         description,
         images: images || [],
         brochure,
@@ -284,7 +282,7 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
     // to this route previously had no guard against those protected fields
     // getting overwritten by whatever the request body happened to contain.
     const editableFields = [
-      'name', 'category', 'location', 'locationLink', 'lat', 'lng', 'email', 'phone', 'description',
+      'name', 'category', 'location', 'locationLink', 'lat', 'lng', 'email', 'phone', 'altPhone', 'description',
       'images', 'brochure', 'rating', 'reviews', 'isSponsored', 'isVerified',
     ];
     const updateData: any = {};

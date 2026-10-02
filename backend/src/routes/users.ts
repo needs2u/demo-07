@@ -103,6 +103,31 @@ const deleteUserPermanently: RequestHandler = async (req: AuthRequest, res: Resp
   }
 };
 
+// Update User Push Token (Called by customerapp on login or token refresh)
+router.post('/:id/push-token', authenticateToken as RequestHandler, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { token } = req.body;
+    const id = req.params.id as string;
+    const authedReq = req as AuthRequest;
+
+    if (authedReq.user?.role !== 'admin' && authedReq.user?.id !== id) {
+      res.status(403).json({ message: 'Forbidden' });
+      return;
+    }
+
+    await prisma.user.update({
+      where: { id },
+      data: { expoPushToken: token || null },
+    });
+
+    console.log(`[Push Token] Saved push token for user ${id}:`, token ? `${token.slice(0, 25)}...` : 'cleared');
+    res.json({ success: true, message: 'Push token updated successfully' });
+  } catch (error: any) {
+    console.error('Error updating user push token:', error);
+    res.status(500).json({ message: 'Error updating push token' });
+  }
+});
+
 // Previously had no auth — every user's name, email, phone, and wallet
 // balance was readable by anyone.
 router.get('/', authenticateToken, requireAdmin, requirePermission(P.users), getUsers);

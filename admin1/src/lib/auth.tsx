@@ -39,8 +39,19 @@ const AuthContext = createContext<AuthContextType>({
 });
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
-  const [admin, setAdmin] = useState<AdminUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [admin, setAdmin] = useState<AdminUser | null>(() => {
+    try {
+      const saved = typeof window !== 'undefined' ? localStorage.getItem('admin_user') : null;
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [loading, setLoading] = useState(() => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
+    const saved = typeof window !== 'undefined' ? localStorage.getItem('admin_user') : null;
+    return Boolean(token && !saved);
+  });
 
   const refreshAdmin = async () => {
     const token = localStorage.getItem('admin_token');
@@ -48,10 +59,16 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     try {
       const adminData = await api.getAdminMe();
       setAdmin(adminData);
-    } catch (err) {
+      localStorage.setItem('admin_user', JSON.stringify(adminData));
+    } catch (err: any) {
       console.error("Failed to authenticate token", err);
-      localStorage.removeItem('admin_token');
-      setAdmin(null);
+      // ONLY log out if the backend explicitly rejected the token as invalid or expired (401 / 403).
+      // Transient network drops, timeouts, and server 5xx errors must NEVER destroy the user's session.
+      if (err?.response?.status === 401 || err?.response?.status === 403) {
+        localStorage.removeItem('admin_token');
+        localStorage.removeItem('admin_user');
+        setAdmin(null);
+      }
     }
   };
 
@@ -77,11 +94,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const login = (token: string, adminData: AdminUser) => {
     localStorage.setItem('admin_token', token);
+    localStorage.setItem('admin_user', JSON.stringify(adminData));
     setAdmin(adminData);
   };
 
   const logout = () => {
     localStorage.removeItem('admin_token');
+    localStorage.removeItem('admin_user');
     setAdmin(null);
   };
 

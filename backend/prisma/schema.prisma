@@ -610,6 +610,7 @@ model Property {
   // owner relation's own details when not set.
   ownerName   String?
   ownerPhone  String?
+  ownerAltPhone String?
   images      String[]
   description String?
   amenities   String[]
@@ -676,6 +677,7 @@ model B2BBusiness {
   // in the route, not the schema, since that's role-dependent).
   email       String?
   phone       String?
+  altPhone    String?
   description String?
   images      String[]
   brochure    String?

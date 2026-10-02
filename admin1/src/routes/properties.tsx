@@ -231,6 +231,14 @@ function Properties() {
             placeholder={state.owner?.phone || "Contact number shown to renters"}
           />
         </div>
+        <div className="space-y-1.5">
+          <Label>Alternative Phone</Label>
+          <Input
+            value={state.ownerAltPhone || ''}
+            onChange={e => setState({...state, ownerAltPhone: e.target.value})}
+            placeholder="Optional alternative contact number"
+          />
+        </div>
         <div className="space-y-1.5 col-span-2">
           <Label>Amenities (comma separated)</Label>
           <Input 
@@ -571,6 +579,7 @@ function Properties() {
                       <div className="pt-2 space-y-2 text-sm">
                         <div className="flex items-center gap-2 text-muted-foreground">
                           <Phone className="h-4 w-4" /> {selectedProperty.ownerPhone || selectedProperty.owner?.phone || "N/A"}
+                          {selectedProperty.ownerAltPhone ? ` (Alt: ${selectedProperty.ownerAltPhone})` : ''}
                         </div>
                         <div className="flex items-center gap-2 text-muted-foreground">
                           <Mail className="h-4 w-4" /> {selectedProperty.owner?.email || "N/A"}

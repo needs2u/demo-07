@@ -143,6 +143,7 @@ export default function B2BHomeScreen({ navigation }: any) {
   const [isLocating, setIsLocating] = useState(false);
   const [bizEmail, setBizEmail] = useState('');
   const [bizPhone, setBizPhone] = useState('');
+  const [bizAltPhone, setBizAltPhone] = useState('');
   const [bizDescription, setBizDescription] = useState('');
 
   // Same normalization EditB2BBusinessScreen already applies — without
@@ -155,6 +156,13 @@ export default function B2BHomeScreen({ navigation }: any) {
     const cleaned = text.replace(/[^0-9]/g, '');
     if (cleaned.length <= 10) {
       setBizPhone(cleaned);
+    }
+  };
+
+  const handleBizAltPhoneChange = (text: string) => {
+    const cleaned = text.replace(/[^0-9]/g, '');
+    if (cleaned.length <= 10) {
+      setBizAltPhone(cleaned);
     }
   };
 
@@ -363,13 +371,15 @@ export default function B2BHomeScreen({ navigation }: any) {
     setBizLat(null);
     setBizLng(null);
     setBizEmail('');
+    setBizPhone('');
+    setBizAltPhone('');
     setBizDescription('');
   };
 
   const handleSubmit = async () => {
     const categoryToSend = selectedDropdownCategory === 'Other' ? customCategoryText.trim() : selectedDropdownCategory;
 
-    if (!bizName.trim() || !categoryToSend || !bizLocation.trim() || (!isAgent && !bizEmail.trim())) {
+    if (!bizName.trim() || !categoryToSend || !bizLocation.trim()) {
       alert('Please fill out all required fields marked with *');
       return;
     }
@@ -380,6 +390,10 @@ export default function B2BHomeScreen({ navigation }: any) {
     // actually given — an agent-posted listing may legitimately have none.
     if (bizEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bizEmail.trim())) {
       alert('Please enter a valid business email address.');
+      return;
+    }
+    if (bizAltPhone.trim() && bizAltPhone.trim().length !== 10) {
+      alert('Please enter a valid 10-digit alternative phone number.');
       return;
     }
 
@@ -410,6 +424,7 @@ export default function B2BHomeScreen({ navigation }: any) {
         lng: bizLng,
         email: bizEmail,
         phone: bizPhone,
+        altPhone: bizAltPhone || null,
         description: bizDescription,
         images: uploadedImages,
         brochure: uploadedBrochure
@@ -696,7 +711,7 @@ export default function B2BHomeScreen({ navigation }: any) {
                 }}
               />
 
-              <Text style={styles.label}>Business Email {!isAgent && <Text style={{color:"red"}}>*</Text>}</Text>
+              <Text style={styles.label}>Business Email (Optional)</Text>
               <TextInput 
                 style={styles.input} 
                 placeholder="contact@company.com" 
@@ -713,6 +728,16 @@ export default function B2BHomeScreen({ navigation }: any) {
                 maxLength={10}
                 value={bizPhone}
                 onChangeText={handleBizPhoneChange}
+              />
+
+              <Text style={styles.label}>Alternative Number (Optional)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="9876543210"
+                keyboardType="number-pad"
+                maxLength={10}
+                value={bizAltPhone}
+                onChangeText={handleBizAltPhoneChange}
               />
               
               <Text style={styles.label}>Brief Description</Text>

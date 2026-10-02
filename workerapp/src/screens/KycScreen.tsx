@@ -296,8 +296,8 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
       alert('Please enter a valid 12-digit Aadhaar Number');
       return;
     }
-    if (!pan.trim() || pan.trim().length !== 10) {
-      alert('Please enter a valid 10-character PAN Card Number');
+    if (pan.trim() && pan.trim().length !== 10) {
+      alert('Please enter a valid 10-character PAN Card Number or leave it empty');
       return;
     }
 
@@ -333,7 +333,7 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
 
       await updateWorkerKyc(worker._id, {
         aadhaarNumber: aadhaar.trim(),
-        panNumber: pan.trim().toUpperCase(),
+        panNumber: pan.trim() ? pan.trim().toUpperCase() : '',
         aadhaarImage: uploadedAadhaar,
         aadhaarBackImage: uploadedAadhaarBack,
         panImage: uploadedPan,
@@ -510,17 +510,17 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
               {renderDocBox('aadhaarBack', aadhaarBackImage, aadhaarBackImageFailed, setAadhaarBackImageFailed, 'Tap to upload Aadhaar back')}
             </Card>
 
-            <Text style={styles.sectionHeading}>PAN Details</Text>
+            <Text style={styles.sectionHeading}>PAN Details (Optional)</Text>
             <Card style={styles.formCard}>
               <Input
-                label="PAN Card Number"
+                label="PAN Card Number (Optional)"
                 placeholder="ABCDE1234F"
                 value={pan}
                 onChangeText={setPan}
                 maxLength={10}
                 editable={!isVerified}
               />
-              {renderDocBox('pan', panImage, panImageFailed, setPanImageFailed, 'Tap to upload PAN card')}
+              {renderDocBox('pan', panImage, panImageFailed, setPanImageFailed, 'Tap to upload PAN card (Optional)')}
             </Card>
 
             <Text style={styles.sectionHeading}>Driving License (Optional)</Text>

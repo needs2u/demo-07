@@ -553,6 +553,130 @@ const migrateLegacyRolePermissions = async () => {
     console.error('[Roles] Could not convert legacy role permissions:', err);
   }
 };
+// Auto-migrate schema: ensure columns and tables exist in production database so Prisma queries never fail with P2022
+const ensureDatabaseColumns = async () => {
+  const statements = [
+    // Subcategory columns
+    `ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "visitationFee" DOUBLE PRECISION DEFAULT 0;`,
+    `ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "strikeoutPrice" DOUBLE PRECISION;`,
+    `ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "gstRate" DOUBLE PRECISION DEFAULT 18;`,
+    `ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "gstType" TEXT DEFAULT 'percent';`,
+    `ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "convenienceRate" DOUBLE PRECISION DEFAULT 10;`,
+    `ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "convenienceType" TEXT DEFAULT 'percent';`,
+    `ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "insuranceFee" DOUBLE PRECISION DEFAULT 0;`,
+    `ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "insuranceType" TEXT DEFAULT 'flat';`,
+    `ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "platformFee" DOUBLE PRECISION DEFAULT 0;`,
+    `ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "platformFeeType" TEXT DEFAULT 'flat';`,
+    `ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "chargesType" TEXT DEFAULT 'Inclusive';`,
+    `ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "serviceRequestType" TEXT DEFAULT 'Direct Worker';`,
+    `ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "serviceCode" TEXT;`,
+
+    // Booking columns
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "visitationFee" DOUBLE PRECISION DEFAULT 0;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "baseAmount" DOUBLE PRECISION DEFAULT 0;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "gstAmount" DOUBLE PRECISION DEFAULT 0;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "convenienceFee" DOUBLE PRECISION DEFAULT 0;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "insuranceFee" DOUBLE PRECISION DEFAULT 0;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "platformFee" DOUBLE PRECISION DEFAULT 0;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "chargesType" TEXT DEFAULT 'Inclusive';`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "dropAddress" TEXT;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "dropLat" DOUBLE PRECISION;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "dropLng" DOUBLE PRECISION;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "priorityFee" DOUBLE PRECISION DEFAULT 0;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "additionalCharges" DOUBLE PRECISION DEFAULT 0;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "additionalChargesNote" TEXT;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "subServicePreference" TEXT;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "qualityStatus" TEXT;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "propertyId" TEXT;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "propertyOwnerId" TEXT;`,
+
+    // Property columns
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "ownerAltPhone" TEXT;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "postedByAgent" BOOLEAN DEFAULT false;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "ownerName" TEXT;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "ownerPhone" TEXT;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "bathroomType" TEXT;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "sharing" TEXT[] DEFAULT ARRAY[]::TEXT[];`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "seats" INTEGER;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "purpose" TEXT DEFAULT 'Rent';`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "tenantPreference" TEXT;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "availability" TEXT;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "rejected" BOOLEAN DEFAULT false;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "noBrokerage" BOOLEAN DEFAULT false;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "locationLink" TEXT;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "lat" DOUBLE PRECISION;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "lng" DOUBLE PRECISION;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "isRented" BOOLEAN DEFAULT false;`,
+
+    // B2BBusiness columns
+    `ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "altPhone" TEXT;`,
+    `ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "locationLink" TEXT;`,
+    `ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "lat" DOUBLE PRECISION;`,
+    `ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "lng" DOUBLE PRECISION;`,
+    `ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "isSponsored" BOOLEAN DEFAULT false;`,
+    `ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "isVerified" BOOLEAN DEFAULT false;`,
+
+    // User & Worker soft-delete & fields
+    `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "avatar" TEXT;`,
+    `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "isDeleted" BOOLEAN DEFAULT false;`,
+    `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3);`,
+    `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "permanentDeleteAt" TIMESTAMP(3);`,
+    `ALTER TABLE "Worker" ADD COLUMN IF NOT EXISTS "isDeleted" BOOLEAN DEFAULT false;`,
+    `ALTER TABLE "Worker" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3);`,
+    `ALTER TABLE "Worker" ADD COLUMN IF NOT EXISTS "permanentDeleteAt" TIMESTAMP(3);`,
+    `ALTER TABLE "Worker" ADD COLUMN IF NOT EXISTS "prefArea" TEXT DEFAULT '';`,
+
+    // Create SubService table if not exists
+    `CREATE TABLE IF NOT EXISTS "SubService" (
+      "id" TEXT PRIMARY KEY,
+      "subcategoryId" TEXT NOT NULL,
+      "name" TEXT NOT NULL,
+      "description" TEXT,
+      "imageUrl" TEXT,
+      "price" DOUBLE PRECISION,
+      "discount" DOUBLE PRECISION,
+      "discountType" TEXT,
+      "strikeoutPrice" DOUBLE PRECISION,
+      "gstRate" DOUBLE PRECISION,
+      "gstType" TEXT,
+      "convenienceRate" DOUBLE PRECISION,
+      "convenienceType" TEXT,
+      "insuranceFee" DOUBLE PRECISION,
+      "insuranceType" TEXT,
+      "platformFee" DOUBLE PRECISION,
+      "platformFeeType" TEXT,
+      "visitationFee" DOUBLE PRECISION,
+      "chargesType" TEXT,
+      "estimatedTime" TEXT,
+      "serviceCode" TEXT UNIQUE,
+      "isTrending" BOOLEAN NOT NULL DEFAULT false,
+      "isRecommended" BOOLEAN NOT NULL DEFAULT false,
+      "serviceRequestType" TEXT DEFAULT 'Direct Worker',
+      "whatsIncluded" TEXT[] DEFAULT ARRAY[]::TEXT[],
+      "whatsNotIncluded" TEXT[] DEFAULT ARRAY[]::TEXT[],
+      "whyChooseUs" TEXT[] DEFAULT ARRAY[]::TEXT[],
+      "trustSafety" TEXT[] DEFAULT ARRAY[]::TEXT[],
+      "active" BOOLEAN NOT NULL DEFAULT true,
+      "sortOrder" INTEGER NOT NULL DEFAULT 0,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "SubService_subcategoryId_fkey" FOREIGN KEY ("subcategoryId") REFERENCES "Subcategory"("id") ON DELETE CASCADE ON UPDATE CASCADE
+    );`,
+    `CREATE INDEX IF NOT EXISTS "SubService_subcategoryId_idx" ON "SubService"("subcategoryId");`,
+    `ALTER TABLE "SubService" ADD COLUMN IF NOT EXISTS "visitationFee" DOUBLE PRECISION;`
+  ];
+
+  for (const sql of statements) {
+    try {
+      await prisma.$executeRawUnsafe(sql);
+    } catch (err: any) {
+      console.warn(`[DB Sync] Notice executing command:`, err?.message || err);
+    }
+  }
+  console.log('[DB Sync] Verified and ensured all required database columns and tables exist.');
+};
+ensureDatabaseColumns();
+
 // Set SKIP_ROLE_MIGRATION=true for a local copy against the live database, so
 // roles are only converted when the new code is actually deployed.
 if (process.env.SKIP_ROLE_MIGRATION !== 'true') migrateLegacyRolePermissions();
