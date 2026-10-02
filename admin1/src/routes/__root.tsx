@@ -6,6 +6,7 @@ import {
   useRouter,
   useRouterState,
   Navigate,
+  type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { ADMIN_PAGES, pageForPath } from "../lib/adminPages";
 import { AccessRestricted } from "../components/admin/RequirePermission";
@@ -37,7 +38,7 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
 
