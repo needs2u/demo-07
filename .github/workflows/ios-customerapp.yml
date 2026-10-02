@@ -31,6 +31,7 @@ jobs:
         with:
           xcode-version: '26'
 
+      # Setup Node.js
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -131,7 +132,7 @@ jobs:
           echo "Provisioning Profile: $PROFILE_NAME"
           echo "Provisioning UUID: $PROFILE_UUID"
 
-      # Detect workspace and scheme
+      # Detect Xcode workspace and scheme
       - name: Detect Xcode workspace and scheme
         id: xc
         working-directory: customerapp/ios
@@ -245,6 +246,8 @@ jobs:
 
           APP_NAME=$(basename "$APP_PATH" .app)
 
+          echo "Detected application: $APP_NAME"
+
           mkdir -p "$RUNNER_TEMP/export/Payload"
 
           cp -r "$APP_PATH" \
@@ -254,6 +257,10 @@ jobs:
 
           zip -r "$APP_NAME.ipa" Payload
 
+          # Rename to a fixed filename for App Store Connect upload
+          mv "$APP_NAME.ipa" \
+            "$RUNNER_TEMP/export/CustomerApp.ipa"
+
           echo "===== Generated IPA ====="
           ls -lah "$RUNNER_TEMP/export"
 
@@ -262,48 +269,16 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: customerapp-ipa
-          path: ${{ runner.temp }}/export/*.ipa
-
-      # Prepare App Store Connect API key
-      - name: Prepare App Store Connect API key
-        id: prepare_api_key
-        env:
-          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
-
-        run: |
-          set -e
-
-          API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
-
-          echo "Decoding App Store Connect API key..."
-
-          echo -n "$APP_STORE_CONNECT_API_KEY_BASE64" | \
-            base64 --decode > "$API_KEY_PATH"
-
-          chmod 600 "$API_KEY_PATH"
-
-          echo "API key decoded successfully."
-
-          # Generate a unique delimiter so the multiline .p8
-          # contents can safely be passed through GITHUB_OUTPUT.
-          DELIMITER="ASC_KEY_$(uuidgen)"
-
-          {
-            echo "api_private_key<<$DELIMITER"
-            cat "$API_KEY_PATH"
-            echo "$DELIMITER"
-          } >> "$GITHUB_OUTPUT"
-
-          echo "App Store Connect API key prepared."
+          path: ${{ runner.temp }}/export/CustomerApp.ipa
 
       # Upload IPA to App Store Connect / TestFlight
       - name: Upload IPA to App Store Connect
         uses: apple-actions/upload-testflight-build@v5
         with:
-          app-path: ${{ runner.temp }}/export/Needs2U.ipa
+          app-path: ${{ runner.temp }}/export/CustomerApp.ipa
           issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           api-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          api-private-key: ${{ steps.prepare_api_key.outputs.api_private_key }}
+          api-private-key: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
           backend: AppStoreAPI
           wait-for-processing: 'false'
 
