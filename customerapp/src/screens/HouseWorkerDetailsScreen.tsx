@@ -6,6 +6,7 @@ import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
+import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { SERVICE_IMAGES } from '../constants/mockData';
@@ -378,10 +379,11 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
           <View className="flex-row items-center justify-between">
             <View className="flex-row items-center flex-1">
               <TouchableOpacity
-                className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95"
+                className="p-2.5 rounded-full mr-4 active:scale-95 shadow-sm shadow-blue-500/20"
+                style={{ backgroundColor: '#1D4ED8' }}
                 onPress={() => navigation.goBack()}
               >
-                <LucideIcon name="ArrowLeft" size={18} color="#334155" />
+                <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
               </TouchableOpacity>
               <View className="flex-1">
                 <Text className="text-slate-800 font-extrabold text-lg" numberOfLines={1}>
@@ -420,6 +422,11 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                     <LucideIcon name="X" size={15} color="#94a3b8" />
                   </TouchableOpacity>
                 ) : null}
+                <VoiceSearchButton
+                  onResult={setSubServiceSearch}
+                  placeholderHint="Say a sub-service..."
+                  sampleSuggestions={[]}
+                />
               </View>
             </View>
           )}
@@ -454,13 +461,13 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                 key={opt}
                 activeOpacity={0.8}
                 onPress={() => navigation.push('HouseWorkerDetails', { subcategoryId, selectedOption: opt })}
-                style={{ marginBottom: spacing.md }}
-                className="bg-white rounded-[24px] border border-slate-400 flex-row items-stretch shadow-sm shadow-slate-100/20 overflow-hidden"
+                style={{ marginBottom: spacing.md, minHeight: 136 }}
+                className="bg-white rounded-[24px] border border-slate-100/80 flex-row shadow-sm shadow-slate-100/20 overflow-hidden"
               >
-                <View style={{ width: isTablet ? 150 : 120, height: '100%', minHeight: 130, position: 'relative', overflow: 'hidden' }}>
+                <View style={{ width: isTablet ? 150 : 120, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
                   <Image
                     source={cardImage}
-                    style={{ width: '100%', height: '100%' }}
+                    style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
                     contentFit="cover"
                   />
                   <View
@@ -517,15 +524,13 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                       </View>
 
                       <View className="flex-row items-center mt-2 space-x-1.5 flex-wrap">
-                        <View className="bg-amber-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-amber-200/80 mr-1 mb-1">
-                          <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" className="mr-1" />
-                          <Text className="text-amber-800 font-extrabold text-[9px]">
-                            {t('Instant') || 'Instant'}
-                          </Text>
+                        <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30 mr-1 mb-1">
+                          <LucideIcon name="ShieldCheck" size={11} color="#10B981" className="mr-1" />
+                          <Text className="text-emerald-700 font-extrabold text-[9px]">Verified</Text>
                         </View>
-                        <View className="bg-primary-50/50 rounded-md px-1.5 py-0.5 flex-row items-center border border-[#083281]/30 mb-1">
-                          <LucideIcon name="ShieldCheck" size={11} color="#083281" className="mr-1" />
-                          <Text className="text-slate-600 font-extrabold text-[9px]">30-Day Warranty</Text>
+                        <View className="bg-blue-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-blue-100/30 mb-1">
+                          <LucideIcon name="Award" size={11} color="#3B82F6" className="mr-1" />
+                          <Text className="text-blue-700 font-extrabold text-[9px]">Experts</Text>
                         </View>
                       </View>
                     </View>
@@ -533,11 +538,11 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                     <View className="flex-row justify-between items-center mt-2 pt-2 border-t border-slate-100/60">
                       <View className="flex-row items-baseline">
                         <Text className="text-[#083281] font-black text-[17px] leading-5 mr-2">
-                          ₹{optCurrentPrice.toFixed(0)}
+                          ₹{optCurrentPrice.toFixed(2)}
                         </Text>
                         {optHasDiscount && (
                           <Text style={{ textDecorationLine: 'line-through' }} className="text-slate-400 text-xs font-bold">
-                            ₹{optOriginalPrice.toFixed(0)}
+                            ₹{optOriginalPrice.toFixed(2)}
                           </Text>
                         )}
                       </View>
@@ -564,9 +569,10 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
       <View style={[styles.backButtonContainer, { top: 12 + insets.top }]} className="z-50">
         <TouchableOpacity
           onPress={() => navigation.goBack()}
-          className="p-2.5 bg-white/95 rounded-full shadow-md active:scale-90 border border-slate-100/50"
+          className="p-2.5 rounded-full shadow-md active:scale-90"
+          style={{ backgroundColor: '#1D4ED8' }}
         >
-          <LucideIcon name="ArrowLeft" size={20} color="#1e293b" />
+          <LucideIcon name="ArrowLeft" size={20} color="#FFFFFF" />
         </TouchableOpacity>
       </View>
 
@@ -742,9 +748,9 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
       <View style={[styles.bookingFooter, { paddingBottom: 14 + Math.max(insets.bottom, 20) }]} className="border-t border-slate-100 bg-white">
         <View style={styles.footerContent}>
           <View className="flex-row items-baseline">
-            <Text className="text-2xl font-bold text-slate-800">₹{Number(currentPrice || 0).toFixed(0)}</Text>
+            <Text className="text-2xl font-bold text-slate-800">₹{Number(currentPrice || 0).toFixed(2)}</Text>
             {hasDiscount && (
-              <Text className="text-sm font-semibold text-slate-400 line-through ml-2">₹{Number(originalPrice || 0).toFixed(0)}</Text>
+              <Text className="text-sm font-semibold text-slate-400 line-through ml-2">₹{Number(originalPrice || 0).toFixed(2)}</Text>
             )}
           </View>
 

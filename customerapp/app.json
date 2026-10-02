@@ -24,7 +24,7 @@
     },
     "android": {
       "largeHeap": true,
-      "versionCode": 5,
+      "versionCode": 7,
       "adaptiveIcon": {
         "foregroundImage": "./assets/n2pics/logo-full-color.png",
         "backgroundColor": "#ffffff"

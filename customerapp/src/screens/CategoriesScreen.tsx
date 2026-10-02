@@ -170,6 +170,62 @@ const getCategoryImage = (categoryId: string) => {
   return BENTO_CONFIG[categoryId]?.image;
 };
 
+const isB2BCategory = (c?: any) => {
+  if (!c) return false;
+  const id = (c.id || '').toLowerCase();
+  const title = (c.title || c.name || '').toLowerCase();
+  return id === 'b2b' || id.startsWith('b2b') || id.includes('b2b') || title === 'b2b' || title.includes('b2b');
+};
+
+const B2B_KNOWN_NAMES = new Set([
+  'b2b',
+  'pharmaceuticals',
+  'electronics',
+  'textiles',
+  'agriculture',
+  'machinery',
+  'furniture',
+  'solar & renewable',
+  'solar-renewable',
+  'medical equipment',
+  'medical-equipment',
+  'jewellery',
+  'toys',
+  'packaging',
+  'food processing',
+  'food-processing',
+  'software & ai',
+  'software-ai',
+  'healthcare',
+  'medical coding / bpo',
+  'medical-coding-bpo',
+  'logistics & freight',
+  'logistics-freight',
+  'legal & ca',
+  'legal-ca',
+  'education & training',
+  'education-training'
+]);
+
+const isB2BItem = (subcat?: any, cat?: any) => {
+  if (isB2BCategory(cat)) return true;
+  if (!subcat) return false;
+  const catId = (subcat.categoryId || '').toLowerCase();
+  const subId = (subcat.id || '').toLowerCase();
+  const subName = (subcat.name || '').toLowerCase().trim();
+
+  return (
+    catId === 'b2b' ||
+    catId.startsWith('b2b') ||
+    catId.includes('b2b') ||
+    subId.startsWith('b2b') ||
+    subId.includes('b2b') ||
+    subName.includes('b2b') ||
+    B2B_KNOWN_NAMES.has(subId) ||
+    B2B_KNOWN_NAMES.has(subName)
+  );
+};
+
 export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const insets = useSafeAreaInsets();
   const { width: screenWidth, spacing, layout, isTablet, gridColumns } = useResponsive();
@@ -234,10 +290,10 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const categoryOrder = TOP_CATEGORIES_DATA.map((cat) => cat.id);
 
   const sortedCategories = [...categories]
-    .filter(cat => categoryOrder.includes(cat.id))
+    .filter(cat => categoryOrder.includes(cat.id) || isB2BCategory(cat))
     .sort((a, b) => {
-      const idxA = categoryOrder.indexOf(a.id);
-      const idxB = categoryOrder.indexOf(b.id);
+      const idxA = isB2BCategory(a) ? categoryOrder.indexOf('b2b') : categoryOrder.indexOf(a.id);
+      const idxB = isB2BCategory(b) ? categoryOrder.indexOf('b2b') : categoryOrder.indexOf(b.id);
       if (idxA === -1 && idxB === -1) return 0;
       if (idxA === -1) return 1;
       if (idxB === -1) return -1;
@@ -352,8 +408,8 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
       return;
     }
 
-    if (subcat.categoryId === 'b2b') {
-      navigation.navigate('B2BMain');
+    if (isB2BItem(subcat, categories.find(c => c.id === subcat.categoryId))) {
+      navigation.navigate('B2BSearch', { category: subcat.name });
       return;
     }
 
@@ -391,7 +447,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     } else if (category.id === 'delivery-logistics') {
       setSelectedCategory(category);
       navigation.navigate('DeliveryFlow');
-    } else if (category.id === 'b2b') {
+    } else if (isB2BCategory(category)) {
       navigation.navigate('B2BMain');
     } else {
       setSelectedCategory(category);
@@ -422,19 +478,15 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                 <LucideIcon name="X" size={13} color="#94a3b8" />
               </TouchableOpacity>
             ) : null}
-            {/* Mic (voice search) button disabled — kept commented, not deleted.
             <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 ml-1">
                 <LucideIcon name="Mic" size={16} color={micIconColor} />
             </TouchableOpacity>
-            */}
           </View>
-          {/*
           <VoiceSearchModal
             visible={voiceModalOpen}
             onClose={() => setVoiceModalOpen(false)}
             onSpeechResult={(result) => setSearchQuery(result)}
           />
-          */}
         </View>
 
         {/* Filter Chips */}
@@ -517,6 +569,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                   const cardOriginalPrice = (subcat.strikeoutPrice && subcat.strikeoutPrice > cardCurrentPrice) ? subcat.strikeoutPrice : cardBasePrice;
                   const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
                   const isHouseHelper = subcat.categoryId === 'house-workers' || cat.id === 'house-workers';
+                  const isB2B = isB2BCategory(cat) || isB2BItem(subcat, cat);
 
                   return (
                     <TouchableOpacity
@@ -530,7 +583,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                         className="mb-2 bg-white items-center justify-start"
                         style={{
                           width: catCardWidth,
-                          height: catCardHeight,
+                          height: isB2B ? Math.round(catCardWidth * (148 / 104)) : catCardHeight,
                           borderRadius: 18,
                           overflow: 'hidden',
                           borderWidth: 1,
@@ -564,9 +617,9 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                             </View>
                           )}
                         </View>
-                        <View className="flex-1 justify-start items-center px-1.5 w-full pt-1">
+                        <View className={`flex-1 ${isB2B ? 'justify-center py-2' : 'justify-start pt-1'} items-center px-1.5 w-full`}>
                           <Text
-                            style={{ fontSize: 9.5, lineHeight: 11 }}
+                            style={{ fontSize: 9.5, lineHeight: 12 }}
                             className="text-slate-800 font-extrabold text-center uppercase tracking-wide"
                             numberOfLines={2}
                             ellipsizeMode="tail"
@@ -574,27 +627,31 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                             {nameResolved}
                           </Text>
 
-                          <View className="flex-row items-baseline justify-center mt-1">
-                            <Text style={{ fontSize: 8.5 }} className="text-slate-400 font-semibold mr-0.5">
-                              {t('starts_at') || 'Starts'}
-                            </Text>
-                            <Text style={{ fontSize: 10.5 }} className="text-primary-600 font-extrabold">
-                              ₹{cardCurrentPrice.toFixed(0)}
-                            </Text>
-                            {cardHasDiscount && (
-                              <Text style={{ fontSize: 8.5 }} className="font-medium text-neutral-400 line-through ml-1">
-                                ₹{cardOriginalPrice.toFixed(0)}
-                              </Text>
-                            )}
-                          </View>
+                          {!isB2B && (
+                            <>
+                              <View className="flex-row items-baseline justify-center mt-1">
+                                <Text style={{ fontSize: 8.5 }} className="text-slate-400 font-semibold mr-0.5">
+                                  {t('starts_at') || 'Starts'}
+                                </Text>
+                                <Text style={{ fontSize: 10.5 }} className="text-primary-600 font-extrabold">
+                                  ₹{cardCurrentPrice.toFixed(2)}
+                                </Text>
+                                {cardHasDiscount && (
+                                  <Text style={{ fontSize: 8.5 }} className="font-medium text-neutral-400 line-through ml-1">
+                                    ₹{cardOriginalPrice.toFixed(2)}
+                                  </Text>
+                                )}
+                              </View>
 
-                          <View className="w-full px-1 pb-1 mt-1">
-                            <View className="bg-[#5BAF93] rounded-full py-1 items-center justify-center">
-                              <Text style={{ fontSize: 8.5 }} className="text-white font-extrabold uppercase tracking-wide">
-                                Book Now
-                              </Text>
-                            </View>
-                          </View>
+                              <View className="w-full px-1 pb-1 mt-1">
+                                <View className="bg-[#5BAF93] rounded-full py-1 items-center justify-center">
+                                  <Text style={{ fontSize: 8.5 }} className="text-white font-extrabold uppercase tracking-wide">
+                                    Book Now
+                                  </Text>
+                                </View>
+                              </View>
+                            </>
+                          )}
                         </View>
                       </View>
                     </TouchableOpacity>

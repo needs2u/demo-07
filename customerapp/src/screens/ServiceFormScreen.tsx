@@ -6,6 +6,7 @@ import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
+import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { SERVICE_IMAGES } from '../constants/mockData';
@@ -1063,10 +1064,11 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center flex-1">
             <TouchableOpacity
-              className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95"
+              className="p-2.5 rounded-full mr-4 active:scale-95 shadow-sm shadow-blue-500/20"
+              style={{ backgroundColor: '#1D4ED8' }}
               onPress={() => navigation.goBack()}
             >
-              <LucideIcon name="ArrowLeft" size={18} color="#334155" />
+              <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
             </TouchableOpacity>
             <View className="flex-1">
               <Text className="text-slate-800 font-extrabold text-lg">
@@ -1108,6 +1110,11 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                   <LucideIcon name="X" size={15} color="#94a3b8" />
                 </TouchableOpacity>
               ) : null}
+              <VoiceSearchButton
+                onResult={setSubServiceSearch}
+                placeholderHint="Say a sub-service..."
+                sampleSuggestions={[]}
+              />
             </View>
           </View>
         )}
@@ -1432,7 +1439,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                       rating: '4.8',
                       reviews: '1.2K',
                       duration: subcat?.estimatedTime || '1 - 2 Hours',
-                      price: `₹${cardCurrentPrice.toFixed(0)}`,
+                      price: `₹${cardCurrentPrice.toFixed(2)}`,
                       iconName: 'Grid',
                       iconColor: '#083281',
                       iconBg: '#EEF2FF',
@@ -1475,15 +1482,17 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                             });
                           }
                         }}
-                        style={{ width: cardWidth === '100__pct__' ? '100%' : (cardWidth as any), marginBottom: spacing.md }}
-                        className="bg-white rounded-[24px] border border-slate-400 flex-row items-stretch shadow-sm shadow-slate-100/20 overflow-hidden"
+                        style={{ width: cardWidth === '100__pct__' ? '100%' : (cardWidth as any), marginBottom: spacing.md, minHeight: 136 }}
+                        className="bg-white rounded-[24px] border border-slate-100/80 flex-row shadow-sm shadow-slate-100/20 overflow-hidden"
                       >
-                        {/* Left side Service Cover Image (Stretched dynamically with NO padding) */}
-                        <Image
-                          source={metadata.image}
-                          style={{ width: 120, height: '100%', minHeight: 130 }}
-                          contentFit="cover"
-                        />
+                        {/* Left side Service Cover Image */}
+                        <View style={{ width: 120, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
+                          <Image
+                            source={metadata.image}
+                            style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+                            contentFit="cover"
+                          />
+                        </View>
 
                         {/* Right side Details layout with Arrow */}
                         <View className="flex-1 flex-row items-center pl-2 pr-4 py-3.5">
@@ -1515,11 +1524,15 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                                 </View>
                               </View>
 
-                              {/* 30-Day Warranty Badge */}
-                              <View className="flex-row items-center mt-2">
-                                <View className="bg-primary-50/50 rounded-md px-1.5 py-0.5 flex-row items-center border border-[#083281]/30">
-                                  <LucideIcon name="ShieldCheck" size={11} color="#083281" className="mr-1" />
-                                  <Text className="text-slate-600 font-extrabold text-[9px]">30-Day Warranty</Text>
+                              {/* Verified & Experts Badges */}
+                              <View className="flex-row items-center mt-2 space-x-1.5 flex-wrap">
+                                <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30 mr-1 mb-1">
+                                  <LucideIcon name="ShieldCheck" size={11} color="#10B981" className="mr-1" />
+                                  <Text className="text-emerald-700 font-extrabold text-[9px]">Verified</Text>
+                                </View>
+                                <View className="bg-blue-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-blue-100/30 mb-1">
+                                  <LucideIcon name="Award" size={11} color="#3B82F6" className="mr-1" />
+                                  <Text className="text-blue-700 font-extrabold text-[9px]">Experts</Text>
                                 </View>
                               </View>
                             </View>
@@ -1528,11 +1541,11 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                             <View className="flex-row justify-between items-center mt-2 pt-2 border-t border-slate-100/60">
                               <View className="flex-row items-baseline">
                                 <Text className="text-[#083281] font-black text-[17px] leading-5 mr-2">
-                                  ₹{cardCurrentPrice.toFixed(0)}
+                                  ₹{cardCurrentPrice.toFixed(2)}
                                 </Text>
                                 {cardHasDiscount && (
                                   <Text style={{ textDecorationLine: 'line-through' }} className="text-slate-400 text-xs font-bold">
-                                    ₹{cardOriginalPrice.toFixed(0)}
+                                    ₹{cardOriginalPrice.toFixed(2)}
                                   </Text>
                                 )}
                               </View>

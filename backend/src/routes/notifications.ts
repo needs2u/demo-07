@@ -2,7 +2,12 @@ import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
-import { sendBatchExpoPushNotifications, sendExpoPushNotification, PushMessagePayload } from '../utils/push';
+import {
+  sendBatchExpoPushNotifications,
+  checkExpoPushReceipts,
+  PushMessagePayload,
+  PushTicketRef,
+} from '../utils/push';
 
 const router = express.Router();
 
@@ -161,6 +166,68 @@ const markAllAsReadForWorker: RequestHandler = async (req, res): Promise<void> =
 // CAMPAIGN DISPATCH (IN-APP + REAL EXPO MOBILE PUSH)
 // -------------------------------------------------------------
 
+// Expo only has FCM/APNs responses a few seconds after accepting a message
+const RECEIPT_CHECK_DELAY_MS = 20000;
+
+const PUSH_ERROR_HINTS: Record<string, string> = {
+  InvalidCredentials: 'FCM/APNs credentials are missing or invalid on the Expo (EAS) project',
+  MismatchSenderId: 'FCM key on the Expo (EAS) project belongs to a different Firebase project than the app build',
+  DeviceNotRegistered: 'device uninstalled the app or its token expired',
+  MessageTooBig: 'notification payload is too large',
+  MessageRateExceeded: 'too many messages sent to the same device',
+};
+
+const mergeErrorCounts = (target: Record<string, number>, source: Record<string, number>) => {
+  for (const [code, count] of Object.entries(source)) {
+    target[code] = (target[code] || 0) + count;
+  }
+};
+
+const describePushErrors = (errors: Record<string, number>): string | undefined => {
+  const parts = Object.entries(errors).map(
+    ([code, count]) => `${count}× ${code}${PUSH_ERROR_HINTS[code] ? ` (${PUSH_ERROR_HINTS[code]})` : ''}`
+  );
+  return parts.length > 0 ? parts.join('; ') : undefined;
+};
+
+// Expo push only accepts absolute URLs for the notification image
+const toPushImage = (imageUrl?: string) =>
+  typeof imageUrl === 'string' && /^https?:\/\//i.test(imageUrl.trim()) ? { image: imageUrl.trim() } : undefined;
+
+// Tokens Expo reports as DeviceNotRegistered will never deliver again
+const clearDeadPushTokens = async (tokens: string[]): Promise<void> => {
+  if (tokens.length === 0) return;
+  try {
+    await Promise.all([
+      prisma.user.updateMany({ where: { expoPushToken: { in: tokens } }, data: { expoPushToken: null } }),
+      prisma.worker.updateMany({ where: { expoPushToken: { in: tokens } }, data: { expoPushToken: null } }),
+    ]);
+    console.log(`[Push] Cleared ${tokens.length} unregistered push token(s)`);
+  } catch (err) {
+    console.warn('Error clearing unregistered push tokens:', err);
+  }
+};
+
+// Replace the campaign's optimistic "accepted by Expo" numbers with what FCM/APNs actually reported
+const reconcilePushReceipts = async (campaignId: string, tickets: PushTicketRef[]): Promise<void> => {
+  const receipts = await checkExpoPushReceipts(tickets);
+  await clearDeadPushTokens(receipts.invalidTokens);
+  if (receipts.failed === 0) return;
+
+  const setting = await prisma.setting.findUnique({ where: { key: 'NOTIFICATION_CAMPAIGNS' } });
+  const history = setting?.value ? JSON.parse(setting.value) : [];
+  const campaign = Array.isArray(history) ? history.find((c: any) => c.id === campaignId) : null;
+  if (!campaign) return;
+
+  campaign.pushSent = Math.max(0, (campaign.pushSent || 0) - receipts.failed);
+  campaign.pushFailed = (campaign.pushFailed || 0) + receipts.failed;
+  campaign.pushError = [campaign.pushError, describePushErrors(receipts.errors)].filter(Boolean).join('; ');
+  await prisma.setting.update({
+    where: { key: 'NOTIFICATION_CAMPAIGNS' },
+    data: { value: JSON.stringify(history) },
+  });
+};
+
 const createCampaign: RequestHandler = async (req, res): Promise<void> => {
   try {
     const { title, message, channel, audience, category, imageUrl, route } = req.body;
@@ -232,6 +299,7 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
           sound: 'default',
           priority: 'high',
           channelId: 'default',
+          richContent: toPushImage(imageUrl),
           data: {
             type: notificationType,
             route: route || undefined,
@@ -252,6 +320,7 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
           sound: 'default',
           priority: 'high',
           channelId: 'default',
+          richContent: toPushImage(imageUrl),
           data: {
             type: notificationType,
             route: route || undefined,
@@ -263,19 +332,23 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
       }
     });
 
-    let pushResult = { successCount: 0, failureCount: 0 };
-    if (userPushMessages.length > 0) {
-      const uRes = await sendBatchExpoPushNotifications(userPushMessages);
-      pushResult.successCount += uRes.successCount;
-      pushResult.failureCount += uRes.failureCount;
+    // Users and workers are sent separately — their tokens belong to different Expo projects
+    const pushResult = { successCount: 0, failureCount: 0, errors: {} as Record<string, number> };
+    const pushTickets: PushTicketRef[] = [];
+    const deadTokens: string[] = [];
+    for (const batch of [userPushMessages, workerPushMessages]) {
+      if (batch.length === 0) continue;
+      const res = await sendBatchExpoPushNotifications(batch);
+      pushResult.successCount += res.successCount;
+      pushResult.failureCount += res.failureCount;
+      mergeErrorCounts(pushResult.errors, res.errors);
+      pushTickets.push(...res.tickets);
+      deadTokens.push(...res.invalidTokens);
     }
-    if (workerPushMessages.length > 0) {
-      const wRes = await sendBatchExpoPushNotifications(workerPushMessages);
-      pushResult.successCount += wRes.successCount;
-      pushResult.failureCount += wRes.failureCount;
-    }
+    await clearDeadPushTokens(deadTokens);
 
     const totalAudience = users.length + workers.length;
+    const pushTokensFound = userPushMessages.length + workerPushMessages.length;
 
     const newCampaign = {
       id: `CMP-${Date.now().toString().slice(-6)}`,
@@ -288,6 +361,10 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
       readCount: 0,
       readRate: '0.0%',
       status: 'Completed',
+      pushTokens: pushTokensFound,
+      pushSent: pushResult.successCount,
+      pushFailed: pushResult.failureCount,
+      pushError: describePushErrors(pushResult.errors),
       createdAt: new Date().toISOString(),
     };
 
@@ -310,6 +387,15 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
       console.warn('Error saving campaign to history:', saveErr);
     }
 
+    if (pushTickets.length > 0) {
+      const timer = setTimeout(() => {
+        reconcilePushReceipts(newCampaign.id, pushTickets).catch((e) =>
+          console.warn('Error reconciling push receipts:', e)
+        );
+      }, RECEIPT_CHECK_DELAY_MS);
+      timer.unref();
+    }
+
     res.status(201).json({
       success: true,
       message: 'Campaign dispatched successfully',
@@ -317,8 +403,10 @@ const createCampaign: RequestHandler = async (req, res): Promise<void> => {
       audience: totalAudience,
       sent: totalAudience,
       channel: channel || 'Push',
-      pushTokensFound: userPushMessages.length + workerPushMessages.length,
+      pushTokensFound,
       pushDelivered: pushResult.successCount,
+      pushFailed: pushResult.failureCount,
+      pushError: newCampaign.pushError,
     });
   } catch (err: any) {
     console.error('Error dispatching campaign:', err);

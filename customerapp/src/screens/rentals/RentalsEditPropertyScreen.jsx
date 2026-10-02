@@ -93,6 +93,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
     isRented: !!property.isRented,
     ownerName: property.ownerName || '',
     ownerPhone: property.ownerPhone || '',
+    ownerAltPhone: property.ownerAltPhone || '',
     // Was never included in updatedData below at all — a listing's
     // noBrokerage value (hardcoded true at creation, see RentalsPostScreen)
     // could never actually be changed via edit.
@@ -165,6 +166,10 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
   const handleUpdate = async () => {
     if (!form.title || !form.price || !form.address || !form.ownerName || !form.ownerPhone) {
       Alert.alert(t('error'), t('rentalspost_fill_required'));
+      return;
+    }
+    if (form.ownerAltPhone && form.ownerAltPhone.replace(/[^0-9]/g, '').length !== 10) {
+      Alert.alert(t('error'), t('rentals_invalid_alt_phone') || 'Please enter a valid 10-digit alternative number');
       return;
     }
     if (!(parseFloat(form.price) > 0)) {
@@ -250,6 +255,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
         isRented: form.isRented,
         ownerName: form.ownerName,
         ownerPhone: form.ownerPhone,
+        ownerAltPhone: form.ownerAltPhone ? form.ownerAltPhone.trim() : null,
       };
 
       const result = await updateProperty(propertyId, updatedData);
@@ -511,9 +517,21 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
               <TextInput
                 className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 font-medium"
                 value={form.ownerPhone}
-                onChangeText={(val) => updateForm('ownerPhone', val)}
+                onChangeText={(val) => updateForm('ownerPhone', val.replace(/[^0-9]/g, '').slice(0, 10))}
                 keyboardType="phone-pad"
+                maxLength={10}
                 placeholder={t('rentalspost_owner_mobile_placeholder')}
+              />
+            </View>
+            <View className="mt-3">
+              <Text className="text-xs font-bold text-slate-600 mb-1">{t('rentalsedit_owner_alt_mobile_optional') || 'Alternative Number (Optional)'}</Text>
+              <TextInput
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 font-medium"
+                value={form.ownerAltPhone}
+                onChangeText={(val) => updateForm('ownerAltPhone', val.replace(/[^0-9]/g, '').slice(0, 10))}
+                keyboardType="phone-pad"
+                maxLength={10}
+                placeholder={t('rentalspost_owner_alt_mobile_placeholder') || 'Alternative mobile number (optional)'}
               />
             </View>
           </View>

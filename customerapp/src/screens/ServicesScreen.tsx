@@ -660,13 +660,13 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       <ScaleButton
         key={subcat.id}
         onPress={() => handleSubcategoryBook(subcat)}
-        style={{ width: cardWidth }}
-        className="bg-white rounded-[24px] border border-slate-400 mb-3 flex-row items-stretch shadow-sm shadow-slate-100/10 overflow-hidden"
+        style={{ width: cardWidth, minHeight: 136 }}
+        className="bg-white rounded-[24px] border border-slate-100/80 mb-3 flex-row shadow-sm shadow-slate-100/10 overflow-hidden"
       >
-        <View style={{ width: imageWidth, height: '100%', position: 'relative', overflow: 'hidden' }}>
+        <View style={{ width: imageWidth, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
           <ExpoImage
             source={fallbackImage}
-            style={{ width: '100%', height: '100%' }}
+            style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
             contentFit="cover"
             recyclingKey={subcat.id}
           />
@@ -699,7 +699,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
             </View>
           )}
         </View>
-        <View className="flex-1 justify-between pl-2 pr-4 py-3.5">
+        <View className="flex-1 justify-between pl-3 pr-4 py-3">
           <View>
             <Text className="text-slate-800 font-extrabold leading-5" style={{ fontSize: typography.headline + 1 }} numberOfLines={1}>
               {t(subcat.id) === subcat.id ? subcat.name : t(subcat.id)}
@@ -721,33 +721,17 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
               </View>
             </View>
 
-            {isDirectToDetails ? (
-              <View className="flex-row items-center mt-2 space-x-1.5 flex-wrap">
-                {isHouseHelper && (
-                  <View className="bg-amber-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-amber-200/80 mr-1 mb-1">
-                    <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" className="mr-1" />
-                    <Text className="text-amber-800 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>
-                      {t('Instant') || 'Instant'}
-                    </Text>
-                  </View>
-                )}
-                <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30 mb-1">
-                  <LucideIcon name="ShieldCheck" size={11} color="#10B981" className="mr-1" />
-                  <Text className="text-emerald-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Verified</Text>
-                </View>
-                <View className="bg-blue-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-blue-100/30 mb-1">
-                  <LucideIcon name="Award" size={11} color="#3B82F6" className="mr-1" />
-                  <Text className="text-blue-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Experts</Text>
-                </View>
+            {/* Verified & Experts Badges */}
+            <View className="flex-row items-center mt-2 space-x-1.5 flex-wrap">
+              <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30 mr-1 mb-1">
+                <LucideIcon name="ShieldCheck" size={11} color="#10B981" className="mr-1" />
+                <Text className="text-emerald-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Verified</Text>
               </View>
-            ) : (
-              <View className="flex-row items-center mt-2">
-                <View className="bg-primary-50/50 rounded-md px-1.5 py-0.5 flex-row items-center border border-blue-100/30">
-                  <LucideIcon name="ShieldCheck" size={11} color="#3B82F6" className="mr-1" />
-                  <Text className="text-slate-600 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>30-Day Warranty</Text>
-                </View>
+              <View className="bg-blue-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-blue-100/30 mb-1">
+                <LucideIcon name="Award" size={11} color="#3B82F6" className="mr-1" />
+                <Text className="text-blue-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Experts</Text>
               </View>
-            )}
+            </View>
           </View>
 
           <View className="flex-row justify-between items-center mt-1.5 pt-2 border-t border-slate-100/60">
@@ -757,11 +741,11 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
               </Text>
               <View className="flex-row items-baseline">
                 <Text className="text-primary-600 font-bold leading-5" style={{ fontSize: typography.body + 2 }}>
-                  ₹{cardCurrentPrice.toFixed(0)}
+                  ₹{cardCurrentPrice.toFixed(2)}
                 </Text>
                 {cardHasDiscount && (
                   <Text className="font-medium text-neutral-500 line-through ml-1.5" style={{ fontSize: typography.small + 2 }}>
-                    ₹{cardOriginalPrice.toFixed(0)}
+                    ₹{cardOriginalPrice.toFixed(2)}
                   </Text>
                 )}
               </View>
@@ -795,7 +779,8 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center">
             <TouchableOpacity
-              className="bg-slate-50 border border-slate-100 p-2 rounded-full mr-3 active:scale-95"
+              className="p-2.5 rounded-full mr-3 active:scale-95 shadow-sm shadow-blue-500/20"
+              style={{ backgroundColor: '#1D4ED8' }}
               onPress={() => {
                 if (navigation.canGoBack()) {
                   navigation.goBack();
@@ -804,7 +789,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                 }
               }}
             >
-              <LucideIcon name="ArrowLeft" size={18} color="#1E293B" />
+              <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
             </TouchableOpacity>
             <View>
               {/* <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Good Morning 👋</Text> */}
@@ -842,21 +827,17 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                 <LucideIcon name="X" size={14} color="#94a3b8" />
               </TouchableOpacity>
             ) : null}
-            {/* Mic (voice search) button disabled — kept commented, not deleted.
             <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 active:scale-90">
                 <LucideIcon name="Mic" size={14} color="#10B981" />
             </TouchableOpacity>
-            */}
           </View>
         </View>
       </View>
-      {/*
       <VoiceSearchModal
         visible={voiceModalOpen}
         onClose={() => setVoiceModalOpen(false)}
         onSpeechResult={(result) => setSearchQuery(result)}
       />
-      */}
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
       <ReanimatedAnimated.ScrollView
@@ -1033,27 +1014,57 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                     <ScaleButton
                       key={coupon.id}
                       onPress={() => Alert.alert('Promo Applied', `Coupon code ${coupon.code} copied!`)}
-                      style={{ width: 220, height: 110, marginRight: 10 }}
-                      className="rounded-[24px] overflow-hidden"
+                      style={{ width: 260, height: 125, marginRight: 12 }}
+                      className="rounded-[20px] overflow-hidden"
                     >
-                      <LinearGradient
-                        colors={gradient as any}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={{ padding: 16, height: '100%', justifyContent: 'space-between' }}
+                      <View
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          borderRadius: 20,
+                          overflow: 'hidden',
+                          borderWidth: 1,
+                          borderColor: '#A7F3D0',
+                          shadowColor: '#059669',
+                          shadowOffset: { width: 0, height: 4 },
+                          shadowOpacity: 0.12,
+                          shadowRadius: 8,
+                          elevation: 3,
+                          backgroundColor: '#E6F9EE',
+                        }}
                       >
-                        <View>
-                          <Text className="text-white font-bold text-sm">{title}</Text>
-                          <Text className="text-white/80 font-bold text-[9px] mt-0.5" numberOfLines={1}>{subtitle}</Text>
-                        </View>
+                        {/* Coupon Background Image */}
+                        <ExpoImage
+                          source={require('../../assets/coupon_bg.png')}
+                          style={StyleSheet.absoluteFill}
+                          contentFit="cover"
+                        />
 
-                        <View className="flex-row items-center justify-between pt-2 border-t border-white/20">
-                          <View className="bg-white/20 px-2 py-0.5 rounded border border-white/10">
-                            <Text className="text-white font-bold text-[8px] tracking-wider">{coupon.code}</Text>
+                        {/* Content Area (Left 58% to leave room for 3D gift box & badge on the right) */}
+                        <View style={{ width: '58%', height: '100%', paddingLeft: 14, paddingRight: 6, paddingTop: 38, paddingBottom: 10, justifyContent: 'space-between' }}>
+                          <View>
+                            <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#064E3B', letterSpacing: -0.2 }} numberOfLines={1}>
+                              {title}
+                            </Text>
+                            <Text style={{ fontSize: 9.5, fontWeight: '600', color: '#047857', marginTop: 2 }} numberOfLines={1}>
+                              {subtitle}
+                            </Text>
                           </View>
-                          <Text className="text-white/90 text-[8.5px] font-semibold">{expiry}</Text>
+
+                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, borderTopWidth: 1, borderTopColor: 'rgba(5, 150, 105, 0.2)' }}>
+                            <View style={{ backgroundColor: '#ffffff', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: '#A7F3D0' }}>
+                              <Text style={{ fontSize: 9, fontWeight: '900', color: '#065F46', letterSpacing: 0.8 }}>
+                                {coupon.code}
+                              </Text>
+                            </View>
+                            <View style={{ backgroundColor: '#059669', paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 6 }}>
+                              <Text style={{ fontSize: 8.5, fontWeight: '900', color: '#ffffff', letterSpacing: 0.5 }}>
+                                COPY
+                              </Text>
+                            </View>
+                          </View>
                         </View>
-                      </LinearGradient>
+                      </View>
                     </ScaleButton>
                   );
                 })}
@@ -1089,7 +1100,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                     key={item.id}
                     onPress={() => handleSubcategoryBook(item)}
                     style={{ width: 195, marginRight: 12 }}
-                    className="bg-white rounded-[24px] border border-slate-400 shadow-sm shadow-slate-200/10 overflow-hidden"
+                    className="bg-white rounded-[24px] border border-slate-100/80 shadow-sm shadow-slate-200/10 overflow-hidden"
                   >
                     {/* contentFit="contain" (not "cover") so the full admin
                         photo shows instead of being cropped to fill this
@@ -1112,7 +1123,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       </View>
 
                       <View className="flex-row items-center justify-between mt-2.5 pt-2 border-t border-slate-50">
-                        <Text className="text-[#10B981] font-bold text-[14px]">₹{Number(item.price || 0).toFixed(0)}</Text>
+                        <Text className="text-[#10B981] font-bold text-[14px]">₹{Number(item.price || 0).toFixed(2)}</Text>
                         <View className="bg-[#10B981] p-2 rounded-lg">
                           <LucideIcon name="ArrowRight" size={11} color="#ffffff" />
                         </View>
@@ -1254,7 +1265,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                         </View>
 
                         <View className="flex-row items-center justify-between mt-2.5 pt-2 border-t border-slate-50">
-                          <Text className="text-[#10B981] font-bold text-[14px]">₹{Number(item.price || 0).toFixed(0)}</Text>
+                          <Text className="text-[#10B981] font-bold text-[14px]">₹{Number(item.price || 0).toFixed(2)}</Text>
                           <View className="bg-[#10B981] p-2 rounded-lg">
                             <LucideIcon name="ArrowRight" size={11} color="#ffffff" />
                           </View>

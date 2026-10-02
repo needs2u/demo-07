@@ -401,7 +401,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 <Text style={styles.chartHeaderDesc}>{weekRangeLabel}{weekOffset === 0 ? t('earnings_this_week_suffix') : ''}</Text>
               </View>
               <View style={styles.chartTotalBadge}>
-                <Text style={styles.chartHeaderTotal}>{t('earnings_avg_prefix')} ₹{weeklyAvgPerDay.toFixed(0)} {t('earnings_per_day_suffix')}</Text>
+                <Text style={styles.chartHeaderTotal}>{t('earnings_avg_prefix')} ₹{weeklyAvgPerDay.toFixed(2)} {t('earnings_per_day_suffix')}</Text>
               </View>
             </View>
 
@@ -425,7 +425,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
             <View style={styles.barChartContainer}>
               {weekDayTotals.map((bar, idx) => (
                 <View key={idx} style={styles.barCol}>
-                  <Text style={[styles.barAmtText, bar.isToday && { color: COLORS.primary }]}>₹{bar.amt.toFixed(0)}</Text>
+                  <Text style={[styles.barAmtText, bar.isToday && { color: COLORS.primary }]}>₹{bar.amt.toFixed(2)}</Text>
                   <View style={[
                     styles.barFill,
                     { height: Math.max(6, (bar.amt / maxDayTotal) * 100) },

@@ -39,18 +39,11 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
   const handlePickAvatar = async () => {
     const pickFromGallery = async () => {
       try {
-        // No permission needed: this opens the system photo picker (Android
-        // Photo Picker / iOS PHPicker). READ_MEDIA_* are blocked in app.json.
-        // quality: 1 — anything less makes expo-image-picker itself decode
-        // the full-resolution photo unsampled just to compress it (see
-        // imagePicker.ts), which crashed the app on lower-RAM devices right
-        // after picking/taking a profile photo. downscaleImage() below does
-        // the resize instead, exactly once, at a safe target size.
         const result = await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'],
-          allowsEditing: true,
+          allowsEditing: Platform.OS === 'ios',
           aspect: [1, 1],
-          quality: 1,
+          quality: 0.7,
         });
         if (!result.canceled && result.assets && result.assets.length > 0) {
           await uploadAndSetAvatar(await downscaleImage(result.assets[0].uri, 0.8, result.assets[0]));
@@ -67,17 +60,27 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
           Alert.alert('Permission needed', 'Please allow camera access to take a profile photo.');
           return;
         }
+        // On Android with high-pixel sensors (50MP/108MP/200MP):
+        // 1. Never enable allowsEditing on Android: native UCrop tries to upload the raw
+        //    12000x9000 bitmap into an OpenGL texture, which crashes when exceeding GL_MAX_TEXTURE_SIZE.
+        // 2. quality: 0.65 avoids allocating 400MB uncompressed raw buffers.
         const result = await ImagePicker.launchCameraAsync({
           cameraType: ImagePicker.CameraType.front,
-          allowsEditing: true,
+          allowsEditing: Platform.OS === 'ios',
           aspect: [1, 1],
-          quality: 1,
+          quality: 0.65,
         });
         if (!result.canceled && result.assets && result.assets.length > 0) {
           await uploadAndSetAvatar(await downscaleImage(result.assets[0].uri, 0.8, result.assets[0]));
+        } else if (Platform.OS === 'android') {
+          const pending = await ImagePicker.getPendingResultAsync();
+          if (pending && 'canceled' in pending && !pending.canceled && pending.assets && pending.assets.length > 0) {
+            await uploadAndSetAvatar(await downscaleImage(pending.assets[0].uri, 0.8, pending.assets[0]));
+          }
         }
       } catch (error) {
         console.log('Error capturing avatar:', error);
+        Alert.alert('Camera Error', 'Could not open camera. Please try again or select from gallery.');
       }
     };
 
@@ -213,6 +216,26 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
           </View>
         </View>
 
+        {/* Security & Password */}
+        <View className="mt-6">
+          <Text className="text-slate-800 font-extrabold text-sm mb-2 px-1">Security & Password</Text>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('ChangePassword')}
+            className="flex-row items-center justify-between bg-violet-50/60 border border-violet-100 rounded-2xl p-4 active:scale-[0.99]"
+          >
+            <View className="flex-row items-center flex-1 mr-3">
+              <View className="bg-white p-2.5 rounded-full mr-3 shadow-sm border border-violet-100">
+                <LucideIcon name="Lock" size={18} color="#7c3aed" />
+              </View>
+              <View className="flex-1">
+                <Text className="text-slate-900 font-extrabold text-sm">Change Password</Text>
+                <Text className="text-slate-500 font-medium text-xs mt-0.5">Update password with OTP verification</Text>
+              </View>
+            </View>
+            <LucideIcon name="ChevronRight" size={16} color="#7c3aed" />
+          </TouchableOpacity>
+        </View>
+
         {/* Read-Only Fields */}
         <View className="mt-8 space-y-4 pb-4">
           <Text className="text-slate-800 font-extrabold text-sm mb-2 px-1">Account Information</Text>
@@ -234,7 +257,7 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
               </View>
               <Text className="text-slate-600 font-bold text-xs">Wallet Balance</Text>
             </View>
-            <Text className="text-slate-800 font-extrabold text-sm">₹{Number(user?.walletBalance || 0).toFixed(0)}</Text>
+            <Text className="text-slate-800 font-extrabold text-sm">₹{Number(user?.walletBalance || 0).toFixed(2)}</Text>
           </View>
 
           <View className="flex-row items-center justify-between bg-slate-50 border border-slate-100 rounded-2xl p-4">

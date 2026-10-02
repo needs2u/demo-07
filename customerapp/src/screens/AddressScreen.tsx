@@ -967,11 +967,9 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
             >
               <LucideIcon name="Search" size={15} color="#94a3b8" className="mr-2.5" />
               <Text className="text-slate-400 font-bold text-xs flex-1">Search area, landmark or pincode...</Text>
-              {/* Mic (voice search) button disabled — kept commented, not deleted.
               <TouchableOpacity onPress={(e) => { e.stopPropagation(); setVoiceModalOpen(true); setCurrentView('search'); }}>
                 <LucideIcon name="Mic" size={15} color="#083281" />
               </TouchableOpacity>
-              */}
             </TouchableOpacity>
 
             {/* Use Current Location pill */}
@@ -1095,14 +1093,11 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                   <LucideIcon name="X" size={14} color="#94a3b8" />
                 </TouchableOpacity>
               ) : null}
-              {/* Mic (voice search) button disabled — kept commented, not deleted.
               <TouchableOpacity onPress={() => setVoiceModalOpen(true)}>
                 <LucideIcon name="Mic" size={16} color="#083281" />
               </TouchableOpacity>
-              */}
             </View>
           </View>
-          {/*
           <VoiceSearchModal
             visible={voiceModalOpen}
             onClose={() => setVoiceModalOpen(false)}
@@ -1110,7 +1105,6 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
             placeholderHint="Say area, city or pincode e.g. Madhapur"
             sampleSuggestions={['Madhapur', 'Banjara Hills', 'Gachibowli', 'Kondapur', 'Hitech City']}
           />
-          */}
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}>
             {searchResults.length > 0 ? (

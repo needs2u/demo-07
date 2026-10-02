@@ -9,6 +9,7 @@ import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
+import { VoiceSearchButton } from '../../components/VoiceSearchButton';
 import { pickImages } from '../../lib/imagePicker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Location from 'expo-location';
@@ -478,6 +479,13 @@ export default function B2BHomeScreen({ navigation }: any) {
             <Text style={{ flex: 1, fontSize: 15, color: colors.textMuted }}>
               Search products, businesses...
             </Text>
+            <VoiceSearchButton
+              onResult={(text) => navigation.navigate('B2BSearch', { query: text })}
+              size={18}
+              style={{ marginRight: 10 }}
+              placeholderHint="Say a business or product..."
+              sampleSuggestions={['Textiles', 'Machinery', 'Electronics', 'Packaging', 'Furniture']}
+            />
           </TouchableOpacity>
         </View>
 

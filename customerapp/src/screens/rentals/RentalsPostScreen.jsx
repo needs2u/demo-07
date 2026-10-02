@@ -56,6 +56,7 @@ export default function PostPropertyScreen({ navigation }) {
     description: '',
     ownerName: '',
     ownerMobile: '',
+    ownerAltMobile: '',
     // Was hardcoded `true` in the submit payload with no way for the poster
     // to ever set it otherwise (see handleSubmit below) — made every single
     // listing's "No Brokerage" badge, and the search screen's "No
@@ -231,6 +232,10 @@ export default function PostPropertyScreen({ navigation }) {
       Alert.alert(t('error'), t('rentalspost_fill_required'));
       return;
     }
+    if (form.ownerAltMobile && form.ownerAltMobile.replace(/[^0-9]/g, '').length !== 10) {
+      Alert.alert(t('error'), t('rentals_invalid_alt_phone') || 'Please enter a valid 10-digit alternative number');
+      return;
+    }
     // "0" is truthy, so the check above alone let a ₹0 (or negative, via
     // parseFloat) listing through — nothing on the server rejected it
     // either (see properties.ts createProperty).
@@ -341,6 +346,7 @@ export default function PostPropertyScreen({ navigation }) {
         ownerId: user?.id || 'owner_user',
         ownerName: form.ownerName,
         ownerPhone: form.ownerMobile,
+        ownerAltPhone: form.ownerAltMobile ? form.ownerAltMobile.trim() : null,
       };
 
       const { isOffline } = await addProperty(propertyData);
@@ -620,10 +626,20 @@ export default function PostPropertyScreen({ navigation }) {
             />
             <TextInput
               value={form.ownerMobile}
-              onChangeText={(v) => updateForm('ownerMobile', v)}
+              onChangeText={(v) => updateForm('ownerMobile', v.replace(/[^0-9]/g, '').slice(0, 10))}
               placeholder={t('rentalspost_owner_mobile_placeholder')}
               placeholderTextColor="#7a808aff"
               keyboardType="phone-pad"
+              maxLength={10}
+              className="bg-gray-50 rounded-xl px-4 py-3.5 text-base text-text-primary border border-gray-100 mb-3"
+            />
+            <TextInput
+              value={form.ownerAltMobile}
+              onChangeText={(v) => updateForm('ownerAltMobile', v.replace(/[^0-9]/g, '').slice(0, 10))}
+              placeholder={t('rentalspost_owner_alt_mobile_placeholder') || 'Alternative mobile number (optional)'}
+              placeholderTextColor="#7a808aff"
+              keyboardType="phone-pad"
+              maxLength={10}
               className="bg-gray-50 rounded-xl px-4 py-3.5 text-base text-text-primary border border-gray-100"
             />
           </View>

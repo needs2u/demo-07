@@ -164,7 +164,7 @@ export default function PropertyDetailScreen({ navigation, route }) {
     const location = property.location || t('rentalsdetail_default_location');
     try {
       await Share.share({
-        message: `${title} — ₹${propertyPrice.toFixed(0)}/mo\n${location}\n\nCheck out this property on needs2u!`,
+        message: `${title} — ₹${propertyPrice.toFixed(2)}/mo\n${location}\n\nCheck out this property on needs2u!`,
         title,
       });
     } catch (error) {
@@ -367,10 +367,23 @@ export default function PropertyDetailScreen({ navigation, route }) {
             <TouchableOpacity
               onPress={() => {
                 const displayPhone = property.ownerPhone || property.owner?.phone;
-                if (displayPhone) {
-                  Linking.openURL(`tel:${displayPhone}`);
-                } else {
+                const altPhone = property.ownerAltPhone;
+                if (!displayPhone && !altPhone) {
                   Alert.alert(t('rentalsamenities_contact_locked_title'), t('rentalsamenities_contact_locked_body'));
+                  return;
+                }
+                if (displayPhone && altPhone) {
+                  Alert.alert(
+                    'Contact Owner',
+                    'Choose a number to call:',
+                    [
+                      { text: `Primary: ${displayPhone}`, onPress: () => Linking.openURL(`tel:${displayPhone}`) },
+                      { text: `Alternative: ${altPhone}`, onPress: () => Linking.openURL(`tel:${altPhone}`) },
+                      { text: t('cancel') || 'Cancel', style: 'cancel' },
+                    ]
+                  );
+                } else {
+                  Linking.openURL(`tel:${displayPhone || altPhone}`);
                 }
               }}
               className="w-12 h-12 rounded-xl bg-gray-50 items-center justify-center border border-gray-100"

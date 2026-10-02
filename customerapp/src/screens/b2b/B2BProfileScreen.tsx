@@ -113,21 +113,33 @@ export default function B2BProfileScreen({ route, navigation }: any) {
   };
 
   const handleWhatsApp = () => {
-    if (!b.phone) {
+    if (!b.phone && !b.altPhone) {
       Alert.alert('No Phone Number', 'This business has not provided a phone number.');
       return;
     }
-    const msg = `Hi ${b.name}, I found your business on the app and would like to connect.`;
-    // Business phone is stored as a bare 10-digit local number (see
-    // EditB2BBusinessScreen's formatPhone) — WhatsApp's deep link needs the
-    // full international format (country code, no '+') or it silently fails
-    // to resolve the chat instead of opening it.
-    const digits = b.phone.replace(/[^0-9]/g, '');
-    const waNumber = digits.length === 10 ? `91${digits}` : digits;
-    const url = `whatsapp://send?phone=${waNumber}&text=${encodeURIComponent(msg)}`;
-    Linking.openURL(url).catch(() => {
-      Alert.alert('Error', 'Make sure WhatsApp is installed on your device');
-    });
+    const openWA = (phoneNumber: string) => {
+      const msg = `Hi ${b.name}, I found your business on the app and would like to connect.`;
+      const digits = phoneNumber.replace(/[^0-9]/g, '');
+      const waNumber = digits.length === 10 ? `91${digits}` : digits;
+      const url = `whatsapp://send?phone=${waNumber}&text=${encodeURIComponent(msg)}`;
+      Linking.openURL(url).catch(() => {
+        Alert.alert('Error', 'Make sure WhatsApp is installed on your device');
+      });
+    };
+
+    if (b.phone && b.altPhone) {
+      Alert.alert(
+        'WhatsApp Contact',
+        'Choose a number to contact:',
+        [
+          { text: `Primary (${b.phone})`, onPress: () => openWA(b.phone) },
+          { text: `Alternative (${b.altPhone})`, onPress: () => openWA(b.altPhone) },
+          { text: 'Cancel', style: 'cancel' }
+        ]
+      );
+    } else {
+      openWA(b.phone || b.altPhone);
+    }
   };
 
   return (

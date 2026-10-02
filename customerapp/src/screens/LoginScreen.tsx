@@ -63,6 +63,12 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
     }
   };
 
+  const [forgotPasswordMode, setForgotPasswordMode] = useState(false);
+  const [wantsResetPassword, setWantsResetPassword] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+
   // otpTimer counted down nowhere before — the resend button had no
   // disabled/cooldown state at all, so a stray double-tap silently
   // re-requested a new OTP (overwriting the still-valid one server-side)
@@ -74,20 +80,21 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
     return () => clearInterval(id);
   }, [otpTimer > 0]);
 
-  const handleSendOTP = async () => {
+  const handleSendOTP = async (overrideEmail?: string) => {
     if (otpTimer > 0) return;
-    if (!emailAddress) {
+    const emailToSend = (overrideEmail || emailAddress).trim();
+    if (!emailToSend) {
       setErrors({ emailAddress: t('email_required') || 'Email address is required' });
       return;
     }
     setErrors({});
     setIsLoading(true);
     try {
-      console.log(`[Twilio Auth] Sending OTP to ${emailAddress}...`);
-      await apiClient.post('/auth/send-otp', { email: emailAddress });
+      console.log(`[Twilio Auth] Sending OTP to ${emailToSend}...`);
+      await apiClient.post('/auth/send-otp', { email: emailToSend });
       setOtpSent(true);
       setOtpTimer(60);
-      Alert.alert(t('verification_sent'), t('verification_sent_msg'));
+      Alert.alert(t('verification_sent') || 'OTP Sent', t('verification_sent_msg') || 'Verification code sent to your email.');
     } catch (err: any) {
       // This used to still flip otpSent/start the resend cooldown on a
       // failed send — the OTP entry field appeared as if a code was on its
@@ -100,14 +107,35 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
     }
   };
 
+  const handleForgotPassword = async () => {
+    setLoginMode('otp');
+    setForgotPasswordMode(true);
+    setErrors({});
+    if (emailAddress.trim()) {
+      await handleSendOTP(emailAddress.trim());
+    } else {
+      Alert.alert(
+        t('forgot_password') || 'Forgot Password?',
+        'Please enter your email address to receive a one-time verification code (OTP) to log in.',
+        [{ text: t('ok') || 'OK' }]
+      );
+    }
+  };
+
   const handleLogin = async () => {
     const newErrors: Record<string, string> = {};
-    if (!emailAddress) newErrors.emailAddress = t('email_required') || 'Email address is required';
+    if (!emailAddress.trim()) newErrors.emailAddress = t('email_required') || 'Email address is required';
     
     if (loginMode === 'password') {
       if (!password) newErrors.password = t('password_required');
     } else {
       if (!otpCode) newErrors.otpCode = t('otp_required');
+      if (wantsResetPassword) {
+        if (!newPassword) newErrors.newPassword = 'New password is required';
+        else if (newPassword.length < 6) newErrors.newPassword = 'Password must be at least 6 characters';
+        if (!confirmNewPassword) newErrors.confirmNewPassword = 'Confirm your new password';
+        else if (newPassword !== confirmNewPassword) newErrors.confirmNewPassword = 'Passwords do not match';
+      }
     }
 
     if (Object.keys(newErrors).length > 0) {
@@ -117,20 +145,35 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
 
     setIsLoading(true);
     try {
-      let res: any;
-      if (loginMode === 'password') {
-        res = await login({
-          email: emailAddress,
-          password: password,
+      if (loginMode === 'otp' && wantsResetPassword) {
+        // Reset password via backend
+        await apiClient.post('/auth/reset-password', {
+          email: emailAddress.trim(),
+          otp: otpCode.trim(),
+          newPassword: newPassword,
         });
+        // Log in immediately with new credentials
+        await login({
+          email: emailAddress.trim(),
+          password: newPassword,
+        });
+        Alert.alert('Success', 'Password updated successfully! Welcome back.');
       } else {
-        res = await login({ email: emailAddress, otp: otpCode });
-      }
+        let res: any;
+        if (loginMode === 'password') {
+          res = await login({
+            email: emailAddress.trim(),
+            password: password,
+          });
+        } else {
+          res = await login({ email: emailAddress.trim(), otp: otpCode.trim() });
+        }
 
-      if (res && res.exists === false) {
-        Alert.alert("Account Not Found", "Please register your account first.");
-        navigation.navigate('Register');
-        return;
+        if (res && res.exists === false) {
+          Alert.alert("Account Not Found", "Please register your account first.");
+          navigation.navigate('Register');
+          return;
+        }
       }
 
       // reset (not navigate) so Login/Splash are removed from the stack —
@@ -241,7 +284,18 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
 
             {loginMode === 'password' && (
               <View>
-                <Text className="text-slate-700 font-bold text-sm mb-1.5">{t('password')}</Text>
+                <View className="flex-row items-center justify-between mb-1.5">
+                  <Text className="text-slate-700 font-bold text-sm">{t('password')}</Text>
+                  <TouchableOpacity
+                    onPress={handleForgotPassword}
+                    activeOpacity={0.7}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Text className="text-xs font-bold text-[#083281]">
+                      {t('forgot_password') || 'Forgot Password?'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
                 <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-3.5 shadow-sm shadow-slate-100">
                   <LucideIcon name="Lock" size={18} color="#083281" className="mr-3" />
                   <TextInput
@@ -263,24 +317,58 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
                 {!!errors.password && (
                   <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.password}</Text>
                 )}
+
+                <TouchableOpacity
+                  onPress={handleForgotPassword}
+                  activeOpacity={0.7}
+                  className="mt-2.5 flex-row items-center justify-end"
+                >
+                  <Text className="text-xs font-medium text-slate-500">
+                    Trouble remembering?{' '}
+                    <Text className="font-bold text-[#083281] underline">Log in with OTP</Text>
+                  </Text>
+                </TouchableOpacity>
               </View>
             )}
 
             {loginMode === 'otp' && (
               <View>
+                {forgotPasswordMode && (
+                  <View className="bg-blue-50/90 border border-blue-200/80 rounded-2xl p-3.5 mb-3 flex-row items-start shadow-sm shadow-blue-500/5">
+                    <View className="w-8 h-8 rounded-full bg-blue-100 items-center justify-center mr-3 mt-0.5">
+                      <LucideIcon name="ShieldCheck" size={16} color="#083281" />
+                    </View>
+                    <View className="flex-1">
+                      <Text className="text-xs font-bold text-[#083281]">
+                        {t('forgot_password') || 'Forgot Password?'}
+                      </Text>
+                      <Text className="text-xxs text-slate-600 font-medium mt-0.5 leading-4">
+                        {otpSent
+                          ? 'Enter the 6-digit OTP sent to your email to log in securely without your password.'
+                          : 'Enter your email address and tap "Send OTP" to receive a verification code.'}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setForgotPasswordMode(false);
+                        setWantsResetPassword(false);
+                      }}
+                      className="p-1 -mr-1"
+                    >
+                      <LucideIcon name="X" size={14} color="#64748b" />
+                    </TouchableOpacity>
+                  </View>
+                )}
+
                 <View className="flex-row items-center justify-between mb-1.5">
                   <Text className="text-slate-700 font-bold text-sm">{t('otp_code')}</Text>
-                  <TouchableOpacity onPress={handleSendOTP} disabled={otpTimer > 0}>
+                  <TouchableOpacity onPress={() => handleSendOTP()} disabled={otpTimer > 0}>
                     <Text className={`text-xs font-extrabold ${otpTimer > 0 ? 'text-slate-400' : 'text-[#083281]'}`}>
                       {otpTimer > 0 ? `${t('resend')} (${otpTimer}s)` : (otpSent ? t('resend') : t('send_otp'))}
                     </Text>
                   </TouchableOpacity>
                 </View>
-                {/* Was a single row cramming an icon, the OTP boxes, and the
-                    Send/Resend button into one shared bordered/background
-                    pill — barely enough room for the boxes themselves. Boxes
-                    now stand on their own at full size/width, with Send/
-                    Resend moved to the label row above instead. */}
+
                 <OtpBoxInput
                   length={6}
                   value={otpCode}
@@ -300,6 +388,70 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
                     </Text>
                   </View>
                 )}
+
+                <TouchableOpacity
+                  onPress={() => setWantsResetPassword(!wantsResetPassword)}
+                  activeOpacity={0.7}
+                  className="flex-row items-center mt-3.5 py-1"
+                >
+                  <View className={`w-4 h-4 rounded border mr-2 items-center justify-center ${wantsResetPassword ? 'bg-[#083281] border-[#083281]' : 'border-slate-300 bg-white'}`}>
+                    {wantsResetPassword && <LucideIcon name="Check" size={12} color="#ffffff" />}
+                  </View>
+                  <Text className="text-xs font-semibold text-slate-700">
+                    Also set a new password with this OTP
+                  </Text>
+                </TouchableOpacity>
+
+                {wantsResetPassword && (
+                  <View className="mt-3 space-y-3">
+                    <View>
+                      <Text className="text-slate-700 font-bold text-xs mb-1.5">New Password</Text>
+                      <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-3 shadow-sm shadow-slate-100">
+                        <LucideIcon name="Lock" size={16} color="#083281" className="mr-2" />
+                        <TextInput
+                          placeholder="Min 6 characters"
+                          placeholderTextColor="#94a3b8"
+                          secureTextEntry={!showNewPassword}
+                          autoCapitalize="none"
+                          className="flex-1 text-slate-700 font-semibold text-xs p-0 ml-3"
+                          value={newPassword}
+                          onChangeText={(val) => {
+                            setNewPassword(val);
+                            setErrors({ ...errors, newPassword: '' });
+                          }}
+                        />
+                        <TouchableOpacity onPress={() => setShowNewPassword(!showNewPassword)} className="p-1">
+                          <LucideIcon name={showNewPassword ? "EyeOff" : "Eye"} size={14} color="#94a3b8" />
+                        </TouchableOpacity>
+                      </View>
+                      {!!errors.newPassword && (
+                        <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.newPassword}</Text>
+                      )}
+                    </View>
+
+                    <View>
+                      <Text className="text-slate-700 font-bold text-xs mb-1.5">Confirm New Password</Text>
+                      <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-3 shadow-sm shadow-slate-100">
+                        <LucideIcon name="Lock" size={16} color="#083281" className="mr-2" />
+                        <TextInput
+                          placeholder="Re-enter new password"
+                          placeholderTextColor="#94a3b8"
+                          secureTextEntry={!showNewPassword}
+                          autoCapitalize="none"
+                          className="flex-1 text-slate-700 font-semibold text-xs p-0 ml-3"
+                          value={confirmNewPassword}
+                          onChangeText={(val) => {
+                            setConfirmNewPassword(val);
+                            setErrors({ ...errors, confirmNewPassword: '' });
+                          }}
+                        />
+                      </View>
+                      {!!errors.confirmNewPassword && (
+                        <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.confirmNewPassword}</Text>
+                      )}
+                    </View>
+                  </View>
+                )}
               </View>
             )}
 
@@ -309,7 +461,13 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
               className={`rounded-2xl py-4 items-center justify-center mt-6 shadow-md shadow-blue-900/10 active:scale-[0.98] ${isLoading ? 'bg-[#083281]/80' : 'bg-[#083281]'}`}
             >
               <Text className="text-white font-extrabold text-base uppercase tracking-wider">
-                {isLoading ? 'LOGGING IN...' : t('log_in')}
+                {isLoading
+                  ? 'PLEASE WAIT...'
+                  : (loginMode === 'otp' && wantsResetPassword
+                      ? 'RESET PASSWORD & LOG IN'
+                      : (loginMode === 'otp' ? 'LOG IN WITH OTP' : t('log_in'))
+                    )
+                }
               </Text>
             </TouchableOpacity>
 
