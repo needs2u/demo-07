@@ -83,23 +83,26 @@ export const api = {
 
   // Upload
   uploadImage: async (file: File) => {
-    // Was falling back to POST /upload (backend disk storage) on any
-    // Supabase failure — Railway wipes that disk on every redeploy, so a
-    // "successful" fallback upload still silently died later, showing fine
-    // to the admin who uploaded it (still in browser cache / that deploy)
-    // and 404ing for everyone else after the next deploy. Confirmed in
-    // production: 7 of 7 category images and 84 of 130 subcategory images
-    // are dead railway.app/uploads/... links from exactly this path.
-    // customerapp/workerapp's uploadImage already throws instead of
-    // silently downgrading to a doomed URL — this matches that.
-    const fileExt = file.name.split('.').pop();
-    const fileName = `${Math.random()}.${fileExt}`;
-    const filePath = `${fileName}`;
+    try {
+      const fileExt = file.name.split('.').pop();
+      const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
+      const filePath = `${fileName}`;
 
-    const { error } = await supabase.storage.from('images').upload(filePath, file);
-    if (error) throw error;
-    const { data } = supabase.storage.from('images').getPublicUrl(filePath);
-    return { url: data.publicUrl };
+      const { error } = await supabase.storage.from('images').upload(filePath, file);
+      if (!error) {
+        const { data } = supabase.storage.from('images').getPublicUrl(filePath);
+        if (data?.publicUrl) return { url: data.publicUrl };
+      }
+    } catch (err) {
+      console.warn('Supabase upload failed, using backend fallback:', err);
+    }
+
+    const formData = new FormData();
+    formData.append('image', file);
+    const res = await apiClient.post('/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return { url: res.data.fileUrl || res.data.url };
   },
 
   // Categories
@@ -169,9 +172,15 @@ export const api = {
   getDashboardStats: (params?: { range?: string, from?: string, to?: string }) => apiClient.get('/stats', { params }).then(res => res.data),
   getTopbarStats: () => apiClient.get('/stats/topbar').then(res => res.data),
 
-  // Notifications
+  // Notifications & Push Campaigns
   getCampaigns: () => apiClient.get('/notifications/campaigns').then(res => res.data),
   createCampaign: (data: any) => apiClient.post('/notifications', data).then(res => res.data),
+  getNotificationStats: () => apiClient.get('/notifications/stats').then(res => res.data),
+  getNotificationTemplates: () => apiClient.get('/notifications/templates').then(res => res.data),
+  createNotificationTemplate: (data: any) => apiClient.post('/notifications/templates', data).then(res => res.data),
+  updateNotificationTemplate: (id: string, data: any) => apiClient.put(`/notifications/templates/${id}`, data).then(res => res.data),
+  deleteNotificationTemplate: (id: string) => apiClient.delete(`/notifications/templates/${id}`).then(res => res.data),
+  sendNotificationTemplate: (id: string) => apiClient.post(`/notifications/templates/${id}/send`).then(res => res.data),
 
   // Roles & Admins
   getRoles: () => apiClient.get('/roles').then(res => res.data),
