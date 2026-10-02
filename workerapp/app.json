@@ -11,6 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.needs2u.partner",
+      "buildNumber": "1",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Needs2U Partner requires microphone access for voice search and hands-free job queries.",
         "NSSpeechRecognitionUsageDescription": "Needs2U Partner uses speech recognition to convert your spoken words into job searches.",
