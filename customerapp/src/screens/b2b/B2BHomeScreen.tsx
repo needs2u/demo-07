@@ -481,10 +481,9 @@ export default function B2BHomeScreen({ navigation }: any) {
             </Text>
             <VoiceSearchButton
               onResult={(text) => navigation.navigate('B2BSearch', { query: text })}
+              finalOnly
               size={18}
               style={{ marginRight: 10 }}
-              placeholderHint="Say a business or product..."
-              sampleSuggestions={['Textiles', 'Machinery', 'Electronics', 'Packaging', 'Furniture']}
             />
           </TouchableOpacity>
         </View>

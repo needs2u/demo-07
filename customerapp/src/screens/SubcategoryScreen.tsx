@@ -13,7 +13,7 @@ import { useTranslation } from '../constants/translations';
 import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { useResponsive } from '../lib/useResponsive';
-import { VoiceSearchModal } from '../components/VoiceSearchModal';
+import { VoiceSearchButton } from '../components/VoiceSearchButton';
 
 const getIconColorSettings = (subcatId: string) => {
   const mapping: Record<string, { bg: string; color: string }> = {
@@ -86,7 +86,6 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
   const { width: screenWidth, spacing, layout, typography, isTablet, gridColumns } = useResponsive();
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
   const currentCategory = categories.find((c) => c.id === categoryId);
   const isB2BCategory = categoryId === 'b2b' || 
@@ -215,17 +214,10 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                 <LucideIcon name="X" size={15} color="#94a3b8" />
               </TouchableOpacity>
             ) : null}
-            <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1 active:scale-90">
-                <LucideIcon name="Mic" size={16} color="#083281" />
-            </TouchableOpacity>
+            <VoiceSearchButton onResult={setSearchQuery} size={16} color="#083281" />
           </View>
         </View>
       </View>
-      <VoiceSearchModal
-        visible={voiceModalOpen}
-        onClose={() => setVoiceModalOpen(false)}
-        onSpeechResult={(result) => setSearchQuery(result)}
-      />
  
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
       <ScrollView

@@ -40,9 +40,8 @@ export default function SearchBar({ value, onChangeText, placeholder = 'Search p
       {onVoiceResult ? (
         <VoiceSearchButton
           onResult={onVoiceResult}
+          finalOnly={!!onPress}
           size={18}
-          placeholderHint="Say a locality or property type..."
-          sampleSuggestions={['Madhapur', 'Gachibowli', 'Kondapur', '2 BHK', 'PG Hostel']}
         />
       ) : null}
       

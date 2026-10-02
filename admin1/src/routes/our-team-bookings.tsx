@@ -6,6 +6,7 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, resolveImageUrl } from "@/lib/api";
+import { renderPrintDocument, type PrintRow } from "@/lib/printDocument";
 import { useAuth } from "@/lib/auth";
 import { RequirePermission } from "@/components/admin/RequirePermission";
 import { useState } from "react";
@@ -540,104 +541,61 @@ function OurTeamBookingsPage() {
                   const baseAmountStr = selectedBooking.baseAmount !== undefined ? selectedBooking.baseAmount.toFixed(2) : selectedBooking.totalAmount.toFixed(2);
 
                   // Map and Tracking
+                  const customerAddress = typeof selectedBooking.address === 'object' ? `${selectedBooking.address.street || ''}, ${selectedBooking.address.city || ''}` : selectedBooking.address;
                   const hasTracking = selectedBooking.workerStartLat && selectedBooking.lat;
-                  const mapUrl = hasTracking
-                    ? `https://staticmap.openstreetmap.de/staticmap.php?center=${(selectedBooking.workerStartLat + selectedBooking.lat)/2},${(selectedBooking.workerStartLng + selectedBooking.lng)/2}&zoom=12&size=600x200&markers=${selectedBooking.workerStartLat},${selectedBooking.workerStartLng},lightblue-pushpin|${selectedBooking.lat},${selectedBooking.lng},red-pushpin`
-                    : '';
-
-                  const trackingHtml = hasTracking ? `
-                    <div style="margin-top: 20px;">
-                      <img src="${mapUrl}" style="width: 100%; border-radius: 8px; border: 1px solid #ddd;" />
-                    </div>
-                    <div style="margin-top: 15px; font-size: 0.9em; display: flex; justify-content: space-between; background: #f8fafc; padding: 15px; border-radius: 8px;">
-                      <div>
-                        <span style="color: #666">Start Location (Partner):</span><br/>
-                        <strong>${selectedBooking.workerStartAddress || 'Unknown'}</strong><br/>
-                        <span style="color: #666">Started: ${selectedBooking.startedAt ? new Date(selectedBooking.startedAt).toLocaleString() : 'N/A'}</span>
-                      </div>
-                      <div style="text-align: right">
-                        <span style="color: #666">End Location (Customer):</span><br/>
-                        <strong>${typeof selectedBooking.address === 'object' ? `${selectedBooking.address.street || ''}, ${selectedBooking.address.city || ''}` : selectedBooking.address}</strong><br/>
-                        <span style="color: #666">Completed: ${selectedBooking.completedAt ? new Date(selectedBooking.completedAt).toLocaleString() : 'N/A'}</span>
-                      </div>
-                    </div>
-                  ` : '';
+                  const tracking = hasTracking
+                    ? {
+                        mapUrl: `https://staticmap.openstreetmap.de/staticmap.php?center=${(selectedBooking.workerStartLat + selectedBooking.lat)/2},${(selectedBooking.workerStartLng + selectedBooking.lng)/2}&zoom=12&size=600x200&markers=${selectedBooking.workerStartLat},${selectedBooking.workerStartLng},lightblue-pushpin|${selectedBooking.lat},${selectedBooking.lng},red-pushpin`,
+                        start: {
+                          label: 'Start Location (Partner)',
+                          address: selectedBooking.workerStartAddress || 'Unknown',
+                          time: `Started: ${selectedBooking.startedAt ? new Date(selectedBooking.startedAt).toLocaleString() : 'N/A'}`,
+                        },
+                        end: {
+                          label: 'End Location (Customer)',
+                          address: customerAddress,
+                          time: `Completed: ${selectedBooking.completedAt ? new Date(selectedBooking.completedAt).toLocaleString() : 'N/A'}`,
+                        },
+                      }
+                    : null;
 
                   // Customer Invoice
-                  const invoiceHtml = `
-                    <html>
-                      <head>
-                        <title>Customer Invoice - ${selectedBooking._id}</title>
-                        <style>
-                          body { font-family: sans-serif; padding: 40px; color: #333; max-width: 800px; margin: 0 auto; }
-                          h1 { color: #2563eb; margin-bottom: 5px; }
-                          .header { display: flex; justify-content: space-between; border-bottom: 2px solid #eee; padding-bottom: 20px; margin-bottom: 30px; }
-                          .row { display: flex; justify-content: space-between; padding: 15px 0; border-bottom: 1px solid #eee; }
-                          .total { font-weight: bold; font-size: 1.2em; border-top: 2px solid #333; padding-top: 15px; margin-top: 20px; }
-                          .details { margin-bottom: 30px; }
-                          .label { color: #666; font-size: 0.9em; margin-bottom: 5px; }
-                          .value { font-weight: 500; font-size: 1.1em; }
-                        </style>
-                      </head>
-                      <body>
-                        <div class="header">
-                          <div>
-                            <h1>Needs2U Services</h1>
-                            <p>TAX INVOICE #${selectedBooking._id.substring(0,8).toUpperCase()}</p>
-                          </div>
-                          <div style="text-align: right">
-                            <p>Date: ${selectedBooking.date}</p>
-                            <p>Status: ${selectedBooking.status}</p>
-                            <p>Payment: ${selectedBooking.paymentMethod || 'Cash'}</p>
-                          </div>
-                        </div>
+                  const invoiceRows: PrintRow[] = [
+                    {
+                      label: `Service Cost (${chargesType === 'Exclusive' ? 'Base Price' : 'Includes Taxes & Fees'})`,
+                      amount: `₹${chargesType === 'Exclusive' ? baseAmountStr : selectedBooking.totalAmount}`,
+                    },
+                  ];
+                  if (chargesType === 'Exclusive') {
+                    invoiceRows.push({ label: 'Insurance Fee', amount: `₹${insuranceAmount}`, kind: 'minor' });
+                  }
+                  invoiceRows.push({
+                    label: `${chargesType === 'Exclusive' ? 'Add Taxes and Fees' : 'Includes Taxes and Fees'} (${gstRate}% + ${convenienceRate}%)`,
+                    amount: `₹${(Number(taxAmount) + Number(convenienceAmount)).toFixed(2)}`,
+                    kind: 'minor',
+                  });
 
-                        <div class="details" style="display: flex; justify-content: space-between;">
-                          <div>
-                            <div class="label">Billed To</div>
-                            <div class="value">${selectedBooking.customerId?.name || 'Guest'}</div>
-                            <div style="color: #666; margin-top: 5px;">${typeof selectedBooking.address === 'object' ? `${selectedBooking.address.street || ''}, ${selectedBooking.address.city || ''}` : selectedBooking.address}</div>
-                          </div>
-                          <div style="text-align: right">
-                            <div class="label">Service Partner</div>
-                            <div class="value">${selectedBooking.workerId?.name || selectedBooking.propertyOwnerId?.name || 'Unassigned'}</div>
-                          </div>
-                        </div>
-
-                        ${trackingHtml}
-
-                        <div style="margin-top: 40px;">
-                          <div class="row" style="background: #f8fafc; font-weight: bold; border-top: 1px solid #eee; padding: 15px 10px;">
-                            <span>Description</span>
-                            <span>Amount</span>
-                          </div>
-                          <div class="row" style="padding: 15px 10px;">
-                            <span>Service Cost (${chargesType === 'Exclusive' ? 'Base Price' : 'Includes Taxes & Fees'})</span>
-                            <span>₹${chargesType === 'Exclusive' ? baseAmountStr : selectedBooking.totalAmount}</span>
-                          </div>
-                          ${chargesType === 'Exclusive' ? `
-                          <div class="row" style="padding: 5px 10px; font-size: 14px; color: #666; border: none;">
-                            <span>Insurance Fee</span>
-                            <span>₹${insuranceAmount}</span>
-                          </div>
-                          ` : ''}
-                          <div class="row" style="padding: 5px 10px; font-size: 14px; color: #666; border: none;">
-                            <span>${chargesType === 'Exclusive' ? 'Add Taxes and Fees' : 'Includes Taxes and Fees'} (${gstRate}% + ${convenienceRate}%)</span>
-                            <span>₹${(Number(taxAmount) + Number(convenienceAmount)).toFixed(2)}</span>
-                          </div>
-
-                          <div class="row total" style="padding: 15px 10px;">
-                            <span>Total Amount Paid</span>
-                            <span>₹${selectedBooking.totalAmount}</span>
-                          </div>
-                        </div>
-
-                        <div style="margin-top: 60px; text-align: center; color: #666; font-size: 0.9em;">
-                          Thank you for choosing Needs2U Services!
-                        </div>
-                      </body>
-                    </html>
-                  `;
+                  const invoiceHtml = renderPrintDocument({
+                    tone: 'invoice',
+                    pageTitle: `Customer Invoice - ${selectedBooking._id}`,
+                    heading: 'Tax Invoice',
+                    reference: `#${selectedBooking._id.substring(0,8).toUpperCase()}`,
+                    meta: [
+                      ['Date', selectedBooking.date],
+                      ['Status', selectedBooking.status],
+                      ['Payment', selectedBooking.paymentMethod || 'Cash'],
+                      ['Service', selectedBooking.subcategoryId?.name],
+                    ],
+                    parties: [
+                      { label: 'Billed To', name: selectedBooking.customerId?.name || 'Guest', detail: customerAddress },
+                      { label: 'Service Partner', name: selectedBooking.workerId?.name || selectedBooking.propertyOwnerId?.name || 'Unassigned' },
+                    ],
+                    tracking,
+                    rowsTitle: 'Charges',
+                    rows: invoiceRows,
+                    total: { label: 'Total Amount Paid', amount: `₹${selectedBooking.totalAmount}` },
+                    closingLine: 'Thank you for choosing Needs2U Services!',
+                  });
                   const printWindow = window.open('', '_blank');
                   if (printWindow) {
                     printWindow.document.write(invoiceHtml);
@@ -668,91 +626,61 @@ function OurTeamBookingsPage() {
 
                   // Map and Tracking
                   const hasTracking = selectedBooking.workerStartLat && selectedBooking.lat;
-                  const mapUrl = hasTracking
-                    ? `https://staticmap.openstreetmap.de/staticmap.php?center=${(selectedBooking.workerStartLat + selectedBooking.lat)/2},${(selectedBooking.workerStartLng + selectedBooking.lng)/2}&zoom=12&size=600x200&markers=${selectedBooking.workerStartLat},${selectedBooking.workerStartLng},lightblue-pushpin|${selectedBooking.lat},${selectedBooking.lng},red-pushpin`
-                    : '';
-
-                  const trackingHtml = hasTracking ? `
-                    <div style="margin-top: 20px;">
-                      <img src="${mapUrl}" style="width: 100%; border-radius: 8px; border: 1px solid #ddd;" />
-                    </div>
-                    <div style="margin-top: 15px; font-size: 0.9em; display: flex; justify-content: space-between; background: #f8fafc; padding: 15px; border-radius: 8px;">
-                      <div>
-                        <span style="color: #666">Started Trip At:</span><br/>
-                        <strong>${selectedBooking.workerStartAddress || 'Unknown'}</strong><br/>
-                        <span style="color: #666">${selectedBooking.startedAt ? new Date(selectedBooking.startedAt).toLocaleString() : 'N/A'}</span>
-                      </div>
-                      <div style="text-align: right">
-                        <span style="color: #666">Completed Service At:</span><br/>
-                        <strong>${typeof selectedBooking.address === 'object' ? `${selectedBooking.address.street || ''}, ${selectedBooking.address.city || ''}` : selectedBooking.address}</strong><br/>
-                        <span style="color: #666">${selectedBooking.completedAt ? new Date(selectedBooking.completedAt).toLocaleString() : 'N/A'}</span>
-                      </div>
-                    </div>
-                  ` : '';
+                  const tracking = hasTracking
+                    ? {
+                        mapUrl: `https://staticmap.openstreetmap.de/staticmap.php?center=${(selectedBooking.workerStartLat + selectedBooking.lat)/2},${(selectedBooking.workerStartLng + selectedBooking.lng)/2}&zoom=12&size=600x200&markers=${selectedBooking.workerStartLat},${selectedBooking.workerStartLng},lightblue-pushpin|${selectedBooking.lat},${selectedBooking.lng},red-pushpin`,
+                        start: {
+                          label: 'Started Trip At',
+                          address: selectedBooking.workerStartAddress || 'Unknown',
+                          time: selectedBooking.startedAt ? new Date(selectedBooking.startedAt).toLocaleString() : 'N/A',
+                        },
+                        end: {
+                          label: 'Completed Service At',
+                          address: typeof selectedBooking.address === 'object' ? `${selectedBooking.address.street || ''}, ${selectedBooking.address.city || ''}` : selectedBooking.address,
+                          time: selectedBooking.completedAt ? new Date(selectedBooking.completedAt).toLocaleString() : 'N/A',
+                        },
+                      }
+                    : null;
 
                   // Partner Earnings Statement
-                  const statementHtml = `
-                    <html>
-                      <head>
-                        <title>Partner Earnings - ${selectedBooking._id}</title>
-                        <style>
-                          body { font-family: sans-serif; padding: 40px; color: #333; max-width: 800px; margin: 0 auto; background: #fafafa; }
-                          .card { background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
-                          h1 { color: #10b981; margin-bottom: 5px; }
-                          .header { border-bottom: 2px solid #eee; padding-bottom: 20px; margin-bottom: 30px; }
-                          .row { display: flex; justify-content: space-between; padding: 15px 0; border-bottom: 1px solid #eee; }
-                          .total { font-weight: bold; font-size: 1.2em; border-top: 2px solid #333; padding-top: 15px; margin-top: 20px; color: #10b981; }
-                          .deduction { color: #ef4444; }
-                          .settlement { background: ${isCash ? '#fef2f2' : '#ecfdf5'}; padding: 15px; border-radius: 8px; margin-top: 20px; text-align: center; font-weight: bold; color: ${isCash ? '#ef4444' : '#10b981'}; }
-                        </style>
-                      </head>
-                      <body>
-                        <div class="card">
-                          <div class="header">
-                            <h1>Earnings Statement</h1>
-                            <p>Job #${selectedBooking._id.substring(0,8).toUpperCase()} • ${selectedBooking.date}</p>
-                            <p>Partner: <strong>${selectedBooking.workerId?.name || selectedBooking.propertyOwnerId?.name || 'Unassigned'}</strong></p>
-                          </div>
+                  const statementRows: PrintRow[] = [
+                    { label: 'Amount Collected from Customer', amount: `₹${total}` },
+                    {
+                      label: `Taxes and Fees (${gstRate}% + ${convenienceRate}%)`,
+                      amount: `- ₹${(Number(gstAmount) + Number(convenienceAmount)).toFixed(2)}`,
+                      kind: 'deduction',
+                    },
+                  ];
+                  if (Number(insuranceAmount) > 0) {
+                    statementRows.push({ label: 'Insurance Fee Deduction', amount: `- ₹${insuranceAmount}`, kind: 'deduction' });
+                  }
+                  if (Number(platformFeeAmount) > 0) {
+                    statementRows.push({ label: 'Platform Fee', amount: `- ₹${platformFeeAmount}`, kind: 'deduction' });
+                  }
 
-                          ${trackingHtml}
-
-                          <h3>Earnings Breakdown</h3>
-                          <div class="row">
-                            <span>Amount Collected from Customer</span>
-                            <span>₹${total}</span>
-                          </div>
-                          <div class="row deduction">
-                            <span>Taxes and Fees (${gstRate}% + ${convenienceRate}%)</span>
-                            <span>- ₹${(Number(gstAmount) + Number(convenienceAmount)).toFixed(2)}</span>
-                          </div>
-                          ${Number(insuranceAmount) > 0 ? `
-                          <div class="row deduction">
-                            <span>Insurance Fee Deduction</span>
-                            <span>- ₹${insuranceAmount}</span>
-                          </div>
-                          ` : ''}
-                          ${Number(platformFeeAmount) > 0 ? `
-                          <div class="row deduction">
-                            <span>Platform Fee</span>
-                            <span>- ₹${platformFeeAmount}</span>
-                          </div>
-                          ` : ''}
-
-                          <div class="row total">
-                            <span>Net Earnings</span>
-                            <span>₹${net}</span>
-                          </div>
-
-                          <div class="settlement">
-                            ${isCash
-                              ? `You collected ₹${total} in Cash. You owe the platform ₹${totalDeductions} for this job.`
-                              : `Customer paid Online. Platform will transfer ₹${net} to your bank account.`
-                            }
-                          </div>
-                        </div>
-                      </body>
-                    </html>
-                  `;
+                  const statementHtml = renderPrintDocument({
+                    tone: 'statement',
+                    pageTitle: `Partner Earnings - ${selectedBooking._id}`,
+                    heading: 'Earnings Statement',
+                    reference: `Job #${selectedBooking._id.substring(0,8).toUpperCase()}`,
+                    meta: [
+                      ['Date', selectedBooking.date],
+                      ['Partner', selectedBooking.workerId?.name || selectedBooking.propertyOwnerId?.name || 'Unassigned'],
+                      ['Service', selectedBooking.subcategoryId?.name],
+                      ['Payment method', selectedBooking.paymentMethod || 'Cash'],
+                    ],
+                    tracking,
+                    rowsTitle: 'Earnings Breakdown',
+                    rows: statementRows,
+                    total: { label: 'Net Earnings', amount: `₹${net}` },
+                    note: {
+                      text: isCash
+                        ? `You collected ₹${total} in Cash. You owe the platform ₹${totalDeductions} for this job.`
+                        : `Customer paid Online. Platform will transfer ₹${net} to your bank account.`,
+                      tone: isCash ? 'negative' : 'positive',
+                    },
+                    closingLine: 'Thank you for partnering with Needs2U!',
+                  });
                   const printWindow = window.open('', '_blank');
                   if (printWindow) {
                     printWindow.document.write(statementHtml);

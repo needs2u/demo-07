@@ -286,8 +286,6 @@ export default function B2BSearchScreen({ route, navigation }: any) {
             <VoiceSearchButton
               onResult={setSearchQuery}
               size={18}
-              placeholderHint="Say a business or product..."
-              sampleSuggestions={['Textiles', 'Machinery', 'Electronics', 'Packaging', 'Furniture']}
             />
           </View>
 
@@ -365,8 +363,6 @@ export default function B2BSearchScreen({ route, navigation }: any) {
               )}
               <VoiceSearchButton
                 onResult={setAreaSearchQuery}
-                placeholderHint="Say a locality e.g. Madhapur"
-                sampleSuggestions={[]}
               />
             </View>
 

@@ -20,7 +20,7 @@ import { useBottomTabBarClearance } from '../lib/tabBarShared';
 import ReanimatedAnimated from 'react-native-reanimated';
 import { getServiceIcon } from '../constants/ServiceIcons';
 import { BENTO_CONFIG } from './ServicesScreen';
-import { VoiceSearchModal } from '../components/VoiceSearchModal';
+import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { HomeHeroSlider } from '../components/HomeHeroSlider';
 import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
 import { saveOrUpdateAddress, deduplicateAddresses, formatGeocodedAddress } from '../utils/addressManager';
@@ -261,6 +261,12 @@ export const TOP_CATEGORIES_DATA = [
   }
 ];
 
+// Words people say around the thing they actually want ("I need a plumber near me")
+const SEARCH_FILLER_WORDS = new Set([
+  'i', 'a', 'an', 'the', 'need', 'want', 'find', 'get', 'book', 'search', 'show', 'me', 'my',
+  'for', 'in', 'on', 'at', 'to', 'of', 'near', 'nearby', 'please', 'some', 'and', 'or',
+]);
+
 export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation }) => {
   const {
     location,
@@ -321,7 +327,6 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   // current real geometry instead of a guessed constant.
   const bottomTabBarClearance = useBottomTabBarClearance();
   const [searchBarY, setSearchBarY] = useState(200);
-  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
   const heroSlides = PHOTO_HERO_SLIDES;
 
@@ -616,15 +621,47 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     return items;
   }, [subcategories, subServiceRows]);
 
-  const filteredItems = useMemo(() => {
-    if (!searchQuery.trim()) return [];
+  // Words of the query that are worth matching on. Spoken queries come in as
+  // phrases ("I need a plumber near me"), so filler words are dropped.
+  const searchTokens = useMemo(() => {
+    const words = searchQuery.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const meaningful = words.filter((w) => !SEARCH_FILLER_WORDS.has(w));
+    return meaningful.length > 0 ? meaningful : words;
+  }, [searchQuery]);
 
-    const query = searchQuery.toLowerCase().trim();
-    return searchableItems.filter(item =>
-      item.name.toLowerCase().includes(query) ||
-      item.subcatName.toLowerCase().includes(query)
-    ).slice(0, 10);
-  }, [searchQuery, searchableItems]);
+  const filteredItems = useMemo(() => {
+    if (searchTokens.length === 0) return [];
+
+    const phrase = searchTokens.join(' ');
+    const scored = searchableItems
+      .map((item) => {
+        const name = item.name.toLowerCase();
+        const haystack = `${name} ${item.subcatName.toLowerCase()}`;
+        const matched = searchTokens.filter((token) => haystack.includes(token)).length;
+        return { item, matched, exact: name.includes(phrase), starts: name.startsWith(searchTokens[0]) };
+      })
+      .filter((entry) => entry.matched > 0);
+
+    // Prefer entries matching every word; only fall back to partial matches
+    // when nothing matches the whole query.
+    const best = Math.max(0, ...scored.map((entry) => entry.matched));
+    return scored
+      .filter((entry) => entry.matched === best)
+      .sort((a, b) => Number(b.exact) - Number(a.exact) || Number(b.starts) - Number(a.starts))
+      .slice(0, 10)
+      .map((entry) => entry.item);
+  }, [searchTokens, searchableItems]);
+
+  // Splits a result name around the first query word found in it, so that
+  // word can be shown highlighted.
+  const splitOnMatch = (name: string): [string, string, string] => {
+    const lower = name.toLowerCase();
+    for (const token of searchTokens) {
+      const at = lower.indexOf(token);
+      if (at !== -1) return [name.slice(0, at), name.slice(at, at + token.length), name.slice(at + token.length)];
+    }
+    return [name, '', ''];
+  };
 
   const handleSubserviceSelect = (item: any) => {
     setSearchQuery('');
@@ -898,7 +935,11 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
         showsVerticalScrollIndicator={false}
         className="flex-1"
         contentContainerStyle={{ paddingBottom: bottomTabBarClearance }}
-        refreshControl={searchQuery.trim().length > 0 && filteredItems.length > 0 ? undefined : <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#5B5CEB" />}
+        // Disabled (not removed) while search results are showing: on Android
+        // adding/removing refreshControl re-wraps the ScrollView and remounts
+        // everything inside it, which blurred the search input and cut off
+        // the voice-search mic after its first word.
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#5B5CEB" enabled={!(searchQuery.trim().length > 0 && filteredItems.length > 0)} />}
         keyboardShouldPersistTaps="handled"
         scrollEnabled={searchQuery.trim().length === 0 || filteredItems.length === 0}
       >
@@ -991,17 +1032,10 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                   <LucideIcon name="X" size={16} color="#94a3b8" />
                 </TouchableOpacity>
               ) : null}
-              <TouchableOpacity onPress={() => setVoiceModalOpen(true)} className="p-1.5 bg-slate-100 rounded-full active:scale-95">
-                <LucideIcon name="Mic" size={16} color="#083281" />
-              </TouchableOpacity>
+              <VoiceSearchButton onResult={setSearchQuery} size={16} color="#083281" />
             </View>
           </View>
         </LinearGradient>
-        <VoiceSearchModal
-          visible={voiceModalOpen}
-          onClose={() => setVoiceModalOpen(false)}
-          onSpeechResult={(result) => setSearchQuery(result)}
-        />
         <View className="bg-white px-5 pt-4 flex-1" style={{ borderTopLeftRadius: 28, borderTopRightRadius: 28, marginTop: 20 }}>
           {/* Active Booking Banners — one per active service, so booking
               several services at once (e.g. from Cart) shows all of them
@@ -1412,63 +1446,99 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
       {/* Dropdown search suggestion items overlay */}
       {searchQuery.trim().length > 0 && (
-        <View
-          pointerEvents="auto"
-          style={{
-            position: 'absolute',
-            top: insets.top + searchBarY,
-            left: 20,
-            right: 20,
-            zIndex: 99999,
-            maxHeight: 260,
-            elevation: 999,
-            alignSelf: isTablet ? 'center' : 'stretch',
-            width: isTablet ? layout.maxContentWidth : screenWidth - 40,
-            shadowColor: '#0f172a',
-            shadowOffset: { width: 0, height: 6 },
-            shadowOpacity: 0.1,
-            shadowRadius: 16
-          }}
-          className="bg-white border border-slate-100 rounded-[24px] overflow-hidden"
-        >
-          {filteredItems.length === 0 && (
-            <View className="items-center py-8 px-5">
-              <Text className="text-slate-400 font-semibold text-xs text-center">No matches for "{searchQuery}"</Text>
-            </View>
-          )}
-          <FlatList
-            data={filteredItems}
-            keyboardShouldPersistTaps="handled"
-            keyExtractor={(item: any, index: number) => index.toString()}
-            style={{ maxHeight: 260 }}
-            renderItem={({ item }: { item: any }) => (
-              <TouchableOpacity
-                onPress={() => handleSubserviceSelect(item)}
-                className="flex-row items-center justify-between px-5 py-4 border-b border-slate-50 last:border-b-0 active:bg-slate-50"
-              >
-                <View className="flex-row items-center flex-1">
-                  <LucideIcon
-                    name={item.isGranular ? 'CornerDownRight' : 'Search'}
-                    size={15}
-                    color={item.isGranular ? '#94a3b8' : '#5B5CEB'}
-                    className="mr-3.5"
-                  />
-                  <View className="flex-1 flex-row flex-wrap items-center">
-                    <Text className="text-slate-800 font-extrabold text-sm">
-                      {item.name}
-                    </Text>
-                    {item.subcatName && (
-                      <Text className="text-slate-400 text-xxs ml-2 font-bold uppercase tracking-wider">
-                        in {item.subcatName}
-                      </Text>
-                    )}
-                  </View>
-                </View>
-                <LucideIcon name="ChevronRight" size={14} color="#cbd5e1" />
-              </TouchableOpacity>
-            )}
+        <>
+          {/* Dims the page behind the results so they read as one clean
+              panel; tapping it closes the search. Starts below the search
+              bar so the bar itself stays usable. */}
+          <TouchableOpacity
+            activeOpacity={1}
+            onPress={() => setSearchQuery('')}
+            style={{
+              position: 'absolute',
+              top: insets.top + searchBarY - 6,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 99998,
+              elevation: 998,
+              backgroundColor: 'rgba(15, 23, 42, 0.35)',
+            }}
           />
-        </View>
+          <View
+            pointerEvents="auto"
+            style={{
+              position: 'absolute',
+              top: insets.top + searchBarY,
+              left: 20,
+              right: 20,
+              zIndex: 99999,
+              elevation: 999,
+              alignSelf: isTablet ? 'center' : 'stretch',
+              width: isTablet ? layout.maxContentWidth : screenWidth - 40,
+              shadowColor: '#0f172a',
+              shadowOffset: { width: 0, height: 8 },
+              shadowOpacity: 0.16,
+              shadowRadius: 20
+            }}
+            className="bg-white border border-slate-200 rounded-[20px] overflow-hidden"
+          >
+            {filteredItems.length === 0 ? (
+              <View className="items-center py-8 px-5">
+                <View className="w-11 h-11 rounded-full bg-slate-100 items-center justify-center mb-3">
+                  <LucideIcon name="SearchX" size={20} color="#94a3b8" />
+                </View>
+                <Text className="text-slate-700 font-bold text-sm text-center">No services found</Text>
+                <Text className="text-slate-400 font-medium text-xs text-center mt-1">
+                  Nothing matches "{searchQuery.trim()}". Try a different word.
+                </Text>
+              </View>
+            ) : (
+              <>
+                <Text className="text-slate-400 font-bold text-[10px] uppercase tracking-widest px-4 pt-3 pb-1.5">
+                  {filteredItems.length} {filteredItems.length === 1 ? 'result' : 'results'}
+                </Text>
+                <FlatList
+                  data={filteredItems}
+                  keyboardShouldPersistTaps="handled"
+                  keyExtractor={(item: any, index: number) => index.toString()}
+                  style={{ maxHeight: 320 }}
+                  ItemSeparatorComponent={() => <View className="h-px bg-slate-100 ml-[68px]" />}
+                  renderItem={({ item }: { item: any }) => {
+                    const [before, match, after] = splitOnMatch(item.name);
+                    // A sub-service sits under its service; a service sits under its category
+                    const parentName = item.isGranular
+                      ? item.subcatName
+                      : categories.find((c) => c.id === item.categoryId)?.title;
+                    return (
+                      <TouchableOpacity
+                        onPress={() => handleSubserviceSelect(item)}
+                        activeOpacity={0.7}
+                        className="flex-row items-center px-4 py-3"
+                      >
+                        <View className="w-10 h-10 rounded-xl bg-[#EEF2FF] items-center justify-center mr-3">
+                          <LucideIcon name={item.isGranular ? 'Wrench' : 'LayoutGrid'} size={18} color="#083281" />
+                        </View>
+                        <View className="flex-1">
+                          <Text className="text-slate-800 font-semibold text-sm" numberOfLines={1}>
+                            {before}
+                            <Text className="text-[#083281] font-extrabold">{match}</Text>
+                            {after}
+                          </Text>
+                          {parentName && parentName !== item.name ? (
+                            <Text className="text-slate-400 font-medium text-xs mt-0.5" numberOfLines={1}>
+                              in {parentName}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <LucideIcon name="ChevronRight" size={16} color="#cbd5e1" />
+                      </TouchableOpacity>
+                    );
+                  }}
+                />
+              </>
+            )}
+          </View>
+        </>
       )}
 
       {/* Custom Bottom Sheet Address Selector Modal */}

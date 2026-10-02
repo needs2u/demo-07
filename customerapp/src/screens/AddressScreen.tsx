@@ -14,7 +14,7 @@ import MapView, { Marker, PROVIDER_DEFAULT } from 'react-native-maps';
 import * as Location from 'expo-location';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import { useResponsive } from '../lib/useResponsive';
-import { VoiceSearchModal } from '../components/VoiceSearchModal';
+import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { loadAddressesFromStorage, saveOrUpdateAddress, deleteAddressFromStorage, setDefaultAddressInStorage, AddressItem as ManagedAddressItem, formatGeocodedAddress } from '../utils/addressManager';
 
 type AddressItem = {
@@ -49,7 +49,6 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
   // Screen View States: 'overview' | 'form' | 'map' | 'search'
   const [currentView, setCurrentView] = useState<'overview' | 'form' | 'map' | 'search'>('overview');
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
 
   // Manual Form States
   const [flatNo, setFlatNo] = useState('');
@@ -967,9 +966,11 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
             >
               <LucideIcon name="Search" size={15} color="#94a3b8" className="mr-2.5" />
               <Text className="text-slate-400 font-bold text-xs flex-1">Search area, landmark or pincode...</Text>
-              <TouchableOpacity onPress={(e) => { e.stopPropagation(); setVoiceModalOpen(true); setCurrentView('search'); }}>
-                <LucideIcon name="Mic" size={15} color="#083281" />
-              </TouchableOpacity>
+              <VoiceSearchButton
+                onResult={(text) => { setCurrentView('search'); handleSearchTextChange(text); }}
+                finalOnly
+                size={15}
+              />
             </TouchableOpacity>
 
             {/* Use Current Location pill */}
@@ -1093,18 +1094,9 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                   <LucideIcon name="X" size={14} color="#94a3b8" />
                 </TouchableOpacity>
               ) : null}
-              <TouchableOpacity onPress={() => setVoiceModalOpen(true)}>
-                <LucideIcon name="Mic" size={16} color="#083281" />
-              </TouchableOpacity>
+              <VoiceSearchButton onResult={handleSearchTextChange} size={16} color="#083281" />
             </View>
           </View>
-          <VoiceSearchModal
-            visible={voiceModalOpen}
-            onClose={() => setVoiceModalOpen(false)}
-            onSpeechResult={(result) => handleSearchTextChange(result)}
-            placeholderHint="Say area, city or pincode e.g. Madhapur"
-            sampleSuggestions={['Madhapur', 'Banjara Hills', 'Gachibowli', 'Kondapur', 'Hitech City']}
-          />
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}>
             {searchResults.length > 0 ? (

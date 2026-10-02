@@ -9,6 +9,7 @@ import {
   Alert
 } from 'react-native';
 import * as Print from 'expo-print';
+import { renderPrintDocument, PrintRow } from '../lib/printDocument';
 import * as Sharing from 'expo-sharing';
 import { COLORS } from '../theme/colors';
 import { Card, Badge, Header } from '../components/UI';
@@ -65,94 +66,61 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
       const finalPayout = (total - Number(gstAmount) - Number(convenienceAmount) - Number(insuranceAmount) - Number(platformFeeAmount)).toFixed(2);
       
       const hasTracking = job.workerStartLat && job.lat;
-      const mapUrl = hasTracking 
-        ? `https://staticmap.openstreetmap.de/staticmap.php?center=${(job.workerStartLat + job.lat)/2},${(job.workerStartLng + job.lng)/2}&zoom=12&size=600x200&markers=${job.workerStartLat},${job.workerStartLng},lightblue-pushpin|${job.lat},${job.lng},red-pushpin`
-        : '';
-      
-      const trackingHtml = hasTracking ? `
-        <div style="margin-top: 20px; margin-bottom: 20px;">
-          <img src="${mapUrl}" style="width: 100%; height: 150px; object-fit: cover; border-radius: 8px; border: 1px solid #ddd;" />
-        </div>
-        <div style="margin-bottom: 20px; font-size: 13px; display: flex; justify-content: space-between; background: #f8fafc; padding: 15px; border-radius: 8px;">
-          <div style="width: 48%;">
-            <span style="color: #666; font-size: 11px;">Start Location</span><br/>
-            <strong>${job.workerStartAddress || 'Unknown Location'}</strong><br/>
-            <span style="color: #666; font-size: 11px;">${job.startedAt ? new Date(job.startedAt).toLocaleString() : 'Time N/A'}</span>
-          </div>
-          <div style="width: 48%; text-align: right;">
-            <span style="color: #666; font-size: 11px;">End Location (Customer)</span><br/>
-            <strong>${typeof job.address === 'object' ? `${job.address.street || ''}, ${job.address.city || ''}` : job.address}</strong><br/>
-            <span style="color: #666; font-size: 11px;">${job.completedAt ? new Date(job.completedAt).toLocaleString() : 'Time N/A'}</span>
-          </div>
-        </div>
-      ` : '';
+      const tracking = hasTracking
+        ? {
+            mapUrl: `https://staticmap.openstreetmap.de/staticmap.php?center=${(job.workerStartLat + job.lat)/2},${(job.workerStartLng + job.lng)/2}&zoom=12&size=600x200&markers=${job.workerStartLat},${job.workerStartLng},lightblue-pushpin|${job.lat},${job.lng},red-pushpin`,
+            start: {
+              label: 'Start Location',
+              address: job.workerStartAddress || 'Unknown Location',
+              time: job.startedAt ? new Date(job.startedAt).toLocaleString() : 'Time N/A',
+            },
+            end: {
+              label: 'End Location (Customer)',
+              address: typeof job.address === 'object' ? `${job.address.street || ''}, ${job.address.city || ''}` : job.address,
+              time: job.completedAt ? new Date(job.completedAt).toLocaleString() : 'Time N/A',
+            },
+          }
+        : null;
 
       const isCash = !job.paymentMethod || job.paymentMethod === 'Cash' || job.paymentMethod === 'COD';
 
-      const htmlContent = `
-        <html>
-          <head>
-            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
-            <title>Partner Earnings - ${job._id}</title>
-            <style>
-              body { font-family: sans-serif; padding: 20px; color: #333; background: #fafafa; }
-              .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
-              h1 { color: #2CA01C; margin-bottom: 5px; font-size: 24px; }
-              .header { border-bottom: 2px solid #eee; padding-bottom: 20px; margin-bottom: 20px; }
-              .row { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #eee; }
-              .total { font-weight: bold; font-size: 1.2em; border-top: 2px solid #333; padding-top: 15px; margin-top: 15px; color: #2CA01C; }
-              .deduction { color: #ef4444; }
-              .settlement { background: ${isCash ? '#fef2f2' : '#ecfdf5'}; padding: 15px; border-radius: 8px; margin-top: 20px; text-align: center; font-weight: bold; color: ${isCash ? '#ef4444' : '#2CA01C'}; font-size: 14px; }
-            </style>
-          </head>
-          <body>
-            <div class="card">
-              <div class="header">
-                <h1>Earnings Statement</h1>
-                <p style="color: #666; margin: 5px 0;">Job #${job._id.substring(0,8).toUpperCase()} • ${job.date}</p>
-                <p style="color: #666; margin: 5px 0;">Partner: <strong>${job.worker?.name || 'Unassigned'}</strong></p>
-              </div>
-              
-              ${trackingHtml}
+      const rows: PrintRow[] = [
+        { label: 'Base Rate (Amount Collected from Customer)', amount: `₹${Number(total || 0).toFixed(2)}` },
+        { label: `GST (${gstRate}%)`, amount: `- ₹${gstAmount}`, kind: 'deduction' },
+        { label: `Convenience Fee (${convenienceRate}%)`, amount: `- ₹${convenienceAmount}`, kind: 'deduction' },
+      ];
+      if (Number(platformFeeAmount) > 0) {
+        rows.push({ label: 'Platform Fee', amount: `- ₹${platformFeeAmount}`, kind: 'deduction' });
+      }
+      if (Number(insuranceAmount) > 0) {
+        rows.push({ label: 'Insurance Fee Deduction', amount: `- ₹${insuranceAmount}`, kind: 'deduction' });
+      }
 
-              <h3 style="margin-top: 25px;">Earnings Breakdown</h3>
-              <div class="row">
-                <span>Base Rate (Amount Collected from Customer)</span>
-                <span>₹${Number(total || 0).toFixed(2)}</span>
-              </div>
-              <div class="row deduction">
-                <span>GST (${gstRate}%)</span>
-                <span>- ₹${gstAmount}</span>
-              </div>
-              <div class="row deduction">
-                <span>Convenience Fee (${convenienceRate}%)</span>
-                <span>- ₹${convenienceAmount}</span>
-              </div>
-              ${Number(platformFeeAmount) > 0 ? `
-              <div class="row deduction">
-                <span>Platform Fee</span>
-                <span>- ₹${platformFeeAmount}</span>
-              </div>
-              ` : ''}
-              ${Number(insuranceAmount) > 0 ? `
-              <div class="row deduction">
-                <span>Insurance Fee Deduction</span>
-                <span>- ₹${insuranceAmount}</span>
-              </div>
-              ` : ''}
-              
-              <div class="row total">
-                <span>Net Earnings</span>
-                <span>₹${finalPayout}</span>
-              </div>
-              
-              <div class="settlement">
-                ${isCash ? `Partner collected ₹${Number(total || 0).toFixed(2)} in cash. Please remit ₹${totalDeductions} to Needs2U.` : `Amount of ₹${finalPayout} has been credited to your wallet.`}
-              </div>
-            </div>
-          </body>
-        </html>
-      `;
+      const jobRef = job._id.substring(0,8).toUpperCase();
+      const htmlContent = renderPrintDocument({
+        tone: 'statement',
+        pageTitle: `Partner Earnings - ${job._id}`,
+        heading: 'Earnings Statement',
+        reference: `Job #${jobRef}`,
+        meta: [
+          ['Job ID', `#${jobRef}`],
+          ['Date', job.date],
+          ['Partner', job.worker?.name || 'Unassigned'],
+          ['Service', job.subcategory?.name],
+          ['Payment method', job.paymentMethod || 'Cash'],
+        ],
+        tracking,
+        rowsTitle: 'Earnings Breakdown',
+        rows,
+        total: { label: 'Net Earnings', amount: `₹${finalPayout}` },
+        note: {
+          text: isCash
+            ? `Partner collected ₹${Number(total || 0).toFixed(2)} in cash. Please remit ₹${totalDeductions} to Needs2U.`
+            : `Amount of ₹${finalPayout} has been credited to your wallet.`,
+          tone: isCash ? 'negative' : 'positive',
+        },
+        closingLine: 'Thank you for partnering with Needs2U!',
+      });
 
       const { uri } = await Print.printToFileAsync({ html: htmlContent });
       

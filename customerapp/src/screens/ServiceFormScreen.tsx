@@ -1112,8 +1112,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
               ) : null}
               <VoiceSearchButton
                 onResult={setSubServiceSearch}
-                placeholderHint="Say a sub-service..."
-                sampleSuggestions={[]}
               />
             </View>
           </View>

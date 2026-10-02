@@ -424,8 +424,6 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                 ) : null}
                 <VoiceSearchButton
                   onResult={setSubServiceSearch}
-                  placeholderHint="Say a sub-service..."
-                  sampleSuggestions={[]}
                 />
               </View>
             </View>
