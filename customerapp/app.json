@@ -11,6 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.needs2u.customer",
+      "buildNumber": "2",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Needs2U requires microphone access for voice search and hands-free service queries.",
         "NSSpeechRecognitionUsageDescription": "Needs2U uses speech recognition to convert your spoken words into search queries.",
