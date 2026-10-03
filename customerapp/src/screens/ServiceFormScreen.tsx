@@ -13,6 +13,7 @@ import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
 import { useSubServiceOptions, getEffectiveSubServiceCategoryId, resolveEffectivePricing } from '../lib/subServiceCatalog';
 import { resolveThumbnailUrl } from '../api/client';
+import { BackButton } from '../components/BackButton';
 
 interface CustomFilterOption {
   title: string;
@@ -1045,13 +1046,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
       <View className="bg-white px-6 py-4 border-b border-slate-100/60 shadow-sm shadow-slate-100/40">
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center flex-1">
-            <TouchableOpacity
-              className="p-2.5 rounded-full mr-4 active:scale-95 shadow-sm shadow-blue-500/20"
-              style={{ backgroundColor: '#1D4ED8' }}
-              onPress={() => navigation.goBack()}
-            >
-              <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
-            </TouchableOpacity>
+            <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
             <View className="flex-1">
               <Text className="text-slate-800 font-extrabold text-lg">
                 {t(subcat?.id || '') || subcat?.name || 'Service'}

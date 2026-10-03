@@ -8,6 +8,7 @@ import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../api/client';
 import { RootStackScreenProps } from '../navigation/types';
 import { useResponsive } from '../lib/useResponsive';
+import { BackButton } from '../components/BackButton';
 
 export default function RewardsScreen() {
   const { isTablet, layout } = useResponsive();
@@ -46,9 +47,7 @@ export default function RewardsScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-          <LucideIcon name="ArrowLeft" size={24} color="#1f2937" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} />
         <Text style={styles.headerTitle}>My Rewards</Text>
         <View style={{ width: 40 }} />
       </View>

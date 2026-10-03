@@ -6,6 +6,7 @@ import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
 import apiClient, { resolveImageUrl } from '../../api/client';
 import { useResponsive } from '../../lib/useResponsive';
+import { BackButton } from '../../components/BackButton';
 
 export default function B2BProfileScreen({ route, navigation }: any) {
   const { business: b } = route.params || {};
@@ -151,9 +152,7 @@ export default function B2BProfileScreen({ route, navigation }: any) {
               (the real field is the plural `images` array), so this banner
               was always blank regardless of what the owner uploaded. */}
           <Image source={{ uri: resolveImageUrl(b.images?.[0]) || undefined }} style={styles.banner} contentFit="cover" />
-          <TouchableOpacity style={[styles.backBtn, { top: 12 + insets.top }]} onPress={() => navigation.goBack()}>
-            <LucideIcon name="ArrowLeft" size={24} color="#fff" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ position: 'absolute', top: 12 + insets.top, left: 20 }} />
         </View>
 
         {/* Content */}

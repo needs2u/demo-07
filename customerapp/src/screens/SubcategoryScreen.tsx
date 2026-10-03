@@ -14,6 +14,7 @@ import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
+import { BackButton } from '../components/BackButton';
 
 
 export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = ({ route, navigation }) => {
@@ -122,13 +123,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
       <View className="bg-white px-6 py-4 border-b border-slate-100/60 shadow-sm shadow-slate-100/40">
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center flex-1">
-            <TouchableOpacity
-              className="p-2.5 rounded-full mr-4 active:scale-95 shadow-sm shadow-blue-500/20"
-              style={{ backgroundColor: '#1D4ED8' }}
-              onPress={() => navigation.goBack()}
-            >
-              <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
-            </TouchableOpacity>
+            <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
             <Text className="text-slate-800 font-extrabold text-lg">
               {t(currentCategory?.id || '') || currentCategory?.title || t('subcategories')}
             </Text>

@@ -16,6 +16,7 @@ import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../constants/translations';
 import { formatGeocodedAddress, parseGoogleMapsCoordinates } from '../../utils/addressManager';
+import { BackButton } from '../../components/BackButton';
 
 // Used only if the admin-managed rentals subcategories haven't loaded yet —
 // mirrors the same load/fallback pattern RentalsHomeScreen.jsx uses.
@@ -467,12 +468,7 @@ export default function PostPropertyScreen({ navigation }) {
       >
         {/* Header */}
         <View className="flex-row items-center px-5 py-3">
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            className="w-10 h-10 rounded-full bg-gray-50 items-center justify-center mr-3"
-          >
-            <Ionicons name="arrow-back" size={20} color="#111827" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
           <Text className="text-lg font-bold text-text-primary">{t('rentalspost_title')}</Text>
         </View>
 

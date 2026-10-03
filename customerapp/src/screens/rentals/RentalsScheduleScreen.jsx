@@ -10,6 +10,7 @@ import { getPropertyImage } from './utils/imageUtils';
 import apiClient from '../../api/client';
 import { useTranslation } from '../../constants/translations';
 import { resolveFeeAmount } from '../../lib/subServiceCatalog';
+import { BackButton } from '../../components/BackButton';
 
 // 27 slots = 9:00 AM to 10:00 PM in 30-min intervals
 const TIME_SLOTS = Array.from({ length: 27 }, (_, i) => {
@@ -295,12 +296,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
     <SafeAreaView style={{ flex: 1 }} className="bg-bg">
       {/* Header */}
       <View className="flex-row items-center px-5 py-3 border-b border-gray-100">
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          className="w-10 h-10 rounded-full bg-gray-50 items-center justify-center mr-3"
-        >
-          <Ionicons name="arrow-back" size={20} color="#111827" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
         <Text className="text-lg font-bold text-text-primary">{t('rentalsamenities_schedule_visit')}</Text>
       </View>
 

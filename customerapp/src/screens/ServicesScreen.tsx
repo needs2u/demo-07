@@ -29,6 +29,7 @@ import { useBottomTabBarClearance } from '../lib/tabBarShared';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { resolveThumbnailUrl } from '../api/client';
 import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
+import { BackButton } from '../components/BackButton';
 
 // contentFit="cover" only avoids both cropping AND letterbox gaps when the
 // container's own aspect ratio exactly matches the image's real aspect
@@ -757,19 +758,13 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       <View className="px-5 py-3 bg-white shadow-sm shadow-slate-100/10">
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center">
-            <TouchableOpacity
-              className="p-2.5 rounded-full mr-3 active:scale-95 shadow-sm shadow-blue-500/20"
-              style={{ backgroundColor: '#1D4ED8' }}
-              onPress={() => {
+            <BackButton onPress={() => {
                 if (navigation.canGoBack()) {
                   navigation.goBack();
                 } else {
                   navigation.navigate('HomeTab');
                 }
-              }}
-            >
-              <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
-            </TouchableOpacity>
+              }} style={{ marginRight: 12 }} />
             <View>
               {/* <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Good Morning 👋</Text> */}
               <Text className="text-slate-800 text-[15px] font-bold">Find Premium Services</Text>

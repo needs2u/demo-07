@@ -8,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LucideIcon } from '../components/LucideIcon';
 import apiClient, { resolveImageUrl } from '../api/client';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
+import { BackButton } from '../components/BackButton';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'N2UCategories'>;
 
@@ -78,12 +79,7 @@ export default function N2UCategoriesScreen({ route, navigation }: Props) {
         
         {/* Left Sidebar */}
         <View style={styles.sidebar}>
-          <TouchableOpacity 
-            style={styles.backButton}
-            onPress={() => navigation.goBack()}
-          >
-            <Ionicons name="arrow-back" size={24} color="#ffffff" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginTop: 10, marginBottom: 20 }} />
 
           {loadingCats ? (
             <ActivityIndicator size="small" color="#ffffff" style={{ marginTop: 20 }} />

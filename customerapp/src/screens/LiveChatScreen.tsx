@@ -9,6 +9,7 @@ import apiClient, { SOCKET_URL } from '../api/client';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../lib/useResponsive';
+import { BackButton } from '../components/BackButton';
 
 type Message = {
   id: string;
@@ -114,9 +115,7 @@ export const LiveChatScreen: React.FC<RootStackScreenProps<'LiveChat'>> = ({ nav
       
       {/* Header */}
       <View className="flex-row items-center px-5 py-4 border-b border-slate-100 shadow-sm z-10 bg-white" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
-        <TouchableOpacity onPress={() => navigation.goBack()} className="mr-4 p-2 -ml-2 rounded-full active:bg-slate-50">
-          <LucideIcon name="ArrowLeft" size={24} color="#1e293b" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
         <View className="flex-1 flex-row items-center">
           <View className="relative mr-3">
             <View className="bg-[#083281] w-10 h-10 rounded-full items-center justify-center">

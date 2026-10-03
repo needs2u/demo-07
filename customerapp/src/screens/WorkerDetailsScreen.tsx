@@ -9,6 +9,7 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import useResponsive from '../lib/useResponsive';
+import { BackButton } from '../components/BackButton';
 
 export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>> = ({ route, navigation }) => {
   // Had zero tablet handling — content stretched full-bleed edge to edge on
@@ -50,12 +51,7 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
       
       {/* Header Bar */}
       <View className="px-5 py-4 flex-row items-center justify-between border-b border-slate-100/80 bg-white" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
-        <TouchableOpacity 
-          className="bg-slate-50 p-2.5 rounded-full border border-slate-100 active:scale-95"
-          onPress={() => navigation.goBack()}
-        >
-          <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} />
         <Text className="text-slate-800 font-extrabold text-lg">{t('worker_profile')}</Text>
         
         <View className="flex-row items-center space-x-2">

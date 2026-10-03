@@ -21,6 +21,7 @@ import { ActivityIndicator } from 'react-native';
 import { useBottomTabBarClearance } from '../../lib/tabBarShared';
 import useResponsive from '../../lib/useResponsive';
 import { formatGeocodedAddress, parseGoogleMapsCoordinates } from '../../utils/addressManager';
+import { BackButton } from '../../components/BackButton';
 
 const mapIonIconToLucide = (name: string): string => {
   if (!name) return 'Grid';
@@ -446,9 +447,7 @@ export default function B2BHomeScreen({ navigation }: any) {
       {/* Top App Header */}
       <View style={styles.topHeader}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <TouchableOpacity onPress={() => navigation.navigate('HomeTab')} style={styles.backBtn}>
-            <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.navigate('HomeTab')} style={{ marginRight: 5 }} />
           <View style={styles.logoIcon}>
             <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 20 }}>N</Text>
           </View>

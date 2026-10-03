@@ -8,6 +8,7 @@ import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../../api/client';
 import { useTranslation } from '../../constants/translations';
 import { useResponsive } from '../../lib/useResponsive';
+import { BackButton } from '../../components/BackButton';
 
 export default function AmenitiesScreen({ navigation, route }) {
   const { id } = route.params || {};
@@ -140,12 +141,7 @@ export default function AmenitiesScreen({ navigation, route }) {
     <SafeAreaView style={{ flex: 1 }} className="bg-bg">
       {/* Header */}
       <View className="flex-row items-center px-5 py-3 border-b border-gray-100">
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          className="w-10 h-10 rounded-full bg-gray-50 items-center justify-center mr-3"
-        >
-          <Ionicons name="arrow-back" size={20} color="#111827" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
         <Text className="text-lg font-bold text-text-primary">{t('rentalsamenities_title')}</Text>
       </View>
 

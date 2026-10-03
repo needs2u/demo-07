@@ -37,6 +37,7 @@ import * as Location from 'expo-location';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import apiClient from '../api/client';
+import { BackButton } from '../components/BackButton';
 
 function calculateDistanceKm(
   lat1?: number, lon1?: number,
@@ -1496,12 +1497,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       {/* Header */}
       <View className="bg-white px-5 py-4 border-b border-slate-100 flex-row items-center justify-between shadow-sm sticky top-0 z-50">
         <View className="flex-row items-center flex-1">
-          <TouchableOpacity
-            className="bg-slate-50 p-2 rounded-full mr-4 border border-slate-100 active:bg-slate-100"
-            onPress={handleBackStep}
-          >
-            <LucideIcon name="ArrowLeft" size={20} color="#1E293B" />
-          </TouchableOpacity>
+          <BackButton onPress={handleBackStep} style={{ marginRight: 16 }} />
           <View className="flex-1">
             <Text className="text-slate-800 font-extrabold text-lg leading-6" style={{ fontSize: 20 }}>
               {t('delivery-logistics') || 'Delivery & Logistics'}

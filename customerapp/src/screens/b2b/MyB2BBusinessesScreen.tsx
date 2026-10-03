@@ -16,6 +16,7 @@ import { LucideIcon } from '../../components/LucideIcon';
 import { useNavigation } from '@react-navigation/native';
 import apiClient, { resolveImageUrl } from '../../api/client';
 import { useResponsive } from '../../lib/useResponsive';
+import { BackButton } from '../../components/BackButton';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -107,13 +108,7 @@ export default function MyB2BBusinessesScreen() {
       {/* Header (Matching RentalsMyProperties) */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            style={styles.backButton}
-            activeOpacity={0.7}
-          >
-            <LucideIcon name="ArrowLeft" size={20} color="#0f172a" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
           <View>
             <Text style={styles.headerTitle}>My B2B Posts</Text>
             <Text style={styles.headerSubtitle}>

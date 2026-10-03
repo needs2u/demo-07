@@ -8,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { resolveImageUrl } from '../api/client';
 import { LucideIcon } from '../components/LucideIcon';
 import { useResponsive } from '../lib/useResponsive';
+import { BackButton } from '../components/BackButton';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'N2UProduct'>;
 
@@ -53,9 +54,7 @@ export default function N2UProductScreen({ route, navigation }: Props) {
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       {/* Header */}
       <View style={[styles.header, isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined]}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.iconButton}>
-          <Ionicons name="arrow-back" size={24} color="#0f172a" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} />
         <Text style={styles.headerTitle}>Product Details</Text>
         <TouchableOpacity style={styles.iconButton}>
           <Ionicons name="share-outline" size={24} color="#0f172a" />

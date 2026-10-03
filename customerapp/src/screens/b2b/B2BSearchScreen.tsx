@@ -11,6 +11,7 @@ import { useResponsive } from '../../lib/useResponsive';
 import apiClient from '../../api/client';
 import { useFocusEffect } from '@react-navigation/native';
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { BackButton } from '../../components/BackButton';
 
 const fallbackB2bSubcategories = [
   { id: 'b2b-pharmaceuticals', name: 'Pharmaceuticals', icon: 'flask-outline' },
@@ -259,9 +260,7 @@ export default function B2BSearchScreen({ route, navigation }: any) {
       {/* Header with Search & Filters Container */}
       <View style={[styles.header, centerOnTablet]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} />
           <Text style={[globalStyles.heading1, { marginLeft: 10 }]}>Search B2B</Text>
         </View>
 

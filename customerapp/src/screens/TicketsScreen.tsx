@@ -21,6 +21,7 @@ import apiClient from '../api/client';
 import { RootStackParamList, RootStackScreenProps } from '../navigation/types';
 import { useResponsive } from '../lib/useResponsive';
 import { useTranslation } from '../constants/translations';
+import { BackButton } from '../components/BackButton';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -339,13 +340,7 @@ export default function TicketsScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* Screen Header */}
       <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
-          activeOpacity={0.7}
-        >
-          <LucideIcon name="ArrowLeft" size={24} color="#0f172a" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} />
         <View style={styles.headerTitleContainer}>
           <Text style={styles.headerTitle}>Support Helpdesk</Text>
           <Text style={styles.headerSubtitle}>Raise tickets & track resolution status</Text>

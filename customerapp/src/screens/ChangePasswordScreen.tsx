@@ -19,6 +19,7 @@ import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../lib/useResponsive';
 import { Image } from 'expo-image';
+import { BackButton } from '../components/BackButton';
 
 export default function ChangePasswordScreen() {
   const navigation = useNavigation<any>();
@@ -201,13 +202,7 @@ export default function ChangePasswordScreen() {
           isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined,
         ]}
       >
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
-          activeOpacity={0.7}
-        >
-          <LucideIcon name="ArrowLeft" size={20} color="#0f172a" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 14 }} />
         <View style={styles.headerTitleWrap}>
           <Text style={styles.headerTitle}>Change Password</Text>
           <Text style={styles.headerSubtitle}>OTP verified security</Text>

@@ -6,6 +6,7 @@ import { colors, globalStyles } from './b2bStyles';
 import apiClient from '../../api/client';
 import { useBottomTabBarClearance } from '../../lib/tabBarShared';
 import { useResponsive } from '../../lib/useResponsive';
+import { BackButton } from '../../components/BackButton';
 
 export default function B2BDashboardScreen({ navigation }: any) {
   // This screen is a Tab.Screen, so the redesigned flush bottom bar sits
@@ -48,9 +49,7 @@ export default function B2BDashboardScreen({ navigation }: any) {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: tabBarClearance }}>
         <View style={[styles.header, centerOnTablet]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-              <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
-            </TouchableOpacity>
+            <BackButton onPress={() => navigation.goBack()} />
             <View>
               <Text style={globalStyles.heading1}>Owner Panel</Text>
               <Text style={globalStyles.textMuted}>{stats.ownerName}</Text>

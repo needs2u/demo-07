@@ -16,6 +16,7 @@ import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { loadAddressesFromStorage, saveOrUpdateAddress, deleteAddressFromStorage, setDefaultAddressInStorage, AddressItem as ManagedAddressItem, formatGeocodedAddress } from '../utils/addressManager';
+import { BackButton } from '../components/BackButton';
 
 type AddressItem = {
   id: string;
@@ -474,12 +475,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
         <View className="flex-1">
           {/* Header */}
           <View className="bg-[#F7F9FC] px-6 py-4 flex-row items-center">
-            <TouchableOpacity 
-              className="bg-white border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95 shadow-sm"
-              onPress={() => navigation.goBack()}
-            >
-              <LucideIcon name="ArrowLeft" size={18} color="#0F172A" />
-            </TouchableOpacity>
+            <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
             <Text className="text-[#0F172A] font-extrabold text-[20px] tracking-tight">Delivery Address</Text>
           </View>
 
@@ -629,12 +625,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
         <View className="flex-1">
           {/* Header */}
           <View className="bg-[#F7F9FC] px-6 py-4 flex-row items-center">
-            <TouchableOpacity
-              className="bg-white border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95 shadow-sm"
-              onPress={() => setCurrentView('overview')}
-            >
-              <LucideIcon name="ArrowLeft" size={18} color="#0F172A" />
-            </TouchableOpacity>
+            <BackButton onPress={() => setCurrentView('overview')} style={{ marginRight: 16 }} />
             <Text className="text-[#0F172A] font-extrabold text-[20px] tracking-tight">Add New Address</Text>
           </View>
 
@@ -950,12 +941,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
           {/* Top Search bar overlay */}
           <View style={{ top: 16 + insets.top }} className="absolute left-4 right-4 z-10 space-y-2.5">
             <View className="flex-row items-center">
-              <TouchableOpacity 
-                className="bg-white p-3 rounded-full shadow-md mr-3.5 active:scale-90"
-                onPress={() => setCurrentView('overview')}
-              >
-                <LucideIcon name="ArrowLeft" size={18} color="#0F172A" />
-              </TouchableOpacity>
+              <BackButton onPress={() => setCurrentView('overview')} style={{ marginRight: 14 }} />
               <Text className="text-[#0F172A] font-extrabold text-lg bg-white/95 px-4 py-2.5 rounded-full shadow-sm">Select Location</Text>
             </View>
 
@@ -1068,12 +1054,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
         <View className="flex-1">
           {/* Header */}
           <View className="bg-[#F7F9FC] px-6 py-4 flex-row items-center">
-            <TouchableOpacity 
-              className="bg-white border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95 shadow-sm"
-              onPress={() => setCurrentView('overview')}
-            >
-              <LucideIcon name="ArrowLeft" size={18} color="#0F172A" />
-            </TouchableOpacity>
+            <BackButton onPress={() => setCurrentView('overview')} style={{ marginRight: 16 }} />
             <Text className="text-[#0F172A] font-extrabold text-[20px] tracking-tight">Search Address</Text>
           </View>
 

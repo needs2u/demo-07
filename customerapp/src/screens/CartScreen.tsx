@@ -27,6 +27,7 @@ import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
 import { resolveThumbnailUrl } from '../api/client';
 import { useAllSubServiceRows, resolveEffectivePricing, resolveFeeAmount, normalizeSubServiceName } from '../lib/subServiceCatalog';
+import { BackButton } from '../components/BackButton';
 
 
 
@@ -721,13 +722,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       {/* Sticky Header bar */}
       <View className="bg-white px-5 py-4 flex-row items-center justify-between border-b border-slate-100/70 shadow-sm shadow-slate-100/10 z-20">
         <View className="flex-row items-center flex-1 mr-2">
-          <TouchableOpacity 
-            className="p-2.5 rounded-full mr-3 active:scale-95 shadow-sm shadow-blue-500/20"
-            style={{ backgroundColor: '#1D4ED8' }}
-            onPress={() => navigation.goBack()}
-          >
-            <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
           <Text className="text-slate-800 font-extrabold text-lg flex-shrink" numberOfLines={1}>My Cart</Text>
         </View>
         

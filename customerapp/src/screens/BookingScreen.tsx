@@ -16,6 +16,7 @@ import { resolveThumbnailUrl } from '../api/client';
 import { useSubServiceOptions, resolveEffectivePricing, normalizeSubServiceName } from '../lib/subServiceCatalog';
 import useResponsive from '../lib/useResponsive';
 import ErrorBoundary from '../components/ErrorBoundary';
+import { BackButton } from '../components/BackButton';
 
 const MONTH_NAMES_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -718,13 +719,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       {/* Header */}
       <View className="bg-white px-5 py-4 border-b border-slate-100/80 flex-row items-center justify-between" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
         <View className="flex-row items-center flex-1">
-          <TouchableOpacity
-            className="p-2.5 rounded-full mr-4 active:scale-95 shadow-sm shadow-blue-500/20"
-            style={{ backgroundColor: '#1D4ED8' }}
-            onPress={() => navigation.goBack()}
-          >
-            <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
           <Text className="text-slate-800 font-extrabold text-lg">{t('booking_details') === 'booking_details' ? 'Booking Details' : t('booking_details')}</Text>
         </View>
 

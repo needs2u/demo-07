@@ -16,6 +16,7 @@ import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../../lib/useResponsive';
 import { formatGeocodedAddress } from '../../utils/addressManager';
+import { BackButton } from '../../components/BackButton';
 
 const fallbackB2bSubcategories = [
   { id: 'b2b-pharmaceuticals', name: 'Pharmaceuticals', icon: 'flask-outline' },
@@ -278,9 +279,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
   return (
     <SafeAreaView style={globalStyles.container}>
       <View style={[{ flexDirection: 'row', alignItems: 'center', padding: 20 }, centerOnTablet]}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginRight: 15 }}>
-          <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 15 }} />
         <Text style={globalStyles.heading}>{isEditing ? 'Edit Business' : 'Post New Business'}</Text>
       </View>
 

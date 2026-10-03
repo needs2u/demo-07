@@ -5,6 +5,7 @@ import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
 import apiClient from '../../api/client';
 import { useResponsive } from '../../lib/useResponsive';
+import { BackButton } from '../../components/BackButton';
 
 // The owner-side reply screen for a single customer thread — GET/POST
 // /b2b/:id/chat/:customerId (owner-only, ownership-checked on the backend).
@@ -70,9 +71,7 @@ export default function B2BChatRoomScreen({ route, navigation }: any) {
     <SafeAreaView style={globalStyles.container} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
         <View style={[styles.header, centerOnTablet]}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginRight: 12 }}>
-            <LucideIcon name="ArrowLeft" size={22} color="#fff" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
           <View style={{ flex: 1 }}>
             <Text style={styles.headerName} numberOfLines={1}>{customerName || 'Customer'}</Text>
             <Text style={styles.headerSub} numberOfLines={1}>{businessName}</Text>

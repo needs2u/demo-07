@@ -14,6 +14,7 @@ import { useResponsive } from '../lib/useResponsive';
 import { useSubServiceOptions, getEffectiveSubServiceCategoryId, resolveEffectivePricing } from '../lib/subServiceCatalog';
 import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicText, useDynamicTexts } from '../lib/useDynamicTranslation';
+import { BackButton } from '../components/BackButton';
 
 export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorkerDetails'>> = ({ route, navigation }) => {
   const { subcategoryId, selectedOption: preselectedOption } = route.params;
@@ -378,13 +379,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
         <View className="bg-white px-6 py-4 border-b border-slate-100/60 shadow-sm shadow-slate-100/40">
           <View className="flex-row items-center justify-between">
             <View className="flex-row items-center flex-1">
-              <TouchableOpacity
-                className="p-2.5 rounded-full mr-4 active:scale-95 shadow-sm shadow-blue-500/20"
-                style={{ backgroundColor: '#1D4ED8' }}
-                onPress={() => navigation.goBack()}
-              >
-                <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
-              </TouchableOpacity>
+              <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
               <View className="flex-1">
                 <Text className="text-slate-800 font-extrabold text-lg" numberOfLines={1}>
                   {resolvedSubcatName || 'Service'}
@@ -565,13 +560,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
 
       {/* Transparent Overlay Back Button */}
       <View style={[styles.backButtonContainer, { top: 12 + insets.top }]} className="z-50">
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          className="p-2.5 rounded-full shadow-md active:scale-90"
-          style={{ backgroundColor: '#1D4ED8' }}
-        >
-          <LucideIcon name="ArrowLeft" size={20} color="#FFFFFF" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} />
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} className="flex-1" contentContainerStyle={{ paddingBottom: 110 }}>

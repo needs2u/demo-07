@@ -9,6 +9,7 @@ import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../api/client';
 import { useResponsive } from '../lib/useResponsive';
+import { BackButton } from '../components/BackButton';
 
 export default function N2UHomeScreen({ navigation }: MainTabScreenProps<'N2UTab'>) {
   const { cart } = useStore(
@@ -70,9 +71,7 @@ export default function N2UHomeScreen({ navigation }: MainTabScreenProps<'N2UTab
       {/* Top Header Bar */}
       <View style={styles.topHeader}>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginRight: 12 }}>
-            <LucideIcon name="ArrowLeft" size={24} color="#083281" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
           <Text style={styles.topHeaderTitle}>N2U</Text>
         </View>
         <TouchableOpacity 

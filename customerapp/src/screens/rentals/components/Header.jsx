@@ -1,18 +1,14 @@
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { BackButton } from '../../../components/BackButton';
 
 export default function Header({ location = 'Bangalore, India', onLocationPress, onSavedPress, onChatsPress, onMyPropertiesPress, onBackPress }) {
   return (
     <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
       <View className="flex-row items-center">
         {onBackPress && (
-          <TouchableOpacity
-            onPress={onBackPress}
-            style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center', marginRight: 8 }}
-          >
-            <Ionicons name="arrow-back" size={18} color="#111827" />
-          </TouchableOpacity>
+          <BackButton onPress={onBackPress} style={{ marginRight: 8 }} />
         )}
         <TouchableOpacity
           onPress={onLocationPress}

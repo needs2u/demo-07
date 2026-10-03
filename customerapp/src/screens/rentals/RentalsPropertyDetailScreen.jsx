@@ -11,6 +11,7 @@ import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../../api/client';
 import { getPropertyImages } from './utils/imageUtils';
 import { useTranslation } from '../../constants/translations';
+import { BackButton } from '../../components/BackButton';
 
 export default function PropertyDetailScreen({ navigation, route }) {
   const { properties, user, favoritePropertyIds, toggleFavorite } = useStore(
@@ -181,13 +182,7 @@ export default function PropertyDetailScreen({ navigation, route }) {
 
           {/* Back & Favorite Overlay */}
           <View style={{ top: 12 + insets.top }} className="absolute left-5 right-5 flex-row justify-between">
-            <TouchableOpacity
-              onPress={() => navigation.goBack()}
-              className="w-10 h-10 rounded-full bg-white/90 items-center justify-center"
-              activeOpacity={0.7}
-            >
-              <Ionicons name="arrow-back" size={20} color="#111827" />
-            </TouchableOpacity>
+            <BackButton onPress={() => navigation.goBack()} />
             <View className="flex-row gap-2">
               {isOwner && (
                 <TouchableOpacity

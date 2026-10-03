@@ -17,6 +17,7 @@ import SupportTicketModal from '../components/SupportTicketModal';
 import { useResponsive } from '../lib/useResponsive';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
+import { BackButton } from '../components/BackButton';
 
 // Must match PENDING_TIMEOUT_MS in backend/src/server.ts — the server is the
 // actual source of truth for when a Pending booking auto-expires; this is
@@ -423,9 +424,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     <SafeAreaView className="flex-1 bg-white relative" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
       <View className="bg-white px-5 py-4 border-b border-slate-100 flex-row items-center justify-between z-10">
-        <TouchableOpacity className="bg-slate-50 p-2.5 rounded-full border border-slate-100 active:scale-95" onPress={() => navigation.navigate('Main', { screen: 'HomeTab' })}>
-          <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.navigate('Main', { screen: 'HomeTab' })} />
         <Text className="text-slate-800 font-extrabold text-lg flex-1 text-center">{t('track_booking')}</Text>
         
         <View className="flex-row items-center space-x-2">
