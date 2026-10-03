@@ -83,6 +83,24 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// Called when the backend rejects the token as invalid or expired (it answers
+// 403 "Invalid token."), so the app returns to login instead of showing a
+// dashboard where every request fails. workerStore registers its logout here.
+let onInvalidToken: (() => void) | null = null;
+export const setInvalidTokenHandler = (handler: (() => void) | null) => {
+  onInvalidToken = handler;
+};
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error?.response?.status === 403 && error.response.data?.message === 'Invalid token.' && onInvalidToken) {
+      onInvalidToken();
+    }
+    return Promise.reject(error);
+  }
+);
+
 export const sendOtp = async (phone: string) => {
   const response = await api.post('/api/workers/send-otp', { phone });
   return response.data;

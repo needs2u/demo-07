@@ -300,6 +300,16 @@ export default function App() {
     }
   }, [isReadyToShowContent]);
 
+  // The store signs out by itself when the saved session has no token or the
+  // server rejects it. Only these screens are reachable before login, so any
+  // other screen without a worker means the session ended: go back to start.
+  useEffect(() => {
+    const preLoginScreens = ['Splash', 'Welcome', 'Login', 'OTP', 'Onboarding'];
+    if (!worker && !preLoginScreens.includes(activeScreen)) {
+      setActiveScreen('Welcome');
+    }
+  }, [worker, activeScreen]);
+
   const [incomingJobData, setIncomingJobData] = useState<any>(null);
   
   useEffect(() => {
