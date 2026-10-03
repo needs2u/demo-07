@@ -292,7 +292,8 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
         }
         setRazorpayKeyId(keyId);
       }
-      setCheckoutRef(`worker_wallet_${worker._id}_${Date.now()}`);
+      // Used as the Razorpay order receipt, which must be 40 characters or less
+      setCheckoutRef(`wwallet_${String(worker._id).slice(0, 8)}_${Date.now()}`);
       setAddMoneyModalVisible(false);
       setCheckoutVisible(true);
     } finally {
