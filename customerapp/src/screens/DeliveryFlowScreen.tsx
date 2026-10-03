@@ -521,7 +521,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         }));
       }
     }).catch(err => {
-      console.log("Loaded default delivery pricing rules");
     });
   }, []);
 
@@ -1725,32 +1724,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     </View>
                   </View>
 
-                  {/* Helpers Card */}
-                  {/* <View
-                    style={{ width: '48%', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.02, shadowRadius: 4, elevation: 1 }}
-                    className="bg-white rounded-[24px] border border-slate-100 p-4 justify-between"
-                  >
-                    <Image
-                      source={require('../../assets/n2pics/largeimage.png')}
-                      style={{ width: '100%', height: 75 }}
-                      resizeMode="contain"
-                    />
-                    <View className="mt-3">
-                      <Text className="text-slate-800 font-bold" style={{ fontSize: 14, fontWeight: '600' }}>
-                        Logistics Helpers
-                      </Text>
-                      <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">
-                        Loading & Unloading
-                      </Text>
-                      <View className="flex-row items-center mt-2.5 justify-between">
-                        <View className="flex-row items-center">
-                          <LucideIcon name="Shield" size={10} color="#2CA01C" className="mr-0.5" />
-                          <Text className="text-slate-600 text-[9px] font-bold">Verified</Text>
-                        </View>
-                        <Text className="text-[#2CA01C] font-bold text-xs">Starts ₹500</Text>
-                      </View>
-                    </View>
-                  </View> */}
                 </View>
 
                 {/* Why Choose Section */}

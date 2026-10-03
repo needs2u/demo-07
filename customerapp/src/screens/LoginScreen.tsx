@@ -90,7 +90,6 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
     setErrors({});
     setIsLoading(true);
     try {
-      console.log(`[Twilio Auth] Sending OTP to ${emailToSend}...`);
       await apiClient.post('/auth/send-otp', { email: emailToSend });
       setOtpSent(true);
       setOtpTimer(60);

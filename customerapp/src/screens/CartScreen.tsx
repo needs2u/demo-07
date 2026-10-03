@@ -621,7 +621,6 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           numWorkers: undefined,
         };
 
-        console.log("Placing booking payload:", JSON.stringify(bookingData, null, 2));
         try {
           const created = await addBooking(bookingData);
           if (created) {

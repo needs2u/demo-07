@@ -350,24 +350,6 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
           </View>
         </View>
 
-        {/* 4-Column Statistics Section */}
-        {/* <View className="flex-row justify-between mb-6 px-1">
-          {[
-            { value: bookings.length.toString(), label: 'Bookings', icon: 'Calendar', color: '#2CA01C', bg: '#ECFDF5' },
-            { value: '1', label: 'Address', icon: 'MapPin', color: '#083281', bg: '#EFF6FF' },
-            { value: '1,250', label: 'Points', icon: 'Gift', color: '#F59E0B', bg: '#FFFBEB' },
-            { value: '12', label: 'Reviews', icon: 'Star', color: '#EC4899', bg: '#FDF2F8' }
-          ].map((stat, idx) => (
-            <View key={idx} className="bg-white border border-slate-100/50 rounded-[20px] p-3 items-center flex-1 mr-2 shadow-sm" style={{ shadowOpacity: 0.02 }}>
-              <View style={{ backgroundColor: stat.bg }} className="w-8 h-8 rounded-full items-center justify-center mb-1.5">
-                <LucideIcon name={stat.icon} size={15} color={stat.color} />
-              </View>
-              <Text className="text-slate-800 font-extrabold text-[14px]">{stat.value}</Text>
-              <Text className="text-slate-400 font-bold text-[9px] mt-0.5">{stat.label}</Text>
-            </View>
-          ))}
-        </View> */}
-
         {/* Quick Actions Grid */}
         <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mb-3 px-1">Quick Actions</Text>
         <View className="flex-row flex-wrap justify-between mb-5">

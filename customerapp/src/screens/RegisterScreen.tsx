@@ -50,7 +50,6 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
     setErrors({});
     setIsLoading(true);
     try {
-      console.log(`[Twilio Auth] Sending OTP to +91${mobileNumber} and email ${email}...`);
       await apiClient.post('/auth/send-otp', { phone: mobileNumber, email: email });
       setOtpSent(true);
       setOtpTimer(60);

@@ -69,8 +69,6 @@ import TermsOfServiceScreen from '../screens/TermsOfServiceScreen';
 import SupportFAQScreen from '../screens/SupportFAQScreen';
 import LiveChatScreen from '../screens/LiveChatScreen';
 import CallSupportScreen from '../screens/CallSupportScreen';
-// In-app calling disabled — Phone icons now open the native dialer instead. See InAppCallScreen.tsx.
-// import InAppCallScreen from '../screens/InAppCallScreen';
 import NotificationScreen from '../screens/NotificationScreen';
 import RentalsHomeScreen from '../screens/rentals/RentalsHomeScreen';
 import RentalsSearchScreen from '../screens/rentals/RentalsSearchScreen';
@@ -568,98 +566,6 @@ const MainTabNavigator = () => {
   );
 };
 
-// In-app calling disabled — Phone icons now open the native dialer instead.
-// Kept commented (not deleted) in case in-app calling comes back later.
-/*
-// Global incoming-call listener. The socket is only needed to receive the
-// wake-up signal (see backend/src/server.ts `relayIncomingCall`); the actual
-// call audio is handled by Twilio inside InAppCallScreen once answered.
-const useIncomingCallListener = (onIncomingCall: (data: any) => void) => {
-  const { isAuthenticated, user } = useStore();
-  const myUserId = (user as any)?.id || (user as any)?._id || '';
-
-  useEffect(() => {
-    if (!isAuthenticated || !myUserId) return;
-
-    const callSocket = io(SOCKET_URL, { transports: ['polling', 'websocket'] });
-    callSocket.on('connect', () => {
-      callSocket.emit('join_room', `user_${myUserId}`);
-      callSocket.emit('join_room', myUserId);
-    });
-
-    const handleIncomingCall = (data: any) => {
-      // Ignore the echo of a call we ourselves just placed.
-      if (!data || data.senderId === myUserId) return;
-      onIncomingCall(data);
-    };
-    callSocket.on('incoming_call', handleIncomingCall);
-
-    return () => {
-      callSocket.disconnect();
-    };
-  }, [isAuthenticated, myUserId]);
-};
-
-const IncomingCallOverlay = ({ call, onAnswer, onDecline }: { call: any; onAnswer: () => void; onDecline: () => void }) => (
-  <View style={overlayStyles.container}>
-    <View style={overlayStyles.badge}>
-      <View style={overlayStyles.liveDot} />
-      <Text style={overlayStyles.badgeText}>INCOMING VOICE CALL</Text>
-    </View>
-    <Text style={overlayStyles.callerName}>{call?.callerName || 'Service Partner'}</Text>
-    <Text style={overlayStyles.bookingText}>
-      Booking #{call?.bookingId ? String(call.bookingId).slice(-6) : 'Active'}
-    </Text>
-
-    <View style={overlayStyles.avatar}>
-      <LucideIcon name="Phone" size={44} color="#22c55e" />
-    </View>
-
-    <View style={overlayStyles.actionsRow}>
-      <TouchableOpacity onPress={onDecline} style={[overlayStyles.actionBtn, { backgroundColor: '#dc2626' }]}>
-        <LucideIcon name="PhoneOff" size={28} color="#ffffff" />
-      </TouchableOpacity>
-      <TouchableOpacity onPress={onAnswer} style={[overlayStyles.actionBtn, { backgroundColor: '#16a34a' }]}>
-        <LucideIcon name="Phone" size={28} color="#ffffff" />
-      </TouchableOpacity>
-    </View>
-  </View>
-);
-
-const overlayStyles = StyleSheet.create({
-  container: {
-    position: 'absolute',
-    top: 0, bottom: 0, left: 0, right: 0,
-    backgroundColor: '#0b1329',
-    zIndex: 99999,
-    alignItems: 'center',
-    justifyContent: 'space-evenly',
-    paddingVertical: 60,
-  },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1e293b',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#22c55e', marginRight: 6 },
-  badgeText: { color: '#22c55e', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  callerName: { color: '#ffffff', fontSize: 24, fontWeight: '800', textAlign: 'center', marginTop: 16 },
-  bookingText: { color: '#64748b', fontSize: 13, fontWeight: '600', marginTop: 4 },
-  avatar: {
-    width: 100, height: 100, borderRadius: 50,
-    backgroundColor: '#1e293b', alignItems: 'center', justifyContent: 'center',
-    borderWidth: 2, borderColor: '#22c55e',
-  },
-  actionsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', width: '100%', maxWidth: 300 },
-  actionBtn: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center' },
-});
-*/
-
 // Root Stack Navigator Setup
 // Bumped to v2 — the write side (onStateChange) was removed to fix an OOM
 // crash, so this has been read-only since. Devices that saved a state
@@ -757,21 +663,6 @@ export const AppNavigator = () => {
     return () => sub.remove();
   }, []);
 
-  // In-app calling disabled — Phone icons now open the native dialer instead.
-  // const [incomingCall, setIncomingCall] = useState<any>(null);
-  // useIncomingCallListener((data) => setIncomingCall(data));
-  // const handleAnswerCall = () => {
-  //   if (!incomingCall) return;
-  //   const call = incomingCall;
-  //   setIncomingCall(null);
-  //   navigationRef.current?.navigate('InAppCall', {
-  //     targetId: call.senderId || call.workerId || call.targetId,
-  //     bookingId: call.bookingId,
-  //     targetPhone: call.targetPhone,
-  //     isIncoming: true,
-  //   });
-  // };
-
   // Nothing renders until the persisted state read above finishes — but
   // that's a single fast local AsyncStorage read (milliseconds), and
   // whatever's above this in the tree (AnimatedAppSplash) already has its
@@ -830,8 +721,6 @@ export const AppNavigator = () => {
         {/* Help Pages */}
         <Stack.Screen name="LiveChat" component={LiveChatScreen} />
         <Stack.Screen name="CallSupport" component={CallSupportScreen} />
-        {/* In-app calling disabled — Phone icons now open the native dialer instead. */}
-        {/* <Stack.Screen name="InAppCall" component={InAppCallScreen} /> */}
         <Stack.Screen name="Notifications" component={NotificationScreen} />
         <Stack.Screen name="Wallet" component={WalletScreen} />
         <Stack.Screen name="Rewards" component={RewardsScreen} />
@@ -867,15 +756,6 @@ export const AppNavigator = () => {
         <Stack.Screen name="B2BChatRoom" component={B2BChatRoomScreen} options={{ headerShown: false }} />
       </Stack.Navigator>
     </NavigationContainer>
-    {/* In-app calling disabled — Phone icons now open the native dialer instead.
-    {incomingCall && (
-      <IncomingCallOverlay
-        call={incomingCall}
-        onAnswer={handleAnswerCall}
-        onDecline={() => setIncomingCall(null)}
-      />
-    )}
-    */}
     </>
   );
 };

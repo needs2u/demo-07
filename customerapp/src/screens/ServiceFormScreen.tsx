@@ -1797,9 +1797,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
             {/* Step Content */}
             {fanStep === 1 && (
               <View className="w-full">
-                {/* <Text className="text-slate-400 text-xxs font-bold mb-4 uppercase tracking-wider text-center w-full">
-                  Step 1: Choose the type of fan
-                </Text> */}
                 <View className="flex-row flex-wrap justify-between">
                   {[
                     // TODO: Replace 'fanclean.png' with your manual image for Ceiling Fan
@@ -1838,9 +1835,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
 
             {fanStep === 2 && (
               <View className="w-full">
-                {/* <Text className="text-slate-400 text-xxs font-bold mb-4 uppercase tracking-wider text-center w-full">
-                  Step 2: Select service for {selectedFanType}
-                </Text> */}
                 <View className="flex-row flex-wrap justify-between">
                   {[
                     { name: 'Installation', icon: 'Wrench' },
@@ -1894,9 +1888,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
 
             {fanStep === 3 && (
               <View className="w-full">
-                {/* <Text className="text-slate-400 text-xxs font-bold mb-4 uppercase tracking-wider text-center w-full">
-                  Step 3: What is the issue with your {selectedFanType}?
-                </Text> */}
                 <View className="flex-row flex-wrap justify-between">
                   {[
                     { label: 'Noise', icon: 'Volume2' },

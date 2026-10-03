@@ -297,9 +297,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           ]}>
             <View style={{ flex: 1, marginRight: 8 }}>
               <Text style={styles.availabilityStatusLabel}>
-                {/* Status: <Text style={isOnline ? styles.statusOnlineText : styles.statusOfflineText}>
-                  {isOnline ? 'Online & Active' : 'Offline / Inactive'}
-                </Text> */}
               </Text>
               <Text style={styles.availabilitySubText}>
                 {isOnline ? t('dash_online_desc') : t('dash_offline_desc')}

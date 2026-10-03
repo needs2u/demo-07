@@ -60,8 +60,6 @@ import { useTranslation } from '../constants/translations';
 import { updateBookingStatus, acceptJob, cancelJob, uploadImage, resolveImageUrl, getNetWorkerPayout, toFiniteNumber } from '../lib/api';
 import SupportTicketModal from '../components/SupportTicketModal';
 import { CancelJobModal } from '../components/CancelJobModal';
-// In-app calling disabled — Phone icons now open the native dialer instead. See InAppCallScreen.tsx.
-// import InAppCallScreen from './InAppCallScreen';
 
 // Temporary mock type for Job backwards compatibility
 export interface Job {
@@ -202,18 +200,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [chatModalVisible, setChatModalVisible] = useState(false);
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [chatInput, setChatInput] = useState('');
-  // In-app calling disabled — Phone icons now open the native dialer instead.
-  // const [isCalling, setIsCalling] = useState(false);
   const socketRef = React.useRef<any>(null);
   
   const [elapsedTime, setElapsedTime] = useState(0);
-  // Cash on Delivery / Razorpay QR cash-collection disabled — kept commented, not deleted.
-  // const [qrModalVisible, setQrModalVisible] = useState(false);
-  // const [qrCodeData, setQrCodeData] = useState<{ id: string; image_url: string; amount: number } | null>(null);
-  // const [isGeneratingQr, setIsGeneratingQr] = useState(false);
-  // const [qrGenerationError, setQrGenerationError] = useState<string | null>(null);
-  // const [isCheckingPayment, setIsCheckingPayment] = useState(false);
-  // const [qrPaymentStatus, setQrPaymentStatus] = useState<{ isPaid: boolean; amountReceived: number } | null>(null);
   const [issueModalVisible, setIssueModalVisible] = useState(false);
   const [supportOptionsVisible, setSupportOptionsVisible] = useState(false);
   const [ticketModalVisible, setTicketModalVisible] = useState(false);
@@ -428,7 +417,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
     // Listen for customer's manual reload request
     socket.on('force_location_ping', () => {
-      console.log('Customer requested location ping. Updating immediately...');
       sendLocationUpdate();
     });
 
@@ -619,58 +607,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     setJobFlowStep('list');
   };
 
-  // Cash on Delivery / Razorpay QR cash-collection disabled — kept commented, not deleted.
-  // Opens the cash-collection QR modal and generates a real, single-use
-  // Razorpay UPI QR code for this booking's exact amount (replaces a previous
-  // placeholder that faked a UPI link and rendered it via an unrelated
-  // third-party QR image service).
-  // const handleOpenQrModal = async () => {
-  //   setQrModalVisible(true);
-  //   setQrCodeData(null);
-  //   setQrPaymentStatus(null);
-  //   setQrGenerationError(null);
-  //   setIsGeneratingQr(true);
-  //   try {
-  //     // Must include Additional Material Charges — the worker enters that
-  //     // on this same screen before tapping this button, but the QR was
-  //     // always generated for the original booking amount alone, so the
-  //     // customer's scan-to-pay QR silently excluded whatever was just added.
-  //     const amount = Number(selectedJob?.amount || selectedJob?.rawBooking?.totalAmount || 0) + (parseInt(addCharges) || 0);
-  //     if (!amount || amount <= 0) {
-  //       setQrGenerationError(t('qr_no_valid_amount'));
-  //       return;
-  //     }
-  //     const res = await api.post('/api/razorpay/create-qr', {
-  //       amount,
-  //       bookingId: selectedJob?.id,
-  //       description: `Needs2U - ${selectedJob?.serviceType || 'Service'}`,
-  //     });
-  //     setQrCodeData(res.data);
-  //   } catch (e: any) {
-  //     console.error('Failed to create Razorpay QR code:', e);
-  //     setQrGenerationError(t('qr_generation_failed'));
-  //   } finally {
-  //     setIsGeneratingQr(false);
-  //   }
-  // };
-  //
-  // const handleCheckQrPayment = async () => {
-  //   if (!qrCodeData?.id) return;
-  //   setIsCheckingPayment(true);
-  //   try {
-  //     const res = await api.get(`/api/razorpay/qr-status/${qrCodeData.id}`);
-  //     setQrPaymentStatus({ isPaid: res.data.isPaid, amountReceived: res.data.amountReceived });
-  //     if (!res.data.isPaid) {
-  //       Alert.alert(t('qr_not_received_title'), t('qr_not_received_body'));
-  //     }
-  //   } catch (e) {
-  //     console.error('Failed to check QR payment status:', e);
-  //     Alert.alert(t('error'), t('qr_check_error_body'));
-  //   } finally {
-  //     setIsCheckingPayment(false);
-  //   }
-  // };
-
   const handleSendChatMessage = () => {
     if (!chatInput.trim() || !selectedJob || !worker) return;
     
@@ -709,22 +645,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     newCheck[idx] = !newCheck[idx];
     setChecklist(newCheck);
   };
-
-  // In-app calling disabled — Phone icons now open the native dialer instead.
-  // if (isCalling && selectedJob) {
-  //   const rawB = selectedJob.rawBooking || {};
-  //   const userObj = rawB.user || selectedJob.user || {};
-  //   const targetUserId = rawB.userId || userObj._id || userObj.id || '';
-  //   const targetCustomerPhone = rawB.phone || rawB.customerPhone || userObj.phone || '';
-  //   return (
-  //     <InAppCallScreen
-  //       targetId={targetUserId}
-  //       bookingId={selectedJob.id}
-  //       targetPhone={targetCustomerPhone}
-  //       onBack={() => setIsCalling(false)}
-  //     />
-  //   );
-  // }
 
   const handleCallCustomer = () => {
     if (!selectedJob) return;
@@ -1651,20 +1571,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               // collection whether or not it was ever actually paid.
               const isPaidOnline = pStatus === 'PAID' || pStatus === 'SUCCESS';
 
-              // Cash on Delivery / Razorpay QR cash-collection disabled — kept
-              // commented, not deleted. Previously showed a "Show QR" button
-              // here for unpaid-online bookings.
-              // if (!isPaidOnline) {
-              //   return (
-              //     <Button
-              //       title={t('invoice_show_qr_btn')}
-              //       onPress={handleOpenQrModal}
-              //       variant="outline"
-              //       size="lg"
-              //       style={{ width: '100%', marginTop: 16, marginBottom: 12 }}
-              //     />
-              //   );
-              // }
               if (!isPaidOnline) {
                 return null;
               }
@@ -1841,85 +1747,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           </View>
         </KeyboardAvoidingView>
       </Modal>
-
-      {/* Cash on Delivery / Razorpay QR cash-collection disabled — kept
-          commented, not deleted. */}
-      {/*
-      <Modal visible={qrModalVisible} animationType="fade" transparent={true}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', alignItems: 'center' }}>
-          <View style={{ backgroundColor: COLORS.surface, padding: 24, borderRadius: 24, width: '92%', maxWidth: 420, alignItems: 'center' }}>
-            <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.textPrimary, marginBottom: 4 }}>
-              {t('qr_modal_title')}
-            </Text>
-            <Text style={{ fontSize: 12, color: COLORS.textMuted, textAlign: 'center', marginBottom: 16 }}>
-              {t('qr_modal_sub')}
-            </Text>
-
-            <View style={{ padding: 16, backgroundColor: '#ffffff', borderRadius: 20, borderWidth: 2, borderColor: COLORS.primaryLight, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 10, elevation: 8, alignItems: 'center', justifyContent: 'center', width: Math.min(320, width * 0.78), height: Math.min(320, width * 0.78) }}>
-              {isGeneratingQr ? (
-                <ActivityIndicator size="large" color={COLORS.primary} />
-              ) : qrGenerationError ? (
-                <Text style={{ color: COLORS.danger, fontSize: 12, textAlign: 'center', maxWidth: 220 }}>
-                  {qrGenerationError}
-                </Text>
-              ) : qrCodeData ? (
-                <Image
-                  source={{ uri: qrCodeData.image_url }}
-                  style={{ width: '100%', height: '100%', borderRadius: 8 }}
-                  resizeMode="contain"
-                />
-              ) : null}
-            </View>
-
-            {qrCodeData && (
-              <>
-                <View style={{ backgroundColor: '#EFF6FF', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, marginTop: 16, borderWidth: 1, borderColor: '#BFDBFE' }}>
-                  <Text style={{ fontSize: 14, fontWeight: '800', color: '#1E40AF', textAlign: 'center' }}>
-                    {t('qr_modal_amount_prefix')} ₹{qrCodeData.amount}
-                  </Text>
-                </View>
-
-                <Text style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 8, fontWeight: '600' }}>
-                  {t('qr_modal_supports')}
-                </Text>
-
-                {qrPaymentStatus?.isPaid ? (
-                  <View style={{ backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#10B981', padding: 10, borderRadius: 12, marginTop: 12, width: '100%', alignItems: 'center' }}>
-                    <Text style={{ color: '#047857', fontWeight: '800', fontSize: 13 }}>
-                      {t('qr_modal_payment_confirmed')} (₹{qrPaymentStatus.amountReceived})
-                    </Text>
-                  </View>
-                ) : (
-                  <Button
-                    title={isCheckingPayment ? t('qr_modal_checking') : t('qr_modal_check_status')}
-                    onPress={handleCheckQrPayment}
-                    variant="outline"
-                    style={{ width: '100%', marginTop: 16 }}
-                    disabled={isCheckingPayment}
-                  />
-                )}
-              </>
-            )}
-
-            {qrGenerationError && (
-              <Button
-                title={t('qr_modal_retry')}
-                onPress={handleOpenQrModal}
-                variant="outline"
-                style={{ width: '100%', marginTop: 16 }}
-              />
-            )}
-
-            <Button
-              title={t('qr_modal_close')}
-              onPress={() => setQrModalVisible(false)}
-              variant="primary"
-              style={{ width: '100%', marginTop: 12 }}
-            />
-          </View>
-        </View>
-      </Modal>
-      */}
 
       <Modal
         visible={issueModalVisible}
