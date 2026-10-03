@@ -1254,7 +1254,7 @@ export default function App() {
     return (
       <View style={styles.preFontSplash}>
         <Image
-          source={require('./assets/splash-icon.png')}
+          source={require('./assets/partner-logo.png')}
           style={styles.preFontLogo}
           resizeMode="contain"
         />
@@ -1582,7 +1582,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   preFontLogo: {
-    width: 160,
-    height: 160,
+    width: 200,
+    height: 200,
   },
 });
