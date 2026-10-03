@@ -5,8 +5,6 @@ import Svg, {
   Line, 
   Rect, 
   Polyline, 
-  G, 
-  Ellipse,
   Polygon
 } from 'react-native-svg';
 

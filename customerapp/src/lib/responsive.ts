@@ -1,4 +1,3 @@
-import { Platform } from 'react-native';
 
 // Breakpoints representing device classes
 export const BREAKPOINTS = {

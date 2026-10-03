@@ -1,15 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
-  TextInput,
   View,
   Image,
   TouchableOpacity,
   StatusBar,
   Platform,
   useWindowDimensions,
-  ScrollView,
   Alert,
   AppState,
   BackHandler
@@ -94,12 +92,9 @@ Notifications.setNotificationHandler({
 
 // Import Icons
 import {
-  CheckCircleIcon,
   ChevronLeftIcon,
   TruckIcon,
-  HelpCircleIcon,
-  PhoneIcon
-} from './src/components/CustomIcons';
+  HelpCircleIcon} from './src/components/CustomIcons';
 import { PartnerTabBar } from './src/components/PartnerTabBar';
 
 // Import Screens
@@ -250,7 +245,7 @@ export default function App() {
       preferences: state.preferences,
     }))
   );
-  const { t, tName } = useTranslation();
+  const { tName } = useTranslation();
 
   // ⚠️ BOOT-BLOCKING FONT LIST — KEEP THIS INTER-ONLY. ⚠️
   // This useFonts call gates the ENTIRE app's first render (see the

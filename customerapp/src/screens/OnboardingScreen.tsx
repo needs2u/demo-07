@@ -10,19 +10,10 @@ import {
 import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
-import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
 
-interface Slide {
-  id: number;
-  title: string;
-  description: string;
-  image: any;
-  color: string;
-  bgClass: string;
-}
 
 const SLIDES_TEMPLATES = [
   {
@@ -48,7 +39,7 @@ const SLIDES_TEMPLATES = [
 export const OnboardingScreen: React.FC<
   RootStackScreenProps<'Onboarding'>
 > = ({ navigation }) => {
-  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const { width: screenWidth, layout, isTablet } = useResponsive();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);

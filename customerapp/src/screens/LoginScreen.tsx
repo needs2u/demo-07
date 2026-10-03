@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Platform, Alert } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, Alert } from 'react-native';
 // expo-image instead of RN's plain Image — real disk/memory caching,
 // consistent with the rest of the app's image usage.
 import { Image } from 'expo-image';
@@ -17,7 +17,7 @@ import { signInWithGoogle } from '../lib/googleAuth';
 import { OtpBoxInput } from '../components/OtpBoxInput';
 
 export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigation }) => {
-  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const { width: screenWidth, layout, isTablet } = useResponsive();
   const insets = useSafeAreaInsets();
   const [emailAddress, setEmailAddress] = useState('');
   const [loginMode, setLoginMode] = useState<'password' | 'otp'>('password');
@@ -26,7 +26,7 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
   const [showPassword, setShowPassword] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
   const [otpTimer, setOtpTimer] = useState(0);
-  const [confirmation, setConfirmation] = useState<any>(null);
+  const [] = useState<any>(null);
 
   const { t } = useTranslation();
   const { login, hydrateSession } = useStore(

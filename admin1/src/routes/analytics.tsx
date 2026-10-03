@@ -18,7 +18,7 @@ function Analytics() {
   const navigate = useNavigate();
   const [dateFilter, setDateFilter] = useState<DateFilter>({ range: "7D" });
 
-  const { data: stats, isLoading } = useQuery({
+  const { data: stats } = useQuery({
     queryKey: ['dashboardStats', dateFilter],
     queryFn: () => api.getDashboardStats(dateFilter),
   });

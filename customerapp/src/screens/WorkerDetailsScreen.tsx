@@ -14,7 +14,7 @@ export const WorkerDetailsScreen: React.FC<RootStackScreenProps<'WorkerDetails'>
   // Had zero tablet handling — content stretched full-bleed edge to edge on
   // a tablet, with a fixed-size avatar and overly wide body text.
   const { isTablet, layout } = useResponsive();
-  const { workerId, formRequirements } = route.params;
+  const { formRequirements } = route.params;
   const { selectedWorker, cart } = useStore(
     useShallow((state) => ({
       selectedWorker: state.selectedWorker,

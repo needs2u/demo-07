@@ -54,7 +54,7 @@ function N2UPage() {
   // Filter only N2U (B2B) categories
   const categories = allCategories.filter((c: any) => (c._id || '').startsWith('b2b-'));
 
-  const { data: products = [], isLoading: loadingProds } = useQuery({
+  const { data: products = [] } = useQuery({
     queryKey: ["subcategories", selectedCatId],
     queryFn: () => selectedCatId ? api.getSubcategories(selectedCatId) : Promise.resolve([]),
     enabled: !!selectedCatId,

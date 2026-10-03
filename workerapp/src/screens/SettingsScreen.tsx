@@ -25,7 +25,7 @@ interface SettingsScreenProps {
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNavigateTo }) => {
   const { isTablet, layout } = useResponsive();
   const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
-  const { logout, refreshWorker, preferences, setPreferences } = useWorkerStore(
+  const { refreshWorker, preferences, setPreferences } = useWorkerStore(
     useShallow((state) => ({
       logout: state.logout,
       refreshWorker: state.refreshWorker,

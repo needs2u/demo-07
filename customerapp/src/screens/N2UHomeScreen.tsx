@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -23,7 +23,7 @@ export default function N2UHomeScreen({ navigation }: MainTabScreenProps<'N2UTab
   const n2uCardWidth = (screenWidth - 40 - (n2uGridColumns - 1) * 12) / n2uGridColumns;
   const [activeTab, setActiveTab] = useState('all');
   const [b2bCategories, setB2bCategories] = useState<any[]>([]);
-  const [loadingCats, setLoadingCats] = useState(true);
+  const [, setLoadingCats] = useState(true);
 
   useEffect(() => {
     apiClient.get('/categories')

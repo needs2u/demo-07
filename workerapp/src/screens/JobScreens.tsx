@@ -12,7 +12,6 @@ import {
   TouchableOpacity, 
   TextInput, 
   Dimensions, 
-  Image,
   RefreshControl,
   Linking,
   Modal,
@@ -22,10 +21,9 @@ import {
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import MapView, { Marker, Polyline } from 'react-native-maps';
-import MapViewDirections from 'react-native-maps-directions';
 import { COLORS } from '../theme/colors';
-import { Card, Button, Badge, Input } from '../components/UI';
-import { API_URL, api } from '../lib/api';
+import { Card, Button, Badge } from '../components/UI';
+import { API_URL } from '../lib/api';
 import { useResponsive } from '../lib/useResponsive';
 import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
@@ -36,28 +34,21 @@ import {
   PhoneIcon, 
   MessageSquareIcon, 
   CheckCircleIcon,
-  CheckIcon,
   UploadCloudIcon,
   SearchIcon,
   MoonIcon,
   AwardIcon,
-  TruckIcon,
-  HomeIcon,
   CameraIcon,
   LockIcon,
   StarIcon,
-  PackageIcon,
-  UserIcon,
-  WrenchIcon,
-  MicIcon,
   XCircleIcon,
   ClockIcon
 } from '../components/CustomIcons';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
-import { useWorkerStore, Booking } from '../store/workerStore';
+import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-import { updateBookingStatus, acceptJob, cancelJob, uploadImage, resolveImageUrl, getNetWorkerPayout, toFiniteNumber } from '../lib/api';
+import { updateBookingStatus, acceptJob, cancelJob, uploadImage, getNetWorkerPayout, toFiniteNumber } from '../lib/api';
 import SupportTicketModal from '../components/SupportTicketModal';
 import { CancelJobModal } from '../components/CancelJobModal';
 
@@ -84,7 +75,7 @@ export interface Job {
   user?: any;
 }
 
-const { width, height } = Dimensions.get('window');
+const { height } = Dimensions.get('window');
 
 interface JobScreensProps {
   isOnline: boolean;
@@ -140,9 +131,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [customerRating, setCustomerRating] = useState(5);
   const [otpValue, setOtpValue] = useState('');
   const [otpError, setOtpError] = useState('');
-  const [checklist, setChecklist] = useState<boolean[]>([false, false, false, false, false]);
+  const [] = useState<boolean[]>([false, false, false, false, false]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [socketConnected, setSocketConnected] = useState(false);
+  const [] = useState(false);
   const [routeCoordinates, setRouteCoordinates] = useState<{latitude: number, longitude: number}[]>([]);
   const [routeDistance, setRouteDistance] = useState<number | null>(null);
   const [routeDuration, setRouteDuration] = useState<number | null>(null);
@@ -520,27 +511,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     };
   });
 
-  const getMarkerIcon = (serviceName?: string) => {
-    let imgSource = require('../../assets/n2pics/hel.png');
-    if (serviceName) {
-      const nameLower = serviceName.toLowerCase();
-      if (nameLower.includes('2 wheeler') || nameLower.includes('bike') || nameLower.includes('scooty')) {
-        imgSource = require('../../assets/n2pics/bike.png');
-      } else if (nameLower.includes('3 wheeler') || nameLower.includes('auto')) {
-        imgSource = require('../../assets/n2pics/auto.png');
-      } else if (nameLower.includes('truck') || nameLower.includes('packers') || nameLower.includes('mover')) {
-        imgSource = require('../../assets/n2pics/delivery1_small.png');
-      }
-    }
-    return (
-      <View style={{ alignItems: 'center', justifyContent: 'center', shadowColor: COLORS.textPrimary, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4, elevation: 5 }}>
-        <Image 
-          source={imgSource}
-          style={{ width: 40, height: 40, resizeMode: 'contain' }}
-        />
-      </View>
-    );
-  };
 
   // Filters — each pill used to just check job.tag === activeFilter, but
   // every job's tag was hardcoded to 'Nearby', so 'Urgent'/'Highest Pay'/
@@ -640,11 +610,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     Linking.openURL(`mailto:support@needs2u.com?subject=Worker Issue with Booking ${selectedJob?.id}: ${issue}&body=Hi Support,%0D%0A%0D%0AI have an issue with my ongoing booking (${selectedJob?.id}).%0D%0A%0D%0AIssue: ${issue}%0D%0ADetails:%0D%0A%0D%0A`);
   };
 
-  const toggleChecklist = (idx: number) => {
-    const newCheck = [...checklist];
-    newCheck[idx] = !newCheck[idx];
-    setChecklist(newCheck);
-  };
 
   const handleCallCustomer = () => {
     if (!selectedJob) return;

@@ -10,7 +10,7 @@ import { useBottomTabBarClearance } from '../../lib/tabBarShared';
 import { useResponsive } from '../../lib/useResponsive';
 import apiClient from '../../api/client';
 import { useFocusEffect } from '@react-navigation/native';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 
 const fallbackB2bSubcategories = [
   { id: 'b2b-pharmaceuticals', name: 'Pharmaceuticals', icon: 'flask-outline' },

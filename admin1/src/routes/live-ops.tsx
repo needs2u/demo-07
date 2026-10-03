@@ -77,7 +77,6 @@ function LiveOps() {
   }, []);
 
   const cityStats: any[] = [];
-  const activityFeed: any[] = [];
 
   const workerCount = Object.keys(activeWorkers).length;
   const openIncidents = tickets.filter((t: any) => t.status !== 'Resolved');

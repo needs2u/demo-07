@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, RefreshControl, Alert, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, RefreshControl, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
@@ -15,60 +15,10 @@ import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
 
-const getIconColorSettings = (subcatId: string) => {
-  const mapping: Record<string, { bg: string; color: string }> = {
-    // House Workers
-    'maid': { bg: 'bg-pink-50', color: '#db2777' },
-    'house-cleaning': { bg: 'bg-cyan-50', color: '#0891b2' },
-    'cook': { bg: 'bg-orange-50', color: '#ea580c' },
-    'babysitter': { bg: 'bg-violet-50', color: '#7c3aed' },
-    'elder-care': { bg: 'bg-rose-50', color: '#e11d48' },
-    'adult-care': { bg: 'bg-rose-50', color: '#e11d48' },
-    'patient-care': { bg: 'bg-teal-50', color: '#0d9488' },
-    'laundry-helper': { bg: 'bg-primary-50', color: '#063970' },
-    'gardening': { bg: 'bg-[#eaf5e8]', color: '#059669' },
-    'security-guard': { bg: 'bg-slate-100', color: '#475569' },
-    'driver': { bg: 'bg-amber-50', color: '#b45309' },
-
-    // Daily Workers
-    'coolie': { bg: 'bg-amber-50', color: '#b45309' },
-    'construction-labor': { bg: 'bg-orange-50', color: '#c2410c' },
-    'loading-unloading': { bg: 'bg-sky-50', color: '#0369a1' },
-    'warehouse-worker': { bg: 'bg-primary-50', color: '#4f46e5' },
-    'factory-helper': { bg: 'bg-slate-50', color: '#475569' },
-    'farm-worker': { bg: 'bg-green-50', color: '#15803d' },
-    'event-setup': { bg: 'bg-pink-50', color: '#db2777' },
-    'roadside-helper': { bg: 'bg-teal-50', color: '#0d9488' },
-    'packers-helper': { bg: 'bg-amber-50', color: '#d97706' },
-   
-    // Skilled Professionals
-    'electrician': { bg: 'bg-yellow-50', color: '#ca8a04' },
-    'plumber': { bg: 'bg-sky-50', color: '#0284c7' },
-    'carpenter': { bg: 'bg-amber-50', color: '#854d0e' },
-    'ac-cooling': { bg: 'bg-primary-50', color: '#3b82f6' },
-    'appliance-repair': { bg: 'bg-primary-50', color: '#6366f1' },
-    'painting': { bg: 'bg-[#eaf5e8]', color: '#2ea01b' },
-    'welding-fabrication': { bg: 'bg-red-50', color: '#ef4444' },
-    'cctv-security': { bg: 'bg-slate-100', color: '#64748b' },
-    'internet-network': { bg: 'bg-teal-50', color: '#14b8a6' },
-    'home-automation': { bg: 'bg-violet-50', color: '#8b5cf6' },
-    'mobile-computer': { bg: 'bg-pink-50', color: '#ec4899' },
-    'mason-tile': { bg: 'bg-orange-50', color: '#f97316' },
-    'false-ceiling': { bg: 'bg-cyan-50', color: '#06b6d4' },
-    'glass-aluminium': { bg: 'bg-sky-100', color: '#0369a1' },
-
-    // Delivery & Logistics
-    'delivery-bike': { bg: 'bg-[#eaf5e8]', color: '#059669' },
-    'delivery-auto': { bg: 'bg-amber-50', color: '#d97706' },
-    'delivery-trolley': { bg: 'bg-primary-50', color: '#4f46e5' },
-  };
-
-  return mapping[subcatId] || { bg: 'bg-primary-50', color: '#063970' };
-};
 
 export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = ({ route, navigation }) => {
   const { categoryId } = route.params;
-  const { categories, subcategories, setSelectedCategory, setSelectedSubcategory, loadAllSubcategories, loadSubcategories, cart, addToCart, removeFromCart, updateCartQuantity } = useStore(
+  const { categories, subcategories, setSelectedSubcategory, loadAllSubcategories, loadSubcategories, cart } = useStore(
     useShallow((state) => ({
       categories: state.categories,
       subcategories: state.subcategories,
@@ -83,7 +33,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
     }))
   );
   const { t } = useTranslation();
-  const { width: screenWidth, spacing, layout, typography, isTablet, gridColumns } = useResponsive();
+  const { width: screenWidth, spacing, typography, isTablet } = useResponsive();
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 

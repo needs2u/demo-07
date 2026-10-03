@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Image, Text, StyleSheet, ImageSourcePropType } from 'react-native';
+import { View, Image, StyleSheet, ImageSourcePropType } from 'react-native';
 
 export interface MapWorkerMarkerProps {
   serviceName?: string;

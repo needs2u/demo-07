@@ -925,9 +925,9 @@ const FORM_TRANSLATIONS: Record<string, Record<string, string>> = {
 };
 
 export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = ({ route, navigation }) => {
-  const { width: screenWidth, spacing, layout, typography, isTablet, gridColumns } = useResponsive();
+  const { width: screenWidth, spacing, layout, isTablet, gridColumns } = useResponsive();
   const { subcategoryId } = route.params;
-  const { subcategories, cart, addToCart, removeFromCart, updateCartQuantity, setSelectedSubcategory } = useStore(
+  const { subcategories, cart, addToCart } = useStore(
     useShallow((state) => ({
       subcategories: state.subcategories,
       cart: state.cart,
@@ -975,7 +975,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
   const [pets, setPets] = useState<string>('None');
   const [durationType, setDurationType] = useState<'days' | 'weeks' | 'months'>('days');
   const [durationValue, setDurationValue] = useState<number>(1);
-  const [subServicePreferences, setSubServicePreferences] = useState<string[]>(() => {
+  const [, setSubServicePreferences] = useState<string[]>(() => {
     if (route.params?.preselectedOption) {
       return route.params.preselectedOption.split(',').map((s: string) => s.trim()).filter(Boolean);
     }
@@ -987,28 +987,11 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
   const [fanModalVisible, setFanModalVisible] = useState(false);
   const [fanStep, setFanStep] = useState<1 | 2 | 3>(1);
   const [selectedFanType, setSelectedFanType] = useState<string>('');
-  const [selectedAction, setSelectedAction] = useState<string>('');
-  const [selectedIssue, setSelectedIssue] = useState<string>('');
+  const [, setSelectedAction] = useState<string>('');
+  const [, setSelectedIssue] = useState<string>('');
 
 
 
-  const handleOptionPress = (opt: string) => {
-    if (opt === 'Fan Installation' || opt === 'Fan') {
-      setSelectedFanType('');
-      setSelectedAction('');
-      setSelectedIssue('');
-      setFanStep(1);
-      setFanModalVisible(true);
-    } else {
-      setSubServicePreferences((prev) => {
-        if (prev.includes(opt)) {
-          return prev.filter((x) => x !== opt);
-        } else {
-          return [...prev, opt];
-        }
-      });
-    }
-  };
 
   // Delivery & Logistics states
   const isDelivery = subcat?.categoryId === 'delivery-logistics';
@@ -1018,7 +1001,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
   );
 
   // Apartment states
-  const isApartment = subcat?.categoryId === 'apartment-community';
   const [numWorkers, setNumWorkers] = useState<number>(1);
 
   useEffect(() => {
@@ -1444,21 +1426,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                       image: subcatImage
                     };
 
-                    const handleBookOption = () => {
-                      if (!isInCart) {
-                        addToCart({
-                          ...optPricing,
-                          id: customId,
-                          categoryId: subcat?.categoryId || '',
-                          name: `${subcat?.name || 'Service'} - ${translateFormText(opt)}`,
-                          description: subcat?.description || '',
-                          icon: subcat?.icon || 'Settings',
-                          price: cardCurrentPrice,
-                          estimatedTime: metadata.duration,
-                          imageKey: subcatImageKey,
-                        });
-                      }
-                    };
 
                     // gridColumns scales with actual device class (2/3/4)
                     // instead of a fixed 2, so a large tablet/desktop gets

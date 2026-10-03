@@ -3,12 +3,10 @@ import {
   View,
   Text,
   StyleSheet,
-  Image,
   TouchableOpacity,
   ScrollView,
   TextInput,
   ActivityIndicator,
-  Platform,
   Animated,
   Alert
 } from 'react-native';
@@ -24,15 +22,7 @@ import {
   WalletIcon, 
   MapPinIcon, 
   ArrowRightIcon, 
-  PhoneIcon, 
-  EyeIcon, 
-  EyeOffIcon,
-  WrenchIcon,
-  UserIcon,
-  TruckIcon,
-  ZapIcon,
-  LockIcon
-} from '../components/CustomIcons';
+  UserIcon} from '../components/CustomIcons';
 
 // ==========================================
 // 1. SPLASH SCREEN

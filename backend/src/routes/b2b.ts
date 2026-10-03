@@ -2,7 +2,7 @@ import { Router, Request, Response, RequestHandler } from 'express';
 import jwt from 'jsonwebtoken';
 import prisma from '../prismaClient';
 import { authenticateToken, adminHasPage, AuthRequest } from '../middleware/auth';
-import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
+import { ADMIN_PAGES as P } from '../lib/adminPages';
 import { sendB2BVerificationEmail } from '../utils/emailService';
 
 const router = Router();
@@ -208,7 +208,6 @@ router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, r
       ? await prisma.user.findUnique({ where: { id: req.user.id }, select: { role: true } })
       : null;
     const isAdmin = currentUser?.role === 'admin';
-    const isAgent = currentUser?.role === 'agent';
 
     // Name, Category, and Location are required. Email is optional.
     if (!name || !category || !location) {

@@ -23,7 +23,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   // actually set for this category, and even when it was known this screen
   // never rendered a picker to change it. Local state + the picker section
   // below is what actually lets the customer choose one.
-  const [selectedOption, setSelectedOption] = useState<string | undefined>(preselectedOption);
+  const [selectedOption] = useState<string | undefined>(preselectedOption);
   const [subServiceSearch, setSubServiceSearch] = useState('');
   const { subcategories, setSelectedSubcategory, cart, addToCart } = useStore(
     useShallow((state) => ({

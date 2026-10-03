@@ -10,7 +10,7 @@ import { TRANSLATIONS } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
 
 export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigation }) => {
-  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const { width: screenWidth, layout, isTablet } = useResponsive();
   const insets = useSafeAreaInsets();
   const { language, setLanguage, isLanguageSelected, setIsLanguageSelected, checkAuth, isAuthenticated, isAuthLoading } = useStore(
     useShallow((state) => ({

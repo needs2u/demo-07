@@ -1,7 +1,5 @@
 import axios from 'axios';
 
-const hostname = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
-const isProd = typeof process !== 'undefined' && process.env.NODE_ENV === 'production' || import.meta.env?.PROD;
 // Vite auto-loads .env.development for `npm run dev` and .env.production for
 // `npm run build` (Vercel); .env.testing is available via `--mode testing`.
 export const SOCKET_URL = import.meta.env.VITE_API_URL || 'https://backend-production-e4c3.up.railway.app';

@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, ActivityIndicator, Platform, DeviceEventEmitter, Linking } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, ActivityIndicator, DeviceEventEmitter, Linking } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -209,7 +208,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const initialDuration = formRequirements?.durationValue 
     ? `${formRequirements.durationValue} ${t(formRequirements.durationType || 'days') || formRequirements.durationType}`
     : '8 Hours';
-  const [duration, setDuration] = useState(initialDuration);
+  const [] = useState(initialDuration);
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'Wallet' | 'COD'>('UPI');
 
   const [priorityFee, setPriorityFee] = useState<number>(0);
@@ -293,7 +292,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'UPI' | 'Wallet' | 'COD'>('UPI');
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
-  const [paymentStep, setPaymentStep] = useState<'init' | 'processing' | 'success'>('init');
+  const [paymentStep] = useState<'init' | 'processing' | 'success'>('init');
 
   // The booking's lat/lng (what the worker sees pinned on their map) must match
   // whichever address text ends up being shown here — otherwise the worker can
@@ -474,7 +473,6 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   }
   const effectiveWorkerRate = Math.max(0, baseWorkerRate - discountAmount);
 
-  const originalBaseAmount = baseWorkerRate * durationFactor * workersFactor * serviceQuantity;
   const baseAmount = effectiveWorkerRate * durationFactor * workersFactor * serviceQuantity;
   const totalDiscount = discountAmount * durationFactor * workersFactor * serviceQuantity;
 

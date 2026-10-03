@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet, Alert, ActivityIndicator, RefreshControl } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MainTabScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
@@ -37,22 +37,14 @@ export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation
   const bottomTabBarClearance = useBottomTabBarClearance();
 
   // Ticket Form States
-  const [subject, setSubject] = useState('');
-  const [description, setDescription] = useState('');
-  const [issueType, setIssueType] = useState('Payment');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [] = useState('');
+  const [] = useState('');
+  const [] = useState('Payment');
+  const [] = useState(false);
 
-  const ISSUE_TYPES = [
-    'Payment',
-    'Booking',
-    'Partner',
-    'App Issue',
-    'Safety',
-    'Other'
-  ];
 
   // Ticket Tracking
-  const [tickets, setTickets] = useState<any[]>([]);
+  const [, setTickets] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
   const onRefresh = async () => {
@@ -79,45 +71,6 @@ export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation
     setExpandedFaq(expandedFaq === id ? null : id);
   };
 
-  const handleRaiseTicket = async () => {
-    if (!subject.trim() || !description.trim()) {
-      Alert.alert(
-        t('incomplete_form_title'), 
-        t('incomplete_form_msg'), 
-        [{ text: t('ok') }]
-      );
-      return;
-    }
-    
-    if (!user) {
-      Alert.alert('Error', 'You must be logged in to raise a ticket.');
-      return;
-    }
-
-    try {
-      setIsSubmitting(true);
-      const res = await apiClient.post('/tickets', {
-        subject: subject.trim(),
-        description: description.trim(),
-        userId: user.id,
-        issueType
-      });
-      
-      const ticketId = res.data.id.substring(0, 8).toUpperCase();
-      
-      Alert.alert(
-        t('ticket_success_title'),
-        `Your ticket has been submitted successfully.\n\nTicket ID: #${ticketId}`,
-        [{ text: t('ticket_success_btn'), onPress: () => { setSubject(''); setDescription(''); } }]
-      );
-      fetchMyTickets(); // Refresh tickets list
-    } catch (err: any) {
-      console.error(err);
-      Alert.alert('Error', 'Failed to submit ticket. Please try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
   return (
     <SafeAreaView className="flex-1 bg-white">

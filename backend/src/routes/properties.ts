@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import prisma from '../prismaClient';
 import { sendRentalVerificationEmail } from '../utils/emailService';
 import { authenticateToken, adminHasPage, AuthRequest } from '../middleware/auth';
-import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
+import { ADMIN_PAGES as P } from '../lib/adminPages';
 
 const router = Router();
 

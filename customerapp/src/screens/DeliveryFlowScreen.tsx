@@ -30,7 +30,7 @@ import { useTranslation } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
 import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from 'react-native-maps';
-import { loadAddressesFromStorage, saveOrUpdateAddress, AddressItem, formatGeocodedAddress } from '../utils/addressManager';
+import { loadAddressesFromStorage, AddressItem, formatGeocodedAddress } from '../utils/addressManager';
 import { resolveFeeAmount } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
@@ -172,7 +172,7 @@ const BANNERS = [
 ] as const;
 
 export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> = ({ navigation }) => {
-  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const { layout, isTablet } = useResponsive();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { cart, user, location: storeLocation, userCoordinates, addBooking, walletBalance, subcategories } = useStore(
@@ -210,7 +210,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   // Shifting / Helpers
   const [isPackersAndMovers, setIsPackersAndMovers] = useState<boolean>(false);
   const [numWorkers, setNumWorkers] = useState<number>(2);
-  const [showWorkersModal, setShowWorkersModal] = useState<boolean>(false);
+  const [] = useState<boolean>(false);
 
   // New simulated states for Redesign Steps
   // Format dates dynamically
@@ -1058,11 +1058,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     return found ? found.capacity : '';
   };
 
-  const getVehicleTime = (id: VehicleType) => {
-    if (!id) return '';
-    const found = VEHICLES.find(v => v.id === id);
-    return found ? found.time : '';
-  };
 
   // Calculate pricing dynamically based on real trip distance and admin rates
   const calculatePrice = () => {

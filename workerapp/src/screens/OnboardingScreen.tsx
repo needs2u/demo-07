@@ -5,7 +5,6 @@ import {
   StyleSheet, 
   ScrollView, 
   TouchableOpacity,
-  TextInput,
   ActivityIndicator,
   Platform,
   Alert
@@ -166,7 +165,7 @@ const pickPdfWeb = (callback: (uri: string) => void) => {
   }
 };
 
-import { Card, Button, Input, ProgressBar, Badge } from '../components/UI';
+import { Card, Button, Input, ProgressBar } from '../components/UI';
 import { CategorySvgIcon, getCategoryIconType } from '../components/CategorySvgIcon';
 import { getCategories, getSubcategories, resolveImageUrl, checkWorkerExists } from '../lib/api';
 interface ServiceCategory {
@@ -237,14 +236,10 @@ const isApartmentNameStillSourced = (targetName: string, remainingSubs: string[]
   APARTMENT_SERVICE_SYNC_MAP.some(p => p.targetName === targetName && remainingSubs.includes(p.sourceName));
 import {
   CheckCircleIcon,
-  ChevronRightIcon,
   UploadCloudIcon,
-  BriefcaseIcon,
-  WalletIcon,
   MapPinIcon,
   CameraIcon,
   AwardIcon,
-  LockIcon,
   ShieldIcon,
   CheckIcon,
   FileTextIcon,

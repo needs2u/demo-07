@@ -44,11 +44,10 @@ export default function EditB2BBusinessScreen({ route }: any) {
   const navigation = useNavigation<any>();
   const { isTablet, layout } = useResponsive();
   const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
-  const { subcategories, user } = useStore(
+  const { subcategories } = useStore(
     useShallow((state) => ({ subcategories: state.subcategories, user: state.user }))
   );
   // Same relaxation as the "Add Business" form — see B2BHomeScreen.tsx.
-  const isAgent = user?.role === 'agent';
   
   const b2bSubcategories = subcategories.filter(s => s.categoryId === 'b2b');
   const activeB2bSubcats = b2bSubcategories.length > 0 ? b2bSubcategories : fallbackB2bSubcategories;

@@ -1,7 +1,7 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
-import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
+import { ADMIN_PAGES as P } from '../lib/adminPages';
 import { purgeUserAccount } from '../utils/accountPurge';
 import { logAudit } from '../utils/auditLog';
 

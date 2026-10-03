@@ -16,7 +16,7 @@ import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import {
   Building2, CreditCard, Flag, ShieldCheck, Webhook, FileText, Save, RefreshCw,
-  Copy, Plus, Trash2, KeyRound, Coins, Truck, Banknote,
+  Copy, Plus, Trash2, KeyRound, Truck,
 } from "lucide-react";
 
 export const Route = createFileRoute("/settings")({

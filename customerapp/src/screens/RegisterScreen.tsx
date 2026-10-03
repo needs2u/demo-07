@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Platform, Alert } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, Alert } from 'react-native';
 // expo-image instead of RN's plain Image — real disk/memory caching,
 // consistent with the rest of the app's image usage.
 import { Image } from 'expo-image';
@@ -16,7 +16,7 @@ import apiClient from '../api/client';
 import { OtpBoxInput } from '../components/OtpBoxInput';
 
 export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ navigation }) => {
-  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const { width: screenWidth, layout, isTablet } = useResponsive();
   const insets = useSafeAreaInsets();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -28,8 +28,8 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
-  const [otpTimer, setOtpTimer] = useState(0);
-  const [confirmation, setConfirmation] = useState<any>(null);
+  const [, setOtpTimer] = useState(0);
+  const [] = useState<any>(null);
   const [otpVerified, setOtpVerified] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [otpUserExists, setOtpUserExists] = useState(false);

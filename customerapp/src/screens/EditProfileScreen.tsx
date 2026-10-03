@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Platform } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, Alert, ActivityIndicator, Platform } from 'react-native';
 // expo-image instead of RN's plain Image — real disk/memory caching for the
 // remote avatar photo, consistent with the rest of the app's image usage.
 import { Image } from 'expo-image';
@@ -11,21 +11,19 @@ import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
-import { TRANSLATIONS } from '../constants/translations';
 import { StatusBar } from 'expo-status-bar';
 import { uploadImage, resolveImageUrl } from '../api/client';
 import { useResponsive } from '../lib/useResponsive';
 
 export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = ({ navigation }) => {
   const { isTablet, layout } = useResponsive();
-  const { user, updateUser, language } = useStore(
+  const { user, updateUser } = useStore(
     useShallow((state) => ({
       user: state.user,
       updateUser: state.updateUser,
       language: state.language,
     }))
   );
-  const t = TRANSLATIONS[language] || TRANSLATIONS.en;
 
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');

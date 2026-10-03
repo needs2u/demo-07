@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, Platform, StyleSheet, Alert, ActivityIndicator, Linking } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator, Linking } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
@@ -10,7 +10,7 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
-import MapView, { Marker, PROVIDER_DEFAULT } from 'react-native-maps';
+import MapView, { PROVIDER_DEFAULT } from 'react-native-maps';
 import * as Location from 'expo-location';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import { useResponsive } from '../lib/useResponsive';
@@ -34,7 +34,7 @@ type AddressItem = {
 };
 
 export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navigation, route }) => {
-  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const { spacing, isTablet } = useResponsive();
   const { location, setLocation, setUserCoordinates, userCoordinates } = useStore(
     useShallow((state) => ({
       location: state.location,
@@ -43,7 +43,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
       userCoordinates: state.userCoordinates,
     }))
   );
-  const { t } = useTranslation();
+  useTranslation();
   const insets = useSafeAreaInsets();
 
   // Screen View States: 'overview' | 'form' | 'map' | 'search'

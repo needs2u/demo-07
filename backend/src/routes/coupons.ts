@@ -1,7 +1,7 @@
-import express, { Request, Response, RequestHandler } from 'express';
+import express, { Request, Response } from 'express';
 import { createCoupon, getCoupons, updateCoupon, deleteCoupon, validateCoupon } from '../controllers/couponController';
-import { authenticateToken, requireAdmin, requirePermission, AuthRequest } from '../middleware/auth';
-import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
+import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P } from '../lib/adminPages';
 
 const router = express.Router();
 

@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity, Modal, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, Alert, Linking, FlatList } from 'react-native';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
-import apiClient, { resolveImageUrl, resolveThumbnailUrl } from '../../api/client';
+import apiClient, { resolveImageUrl } from '../../api/client';
 import { useResponsive } from '../../lib/useResponsive';
 
 export default function B2BProfileScreen({ route, navigation }: any) {
@@ -20,7 +20,7 @@ export default function B2BProfileScreen({ route, navigation }: any) {
   // Chat State
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [chatInput, setChatInput] = useState('');
-  const [loadingChat, setLoadingChat] = useState(false);
+  const [] = useState(false);
   // A failed fetch here previously looked identical to "genuinely no
   // messages yet" — the empty-state below showed a fake canned "Hi! How can
   // we help you today?" bubble even when the request itself had errored.

@@ -16,7 +16,6 @@ import { Card, Input, Button, Badge } from '../components/UI';
 import {
   WalletIcon,
   ShieldIcon,
-  CheckCircleIcon,
   CheckIcon,
   XCircleIcon,
   FileTextIcon

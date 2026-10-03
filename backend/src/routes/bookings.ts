@@ -1,9 +1,9 @@
-import express, { Request, Response, RequestHandler } from 'express';
+import express, { Response, RequestHandler } from 'express';
 import crypto from 'crypto';
 import fetch from 'node-fetch';
 import prisma from '../prismaClient';
 import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
-import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
+import { BOOKING_PAGES } from '../lib/adminPages';
 import { getDistanceFromLatLonInKm } from '../utils/geo';
 import { sanitizeWorker } from '../utils/sanitizeWorker';
 

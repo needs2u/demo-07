@@ -84,7 +84,7 @@ function OurTeamBookingsPage() {
     }
   };
 
-  const { data: bookings = [], isLoading } = useQuery({
+  const { data: bookings = [] } = useQuery({
     queryKey: ['bookings'],
     queryFn: api.getBookings,
     refetchInterval: 5000, // Poll every 5 seconds for real-time updates

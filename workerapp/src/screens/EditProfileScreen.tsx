@@ -26,10 +26,7 @@ import {
   SnowflakeIcon, 
   HammerIcon, 
   BrushIcon,
-  CheckIcon,
-  PhoneIcon,
-  MapPinIcon
-} from '../components/CustomIcons';
+  CheckIcon} from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { updateWorkerProfile, uploadImage, getCategories, getSubcategories, resolveImageUrl } from '../lib/api';

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, TextInput, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, TextInput, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
 // expo-image instead of RN's plain Image — real disk/memory caching for the
 // remote avatar photo, consistent with the rest of the app's image usage.
 import { Image } from 'expo-image';
@@ -10,7 +10,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
-import apiClient, { resolveImageUrl } from '../api/client';
+import { resolveImageUrl } from '../api/client';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
@@ -21,7 +21,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
   const { isTablet, isLargeTablet, layout } = useResponsive();
   const quickActionColumns = isLargeTablet ? 4 : isTablet ? 3 : 2;
   const quickActionWidthPercent = 100 / quickActionColumns - (quickActionColumns > 1 ? 1.5 : 0);
-  const { walletBalance, rewardCoins, location, logout, user, checkAuth, bookings, loadBookings, updateUser, setLanguage, cart, pushNotifications, setPushNotifications } = useStore(
+  const { walletBalance, rewardCoins, location, logout, user, checkAuth, loadBookings, updateUser, setLanguage, cart, pushNotifications, setPushNotifications } = useStore(
     useShallow((state) => ({
       walletBalance: state.walletBalance,
       rewardCoins: state.rewardCoins,

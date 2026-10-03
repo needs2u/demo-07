@@ -17,7 +17,7 @@ import {
 // consistent with the rest of the app's image usage.
 import { Image } from 'expo-image';
 import { COLORS } from '../theme/colors';
-import { Card, Badge, Button } from '../components/UI';
+import { Badge } from '../components/UI';
 import {
   StarIcon,
   StarEmptyIcon,

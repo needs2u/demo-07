@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, RefreshControl, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, RefreshControl, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
@@ -10,7 +10,7 @@ import { useResponsive } from '../lib/useResponsive';
 
 export const SubscriptionsScreen: React.FC<RootStackScreenProps<'Subscriptions'>> = ({ navigation }) => {
   const { isTablet, layout } = useResponsive();
-  const { t } = useTranslation();
+  useTranslation();
   const [plans, setPlans] = useState<any[]>([]);
   const [companies, setCompanies] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);

@@ -38,7 +38,6 @@ import {
   Upload,
   Loader2,
   CheckCircle2,
-  Image as ImageIcon,
 } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";

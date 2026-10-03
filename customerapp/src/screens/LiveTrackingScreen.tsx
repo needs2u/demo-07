@@ -7,9 +7,7 @@ import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import MapView, { Marker, Polyline } from 'react-native-maps';
-import MapViewDirections from 'react-native-maps-directions';
 import { SOCKET_URL } from '../api/client';
-import { useNavigation, useRoute } from '@react-navigation/native';
 import io from 'socket.io-client';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
@@ -27,7 +25,7 @@ import { MapCustomerMarker } from '../components/MapCustomerMarker';
 const PENDING_TIMEOUT_SECS = 10 * 60;
 
 export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> = ({ route, navigation }) => {
-  const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet } = useResponsive();
+  const { width: screenWidth, layout, isTablet } = useResponsive();
   const insets = useSafeAreaInsets();
   const { bookingId } = route.params;
   const { bookings, updateBookingStatus, userCoordinates, loadBookings, cart } = useStore(
@@ -61,7 +59,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
       ? { latitude: booking.lat, longitude: booking.lng }
       : (userCoordinates || { latitude: 17.4400, longitude: 78.3800 })
   );
-  const [pulseScale, setPulseScale] = useState(1);
+  const [, setPulseScale] = useState(1);
   const socketRef = React.useRef<any>(null);
 
   // Automatically fit map view to show both customer and worker
@@ -89,7 +87,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   const [chatModalVisible, setChatModalVisible] = useState(false);
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [chatInput, setChatInput] = useState('');
-  const [unreadMessages, setUnreadMessages] = useState(0);
+  const [, setUnreadMessages] = useState(0);
   const chatModalVisibleRef = useRef(chatModalVisible);
   useEffect(() => { chatModalVisibleRef.current = chatModalVisible; }, [chatModalVisible]);
 
@@ -98,12 +96,12 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   const [elapsedTime, setElapsedTime] = useState(0);
   const [searchSecondsLeft, setSearchSecondsLeft] = useState<number | null>(null);
   const [showDetailsBreakdown, setShowDetailsBreakdown] = useState(false);
-  const [paymentSheetVisible, setPaymentSheetVisible] = useState(booking?.status === 'PaymentPending');
-  const [cashWaiting, setCashWaiting] = useState(false);
+  const [, setPaymentSheetVisible] = useState(booking?.status === 'PaymentPending');
+  const [] = useState(false);
   
   const [supportOptionsVisible, setSupportOptionsVisible] = useState(false);
   const [ticketModalVisible, setTicketModalVisible] = useState(false);
-  const [issueModalVisible, setIssueModalVisible] = useState(false);
+  const [] = useState(false);
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
 
@@ -401,27 +399,8 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     setChatInput('');
   };
 
-  const getWorkerIconInfo = (serviceName: string) => {
-    const defaultInfo = { name: 'Wrench', color: '#083281', bg: '#f5f3ff' };
-    if (!serviceName) return defaultInfo;
-    const nameLower = serviceName.toLowerCase();
-    if (nameLower.includes('plumb')) return { name: 'Droplet', color: '#0284c7', bg: '#f0f9ff' };
-    if (nameLower.includes('electr')) return { name: 'Zap', color: '#ea580c', bg: '#fff7ed' };
-    if (nameLower.includes('clean')) return { name: 'Sparkles', color: '#db2777', bg: '#fdf2f8' };
-    if (nameLower.includes('paint')) return { name: 'Palette', color: '#16a34a', bg: '#f0fdf4' };
-    return defaultInfo;
-  };
 
-  const getIssueCategories = (serviceName: string) => {
-    const defaultIssues = ['Delay in starting', 'Professional behavior issue', 'Requested extra charges', 'Materials unavailable'];
-    if (!serviceName) return defaultIssues;
-    const nameLower = serviceName.toLowerCase();
-    if (nameLower.includes('plumb')) return ['Tap still leaking after fix', 'Water pressure is low', 'Incomplete work installation', ...defaultIssues];
-    if (nameLower.includes('electr')) return ['Sparking / short circuit check', 'Incomplete wiring work', 'Switch still not working', ...defaultIssues];
-    return defaultIssues;
-  };
 
-  const handleRaiseIssue = (issue: string) => { Alert.alert('Issue Raised', `Your support ticket for "${issue}" has been registered. Our manager will call you in 5 minutes.`, [{ text: 'OK', onPress: () => setIssueModalVisible(false) }]); };
   const handleCancelBooking = async (reason: string) => {
     setIsCancelling(true);
     try {

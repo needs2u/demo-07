@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, useWindowDimensions, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
 import { Image } from 'expo-image';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -12,7 +12,7 @@ import { VoiceSearchButton } from '../components/VoiceSearchButton';
 type Props = NativeStackScreenProps<RootStackParamList, 'N2UCategories'>;
 
 export default function N2UCategoriesScreen({ route, navigation }: Props) {
-  const { categoryId, categoryName } = route.params || {};
+  const { categoryId } = route.params || {};
   // Was a module-scope Dimensions.get('window') snapshot baked into a fixed
   // 3-column StyleSheet width — never updated on rotation/fold, and never
   // added more columns on a tablet. useWindowDimensions() re-renders live,

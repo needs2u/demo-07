@@ -2,7 +2,7 @@ import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import bcrypt from 'bcryptjs';
 import { authenticateToken, requirePermission, invalidateAdminAccessCache, AuthRequest } from '../middleware/auth';
-import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
+import { ADMIN_PAGES as P } from '../lib/adminPages';
 import { logAudit } from '../utils/auditLog';
 
 const router = express.Router();

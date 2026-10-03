@@ -1,4 +1,3 @@
-import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 // expo-image instead of RN's plain Image — real disk/memory caching and
 // lazy/progressive loading, which matters here since this card is rendered
