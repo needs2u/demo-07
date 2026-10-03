@@ -15,7 +15,11 @@ WebBrowser.maybeCompleteAuthSession();
 // googleLogin) — Supabase's session here is only ever a one-time identity
 // proof, not this app's actual auth mechanism.
 export async function signInWithGoogle(): Promise<string> {
-  const redirectTo = Linking.createURL('/');
+  // Supabase only returns to addresses on the project's Redirect URLs
+  // allow-list (Authentication > URL Configuration); anything else falls back
+  // to the Site URL, which defaults to http://localhost:3000. Allow-list
+  // <scheme>://** for builds and exp://** for Expo Go.
+  const redirectTo = Linking.createURL('auth-callback');
 
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
