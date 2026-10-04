@@ -7,9 +7,8 @@ import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import MapView, { Marker, Polyline } from 'react-native-maps';
-import MapViewDirections from 'react-native-maps-directions';
+import { MapTiles, MapAttribution, MAP_TYPE } from '../components/MapTiles';
 import { SOCKET_URL } from '../api/client';
-import { useNavigation, useRoute } from '@react-navigation/native';
 import io from 'socket.io-client';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
@@ -19,6 +18,7 @@ import SupportTicketModal from '../components/SupportTicketModal';
 import { useResponsive } from '../lib/useResponsive';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
+import { BackButton } from '../components/BackButton';
 
 // Must match PENDING_TIMEOUT_MS in backend/src/server.ts — the server is the
 // actual source of truth for when a Pending booking auto-expires; this is
@@ -27,7 +27,7 @@ import { MapCustomerMarker } from '../components/MapCustomerMarker';
 const PENDING_TIMEOUT_SECS = 10 * 60;
 
 export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> = ({ route, navigation }) => {
-  const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet } = useResponsive();
+  const { width: screenWidth, layout, isTablet } = useResponsive();
   const insets = useSafeAreaInsets();
   const { bookingId } = route.params;
   const { bookings, updateBookingStatus, userCoordinates, loadBookings, cart } = useStore(
@@ -61,7 +61,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
       ? { latitude: booking.lat, longitude: booking.lng }
       : (userCoordinates || { latitude: 17.4400, longitude: 78.3800 })
   );
-  const [pulseScale, setPulseScale] = useState(1);
+  const [, setPulseScale] = useState(1);
   const socketRef = React.useRef<any>(null);
 
   // Automatically fit map view to show both customer and worker
@@ -89,7 +89,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   const [chatModalVisible, setChatModalVisible] = useState(false);
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [chatInput, setChatInput] = useState('');
-  const [unreadMessages, setUnreadMessages] = useState(0);
+  const [, setUnreadMessages] = useState(0);
   const chatModalVisibleRef = useRef(chatModalVisible);
   useEffect(() => { chatModalVisibleRef.current = chatModalVisible; }, [chatModalVisible]);
 
@@ -98,12 +98,12 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   const [elapsedTime, setElapsedTime] = useState(0);
   const [searchSecondsLeft, setSearchSecondsLeft] = useState<number | null>(null);
   const [showDetailsBreakdown, setShowDetailsBreakdown] = useState(false);
-  const [paymentSheetVisible, setPaymentSheetVisible] = useState(booking?.status === 'PaymentPending');
-  const [cashWaiting, setCashWaiting] = useState(false);
+  const [, setPaymentSheetVisible] = useState(booking?.status === 'PaymentPending');
+  const [] = useState(false);
   
   const [supportOptionsVisible, setSupportOptionsVisible] = useState(false);
   const [ticketModalVisible, setTicketModalVisible] = useState(false);
-  const [issueModalVisible, setIssueModalVisible] = useState(false);
+  const [] = useState(false);
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
 
@@ -401,27 +401,8 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     setChatInput('');
   };
 
-  const getWorkerIconInfo = (serviceName: string) => {
-    const defaultInfo = { name: 'Wrench', color: '#083281', bg: '#f5f3ff' };
-    if (!serviceName) return defaultInfo;
-    const nameLower = serviceName.toLowerCase();
-    if (nameLower.includes('plumb')) return { name: 'Droplet', color: '#0284c7', bg: '#f0f9ff' };
-    if (nameLower.includes('electr')) return { name: 'Zap', color: '#ea580c', bg: '#fff7ed' };
-    if (nameLower.includes('clean')) return { name: 'Sparkles', color: '#db2777', bg: '#fdf2f8' };
-    if (nameLower.includes('paint')) return { name: 'Palette', color: '#16a34a', bg: '#f0fdf4' };
-    return defaultInfo;
-  };
 
-  const getIssueCategories = (serviceName: string) => {
-    const defaultIssues = ['Delay in starting', 'Professional behavior issue', 'Requested extra charges', 'Materials unavailable'];
-    if (!serviceName) return defaultIssues;
-    const nameLower = serviceName.toLowerCase();
-    if (nameLower.includes('plumb')) return ['Tap still leaking after fix', 'Water pressure is low', 'Incomplete work installation', ...defaultIssues];
-    if (nameLower.includes('electr')) return ['Sparking / short circuit check', 'Incomplete wiring work', 'Switch still not working', ...defaultIssues];
-    return defaultIssues;
-  };
 
-  const handleRaiseIssue = (issue: string) => { Alert.alert('Issue Raised', `Your support ticket for "${issue}" has been registered. Our manager will call you in 5 minutes.`, [{ text: 'OK', onPress: () => setIssueModalVisible(false) }]); };
   const handleCancelBooking = async (reason: string) => {
     setIsCancelling(true);
     try {
@@ -444,9 +425,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     <SafeAreaView className="flex-1 bg-white relative" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
       <View className="bg-white px-5 py-4 border-b border-slate-100 flex-row items-center justify-between z-10">
-        <TouchableOpacity className="bg-slate-50 p-2.5 rounded-full border border-slate-100 active:scale-95" onPress={() => navigation.navigate('Main', { screen: 'HomeTab' })}>
-          <LucideIcon name="ArrowLeft" size={18} color="#1e293b" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.navigate('Main', { screen: 'HomeTab' })} />
         <Text className="text-slate-800 font-extrabold text-lg flex-1 text-center">{t('track_booking')}</Text>
         
         <View className="flex-row items-center space-x-2">
@@ -470,6 +449,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
       <View className="flex-1 relative overflow-hidden" style={styles.mapContainer}>
         <MapView
+          mapType={MAP_TYPE}
           ref={mapRef}
           style={{ width: '100%', height: '100%' }}
           initialRegion={{
@@ -479,6 +459,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             longitudeDelta: 0.02
           }}
         >
+          <MapTiles />
           {/* Customer Marker */}
           <Marker
             coordinate={userLocation}
@@ -516,6 +497,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             />
           )}
         </MapView>
+        <MapAttribution />
         {booking.status !== 'Pending' && !workerLocation && (
           <View className="absolute top-4 self-center bg-white/95 px-4 py-2 rounded-full border border-slate-100 shadow-md flex-row items-center" style={{ alignSelf: 'center' }}>
             <LucideIcon name="Loader" size={14} color="#083281" className="mr-2" />

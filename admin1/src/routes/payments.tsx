@@ -5,7 +5,7 @@ import { RequirePermission } from "@/components/admin/RequirePermission";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { DataTable, Column } from "@/components/admin/DataTable";
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { format } from "date-fns";
@@ -28,7 +28,7 @@ const cols: Column<any>[] = [
 ];
 
 function Payments() {
-  const { data: rawPayments = [], isLoading, refetch: refetchPayments } = useQuery({
+  const { data: rawPayments = [], refetch: refetchPayments } = useQuery({
     queryKey: ["payments"],
     queryFn: api.getPayments,
     refetchInterval: 10000

@@ -13,7 +13,7 @@ import {
   AlertTriangle, Armchair, ArrowUpDown, BedDouble, Bike, Box, Boxes, Briefcase, Bug, Building2,
   Camera, Car, ChefHat, ChevronDown, ChevronRight, Clock, Code, Cpu, Download, Droplet, Factory, Flame,
   FlaskConical, Gamepad2, Gem, GraduationCap, Grid, Hammer, Headphones, Heart, HeartPulse,
-  HelpCircle, Home, IndianRupee, Laptop, LayoutGrid, Leaf, Loader2, Luggage, MapPin, Package,
+  HelpCircle, Home, IndianRupee, Laptop, LayoutGrid, Leaf, Loader2, Luggage, Package,
   PackageOpen, Paintbrush, PartyPopper, Pencil, Plus, Scale, Shield, Shirt, Smartphone, Sparkles,
   Sprout, Stethoscope, Sun, Trash2, Truck, Tv, Users, Utensils, WashingMachine, Wifi, Wind,
   Wrench, Zap,

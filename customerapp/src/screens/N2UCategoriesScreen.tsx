@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, useWindowDimensions, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
 import { Image } from 'expo-image';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -8,11 +8,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { LucideIcon } from '../components/LucideIcon';
 import apiClient, { resolveImageUrl } from '../api/client';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
+import { BackButton } from '../components/BackButton';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'N2UCategories'>;
 
 export default function N2UCategoriesScreen({ route, navigation }: Props) {
-  const { categoryId, categoryName } = route.params || {};
+  const { categoryId } = route.params || {};
   // Was a module-scope Dimensions.get('window') snapshot baked into a fixed
   // 3-column StyleSheet width — never updated on rotation/fold, and never
   // added more columns on a tablet. useWindowDimensions() re-renders live,
@@ -78,12 +79,7 @@ export default function N2UCategoriesScreen({ route, navigation }: Props) {
         
         {/* Left Sidebar */}
         <View style={styles.sidebar}>
-          <TouchableOpacity 
-            style={styles.backButton}
-            onPress={() => navigation.goBack()}
-          >
-            <Ionicons name="arrow-back" size={24} color="#ffffff" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginTop: 10, marginBottom: 20 }} />
 
           {loadingCats ? (
             <ActivityIndicator size="small" color="#ffffff" style={{ marginTop: 20 }} />

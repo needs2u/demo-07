@@ -49,7 +49,7 @@
       ],
       "config": {
         "googleMaps": {
-          "apiKey": "AIzaSyDummyKeyToPreventAndroidCrashOnMapsInit"
+          "apiKey": "AIzaSyCDyR-zyErwCAW42UVnnpSYuqQW0iIJ39E"
         }
       }
     },
@@ -89,7 +89,7 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-icon.png",
+          "image": "./assets/partner-logo.png",
           "resizeMode": "contain",
           "backgroundColor": "#ffffff"
         }

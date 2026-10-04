@@ -6,13 +6,11 @@ import {
   ScrollView, 
   TouchableOpacity,
   RefreshControl,
-  Alert,
-  Linking
-} from 'react-native';
+  Alert} from 'react-native';
 // expo-image instead of RN's plain Image — real disk/memory caching,
 // consistent with the rest of the app's image usage.
 import { Image } from 'expo-image';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Line, Polyline } from 'react-native-svg';
 import { COLORS } from '../theme/colors';
@@ -34,9 +32,7 @@ import {
   CheckCircleIcon,
   UserIcon,
   BarChartIcon,
-  MoonIcon,
-  WrenchIcon
-} from '../components/CustomIcons';
+  MoonIcon} from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
@@ -297,9 +293,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           ]}>
             <View style={{ flex: 1, marginRight: 8 }}>
               <Text style={styles.availabilityStatusLabel}>
-                {/* Status: <Text style={isOnline ? styles.statusOnlineText : styles.statusOfflineText}>
-                  {isOnline ? 'Online & Active' : 'Offline / Inactive'}
-                </Text> */}
               </Text>
               <Text style={styles.availabilitySubText}>
                 {isOnline ? t('dash_online_desc') : t('dash_offline_desc')}

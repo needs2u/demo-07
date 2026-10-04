@@ -17,6 +17,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useFocusEffect } from '@react-navigation/native';
 import { getPropertyImage } from './utils/imageUtils';
 import { useTranslation } from '../../constants/translations';
+import { BackButton } from '../../components/BackButton';
 
 export default function RentalsMyPropertiesScreen({ navigation }) {
   const { user, properties, loadProperties, updateProperty, deleteProperty, getMyProperties } = useStore(
@@ -106,13 +107,7 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
       {/* Header */}
       <View className="bg-white px-5 pt-3 pb-4 border-b border-slate-100 flex-row items-center justify-between">
         <View className="flex-row items-center">
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="arrow-back" size={20} color="#111827" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
           <View>
             <Text className="text-xl font-black text-slate-900">{t('rentalsmyprops_title')}</Text>
             <Text className="text-xs text-slate-500 font-medium">{totalCount} {t('rentalsmyprops_listed')} {totalCount === 1 ? t('rentalsmyprops_property') : t('rentalsmyprops_properties')}</Text>

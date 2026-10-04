@@ -10,7 +10,7 @@ import { renderPrintDocument, type PrintRow } from "@/lib/printDocument";
 import { useAuth } from "@/lib/auth";
 import { RequirePermission } from "@/components/admin/RequirePermission";
 import { useState } from "react";
-import { MessageSquare, X, Flag, Eye, CheckCircle, Receipt, IndianRupee, HandCoins } from "lucide-react";
+import { MessageSquare, X, Flag, Eye, CheckCircle, IndianRupee, HandCoins } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/bookings")({
@@ -77,7 +77,7 @@ function BookingsPage() {
     }
   };
 
-  const { data: bookings = [], isLoading } = useQuery({
+  const { data: bookings = [] } = useQuery({
     queryKey: ['bookings'],
     queryFn: api.getBookings,
     refetchInterval: 5000, // Poll every 5 seconds for real-time updates

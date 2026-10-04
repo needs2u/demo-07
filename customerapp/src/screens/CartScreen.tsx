@@ -1,15 +1,12 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   View, 
   Text, 
   ScrollView,
   TouchableOpacity,
   StyleSheet,
-  Animated,
   Pressable,
   LayoutAnimation,
-  Platform,
-  UIManager,
   Modal,
   ActivityIndicator,
   TextInput,
@@ -26,19 +23,12 @@ import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
-import { LinearGradient } from 'expo-linear-gradient';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
 import { resolveThumbnailUrl } from '../api/client';
 import { useAllSubServiceRows, resolveEffectivePricing, resolveFeeAmount, normalizeSubServiceName } from '../lib/subServiceCatalog';
+import { BackButton } from '../components/BackButton';
 
-const COUPON_GRADIENTS = [
-  ['#10B981', '#059669'],
-  ['#3B82F6', '#2563EB'],
-  ['#F59E0B', '#D97706'],
-  ['#EC4899', '#DB2777'],
-  ['#8B5CF6', '#6D28D9']
-];
 
 
 
@@ -218,7 +208,7 @@ const getOriginalSubcategoryId = (itemId: string, loadedSubcategories: any[]) =>
 };
 
 export const CartScreen: React.FC<any> = ({ navigation }) => {
-  const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet, gridColumns } = useResponsive();
+  const { height: screenHeight, spacing, layout, isTablet, gridColumns } = useResponsive();
   const timeSlotColumns = isTablet ? gridColumns : 3;
   const timeSlotChipWidthPercent = (100 - (timeSlotColumns - 1) * 3.5) / timeSlotColumns;
   const insets = useSafeAreaInsets();
@@ -226,16 +216,12 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     cart,
     removeFromCart,
     updateCartQuantity,
-    categories,
     subcategories,
-    setSelectedCategory,
-    setSelectedSubcategory,
     addBooking,
     location,
     userCoordinates,
     rewardCoins,
     validateCoupon,
-    user,
     walletBalance,
     deductWalletFunds,
     revertWalletDeduction,
@@ -277,8 +263,8 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   // Payment states
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'UPI' | 'Wallet' | 'COD'>('UPI');
-  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
-  const [paymentStep, setPaymentStep] = useState<'init' | 'processing' | 'success'>('init');
+  const [isProcessingPayment] = useState(false);
+  const [paymentStep] = useState<'init' | 'processing' | 'success'>('init');
   
   const [notes, setNotes] = useState('');
   const [selectedSlots, setSelectedSlots] = useState<Record<string, { date: string; time: string; formattedDate: string }>>({});
@@ -621,7 +607,6 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           numWorkers: undefined,
         };
 
-        console.log("Placing booking payload:", JSON.stringify(bookingData, null, 2));
         try {
           const created = await addBooking(bookingData);
           if (created) {
@@ -737,13 +722,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       {/* Sticky Header bar */}
       <View className="bg-white px-5 py-4 flex-row items-center justify-between border-b border-slate-100/70 shadow-sm shadow-slate-100/10 z-20">
         <View className="flex-row items-center flex-1 mr-2">
-          <TouchableOpacity 
-            className="p-2.5 rounded-full mr-3 active:scale-95 shadow-sm shadow-blue-500/20"
-            style={{ backgroundColor: '#1D4ED8' }}
-            onPress={() => navigation.goBack()}
-          >
-            <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
           <Text className="text-slate-800 font-extrabold text-lg flex-shrink" numberOfLines={1}>My Cart</Text>
         </View>
         
@@ -1181,7 +1160,6 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                         </View>
                         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: 20 }}>
                           {coupons.filter(c => c.isActive).map((coupon, index) => {
-                            const gradient = COUPON_GRADIENTS[index % COUPON_GRADIENTS.length];
                             const title = coupon.discountType === 'percentage' ? `Flat ${coupon.discountValue}% OFF` : `₹${coupon.discountValue} Cashback`;
                             const subtitle = coupon.minOrderValue ? `On orders above ₹${coupon.minOrderValue}` : 'Valid on selected services';
 

@@ -18,6 +18,7 @@ import apiClient, { SOCKET_URL } from '../../api/client';
 import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../constants/translations';
+import { BackButton } from '../../components/BackButton';
 
 export default function RentalsChatRoomScreen({ navigation, route }) {
   const { chatId, property, otherUser } = route.params || {};
@@ -246,12 +247,7 @@ export default function RentalsChatRoomScreen({ navigation, route }) {
         borderBottomWidth: 1, borderBottomColor: '#F1F5F9',
         shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, elevation: 3,
       }}>
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}
-        >
-          <Ionicons name="arrow-back" size={20} color="#1E293B" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
 
         <View style={{ flex: 1 }}>
           <Text style={{ fontWeight: '700', fontSize: 15, color: '#1E293B' }} numberOfLines={1}>

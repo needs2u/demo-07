@@ -1,4 +1,4 @@
-import express, { Request, Response, RequestHandler } from 'express';
+import express, { RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import { authenticateToken, requireAdmin, requirePermission } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';

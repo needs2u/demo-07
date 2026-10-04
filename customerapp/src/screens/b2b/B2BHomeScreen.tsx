@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity, Modal, KeyboardAvoidingView, Platform, Alert, Linking } from 'react-native';
 // expo-image instead of RN's plain Image — real disk/memory caching and
 // lazy/progressive loading, which actually matters here: the category grid
@@ -21,7 +21,7 @@ import { ActivityIndicator } from 'react-native';
 import { useBottomTabBarClearance } from '../../lib/tabBarShared';
 import useResponsive from '../../lib/useResponsive';
 import { formatGeocodedAddress, parseGoogleMapsCoordinates } from '../../utils/addressManager';
-import B2BBusinessCard from '../../components/b2b/B2BBusinessCard';
+import { BackButton } from '../../components/BackButton';
 
 const mapIonIconToLucide = (name: string): string => {
   if (!name) return 'Grid';
@@ -109,7 +109,7 @@ export default function B2BHomeScreen({ navigation }: any) {
   const { isTablet, gridColumns } = useResponsive();
   const categoryColumns = isTablet ? gridColumns : 3;
   const categoryItemWidthPercent = 100 / categoryColumns - 2;
-  const { subcategories, loadSubcategories, location, user } = useStore(
+  const { subcategories, loadSubcategories, location } = useStore(
     useShallow((state) => ({
       subcategories: state.subcategories,
       loadSubcategories: state.loadSubcategories,
@@ -123,7 +123,6 @@ export default function B2BHomeScreen({ navigation }: any) {
   // (see backend/src/routes/properties.ts's isAgent). Backend enforces the
   // same rule server-side; this only controls the UI's required-field
   // treatment.
-  const isAgent = user?.role === 'agent';
   const [showAddBusiness, setShowAddBusiness] = useState(false);
   const [images, setImages] = useState<string[]>([]);
   const [brochure, setBrochure] = useState<string | null>(null);
@@ -448,9 +447,7 @@ export default function B2BHomeScreen({ navigation }: any) {
       {/* Top App Header */}
       <View style={styles.topHeader}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <TouchableOpacity onPress={() => navigation.navigate('HomeTab')} style={styles.backBtn}>
-            <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.navigate('HomeTab')} style={{ marginRight: 5 }} />
           <View style={styles.logoIcon}>
             <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 20 }}>N</Text>
           </View>

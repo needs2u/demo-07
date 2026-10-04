@@ -1,7 +1,6 @@
 import { Search, Bell, Siren, Command, Activity, Sun, Moon } from "lucide-react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Separator } from "@/components/ui/separator";
-import { Badge } from "@/components/ui/badge";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -21,7 +20,6 @@ export function TopBar() {
   });
 
   const isOperational = data?.operational ?? true;
-  const liveCount = data?.liveCount ?? 0;
   const sosCount = data?.sosCount ?? 0;
 
   return (

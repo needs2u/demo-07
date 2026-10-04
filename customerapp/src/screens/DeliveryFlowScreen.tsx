@@ -30,13 +30,16 @@ import { useTranslation } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
 import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from 'react-native-maps';
-import { loadAddressesFromStorage, saveOrUpdateAddress, AddressItem, formatGeocodedAddress } from '../utils/addressManager';
+import { MapTiles, MapAttribution, MAP_TYPE } from '../components/MapTiles';
+import { loadAddressesFromStorage, AddressItem, formatGeocodedAddress } from '../utils/addressManager';
 import { resolveFeeAmount } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import apiClient from '../api/client';
+import { BackButton } from '../components/BackButton';
+import { GOOGLE_PLACES_API_KEY, GOOGLE_PLACES_HEADERS } from '../lib/googlePlaces';
 
 function calculateDistanceKm(
   lat1?: number, lon1?: number,
@@ -172,7 +175,7 @@ const BANNERS = [
 ] as const;
 
 export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> = ({ navigation }) => {
-  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+  const { layout, isTablet } = useResponsive();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { cart, user, location: storeLocation, userCoordinates, addBooking, walletBalance, subcategories } = useStore(
@@ -210,7 +213,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   // Shifting / Helpers
   const [isPackersAndMovers, setIsPackersAndMovers] = useState<boolean>(false);
   const [numWorkers, setNumWorkers] = useState<number>(2);
-  const [showWorkersModal, setShowWorkersModal] = useState<boolean>(false);
+  const [] = useState<boolean>(false);
 
   // New simulated states for Redesign Steps
   // Format dates dynamically
@@ -521,7 +524,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         }));
       }
     }).catch(err => {
-      console.log("Loaded default delivery pricing rules");
     });
   }, []);
 
@@ -632,12 +634,13 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
   // Fetch Google Place Details (Lat/Lng) when user selects a Google suggestion
   const fetchGooglePlaceDetails = async (placeId: string): Promise<{ latitude: number; longitude: number; formattedAddress?: string } | null> => {
-    const googleApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
+    const googleApiKey = GOOGLE_PLACES_API_KEY;
     if (!googleApiKey) return null;
 
     try {
       const response = await fetch(
-        `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=geometry,formatted_address,name&sessiontoken=${googleSessionTokenRef.current}&key=${googleApiKey}`
+        `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=geometry,formatted_address,name&sessiontoken=${googleSessionTokenRef.current}&key=${googleApiKey}`,
+        { headers: GOOGLE_PLACES_HEADERS }
       );
       if (response.ok) {
         const data = await response.json();
@@ -692,7 +695,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
   // Multi-Provider Online Search Helper (Google Places API -> LocationIQ -> OpenStreetMap)
   const fetchOnlineAddressSuggestions = async (text: string): Promise<LocationSuggestion[]> => {
-    const googleApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
+    const googleApiKey = GOOGLE_PLACES_API_KEY;
     // Bias (not restrict) results toward the user's current city — without
     // this, "components=country:in" alone ranks matches across all of India
     // with no sense of distance, so a search like "mall" surfaces malls from
@@ -706,7 +709,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     if (googleApiKey && googleApiKey.trim().length > 5) {
       try {
         const response = await fetch(
-          `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(text)}&components=country:in&location=${biasLat},${biasLng}&radius=${biasRadiusMeters}&sessiontoken=${googleSessionTokenRef.current}&key=${googleApiKey}`
+          `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(text)}&components=country:in&location=${biasLat},${biasLng}&radius=${biasRadiusMeters}&sessiontoken=${googleSessionTokenRef.current}&key=${googleApiKey}`,
+          { headers: GOOGLE_PLACES_HEADERS }
         );
         if (response.ok) {
           const data = await response.json();
@@ -735,7 +739,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         console.warn('Google Places Autocomplete request failed, trying LocationIQ:', err);
       }
     } else {
-      console.warn('EXPO_PUBLIC_GOOGLE_MAPS_API_KEY / EXPO_PUBLIC_GOOGLE_PLACES_API_KEY is not set — skipping Google Places, trying LocationIQ.');
+      console.warn('No Google Maps key configured — skipping Google Places, trying LocationIQ.');
     }
 
     // 2. LocationIQ Autocomplete API — secondary provider, only if configured.
@@ -1059,11 +1063,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     return found ? found.capacity : '';
   };
 
-  const getVehicleTime = (id: VehicleType) => {
-    if (!id) return '';
-    const found = VEHICLES.find(v => v.id === id);
-    return found ? found.time : '';
-  };
 
   // Calculate pricing dynamically based on real trip distance and admin rates
   const calculatePrice = () => {
@@ -1502,12 +1501,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       {/* Header */}
       <View className="bg-white px-5 py-4 border-b border-slate-100 flex-row items-center justify-between shadow-sm sticky top-0 z-50">
         <View className="flex-row items-center flex-1">
-          <TouchableOpacity
-            className="bg-slate-50 p-2 rounded-full mr-4 border border-slate-100 active:bg-slate-100"
-            onPress={handleBackStep}
-          >
-            <LucideIcon name="ArrowLeft" size={20} color="#1E293B" />
-          </TouchableOpacity>
+          <BackButton onPress={handleBackStep} style={{ marginRight: 16 }} />
           <View className="flex-1">
             <Text className="text-slate-800 font-extrabold text-lg leading-6" style={{ fontSize: 20 }}>
               {t('delivery-logistics') || 'Delivery & Logistics'}
@@ -1725,32 +1719,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     </View>
                   </View>
 
-                  {/* Helpers Card */}
-                  {/* <View
-                    style={{ width: '48%', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.02, shadowRadius: 4, elevation: 1 }}
-                    className="bg-white rounded-[24px] border border-slate-100 p-4 justify-between"
-                  >
-                    <Image
-                      source={require('../../assets/n2pics/largeimage.png')}
-                      style={{ width: '100%', height: 75 }}
-                      resizeMode="contain"
-                    />
-                    <View className="mt-3">
-                      <Text className="text-slate-800 font-bold" style={{ fontSize: 14, fontWeight: '600' }}>
-                        Logistics Helpers
-                      </Text>
-                      <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">
-                        Loading & Unloading
-                      </Text>
-                      <View className="flex-row items-center mt-2.5 justify-between">
-                        <View className="flex-row items-center">
-                          <LucideIcon name="Shield" size={10} color="#2CA01C" className="mr-0.5" />
-                          <Text className="text-slate-600 text-[9px] font-bold">Verified</Text>
-                        </View>
-                        <Text className="text-[#2CA01C] font-bold text-xs">Starts ₹500</Text>
-                      </View>
-                    </View>
-                  </View> */}
                 </View>
 
                 {/* Why Choose Section */}
@@ -2160,6 +2128,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 {/* Map View Section */}
                 <View className="bg-white border border-slate-100 shadow-sm rounded-[24px] overflow-hidden mb-6 relative" style={{ height: isTablet ? Math.min(260, layout.maxContentWidth * 0.5) : 260 }}>
                   <MapView
+                    mapType={MAP_TYPE}
                     ref={previewMapRef}
                     provider={PROVIDER_DEFAULT}
                     style={StyleSheet.absoluteFill}
@@ -2171,6 +2140,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       longitudeDelta: 0.04,
                     }}
                   >
+                    <MapTiles />
                     {pickupCoords && (
                       <Marker
                         coordinate={pickupCoords}
@@ -2205,6 +2175,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       />
                     )}
                   </MapView>
+                  <MapAttribution />
 
                   {/* Overlay Pin Button on Map */}
                   <TouchableOpacity
@@ -2906,6 +2877,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
           <View className="flex-1 relative">
             {/* Interactive Map View */}
             <MapView
+              mapType={MAP_TYPE}
               provider={PROVIDER_DEFAULT}
               style={StyleSheet.absoluteFill}
               region={pickerRegion}
@@ -2913,7 +2885,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 setPickerRegion(region);
                 reverseGeocodePickerCoords(region.latitude, region.longitude);
               }}
-            />
+            >
+              <MapTiles />
+            </MapView>
+            <MapAttribution />
 
             {/* Fixed Center Pin Marker (Stays locked at center while map pans) */}
             <View className="absolute top-1/2 left-1/2 -mt-10 -ml-12 items-center justify-center z-30" style={{ pointerEvents: 'none' }}>

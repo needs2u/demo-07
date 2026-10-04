@@ -16,9 +16,15 @@ import {
 // expo-image instead of RN's plain Image — real disk/memory caching,
 // consistent with the rest of the app's image usage.
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS } from '../theme/colors';
-import { Card, Badge, Button } from '../components/UI';
 import {
+  CalendarIcon,
+  BriefcaseIcon,
+  PhoneIcon,
+  BarChartIcon,
+  CheckCircleIcon,
+  ChevronDownIcon,
   StarIcon,
   StarEmptyIcon,
   ChevronRightIcon,
@@ -28,7 +34,6 @@ import {
   SettingsIcon,
   MessageSquareIcon,
   UserIcon,
-  CheckIcon,
   MapPinIcon,
   CameraIcon,
   TicketIcon,
@@ -43,7 +48,7 @@ import {
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-import { resolveImageUrl, getWorkerTickets, createWorkerTicket } from '../lib/api';
+import { resolveImageUrl, getWorkerTickets, createWorkerTicket, getNetWorkerPayout } from '../lib/api';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { useResponsive } from '../lib/useResponsive';
 
@@ -54,10 +59,11 @@ interface ProfileScreenProps {
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) => {
   const { isTablet, layout } = useResponsive();
   const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
-  const { worker, bookings, logout, refreshWorker, preferences } = useWorkerStore(
+  const { worker, bookings, isOnline, logout, refreshWorker, preferences } = useWorkerStore(
     useShallow((state) => ({
       worker: state.worker,
       bookings: state.bookings,
+      isOnline: state.isOnline,
       logout: state.logout,
       refreshWorker: state.refreshWorker,
       preferences: state.preferences,
@@ -188,12 +194,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
   const languageDisplayName = t(`language_${preferences.language.toLowerCase()}`);
 
   // Unique icon bg colors per menu item
-  const menuItems: Array<{ id: string; label: string; sub: string; icon: React.ReactNode; iconBg: string; screen?: string; action?: () => void }> = [
-    { id: 'applicationStatus', label: 'Application Status',  sub: worker?.isVerified ? 'All sections verified' : 'Track your KYC, bank & vehicle review', icon: <ShieldIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'ApplicationStatus' },
+  const statusPill = (status?: string | null): { label: string; color: string; bg: string } | undefined => {
+    if (!status) return undefined;
+    if (status === 'Verified' || status === 'Approved') return { label: 'Verified', color: '#15803D', bg: '#DCFCE7' };
+    if (status === 'Rejected') return { label: 'Rejected', color: '#B91C1C', bg: '#FEE2E2' };
+    return { label: 'Pending', color: '#B45309', bg: '#FEF3C7' };
+  };
+  const kycStatus = worker?.isVerified ? 'Verified' : worker?.kyc?.status;
+
+  const menuItems: Array<{ id: string; label: string; sub: string; icon: React.ReactNode; iconBg: string; screen?: string; action?: () => void; pill?: { label: string; color: string; bg: string } }> = [
+    { id: 'applicationStatus', label: 'Application Status',  sub: worker?.isVerified ? 'All sections verified' : 'Track your KYC, bank & vehicle review', icon: <ShieldIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'ApplicationStatus', pill: statusPill(worker?.isVerified ? 'Verified' : 'Pending') },
     { id: 'history',      label: t('menu_service_history'),  sub: t('menu_service_history_sub'),                    icon: <FileTextIcon color="#2E63E7" size={19} />,      iconBg: '#EEF3FE', screen: 'JobHistory' },
     { id: 'editProfile',  label: t('menu_edit_profile'),      sub: t('menu_edit_profile_sub'),                       icon: <UserIcon color="#7C3AED" size={19} />,          iconBg: '#F3EEFF', screen: 'EditProfile' },
-    { id: 'kyc',          label: t('menu_kyc'),               sub: worker?.isVerified ? t('menu_kyc_verified') : (worker?.kyc?.status === 'Rejected' ? t('menu_kyc_rejected') : t('menu_kyc_pending')), icon: <FileTextIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'Kyc' },
-    { id: 'bank',         label: t('menu_bank'),              sub: !worker?.bankInfo ? t('menu_bank_sub') : worker.bankInfo.status === 'Verified' ? t('menu_bank_verified') : worker.bankInfo.status === 'Rejected' ? t('menu_bank_rejected') : t('menu_bank_pending'), icon: <BuildingIcon color={COLORS.primary} size={19} />, iconBg: '#DCE5F4', screen: 'BankInfo' },
+    { id: 'kyc',          label: t('menu_kyc'),               sub: worker?.isVerified ? t('menu_kyc_verified') : (worker?.kyc?.status === 'Rejected' ? t('menu_kyc_rejected') : t('menu_kyc_pending')), icon: <FileTextIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'Kyc', pill: statusPill(kycStatus) },
+    { id: 'bank',         label: t('menu_bank'),              sub: !worker?.bankInfo ? t('menu_bank_sub') : worker.bankInfo.status === 'Verified' ? t('menu_bank_verified') : worker.bankInfo.status === 'Rejected' ? t('menu_bank_rejected') : t('menu_bank_pending'), icon: <BuildingIcon color={COLORS.primary} size={19} />, iconBg: '#DCE5F4', screen: 'BankInfo', pill: statusPill(worker?.bankInfo?.status) },
     { id: 'services',     label: t('menu_services'),          sub: servicesSub,                                      icon: <WrenchIcon color="#D97706" size={19} />,        iconBg: '#FFFBEB', screen: 'RegisteredServices' },
     { id: 'loan',         label: 'Loan Application',          sub: 'Apply for a loan through our lending partners',  icon: <WalletIcon color="#2563EB" size={19} />,        iconBg: '#EFF6FF', screen: 'LoanApplication' },
     { id: 'insurance',    label: 'Insurance Application',     sub: 'Register your interest for partner insurance',   icon: <ShieldIcon color="#059669" size={19} />,        iconBg: '#ECFDF5', screen: 'InsuranceApplication' },
@@ -206,21 +220,68 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
     { id: 'support',      label: t('menu_support'),           sub: t('menu_support_sub'),                            icon: <MessageSquareIcon color="#0891B2" size={19} />, iconBg: '#ECFEFF', screen: 'Support' }
   ];
 
-  // Ratings calculation
-  const ratedBookings = bookings.filter(b => b.status === 'Completed' && b.rating);
-  const totalRatings = ratedBookings.length || 1;
-  const ratingBreakdown = [5, 4, 3, 2, 1].map(stars => {
-    const count = ratedBookings.filter(b => b.rating === stars).length;
-    return { stars, pct: Math.round((count / totalRatings) * 100) };
-  });
+  // The store also holds open jobs offered to every partner, so metrics only
+  // count bookings actually assigned to this partner.
+  const workerId = worker?._id || (worker as any)?.id;
+  const myBookings = bookings.filter((b: any) => (b.workerId || b.worker?._id || b.worker?.id) === workerId);
+  const isCancelled = (status?: string) => ['Cancelled', 'Rejected', 'Expired'].includes(status || '');
+  const completedJobs = myBookings.filter(b => b.status === 'Completed');
+  const cancelledJobs = myBookings.filter(b => isCancelled(b.status));
+  const pendingJobs = myBookings.filter(b => b.status !== 'Completed' && !isCancelled(b.status));
+  const finishedCount = completedJobs.length + cancelledJobs.length;
+  const completionRate = finishedCount > 0 ? Math.round((completedJobs.length / finishedCount) * 100) : 0;
 
-  // Performance calculations
-  const totalBookings = bookings.length;
-  const completed = bookings.filter(b => b.status === 'Completed').length;
-  const completionRate = totalBookings > 0 ? Math.round((completed / totalBookings) * 100) : 100;
-  
-  const positiveRatings = ratedBookings.filter(b => b.rating && b.rating >= 4).length;
-  const csat = ratedBookings.length > 0 ? Math.round((positiveRatings / ratedBookings.length) * 100) : 100;
+  // Ratings come from the customer's review of each completed job
+  const ratedBookings = completedJobs.filter(b => b.rating);
+  const starCounts = [5, 4, 3, 2, 1].map(stars => ({
+    stars,
+    count: ratedBookings.filter(b => Math.round(Number(b.rating)) === stars).length,
+  }));
+  const averageRating = workerRating || (ratedBookings.length
+    ? ratedBookings.reduce((sum, b) => sum + Number(b.rating), 0) / ratedBookings.length
+    : 0);
+  const satisfiedCount = ratedBookings.filter(b => Number(b.rating) >= 4).length;
+  const csat = ratedBookings.length > 0 ? Math.round((satisfiedCount / ratedBookings.length) * 100) : null;
+
+  // Time from starting a job (OTP verified) to marking it complete
+  const jobDurations = completedJobs
+    .map((b: any) => (b.startedAt && b.completedAt ? new Date(b.completedAt).getTime() - new Date(b.startedAt).getTime() : NaN))
+    .filter(ms => Number.isFinite(ms) && ms > 0 && ms < 7 * 24 * 60 * 60 * 1000);
+  const avgJobMinutes = jobDurations.length
+    ? Math.round(jobDurations.reduce((sum, ms) => sum + ms, 0) / jobDurations.length / 60000)
+    : null;
+  const avgJobTimeLabel = avgJobMinutes === null
+    ? '--'
+    : avgJobMinutes < 60 ? `${avgJobMinutes} min` : `${Math.floor(avgJobMinutes / 60)}h ${avgJobMinutes % 60}m`;
+
+  // Earnings summary: net payouts (same calculation as the Earnings screen)
+  const [earningsPeriod, setEarningsPeriod] = useState<'month' | 'lastMonth' | 'all'>('month');
+  const [periodMenuOpen, setPeriodMenuOpen] = useState(false);
+  const PERIOD_LABELS = { month: 'This Month', lastMonth: 'Last Month', all: 'All Time' } as const;
+  const isInPeriod = (b: any) => {
+    if (earningsPeriod === 'all') return true;
+    const when = new Date(b.completedAt || b.updatedAt || b.createdAt);
+    if (Number.isNaN(when.getTime())) return false;
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth() - (earningsPeriod === 'lastMonth' ? 1 : 0), 1);
+    const monthEnd = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 1);
+    return when >= monthStart && when < monthEnd;
+  };
+  const periodCompleted = completedJobs.filter(isInPeriod);
+  const totalEarnings = periodCompleted.reduce((sum, b) => sum + getNetWorkerPayout(b), 0);
+  // Tips and priority charges customers add on top of the job price
+  const tipsAndExtras = periodCompleted.reduce((sum, b: any) => sum + (Number(b.priorityFee) || 0), 0);
+  // Expected payout from jobs accepted but not finished yet
+  const pendingEarnings = pendingJobs.reduce((sum, b) => sum + getNetWorkerPayout(b), 0);
+  const rupees = (amount: number) => `₹${amount.toFixed(2)}`;
+
+  const STAR_TONES: Record<number, { color: string; bg: string }> = {
+    5: { color: '#16A34A', bg: '#F0FDF4' },
+    4: { color: '#2E63E7', bg: '#EFF6FF' },
+    3: { color: '#D97706', bg: '#FFFBEB' },
+    2: { color: '#EA580C', bg: '#FFF7ED' },
+    1: { color: '#E4483D', bg: '#FEF2F2' },
+  };
 
   return (
     <View style={styles.container}>
@@ -255,107 +316,101 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
         >
           
           {/* ── Hero Profile Card ── */}
-          <View style={styles.profileHeroCard}>
-            {/* Dark banner at top */}
-            <View style={styles.profileBanner}>
-              <View style={styles.profileBannerDeco1} />
-              <View style={styles.profileBannerDeco2} />
-            </View>
-
-            {/* Avatar overlapping the banner */}
-            <TouchableOpacity 
-              onPress={() => onNavigateTo('EditProfile')}
-              style={styles.avatarWrapper}
-              activeOpacity={0.85}
-            >
-              <View style={styles.avatarCircle}>
-                {worker?.avatar && worker.avatar.length > 5 ? (
-                  <Image source={{ uri: resolveImageUrl(worker.avatar) }} style={styles.avatarImage} />
-                ) : (
-                  <UserIcon color={COLORS.textMuted} size={40} />
-                )}
-              </View>
-              {/* Camera badge */}
-              <View style={styles.cameraBadge}>
-                <CameraIcon color="#fff" size={11} />
-              </View>
-              {/* Verified tick — was shown unconditionally regardless of
-                  actual KYC status, so an unverified worker still saw
-                  themselves marked as verified. */}
-              {worker?.isVerified && (
-                <View style={styles.verifiedTick}>
-                  <CheckIcon color="#fff" size={11} />
-                </View>
-              )}
-            </TouchableOpacity>
-
-            {/* Name + tag + phone */}
-            <View style={styles.profileInfoBox}>
-              <Text style={styles.profileName}>{worker?.name || t('profile_worker_name_fallback')}</Text>
-              {worker?.isVerified && (
-                <View style={styles.verifiedBadgeRow}>
-                  <View style={styles.verifiedDot} />
-                  <Text style={styles.profileTag}>{t('profile_verified_tag')}</Text>
-                </View>
-              )}
-              <Text style={styles.profileMeta}>{worker?.phone || t('profile_phone_fallback')}</Text>
-              {worker?.address ? (
-                <View style={styles.addressRow}>
-                  <MapPinIcon color={COLORS.textMuted} size={11} />
-                  <Text style={[styles.profileMeta, { marginLeft: 4, fontStyle: 'italic' }]} numberOfLines={2}>
-                    {worker.address}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-
-            {/* Stats Row */}
-            <View style={styles.statsRow}>
-              <View style={styles.statItem}>
-                <Text style={styles.statVal}>{worker?.experienceYears || 0}</Text>
-                <Text style={styles.statUnit}>{t('profile_years_unit')}</Text>
-                <Text style={styles.statLabel}>{t('profile_experience')}</Text>
-              </View>
-              <View style={styles.statDivider} />
-              <View style={styles.statItem}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-                  <StarIcon color="#EAB308" size={14} />
-                  <Text style={[styles.statVal, { color: '#D97706', marginLeft: 3 }]}>{workerRating.toFixed(1)}</Text>
-                </View>
-                <Text style={styles.statLabel}>{t('profile_rating')}</Text>
-              </View>
-              <View style={styles.statDivider} />
-              <View style={styles.statItem}>
-                <Text style={[styles.statVal, { color: COLORS.success }]}>{completedCount}</Text>
-                <Text style={styles.statLabel}>{t('profile_jobs_done')}</Text>
-              </View>
-            </View>
-          </View>
-
-          {/* ── Navigation Menu List ── */}
-          <View style={styles.menuCard}>
-            {menuItems.map((item, idx) => (
-              <TouchableOpacity 
-                key={idx} 
-                style={[styles.menuItem, idx < menuItems.length - 1 ? styles.menuDivider : null]}
-                onPress={() => item.action ? item.action() : (item.screen ? onNavigateTo(item.screen) : null)}
-                activeOpacity={0.7}
+          <LinearGradient
+            colors={['#2456D6', '#14336B']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.pfHero}
+          >
+            <View style={styles.pfHeroDeco} />
+            <View style={styles.pfHeroRow}>
+              <TouchableOpacity
+                onPress={() => onNavigateTo('EditProfile')}
+                style={styles.pfAvatarWrap}
+                activeOpacity={0.85}
               >
-                <View style={styles.menuItemLeft}>
-                  <View style={[styles.menuIconBox, { backgroundColor: item.iconBg }]}>
-                    {item.icon}
-                  </View>
-                  <View style={styles.menuDetails}>
-                    <Text style={styles.menuLabel}>{item.label}</Text>
-                    <Text style={styles.menuSubLabel} numberOfLines={1}>{item.sub}</Text>
-                  </View>
+                <View style={styles.pfAvatar}>
+                  {worker?.avatar && worker.avatar.length > 5 ? (
+                    <Image source={{ uri: resolveImageUrl(worker.avatar) }} style={styles.pfAvatarImage} />
+                  ) : (
+                    <UserIcon color={COLORS.textMuted} size={40} />
+                  )}
                 </View>
-                <View style={styles.menuChevronBox}>
-                  <ChevronRightIcon color={COLORS.textMuted} size={16} />
+                <View style={[styles.pfOnlineDot, { backgroundColor: isOnline ? '#22C55E' : '#94A3B8' }]} />
+                <View style={styles.pfCameraBadge}>
+                  <CameraIcon color="#fff" size={11} />
                 </View>
               </TouchableOpacity>
+
+              <View style={styles.pfInfo}>
+                <View style={styles.pfNameRow}>
+                  <Text style={styles.pfName} numberOfLines={1}>{worker?.name || t('profile_worker_name_fallback')}</Text>
+                  <TouchableOpacity style={styles.pfEditBtn} onPress={() => onNavigateTo('EditProfile')} activeOpacity={0.8}>
+                    <Text style={styles.pfEditText}>Edit</Text>
+                  </TouchableOpacity>
+                </View>
+                {/* Only shown once KYC is actually verified */}
+                {worker?.isVerified && (
+                  <View style={styles.pfVerifiedPill}>
+                    <CheckCircleIcon color="#FFFFFF" size={12} />
+                    <Text style={styles.pfVerifiedText}>Verified Partner</Text>
+                  </View>
+                )}
+                <View style={styles.pfContactRow}>
+                  <PhoneIcon color="#BFD3FF" size={13} />
+                  <Text style={styles.pfContactText}>{worker?.phone || t('profile_phone_fallback')}</Text>
+                </View>
+                {worker?.address ? (
+                  <View style={styles.pfContactRow}>
+                    <MapPinIcon color="#BFD3FF" size={13} />
+                    <Text style={styles.pfContactText} numberOfLines={2}>{worker.address}</Text>
+                  </View>
+                ) : null}
+              </View>
+            </View>
+          </LinearGradient>
+
+          {/* ── Stats Strip ── */}
+          <View style={styles.pfStats}>
+            {[
+              { icon: <CalendarIcon color={COLORS.accent} size={18} />, value: String(worker?.experienceYears || 0), label: 'Years Experience' },
+              { icon: <StarIcon color="#F59E0B" size={18} />, value: workerRating.toFixed(1), label: t('profile_rating') },
+              { icon: <BriefcaseIcon color={COLORS.accent} size={18} />, value: String(completedCount), label: t('profile_jobs_done') },
+            ].map((stat, idx) => (
+              <React.Fragment key={idx}>
+                {idx > 0 && <View style={styles.pfStatDivider} />}
+                <View style={styles.pfStat}>
+                  <View style={styles.pfStatIcon}>{stat.icon}</View>
+                  <Text style={styles.pfStatValue}>{stat.value}</Text>
+                  <Text style={styles.pfStatLabel}>{stat.label}</Text>
+                </View>
+              </React.Fragment>
             ))}
           </View>
+
+          {/* ── Navigation Menu ── */}
+          {menuItems.map((item) => (
+            <TouchableOpacity
+              key={item.id}
+              style={styles.pfMenuCard}
+              onPress={() => item.action ? item.action() : (item.screen ? onNavigateTo(item.screen) : null)}
+              activeOpacity={0.75}
+            >
+              <View style={[styles.pfMenuIcon, { backgroundColor: item.iconBg }]}>
+                {item.icon}
+              </View>
+              <View style={styles.pfMenuText}>
+                <Text style={styles.pfMenuLabel}>{item.label}</Text>
+                <Text style={styles.pfMenuSub} numberOfLines={1}>{item.sub}</Text>
+              </View>
+              {item.pill ? (
+                <View style={[styles.pfPill, { backgroundColor: item.pill.bg }]}>
+                  <Text style={[styles.pfPillText, { color: item.pill.color }]}>{item.pill.label}</Text>
+                </View>
+              ) : null}
+              <ChevronRightIcon color={COLORS.textMuted} size={16} />
+            </TouchableOpacity>
+          ))}
 
           {/* ── Log Out ── */}
           <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout} activeOpacity={0.85}>
@@ -652,45 +707,63 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
           }
         >
           
-          {/* Avg Rating Card */}
-          <View style={styles.ratingOverviewCard}>
-            <View style={styles.ratingLeft}>
-              <Text style={styles.ratingHuge}>{workerRating}</Text>
-              <View style={styles.starsRow}>
+          {/* Overall rating */}
+          <LinearGradient
+            colors={['#2456D6', '#14336B']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.rvHero}
+          >
+            <View style={styles.rvStarBadge}>
+              <StarIcon color="#F59E0B" size={30} />
+            </View>
+            <View style={styles.rvHeroScore}>
+              <Text style={styles.rvHeroValue}>{averageRating.toFixed(1)}</Text>
+              <Text style={styles.rvHeroLabel}>Overall Rating</Text>
+            </View>
+            <View style={styles.rvHeroStars}>
+              <View style={styles.rvStarRow}>
                 {[...Array(5)].map((_, i) => (
-                  <StarIcon key={i} color={i < Math.floor(workerRating) ? COLORS.warning : COLORS.borderLight} size={18} />
+                  <StarIcon key={i} color={i < Math.round(averageRating) ? '#F59E0B' : 'rgba(255,255,255,0.35)'} size={18} />
                 ))}
               </View>
-              <Text style={styles.ratingTotalText}>{t('profile_based_on')} {completedCount} {t('profile_jobs_suffix')}</Text>
+              <Text style={styles.rvHeroLabel}>
+                Based on {ratedBookings.length} {ratedBookings.length === 1 ? 'review' : 'reviews'}
+              </Text>
             </View>
+          </LinearGradient>
 
-            <View style={styles.ratingDividerLine} />
-
-            <View style={styles.ratingRight}>
-              {ratingBreakdown.map((row) => (
-                <View key={row.stars} style={styles.breakdownRow}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', width: 24 }}>
-                    <Text style={styles.breakdownStarText}>{row.stars}</Text>
-                    <StarIcon color={COLORS.warning} size={9} strokeWidth={1} />
-                  </View>
-                  <View style={styles.breakdownTrack}>
-                    <View style={[styles.breakdownFill, { width: `${row.pct}%` }]} />
-                  </View>
-                  <Text style={styles.breakdownPctText}>{row.pct}%</Text>
+          {/* Reviews per star rating */}
+          <View style={styles.rvCountsRow}>
+            {starCounts.map(({ stars, count }) => (
+              <View key={stars} style={[styles.rvCountBox, { backgroundColor: STAR_TONES[stars].bg }]}>
+                <Text style={[styles.rvCountValue, { color: STAR_TONES[stars].color }]}>{count}</Text>
+                <View style={styles.rvCountStars}>
+                  <Text style={styles.rvCountStarsText}>{stars}</Text>
+                  <StarIcon color={STAR_TONES[stars].color} size={10} />
                 </View>
-              ))}
-            </View>
+                <Text style={styles.rvCountLabel}>{count === 1 ? 'Review' : 'Reviews'}</Text>
+              </View>
+            ))}
           </View>
 
-          {/* Customer Reviews list */}
-          {bookings.filter(b => b.status === 'Completed' && b.rating).length === 0 && (
-            <View style={styles.reviewEmptyState}>
-              <Text style={styles.reviewEmptyIcon}>⭐</Text>
-              <Text style={styles.reviewEmptyTitle}>{t('reviews_no_reviews_title')}</Text>
-              <Text style={styles.reviewEmptySub}>{t('reviews_no_reviews_sub')}</Text>
+          <Text style={styles.pmSectionTitle}>Customer Reviews</Text>
+
+          {ratedBookings.length === 0 && (
+            <View style={styles.rvEmpty}>
+              <View style={styles.rvEmptyArt}>
+                <View style={styles.rvEmptyBubble}>
+                  <MessageSquareIcon color={COLORS.accent} size={34} />
+                </View>
+                <View style={styles.rvEmptyStar}>
+                  <StarIcon color="#F59E0B" size={14} />
+                </View>
+              </View>
+              <Text style={styles.rvEmptyTitle}>{t('reviews_no_reviews_title')}</Text>
+              <Text style={styles.rvEmptySub}>Complete more jobs to receive reviews from customers.</Text>
             </View>
           )}
-          {bookings.filter(b => b.status === 'Completed' && b.rating).map(b => {
+          {ratedBookings.map(b => {
             const serviceName = tName(b.subcategory?.id, b.serviceName || b.subcategory?.name || b.subcategory?.title || t('dash_service_fallback'));
             const amount = b.totalAmount ? `₹${Number(b.totalAmount).toFixed(2)}` : null;
             const address = typeof b.address === 'object'
@@ -773,36 +846,122 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
           }
         >
           
-          <Text style={styles.screenHeading}>{t('perf_heading')}</Text>
-          <Text style={styles.screenSub}>{t('perf_sub')}</Text>
-
-          {/* Job Acceptance Rate and Avg Response Time used to be here too,
-              both hardcoded (98% / 2.4m for every worker, always "excellent")
-              — the backend has no data to compute either (no tracking of
-              jobs offered vs. accepted, or offer-to-response timing), so
-              rather than keep showing fabricated numbers as if they were
-              real performance data, only the two metrics actually computed
-              from real bookings stay. */}
-          {[
-            { title: t('perf_job_completion_rate'), val: `${completionRate}%`, statusKey: completionRate > 90 ? 'good' : 'fair',           desc: t('perf_job_completion_desc'), color: COLORS.accent,      pct: completionRate },
-            { title: t('perf_csat'),                val: `${csat}%`,           statusKey: csat > 90 ? 'outstanding' : 'good',             desc: t('perf_csat_desc'),           color: COLORS.primary,     pct: csat }
-          ].map((metric, idx) => (
-            <View key={idx} style={styles.perfCard}>
-              <View style={styles.perfHeader}>
-                <View style={{ flex: 1, marginRight: 12 }}>
-                  <Text style={styles.perfTitle}>{metric.title}</Text>
-                  <Text style={styles.perfDesc}>{metric.desc}</Text>
-                </View>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={[styles.perfVal, { color: metric.color }]}>{metric.val}</Text>
-                  <Badge label={t(`perf_status_${metric.statusKey}`)} type={metric.statusKey === 'excellent' || metric.statusKey === 'outstanding' ? 'success' : 'info'} />
-                </View>
+          {/* ── Overview ── */}
+          <View style={styles.pmOverview}>
+            <View style={styles.pmOverviewHead}>
+              <View style={styles.pmOverviewIcon}>
+                <BarChartIcon color={COLORS.accent} size={20} />
               </View>
-              <View style={styles.perfProgressBarTrack}>
-                <View style={[styles.perfProgressBarFill, { width: `${metric.pct}%`, backgroundColor: metric.color }]} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.pmOverviewTitle}>Performance Overview</Text>
+                <Text style={styles.pmOverviewSub}>Your job completion and earnings at a glance</Text>
               </View>
             </View>
-          ))}
+            {/* "On Time" from the design is not shown: booking times are stored
+                as free text ("Tomorrow", "9:00 AM - 11:00 AM"), so arrival
+                punctuality cannot be measured reliably. Average rating is
+                shown in that slot instead. */}
+            <View style={styles.pmOverviewRow}>
+              {[
+                { value: String(myBookings.length), label: 'Total Jobs' },
+                { value: `${completionRate}%`, label: 'Completion Rate' },
+                { value: ratedBookings.length ? averageRating.toFixed(1) : '--', label: 'Avg Rating' },
+                { value: csat === null ? '--' : `${csat}%`, label: 'Customer Satisfaction' },
+              ].map((m, idx) => (
+                <React.Fragment key={m.label}>
+                  {idx > 0 && <View style={styles.pmOverviewDivider} />}
+                  <View style={styles.pmOverviewItem}>
+                    <Text style={styles.pmOverviewValue}>{m.value}</Text>
+                    <Text style={styles.pmOverviewLabel}>{m.label}</Text>
+                  </View>
+                </React.Fragment>
+              ))}
+            </View>
+          </View>
+
+          {/* ── Job Statistics ── */}
+          <Text style={styles.pmSectionTitle}>Job Statistics</Text>
+          <View style={styles.pmGrid}>
+            {[
+              { label: 'Completed Jobs', value: String(completedJobs.length), icon: <CheckCircleIcon color="#16A34A" size={20} />, bg: '#ECFDF5', screen: 'JobHistory' },
+              { label: 'Cancelled Jobs', value: String(cancelledJobs.length), icon: <XCircleIcon color="#E4483D" size={20} />, bg: '#FEF2F2', screen: 'JobHistory' },
+              { label: 'Pending Jobs', value: String(pendingJobs.length), icon: <ClockIcon color="#D97706" size={20} />, bg: '#FFFBEB', screen: 'ActiveJobs' },
+              { label: 'Avg. Completion Time', value: avgJobTimeLabel, icon: <ClockIcon color="#7C3AED" size={20} />, bg: '#F5F3FF', screen: 'JobHistory' },
+            ].map(card => (
+              <TouchableOpacity key={card.label} style={styles.pmStatCard} onPress={() => onNavigateTo(card.screen)} activeOpacity={0.75}>
+                <View style={[styles.pmStatIcon, { backgroundColor: card.bg }]}>{card.icon}</View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.pmStatLabel} numberOfLines={1}>{card.label}</Text>
+                  <Text style={styles.pmStatValue}>{card.value}</Text>
+                </View>
+                <ChevronRightIcon color={COLORS.textMuted} size={14} />
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* ── Earnings Summary ── */}
+          <Text style={styles.pmSectionTitle}>Earnings Summary</Text>
+          <View style={styles.pmEarnCard}>
+            <View style={styles.pmEarnHead}>
+              <View style={styles.pmEarnIcon}>
+                <WalletIcon color="#16A34A" size={20} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.pmEarnLabel}>Total Earnings</Text>
+                <Text style={styles.pmEarnTotal}>{rupees(totalEarnings)}</Text>
+              </View>
+              <View>
+                <TouchableOpacity style={styles.pmPeriodBtn} onPress={() => setPeriodMenuOpen(open => !open)} activeOpacity={0.8}>
+                  <CalendarIcon color={COLORS.textPrimary} size={13} />
+                  <Text style={styles.pmPeriodText}>{PERIOD_LABELS[earningsPeriod]}</Text>
+                  <ChevronDownIcon color={COLORS.textPrimary} size={13} />
+                </TouchableOpacity>
+                {periodMenuOpen && (
+                  <View style={styles.pmPeriodMenu}>
+                    {(Object.keys(PERIOD_LABELS) as Array<keyof typeof PERIOD_LABELS>).map(key => (
+                      <TouchableOpacity
+                        key={key}
+                        style={styles.pmPeriodOption}
+                        onPress={() => { setEarningsPeriod(key); setPeriodMenuOpen(false); }}
+                      >
+                        <Text style={[styles.pmPeriodOptionText, key === earningsPeriod && styles.pmPeriodOptionActive]}>
+                          {PERIOD_LABELS[key]}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+              </View>
+            </View>
+
+            <View style={styles.pmEarnRow}>
+              {[
+                { value: String(periodCompleted.length), label: 'Jobs Completed' },
+                { value: rupees(pendingEarnings), label: 'Pending' },
+                { value: rupees(tipsAndExtras), label: 'Tips & Extras' },
+              ].map((col, idx) => (
+                <React.Fragment key={col.label}>
+                  {idx > 0 && <View style={styles.pmOverviewDivider} />}
+                  <View style={styles.pmEarnCol}>
+                    <Text style={styles.pmEarnColValue}>{col.value}</Text>
+                    <Text style={styles.pmEarnColLabel}>{col.label}</Text>
+                  </View>
+                </React.Fragment>
+              ))}
+            </View>
+
+            <TouchableOpacity style={styles.pmEarnNote} onPress={() => onNavigateTo('Earnings')} activeOpacity={0.8}>
+              <View style={styles.pmEarnNoteIcon}>
+                <Text style={styles.pmEarnNoteIconText}>i</Text>
+              </View>
+              <Text style={styles.pmEarnNoteText}>
+                {totalEarnings > 0
+                  ? 'Net of GST, convenience and platform fees. Tap to see every payout.'
+                  : 'Your earnings will appear here once you complete jobs.'}
+              </Text>
+              <ChevronRightIcon color={COLORS.textMuted} size={14} />
+            </TouchableOpacity>
+          </View>
 
         </ScrollView>
       )}
@@ -823,269 +982,6 @@ const styles = StyleSheet.create({
     padding: 14,
     paddingBottom: 48,
   },
-  screenHeading: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  screenSub: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    marginTop: 2,
-    marginBottom: 16,
-  },
-
-  // ── Tab Header ──
-  tabHeader: {
-    flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderColor: COLORS.borderLight,
-    paddingHorizontal: 4,
-  },
-  tabBtn: {
-    flex: 1,
-    paddingVertical: 14,
-    alignItems: 'center',
-    borderBottomWidth: 2.5,
-    borderColor: 'transparent',
-  },
-  tabBtnActive: {
-    borderColor: COLORS.accent,
-  },
-  tabText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  tabTextActive: {
-    color: COLORS.accent,
-    fontWeight: '800',
-  },
-
-  // ── Hero Profile Card ──
-  profileHeroCard: {
-    backgroundColor: '#D9FBEA',
-    borderRadius: 22,
-    overflow: 'hidden',
-    marginBottom: 14,
-    elevation: 3,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
-    alignItems: 'center',
-  },
-  profileBanner: {
-    width: '100%',
-    height: 76,
-    backgroundColor: COLORS.secondary,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  profileBannerDeco1: {
-    position: 'absolute',
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: 'rgba(46,99,231,0.14)',
-    top: -60,
-    right: -30,
-  },
-  profileBannerDeco2: {
-    position: 'absolute',
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    backgroundColor: 'rgba(46,99,231,0.08)',
-    top: -20,
-    left: 30,
-  },
-  avatarWrapper: {
-    marginTop: -46,
-    position: 'relative',
-    marginBottom: 10,
-  },
-  avatarCircle: {
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 3,
-    borderColor: '#FFFFFF',
-    overflow: 'hidden',
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-  },
-  avatarImage: {
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-  },
-  cameraBadge: {
-    position: 'absolute',
-    bottom: 2,
-    right: 0,
-    backgroundColor: COLORS.accent,
-    borderRadius: 10,
-    width: 22,
-    height: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-  },
-  verifiedTick: {
-    position: 'absolute',
-    top: 2,
-    right: 0,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: COLORS.success,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-  },
-  profileInfoBox: {
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    marginBottom: 14,
-  },
-  profileName: {
-    fontSize: 20,
-    fontWeight: '900',
-    color: COLORS.textPrimary,
-    letterSpacing: -0.3,
-  },
-  verifiedBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 5,
-    marginBottom: 3,
-  },
-  verifiedDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.success,
-    marginRight: 5,
-  },
-  profileTag: {
-    fontSize: 12,
-    color: COLORS.success,
-    fontWeight: '700',
-  },
-  profileMeta: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    marginTop: 2,
-    textAlign: 'center',
-  },
-  addressRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 4,
-  },
-
-  // Stats row inside hero card
-  statsRow: {
-    flexDirection: 'row',
-    width: '100%',
-    borderTopWidth: 1,
-    borderColor: COLORS.borderLight,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    justifyContent: 'space-around',
-    alignItems: 'center',
-    backgroundColor: '#FAFBFF',
-  },
-  statItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  statVal: {
-    fontSize: 22,
-    fontWeight: '900',
-    color: COLORS.textPrimary,
-  },
-  statUnit: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-  },
-  statLabel: {
-    fontSize: 10,
-    color: COLORS.textMuted,
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  statDivider: {
-    width: 1,
-    height: 36,
-    backgroundColor: COLORS.border,
-  },
-
-  // ── Menu card ──
-  menuCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    marginBottom: 14,
-    overflow: 'hidden',
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-  },
-  menuItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-  },
-  menuDivider: {
-    borderBottomWidth: 1,
-    borderColor: '#F0F3FA',
-  },
-  menuItemLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
-  menuIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-  },
-  menuDetails: {
-    flex: 1,
-  },
-  menuLabel: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  menuSubLabel: {
-    fontSize: 11,
-    color: COLORS.textMuted,
-    marginTop: 2,
-  },
-  menuChevronBox: {
-    marginLeft: 8,
-  },
-
-  // ── Log Out button ──
   logoutBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1113,8 +1009,6 @@ const styles = StyleSheet.create({
     color: '#DC2626',
     letterSpacing: 0.2,
   },
-
-  // ── Delete Account link ──
   deleteAccountBtn: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -1126,106 +1020,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textMuted,
   },
-
-  // ── Ratings Tab ──
-  ratingOverviewCard: {
-    flexDirection: 'row',
-    padding: 18,
-    borderRadius: 20,
-    alignItems: 'center',
-    marginBottom: 14,
-    backgroundColor: '#FFFFFF',
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-  },
-  ratingLeft: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ratingHuge: {
-    fontSize: 42,
-    fontWeight: '900',
-    color: COLORS.textPrimary,
-  },
-  starsRow: {
-    flexDirection: 'row',
-    marginVertical: 6,
-    gap: 2,
-  },
   starsRowCompact: {
     flexDirection: 'row',
     gap: 2,
-  },
-  ratingTotalText: {
-    fontSize: 10,
-    color: COLORS.textMuted,
-    fontWeight: '600',
-  },
-  ratingDividerLine: {
-    width: 1,
-    height: '80%',
-    backgroundColor: COLORS.border,
-    marginHorizontal: 14,
-  },
-  ratingRight: {
-    flex: 1.4,
-    gap: 4,
-  },
-  breakdownRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 2,
-  },
-  breakdownStarText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-    marginRight: 1,
-  },
-  breakdownTrack: {
-    flex: 1,
-    height: 7,
-    backgroundColor: COLORS.borderLight,
-    borderRadius: 4,
-    overflow: 'hidden',
-    marginHorizontal: 6,
-  },
-  breakdownFill: {
-    height: '100%',
-    backgroundColor: COLORS.warning,
-    borderRadius: 4,
-  },
-  breakdownPctText: {
-    fontSize: 10,
-    color: COLORS.textMuted,
-    width: 28,
-    textAlign: 'right',
-    fontWeight: '600',
-  },
-
-  // Review Cards
-  reviewEmptyState: {
-    alignItems: 'center',
-    paddingVertical: 40,
-  },
-  reviewEmptyIcon: {
-    fontSize: 40,
-    marginBottom: 10,
-  },
-  reviewEmptyTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-    marginBottom: 4,
-  },
-  reviewEmptySub: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    textAlign: 'center',
   },
   reviewCard: {
     backgroundColor: '#FFFFFF',
@@ -1326,11 +1123,6 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     fontWeight: '500',
   },
-  reviewDate: {
-    fontSize: 10,
-    color: COLORS.textMuted,
-    marginTop: 2,
-  },
   reviewCommentBox: {
     marginTop: 10,
     paddingTop: 10,
@@ -1343,54 +1135,6 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
     lineHeight: 20,
   },
-
-  // ── Performance Tab ──
-  perfCard: {
-    backgroundColor: '#FFFFFF',
-    padding: 16,
-    borderRadius: 18,
-    marginBottom: 12,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-  },
-  perfHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 14,
-  },
-  perfTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  perfDesc: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    marginTop: 4,
-    lineHeight: 16,
-  },
-  perfVal: {
-    fontSize: 24,
-    fontWeight: '900',
-    marginBottom: 4,
-  },
-  perfProgressBarTrack: {
-    height: 8,
-    backgroundColor: COLORS.borderLight,
-    borderRadius: 4,
-    width: '100%',
-    overflow: 'hidden',
-  },
-  perfProgressBarFill: {
-    height: '100%',
-    borderRadius: 4,
-  },
-
-  // ── My Tickets Modal ──
   ticketModalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.5)',
@@ -1596,8 +1340,6 @@ const styles = StyleSheet.create({
     height: 5,
     borderRadius: 3,
   },
-
-  // ── Ticket Detail Modal ──
   ticketDetailBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.6)',
@@ -1678,4 +1420,592 @@ const styles = StyleSheet.create({
     marginLeft: 8,
     flex: 1,
   },
+
+  // ── Tab switcher (pill) ──
+  tabHeader: {
+    flexDirection: 'row',
+    backgroundColor: '#EEF2F9',
+    borderRadius: 999,
+    padding: 4,
+    marginHorizontal: 14,
+    marginTop: 12,
+    marginBottom: 2,
+  },
+  tabBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderRadius: 999,
+  },
+  tabBtnActive: {
+    backgroundColor: '#1F4FD1',
+    shadowColor: '#1F4FD1',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  tabText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  tabTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+
+  // ── My Profile ──
+  pfHero: {
+    borderRadius: 22,
+    padding: 18,
+    overflow: 'hidden',
+    marginBottom: 14,
+  },
+  pfHeroDeco: {
+    position: 'absolute',
+    width: 180,
+    height: 180,
+    borderRadius: 90,
+    right: -50,
+    top: -70,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  pfHeroRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  pfAvatarWrap: {
+    width: 92,
+    height: 92,
+  },
+  pfAvatar: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    borderWidth: 3,
+    borderColor: '#FFFFFF',
+    backgroundColor: '#E8EEF9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  pfAvatarImage: {
+    width: '100%',
+    height: '100%',
+  },
+  pfOnlineDot: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 2.5,
+    borderColor: '#FFFFFF',
+  },
+  pfCameraBadge: {
+    position: 'absolute',
+    bottom: 2,
+    right: 0,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#1F4FD1',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pfInfo: {
+    flex: 1,
+    marginLeft: 14,
+  },
+  pfNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  pfName: {
+    flex: 1,
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    marginRight: 8,
+  },
+  pfEditBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.55)',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  pfEditText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  pfVerifiedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginTop: 6,
+  },
+  pfVerifiedText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  pfContactRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginTop: 8,
+  },
+  pfContactText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#E5ECFF',
+    marginLeft: 6,
+  },
+  pfStats: {
+    flexDirection: 'row',
+    backgroundColor: '#F6F8FD',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 14,
+    marginBottom: 16,
+  },
+  pfStat: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  pfStatIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 6,
+  },
+  pfStatValue: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  pfStatLabel: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+    textAlign: 'center',
+  },
+  pfStatDivider: {
+    width: 1,
+    backgroundColor: COLORS.border,
+    marginVertical: 6,
+  },
+  pfMenuCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    marginBottom: 10,
+    shadowColor: '#14336B',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  pfMenuIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  pfMenuText: {
+    flex: 1,
+    marginRight: 8,
+  },
+  pfMenuLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  pfMenuSub: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  pfPill: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginRight: 8,
+  },
+  pfPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+
+  // ── Ratings & Reviews ──
+  rvHero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 22,
+    padding: 18,
+    marginBottom: 12,
+  },
+  rvStarBadge: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: '#FFF7E0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  rvHeroScore: {
+    marginRight: 12,
+  },
+  rvHeroValue: {
+    fontSize: 34,
+    fontWeight: '900',
+    color: '#FFFFFF',
+  },
+  rvHeroLabel: {
+    fontSize: 12,
+    color: '#DCE6FF',
+    marginTop: 2,
+  },
+  rvHeroStars: {
+    flex: 1,
+    alignItems: 'flex-end',
+  },
+  rvStarRow: {
+    flexDirection: 'row',
+    gap: 3,
+  },
+  rvCountsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 6,
+  },
+  rvCountBox: {
+    flex: 1,
+    alignItems: 'center',
+    borderRadius: 14,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  rvCountValue: {
+    fontSize: 20,
+    fontWeight: '900',
+  },
+  rvCountStars: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    marginTop: 4,
+  },
+  rvCountStarsText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  rvCountLabel: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  rvEmpty: {
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 32,
+    paddingHorizontal: 24,
+  },
+  rvEmptyArt: {
+    width: 96,
+    height: 84,
+    marginBottom: 14,
+  },
+  rvEmptyBubble: {
+    width: 84,
+    height: 84,
+    borderRadius: 24,
+    backgroundColor: '#EAF1FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rvEmptyStar: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderColor: '#EAF1FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rvEmptyTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  rvEmptySub: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 19,
+  },
+
+  // ── Performance ──
+  pmSectionTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    marginTop: 14,
+    marginBottom: 10,
+  },
+  pmOverview: {
+    backgroundColor: '#F6F9FF',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#DCE6FA',
+    overflow: 'hidden',
+  },
+  pmOverviewHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 14,
+  },
+  pmOverviewIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: '#E3ECFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  pmOverviewTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  pmOverviewSub: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  pmOverviewRow: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    paddingVertical: 14,
+  },
+  pmOverviewItem: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: 2,
+  },
+  pmOverviewDivider: {
+    width: 1,
+    backgroundColor: COLORS.border,
+    marginVertical: 4,
+  },
+  pmOverviewValue: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  pmOverviewLabel: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  pmGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 10,
+  },
+  pmStatCard: {
+    width: '48.5%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+  },
+  pmStatIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  pmStatLabel: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+  },
+  pmStatValue: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    marginTop: 2,
+  },
+  pmEarnCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#CDEFD9',
+  },
+  pmEarnHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F0FBF4',
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    padding: 14,
+    zIndex: 2,
+  },
+  pmEarnIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: '#DCFCE7',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  pmEarnLabel: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+  },
+  pmEarnTotal: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: COLORS.textPrimary,
+    marginTop: 2,
+  },
+  pmPeriodBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  pmPeriodText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  pmPeriodMenu: {
+    position: 'absolute',
+    top: 34,
+    right: 0,
+    width: 130,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingVertical: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  pmPeriodOption: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  pmPeriodOptionText: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+  pmPeriodOptionActive: {
+    color: '#1F4FD1',
+    fontWeight: '800',
+  },
+  pmEarnRow: {
+    flexDirection: 'row',
+    paddingVertical: 14,
+  },
+  pmEarnCol: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  pmEarnColValue: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  pmEarnColLabel: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 3,
+  },
+  pmEarnNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F4F7FD',
+    borderRadius: 12,
+    margin: 12,
+    marginTop: 0,
+    padding: 12,
+  },
+  pmEarnNoteIcon: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#1F4FD1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  pmEarnNoteIconText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  pmEarnNoteText: {
+    flex: 1,
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    lineHeight: 17,
+    marginRight: 6,
+  },
+
 });

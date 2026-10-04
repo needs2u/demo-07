@@ -10,7 +10,6 @@ import {
   Alert,
   Animated,
   TouchableWithoutFeedback,
-  FlatList,
   KeyboardAvoidingView,
   Platform
 } from 'react-native';
@@ -25,12 +24,12 @@ import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { Subcategory } from '../types';
 import { SERVICE_IMAGES } from '../constants/mockData';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
 import { useBottomTabBarClearance } from '../lib/tabBarShared';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { resolveThumbnailUrl } from '../api/client';
 import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
+import { BackButton } from '../components/BackButton';
 
 // contentFit="cover" only avoids both cropping AND letterbox gaps when the
 // container's own aspect ratio exactly matches the image's real aspect
@@ -292,16 +291,8 @@ const HERO_CATEGORY_SLIDES: Array<{
   },
 ];
 
-const TRENDING_SERVICES: any[] = []; // Removed mock data
 ;
 
-const COUPON_GRADIENTS = [
-  ['#10B981', '#059669'],
-  ['#3B82F6', '#2563EB'],
-  ['#F59E0B', '#D97706'],
-  ['#EC4899', '#DB2777'],
-  ['#8B5CF6', '#6D28D9']
-];
 
 const WHY_CHOOSE_ITEMS = [
   { id: 'wc1', title: 'Verified Pros', desc: '100% ID checked experts.', icon: 'ShieldCheck', color: '#10B981' },
@@ -312,14 +303,6 @@ const WHY_CHOOSE_ITEMS = [
   { id: 'wc6', title: 'Quality Work', desc: '30-Day free rework cover.', icon: 'Sparkles', color: '#ca8a04' }
 ];
 
-const RECENT_BOOKING = {
-  id: 'b-rec-1',
-  serviceName: 'Sofa Cleaning & Vacuuming',
-  date: 'Completed on June 28, 2026',
-  price: '₹599',
-  workerName: 'Rajesh Kumar',
-  subcategoryId: 'sofa-cleaning'
-};
 
 // Custom scale button with Spring physics
 const ScaleButton: React.FC<{
@@ -363,7 +346,7 @@ const ScaleButton: React.FC<{
 };
 
 export const ServicesScreen: React.FC<any> = ({ navigation }) => {
-  const { width: screenWidth, spacing, layout, typography, isTablet, gridColumns } = useResponsive();
+  const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
   // Was a flat 60 — too little clearance for the floating pill tab bar's
   // actual footprint, so the last bit of content ended up hidden under it.
   const bottomTabBarClearance = useBottomTabBarClearance();
@@ -397,7 +380,6 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     loadCategories,
     loadAllSubcategories,
     cart,
-    addToCart,
     coupons,
     loadCoupons,
     bookings,
@@ -636,7 +618,6 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     const cardOriginalPrice = (subcat.strikeoutPrice && subcat.strikeoutPrice > cardCurrentPrice) ? subcat.strikeoutPrice : cardBasePrice;
     const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
 
-    const isDirectToDetails = subcat.categoryId === 'house-workers' || subcat.categoryId === 'daily-workers';
     const isHouseHelper = subcat.categoryId === 'house-workers';
 
     const subcatSub = subcat.id.includes('electrician')
@@ -777,19 +758,13 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       <View className="px-5 py-3 bg-white shadow-sm shadow-slate-100/10">
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center">
-            <TouchableOpacity
-              className="p-2.5 rounded-full mr-3 active:scale-95 shadow-sm shadow-blue-500/20"
-              style={{ backgroundColor: '#1D4ED8' }}
-              onPress={() => {
+            <BackButton onPress={() => {
                 if (navigation.canGoBack()) {
                   navigation.goBack();
                 } else {
                   navigation.navigate('HomeTab');
                 }
-              }}
-            >
-              <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
-            </TouchableOpacity>
+              }} style={{ marginRight: 12 }} />
             <View>
               {/* <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Good Morning 👋</Text> */}
               <Text className="text-slate-800 text-[15px] font-bold">Find Premium Services</Text>
@@ -997,7 +972,6 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                 contentContainerStyle={{ paddingHorizontal: 20 }}
               >
                 {coupons.filter(c => c.isActive).map((coupon, index) => {
-                  const gradient = COUPON_GRADIENTS[index % COUPON_GRADIENTS.length];
                   const title = coupon.discountType === 'percentage' ? `Flat ${coupon.discountValue}% OFF` : `₹${coupon.discountValue} Cashback`;
                   const subtitle = coupon.minOrderValue ? `On orders above ₹${coupon.minOrderValue}` : 'Valid on selected services';
                   const expiry = coupon.expiryDate ? `Expires ${new Date(coupon.expiryDate).toLocaleDateString()}` : 'Limited time offer';

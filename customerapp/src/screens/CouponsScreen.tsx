@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,7 +9,6 @@ import {
   ActivityIndicator,
   RefreshControl,
   Dimensions,
-  Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -20,6 +19,7 @@ import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { RootStackScreenProps } from '../navigation/types';
 import { useResponsive } from '../lib/useResponsive';
+import { BackButton } from '../components/BackButton';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -142,13 +142,7 @@ export default function CouponsScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
-          activeOpacity={0.7}
-        >
-          <LucideIcon name="ArrowLeft" size={24} color="#0f172a" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} />
         <View style={styles.headerTitleContainer}>
           <Text style={styles.headerTitle}>Coupons & Offers</Text>
           <Text style={styles.headerSubtitle}>Save more on your bookings & services</Text>

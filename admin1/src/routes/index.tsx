@@ -6,9 +6,8 @@ import { KpiCard } from "@/components/admin/KpiCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { PromptDialog } from "@/components/admin/PromptDialog";
 import {
-  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
-  ResponsiveContainer, Tooltip, XAxis, YAxis, ComposedChart, Line
-} from "recharts";
+  Area, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
+  ResponsiveContainer, Tooltip, XAxis, YAxis, ComposedChart} from "recharts";
 import { Download, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
@@ -32,7 +31,7 @@ function Dashboard() {
   const navigate = useNavigate();
   const [dateFilter, setDateFilter] = useState<DateFilter>({ range: "7D" });
   
-  const { data: stats, isLoading } = useQuery({
+  const { data: stats } = useQuery({
     queryKey: ['dashboardStats', dateFilter],
     queryFn: () => api.getDashboardStats(dateFilter),
   });

@@ -6,6 +6,7 @@ import PropertyListCard from './components/PropertyListCard';
 import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../constants/translations';
+import { BackButton } from '../../components/BackButton';
 
 export default function ListingScreen({ navigation, route }) {
   const { properties, favoritePropertyIds, toggleFavorite } = useStore(
@@ -61,12 +62,7 @@ export default function ListingScreen({ navigation, route }) {
       {/* Header */}
       <View className="flex-row items-center justify-between px-5 py-3">
         <View className="flex-row items-center">
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            className="w-10 h-10 rounded-full bg-gray-50 items-center justify-center mr-3"
-          >
-            <Ionicons name="arrow-back" size={20} color="#111827" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
           <View>
             <Text className="text-lg font-bold text-text-primary">
               {selectedType ? `${selectedType}s` : t('rentalslisting_default_title')}

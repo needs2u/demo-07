@@ -5,7 +5,6 @@ import {
   StyleSheet, 
   ScrollView, 
   TouchableOpacity,
-  Image,
   Alert
 } from 'react-native';
 import * as Print from 'expo-print';

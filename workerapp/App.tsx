@@ -1,15 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
-  TextInput,
   View,
   Image,
   TouchableOpacity,
   StatusBar,
   Platform,
   useWindowDimensions,
-  ScrollView,
   Alert,
   AppState,
   BackHandler
@@ -94,12 +92,9 @@ Notifications.setNotificationHandler({
 
 // Import Icons
 import {
-  CheckCircleIcon,
   ChevronLeftIcon,
   TruckIcon,
-  HelpCircleIcon,
-  PhoneIcon
-} from './src/components/CustomIcons';
+  HelpCircleIcon} from './src/components/CustomIcons';
 import { PartnerTabBar } from './src/components/PartnerTabBar';
 
 // Import Screens
@@ -121,8 +116,6 @@ import { SettingsScreen } from './src/screens/SettingsScreen';
 import { JobHistoryScreen } from './src/screens/JobHistoryScreen';
 import { ActiveJobsScreen } from './src/screens/ActiveJobsScreen';
 import { IncomingJobModal } from './src/components/IncomingJobModal';
-// In-app calling disabled — Phone icons now open the native dialer instead. See InAppCallScreen.tsx.
-// import { InAppCallScreen } from './src/screens/InAppCallScreen';
 
 import { Job } from './src/screens/JobScreens';
 
@@ -252,7 +245,7 @@ export default function App() {
       preferences: state.preferences,
     }))
   );
-  const { t, tName } = useTranslation();
+  const { tName } = useTranslation();
 
   // ⚠️ BOOT-BLOCKING FONT LIST — KEEP THIS INTER-ONLY. ⚠️
   // This useFonts call gates the ENTIRE app's first render (see the
@@ -307,10 +300,17 @@ export default function App() {
     }
   }, [isReadyToShowContent]);
 
+  // The store signs out by itself when the saved session has no token or the
+  // server rejects it. Only these screens are reachable before login, so any
+  // other screen without a worker means the session ended: go back to start.
+  useEffect(() => {
+    const preLoginScreens = ['Splash', 'Welcome', 'Login', 'OTP', 'Onboarding'];
+    if (!worker && !preLoginScreens.includes(activeScreen)) {
+      setActiveScreen('Welcome');
+    }
+  }, [worker, activeScreen]);
+
   const [incomingJobData, setIncomingJobData] = useState<any>(null);
-  // In-app calling disabled — Phone icons now open the native dialer instead.
-  // const [activeIncomingCall, setActiveIncomingCall] = useState<any>(null);
-  // const [answeringCall, setAnsweringCall] = useState<any>(null);
   
   useEffect(() => {
     // Setup Push Notifications if logged in and the worker hasn't opted out
@@ -347,10 +347,6 @@ export default function App() {
 
     const responseListener = isExpoGoPushUnavailable ? null : Notifications.addNotificationResponseReceivedListener(response => {
       const data = response.notification.request.content.data;
-      // In-app calling disabled — Phone icons now open the native dialer instead.
-      // if (data?.type === 'INCOMING_CALL' || data?.callerName) {
-      //   setAnsweringCall(data);
-      // } else
       if (data?.bookingId) {
         refreshWorker();
         navigateTo('Jobs');
@@ -358,7 +354,6 @@ export default function App() {
     });
 
     const onConnect = () => {
-      console.log('[Socket] Connected. ID:', socket.id);
       const wId = worker?._id || (worker as any)?.id || '';
       socket.emit('worker_register', { workerId: wId });
       socket.emit('join', wId);
@@ -379,35 +374,7 @@ export default function App() {
     socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onConnectError);
 
-    // In-app calling disabled — Phone icons now open the native dialer instead.
-    // const handleIncomingCallSocket = (data: any) => {
-    //   console.log('[Socket] Received call event:', data);
-    //   if (data) {
-    //     setActiveIncomingCall(data);
-    //
-    //     try {
-    //       Notifications.scheduleNotificationAsync({
-    //         content: {
-    //           title: '📞 Incoming Voice Call',
-    //           body: `${data.callerName || 'Customer'} is calling for booking #${(data.bookingId || '').slice(-6)}`,
-    //           sound: true,
-    //           priority: Notifications.AndroidNotificationPriority.MAX,
-    //           data: { type: 'INCOMING_CALL', ...data },
-    //         },
-    //         trigger: null,
-    //       }).catch(() => {});
-    //     } catch (_) {}
-    //   }
-    // };
-    //
-    // socket.on('incoming_call', handleIncomingCallSocket);
-    // socket.on('call_user', handleIncomingCallSocket);
-    // socket.on('start_call', handleIncomingCallSocket);
-    // socket.on('incoming_voice_call', handleIncomingCallSocket);
-    // socket.on('call_signal', handleIncomingCallSocket);
-
     socket.on('new_job_request', (data: any) => {
-      console.log('[Socket] Received new_job_request socket event:', data);
       
       const isCurrentlyOnline = useWorkerStore.getState().isOnline;
       if (!isCurrentlyOnline) {
@@ -506,12 +473,6 @@ export default function App() {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onConnectError);
-      // In-app calling disabled — Phone icons now open the native dialer instead.
-      // socket.off('incoming_call', handleIncomingCallSocket);
-      // socket.off('call_user', handleIncomingCallSocket);
-      // socket.off('start_call', handleIncomingCallSocket);
-      // socket.off('incoming_voice_call', handleIncomingCallSocket);
-      // socket.off('call_signal', handleIncomingCallSocket);
       socket.off('new_job_request');
       socket.off('job_taken');
       socket.off('job_cancelled');
@@ -1275,77 +1236,12 @@ export default function App() {
 
       {/* Screen Body Content */}
       <View style={styles.screenBody}>
-        {/* In-app calling disabled — Phone icons now open the native dialer instead. */}
         {renderScreenContent()}
       </View>
 
       {/* Bottom Tab Bar */}
       {renderBottomNavigation()}
 
-      {/* Incoming Call Screen Overlay — in-app calling disabled, Phone icons
-          now open the native dialer instead. Kept commented, not deleted. */}
-      {/*
-      {activeIncomingCall && (
-        <View style={{
-          position: 'absolute', top: 0, bottom: 0, left: 0, right: 0,
-          backgroundColor: '#0b1329', zIndex: 99999,
-          alignItems: 'center', justifyContent: 'space-between',
-          paddingVertical: 50, paddingHorizontal: 24,
-        }}>
-          <View style={{ alignItems: 'center', marginTop: 20 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#1e293b', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 12, borderWidth: 1, borderColor: '#334155', marginBottom: 12 }}>
-              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#22c55e', marginRight: 6 }} />
-              <Text style={{ color: '#22c55e', fontSize: 11, fontWeight: '800', letterSpacing: 1 }}>INCOMING VOICE CALL</Text>
-            </View>
-            <Text style={{ color: '#ffffff', fontSize: 24, fontWeight: '800', textAlign: 'center' }}>
-              {activeIncomingCall.callerName || 'Customer'}
-            </Text>
-            <Text style={{ color: '#64748b', fontSize: 13, fontWeight: '600', marginTop: 4 }}>
-              Booking #{activeIncomingCall.bookingId ? String(activeIncomingCall.bookingId).slice(-6) : 'Active'}
-            </Text>
-          </View>
-
-          <View style={{ width: 140, height: 140, alignItems: 'center', justifyContent: 'center' }}>
-            <View style={{
-              width: 100, height: 100, borderRadius: 50,
-              backgroundColor: '#1e293b', alignItems: 'center', justifyContent: 'center',
-              borderWidth: 2, borderColor: '#22c55e',
-              shadowColor: '#22c55e', shadowOpacity: 0.4, shadowRadius: 12, elevation: 10,
-            }}>
-              <PhoneIcon size={44} color="#22c55e" />
-            </View>
-          </View>
-
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', width: '100%', maxWidth: 300, marginBottom: 20 }}>
-            <TouchableOpacity
-              onPress={() => setActiveIncomingCall(null)}
-              style={{
-                width: 72, height: 72, borderRadius: 36,
-                backgroundColor: '#dc2626', alignItems: 'center', justifyContent: 'center',
-                shadowColor: '#dc2626', shadowOpacity: 0.4, shadowRadius: 10, elevation: 8,
-              }}
-            >
-              <PhoneIcon size={28} color="#ffffff" />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => {
-                const callToAnswer = { ...activeIncomingCall };
-                setActiveIncomingCall(null);
-                setAnsweringCall(callToAnswer);
-              }}
-              style={{
-                width: 72, height: 72, borderRadius: 36,
-                backgroundColor: '#16a34a', alignItems: 'center', justifyContent: 'center',
-                shadowColor: '#16a34a', shadowOpacity: 0.4, shadowRadius: 10, elevation: 8,
-              }}
-            >
-              <PhoneIcon size={28} color="#ffffff" />
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-      */}
     </AppContainerComponent>
   );
 
@@ -1358,7 +1254,7 @@ export default function App() {
     return (
       <View style={styles.preFontSplash}>
         <Image
-          source={require('./assets/splash-icon.png')}
+          source={require('./assets/partner-logo.png')}
           style={styles.preFontLogo}
           resizeMode="contain"
         />
@@ -1686,7 +1582,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   preFontLogo: {
-    width: 160,
-    height: 160,
+    width: 200,
+    height: 200,
   },
 });

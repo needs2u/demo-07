@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, TouchableOpacity, Text, ActivityIndicator, Alert, DeviceEventEmitter, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import apiClient, { SOCKET_URL } from '../api/client';
-import { LucideIcon } from '../components/LucideIcon';
 import { useStore } from '../store/useStore';
+import { BackButton } from '../components/BackButton';
 
 export const RazorpayCheckoutScreen = () => {
   const navigation = useNavigation<any>();
@@ -13,7 +13,7 @@ export const RazorpayCheckoutScreen = () => {
   const { amount, bookingId, onPaymentSuccess } = route.params || {};
 
   const webViewRef = useRef<WebView>(null);
-  const [isProcessing, setIsProcessing] = useState(false);
+  const [] = useState(false);
   const [keyId, setKeyId] = useState<string | null>(null);
   const [keyLoading, setKeyLoading] = useState(true);
 
@@ -110,9 +110,7 @@ export const RazorpayCheckoutScreen = () => {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <LucideIcon name="ChevronLeft" size={24} color="#1e293b" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
         <Text style={styles.title}>Secure Checkout</Text>
       </View>
       

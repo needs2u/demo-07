@@ -9,7 +9,7 @@ import { sendInvoiceToCustomer, sendEarningStatementToWorker } from '../utils/em
 import { sendKycEmail } from '../utils/email';
 import { sanitizeWorker, sanitizeBookingWorker } from '../utils/sanitizeWorker';
 import { sendExpoPushNotification } from '../utils/push';
-import { authenticateToken, requireAdmin, requirePermission, requireSelfOrPermission, adminHasPage, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requirePermission, requireSelfOrPermission, adminHasPage, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 import { verifySupabaseAccessToken } from '../lib/verifySupabaseUser';
 import { purgeWorkerAccount } from '../utils/accountPurge';

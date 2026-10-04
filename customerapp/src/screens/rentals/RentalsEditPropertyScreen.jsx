@@ -23,6 +23,7 @@ import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../constants/translations';
 import { parseGoogleMapsCoordinates } from '../../utils/addressManager';
+import { BackButton } from '../../components/BackButton';
 
 // Used only if the admin-managed rentals subcategories haven't loaded yet —
 // mirrors the same load/fallback pattern RentalsHomeScreen.jsx uses.
@@ -332,13 +333,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
       {/* Header */}
       <View className="bg-white px-5 pt-3 pb-4 border-b border-slate-100 flex-row items-center justify-between">
         <View className="flex-row items-center">
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="arrow-back" size={20} color="#111827" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
           <View>
             <Text className="text-xl font-black text-slate-900">{t('rentalsedit_title')}</Text>
             <Text className="text-xs text-slate-500 font-medium">{form.title || t('rentalsedit_update_listing')}</Text>

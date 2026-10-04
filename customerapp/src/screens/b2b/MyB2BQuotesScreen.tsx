@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { View, Text, FlatList, TouchableOpacity, ActivityIndicator, Linking, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
@@ -6,6 +6,7 @@ import { useNavigation } from '@react-navigation/native';
 import apiClient from '../../api/client';
 import { globalStyles, colors } from './b2bStyles';
 import { useResponsive } from '../../lib/useResponsive';
+import { BackButton } from '../../components/BackButton';
 
 export default function MyB2BQuotesScreen() {
   const navigation = useNavigation<any>();
@@ -74,9 +75,7 @@ export default function MyB2BQuotesScreen() {
   return (
     <SafeAreaView style={globalStyles.container}>
       <View style={[{ flexDirection: 'row', alignItems: 'center', padding: 20 }, centerOnTablet]}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginRight: 15 }}>
-          <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 15 }} />
         <Text style={globalStyles.heading}>My Quotes & Leads</Text>
       </View>
 

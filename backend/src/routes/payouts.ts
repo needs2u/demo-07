@@ -1,8 +1,8 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import fetch from 'node-fetch';
-import { authenticateToken, requireAdmin, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
-import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
+import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P } from '../lib/adminPages';
 
 const router = express.Router();
 

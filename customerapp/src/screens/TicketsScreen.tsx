@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -21,6 +21,7 @@ import apiClient from '../api/client';
 import { RootStackParamList, RootStackScreenProps } from '../navigation/types';
 import { useResponsive } from '../lib/useResponsive';
 import { useTranslation } from '../constants/translations';
+import { BackButton } from '../components/BackButton';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -75,15 +76,6 @@ const SUPPORT_CATEGORY_MAP: Record<string, { title: string; icon: string; subcat
   },
 };
 
-const ISSUE_TYPES = [
-  'Booking',
-  'Payment',
-  'Service Quality',
-  'Partner',
-  'App Issue',
-  'Safety',
-  'Other',
-];
 
 const PRIORITIES: Array<{ label: 'Low' | 'Medium' | 'High' | 'Urgent'; color: string }> = [
   { label: 'Low', color: '#10B981' },
@@ -96,7 +88,7 @@ export default function TicketsScreen() {
   const { isTablet, layout } = useResponsive();
   const navigation = useNavigation<RootStackScreenProps<'Tickets'>['navigation']>();
   const route = useRoute<RouteProp<RootStackParamList, 'Tickets'>>();
-  const { t } = useTranslation();
+  useTranslation();
 
   const { user, categories, subcategories, loadCategories, loadAllSubcategories } = useStore(
     useShallow((state) => ({
@@ -114,7 +106,7 @@ export default function TicketsScreen() {
   // Form State
   const [selectedCatId, setSelectedCatId] = useState<string>('');
   const [selectedSubcategoryName, setSelectedSubcategoryName] = useState<string>('');
-  const [issueType, setIssueType] = useState<string>('Booking');
+  const [] = useState<string>('Booking');
   const [priority, setPriority] = useState<'Low' | 'Medium' | 'High' | 'Urgent'>('Medium');
   const [subject, setSubject] = useState<string>('');
   const [description, setDescription] = useState<string>('');
@@ -348,13 +340,7 @@ export default function TicketsScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* Screen Header */}
       <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
-          activeOpacity={0.7}
-        >
-          <LucideIcon name="ArrowLeft" size={24} color="#0f172a" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} />
         <View style={styles.headerTitleContainer}>
           <Text style={styles.headerTitle}>Support Helpdesk</Text>
           <Text style={styles.headerSubtitle}>Raise tickets & track resolution status</Text>
@@ -702,8 +688,6 @@ export default function TicketsScreen() {
                 {filteredTickets.map((ticket) => {
                   const statusStyle = getStatusBadgeStyles(ticket.status);
                   const meta = parseTicketMeta(ticket.description, ticket.issueType);
-                  const wasUpdated =
-                    ticket.updatedAt && ticket.updatedAt !== ticket.createdAt;
 
                   return (
                     <TouchableOpacity

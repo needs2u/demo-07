@@ -118,7 +118,7 @@ const DocThumb = ({ label, alt, url, sizeClass = "w-20 h-20", bg = "bg-white" }:
 function WorkersPage() {
   const queryClient = useQueryClient();
   const { hasPermission } = useAuth();
-  const { data: workers = [], isLoading } = useQuery({
+  const { data: workers = [] } = useQuery({
     queryKey: ['workers'],
     queryFn: api.getWorkers,
   });

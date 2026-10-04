@@ -1,4 +1,4 @@
-import express, { Request, Response, RequestHandler } from 'express';
+import express, { Response, RequestHandler } from 'express';
 import crypto from 'crypto';
 import fetch from 'node-fetch';
 import prisma from '../prismaClient';

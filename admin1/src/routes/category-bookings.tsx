@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, resolveImageUrl } from "@/lib/api";
 import { renderPrintDocument, type PrintRow } from "@/lib/printDocument";
 import { useState, useEffect } from "react";
-import { MessageSquare, X, Flag, Eye, CheckCircle, Receipt, IndianRupee, HandCoins } from "lucide-react";
+import { MessageSquare, X, Flag, Eye, CheckCircle, IndianRupee, HandCoins } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
 
@@ -77,7 +77,7 @@ function CategoryBookingsPage() {
     }
   };
 
-  const { data: bookings = [], isLoading } = useQuery({
+  const { data: bookings = [] } = useQuery({
     queryKey: ['bookings'],
     queryFn: api.getBookings,
     refetchInterval: 5000, // Poll every 5 seconds for real-time updates

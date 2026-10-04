@@ -48,8 +48,6 @@ export type RootStackParamList = {
   Help: undefined;
   LiveChat: undefined;
   CallSupport: undefined;
-  // In-app calling disabled — Phone icons now open the native dialer instead.
-  // InAppCall: { targetId: string; bookingId: string; targetPhone?: string; isIncoming?: boolean };
   Notifications: undefined;
   Wallet: undefined;
   Rewards: undefined;

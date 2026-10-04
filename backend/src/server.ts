@@ -1,4 +1,4 @@
-import express, { Request, Response } from 'express';
+import express from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
@@ -30,7 +30,6 @@ import companiesRoutes from './routes/companies';
 import propertiesRoutes from './routes/properties';
 import favoritesRoutes from './routes/favorites';
 import b2bRoutes from './routes/b2b';
-import voiceRoutes from './routes/voice';
 import razorpayRoutes from './routes/razorpay';
 import couponsRoutes from './routes/coupons';
 import settingsRoutes from './routes/settings';
@@ -77,13 +76,6 @@ io.use((socket, next) => {
   next();
 });
 
-io.on('connection', (socket) => {
-  console.log('Worker/Client connected to socket:', socket.id);
-  socket.on('disconnect', () => {
-    console.log('Worker/Client disconnected:', socket.id);
-  });
-});
-
 app.enable('trust proxy');
 app.set('io', io);
 app.use(cors());
@@ -92,7 +84,6 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 app.use((req, res, next) => {
   // Trigger auto-reload after prisma generation
-  console.log(`[API REQUEST] ${req.method} ${req.url}`);
   next();
 });
 
@@ -121,7 +112,6 @@ app.use('/api/companies', companiesRoutes);
 app.use('/api/properties', propertiesRoutes);
 app.use('/api/favorites', favoritesRoutes);
 app.use('/api/b2b', b2bRoutes);
-app.use('/api/voice', voiceRoutes);
 app.use('/api/razorpay', razorpayRoutes);
 app.use('/api/coupons', couponsRoutes);
 app.use('/api/settings', settingsRoutes);
@@ -206,19 +196,16 @@ app.post('/api/upload-base64', (req, res) => {
 
 // Socket.IO for Live Tracking & Support Chat
 io.on('connection', (socket) => {
-  console.log(`Socket connected: ${socket.id}`);
 
   // -------------------------
   // Live Tracking
   // -------------------------
   socket.on('join_tracking_room', (bookingId: string) => {
     socket.join(`tracking_${bookingId}`);
-    console.log(`Socket ${socket.id} joined tracking room: tracking_${bookingId}`);
   });
 
   socket.on('join_admin_room', () => {
     socket.join('admin_ops');
-    console.log(`Socket ${socket.id} joined admin room`);
   });
 
   socket.on('worker_location_update', (data: { workerId: string, bookingId: string, lat: number, lng: number }) => {
@@ -252,30 +239,11 @@ io.on('connection', (socket) => {
     }
   });
 
-  // -------------------------
-  // In-App Calling (Twilio Voice signaling)
-  //
-  // Twilio's Voice SDK only pushes an incoming call to a Device that is
-  // already registered with the right identity. Since neither app keeps
-  // call.html loaded in the background, the caller's app announces the call
-  // over this socket first so the callee's app can open its InAppCallScreen
-  // (which registers a Twilio Device) in time to receive the real call.
-  // Clients compute the exact destination room themselves (e.g. `worker_<id>`
-  // or `user_<id>`) and send it as `targetRoom`; we just relay to it.
-  // -------------------------
   socket.on('join_room', (room: string) => {
     if (room && typeof room === 'string') {
       socket.join(room);
     }
   });
-
-  const relayIncomingCall = (data: any) => {
-    if (!data || !data.targetRoom || typeof data.targetRoom !== 'string') return;
-    io.to(data.targetRoom).emit('incoming_call', data);
-  };
-  socket.on('incoming_call', relayIncomingCall);
-  socket.on('call_user', relayIncomingCall);
-  socket.on('start_call', relayIncomingCall);
 
   // -------------------------
   // Support Chat
@@ -283,7 +251,6 @@ io.on('connection', (socket) => {
   socket.on('join_support_room', (data: { userId?: string, workerId?: string }) => {
     const roomId = data.userId ? `support_${data.userId}` : `support_worker_${data.workerId}`;
     socket.join(roomId);
-    console.log(`Socket ${socket.id} joined support room: ${roomId}`);
   });
 
   socket.on('send_support_message', async (data: { userId?: string, workerId?: string, text: string, isUser: boolean }) => {
@@ -309,7 +276,6 @@ io.on('connection', (socket) => {
   // -------------------------
   socket.on('join_booking_chat', (bookingId: string) => {
     socket.join(`booking_chat_${bookingId}`);
-    console.log(`Socket ${socket.id} joined booking chat: booking_chat_${bookingId}`);
   });
 
   socket.on('send_booking_message', async (data: { bookingId: string, text: string, senderId: string, senderRole: string }) => {
@@ -334,7 +300,6 @@ io.on('connection', (socket) => {
   // -------------------------
   socket.on('join_property_chat', (chatId: string) => {
     socket.join(`property_chat_${chatId}`);
-    console.log(`Socket ${socket.id} joined property chat: property_chat_${chatId}`);
   });
 
   // The app itself sends property chat messages over REST (POST
@@ -381,7 +346,6 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
-    console.log(`Socket disconnected: ${socket.id}`);
   });
 });
 

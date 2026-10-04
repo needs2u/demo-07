@@ -1,7 +1,5 @@
 import axios from 'axios';
-import { Platform } from 'react-native';
 
-import Constants from 'expo-constants';
 import { File } from 'expo-file-system';
 import { supabase } from '../lib/supabase';
 

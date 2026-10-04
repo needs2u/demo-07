@@ -8,7 +8,6 @@ import {
   TextInput,
   RefreshControl,
   Modal,
-  Platform,
   ActivityIndicator
 } from 'react-native';
 import { WebView } from 'react-native-webview';
@@ -44,28 +43,19 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
   // Real Net Worker Earnings (Gross total minus GST and Platform fees)
   const totalEarnings = completedBookings.reduce((sum, b) => sum + getNetWorkerPayout(b), 0);
 
-  // Dynamic Available vs Pending 24h Settlement Calculation
+  // Earnings from jobs completed in the last 24 h, still inside the settlement window
   const now = Date.now();
   const holdWindowHours = 24;
 
-  let calculatedAvailable = 0;
   let pendingSettlementAmount = 0;
 
   completedBookings.forEach(b => {
-    const net = getNetWorkerPayout(b);
     const completedTime = new Date(b.completedAt || b.updatedAt || b.createdAt || now).getTime();
     const ageHours = (now - completedTime) / (1000 * 60 * 60);
-
-    if (ageHours >= holdWindowHours) {
-      calculatedAvailable += net;
-    } else {
-      pendingSettlementAmount += net;
+    if (ageHours < holdWindowHours) {
+      pendingSettlementAmount += getNetWorkerPayout(b);
     }
   });
-
-  if (completedBookings.length > 0 && calculatedAvailable === 0 && pendingSettlementAmount === 0) {
-    calculatedAvailable = totalEarnings;
-  }
 
   const [activeTab, setActiveTab] = useState<'overview' | 'wallet' | 'transactions'>('overview');
   
@@ -87,22 +77,27 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
   const [checkoutRef, setCheckoutRef] = useState<string | null>(null);
   const [razorpayKeyId, setRazorpayKeyId] = useState<string | null>(null);
   
-  const [walletBalance, setWalletBalance] = useState(calculatedAvailable || totalEarnings);
+  // The real balance only comes from the server. Until it arrives this is
+  // null and the card shows a loader: an estimate from completed jobs used to
+  // be shown here first (and re-applied on every bookings refresh, even after
+  // the real balance had loaded), so partners saw a wrong figure.
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [balanceLoadFailed, setBalanceLoadFailed] = useState(false);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [bankInfo, setBankInfo] = useState<any>(null);
-
-  React.useEffect(() => {
-    setWalletBalance(calculatedAvailable || totalEarnings);
-  }, [calculatedAvailable, totalEarnings]);
 
   React.useEffect(() => {
     if (worker?._id) {
       getWorkerEarnings(worker._id).then((data) => {
         if (data?.walletBalance !== undefined && data.walletBalance !== null) {
-          setWalletBalance(data.walletBalance);
+          setWalletBalance(Number(data.walletBalance) || 0);
+          setBalanceLoadFailed(false);
         }
         setTransactions(data?.transactions || []);
-      }).catch(err => console.log('Error fetching earnings:', err));
+      }).catch(err => {
+        console.log('Error fetching earnings:', err);
+        setBalanceLoadFailed(true);
+      });
 
       getWorkerBankInfo(worker._id).then((bData) => {
         if (bData && (bData.bankName || bData.accountNumber || bData.upiId)) {
@@ -119,7 +114,10 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
     if (worker?._id) {
       try {
         const data = await getWorkerEarnings(worker._id);
-        if (data?.walletBalance !== undefined && data.walletBalance !== null) setWalletBalance(data.walletBalance);
+        if (data?.walletBalance !== undefined && data.walletBalance !== null) {
+          setWalletBalance(Number(data.walletBalance) || 0);
+          setBalanceLoadFailed(false);
+        }
         setTransactions(data?.transactions || []);
 
         const bData = await getWorkerBankInfo(worker._id);
@@ -204,6 +202,10 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
       alert(t('wallet_invalid_transfer_amount'));
       return;
     }
+    if (walletBalance === null) {
+      alert('Your wallet balance is still loading. Please try again in a moment.');
+      return;
+    }
     if (amt > walletBalance) {
       alert(`${t('wallet_insufficient_balance_prefix')}${walletBalance.toFixed(2)}.`);
       return;
@@ -244,7 +246,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
         destination
       });
       setIsWithdrawing(false);
-      setWalletBalance(prev => Math.max(0, prev - amt));
+      setWalletBalance(prev => Math.max(0, (prev ?? 0) - amt));
       const utr = res.utr || `RZP${Date.now()}`;
       setTransactions(prev => [
         {
@@ -293,7 +295,8 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
         }
         setRazorpayKeyId(keyId);
       }
-      setCheckoutRef(`worker_wallet_${worker._id}_${Date.now()}`);
+      // Used as the Razorpay order receipt, which must be 40 characters or less
+      setCheckoutRef(`wwallet_${String(worker._id).slice(0, 8)}_${Date.now()}`);
       setAddMoneyModalVisible(false);
       setCheckoutVisible(true);
     } finally {
@@ -512,8 +515,22 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
               <Text style={styles.walletLabel}>{t('wallet_available_balance')}</Text>
             </View>
 
-            <Text style={styles.walletBalanceVal}>₹{walletBalance.toFixed(2)}</Text>
-            <Text style={styles.walletBalanceSub}>{t('wallet_ready_transfer')}</Text>
+            {walletBalance !== null ? (
+              <>
+                <Text style={styles.walletBalanceVal}>₹{walletBalance.toFixed(2)}</Text>
+                <Text style={styles.walletBalanceSub}>{t('wallet_ready_transfer')}</Text>
+              </>
+            ) : balanceLoadFailed ? (
+              <>
+                <Text style={styles.walletBalanceVal}>₹--</Text>
+                <Text style={styles.walletBalanceSub}>Couldn't load your balance. Pull down to refresh.</Text>
+              </>
+            ) : (
+              <>
+                <ActivityIndicator color="#FFFFFF" style={styles.walletBalanceLoader} />
+                <Text style={styles.walletBalanceSub}>Loading your balance...</Text>
+              </>
+            )}
 
             <View style={styles.walletDivider} />
 
@@ -652,10 +669,11 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 </TouchableOpacity>
               ))}
               <TouchableOpacity
-                style={[styles.quickChip, withdrawAmount === String(walletBalance) && styles.quickChipActive]}
-                onPress={() => setWithdrawAmount(String(walletBalance.toFixed(2)))}
+                style={[styles.quickChip, walletBalance !== null && withdrawAmount === walletBalance.toFixed(2) && styles.quickChipActive]}
+                onPress={() => { if (walletBalance !== null) setWithdrawAmount(walletBalance.toFixed(2)); }}
+                disabled={walletBalance === null}
               >
-                <Text style={[styles.quickChipText, withdrawAmount === String(walletBalance.toFixed(2)) && styles.quickChipTextActive]}>{t('wallet_max_chip')}</Text>
+                <Text style={[styles.quickChipText, walletBalance !== null && withdrawAmount === walletBalance.toFixed(2) && styles.quickChipTextActive]}>{t('wallet_max_chip')}</Text>
               </TouchableOpacity>
             </View>
 
@@ -1144,6 +1162,10 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     letterSpacing: -1,
     marginBottom: 4,
+  },
+  walletBalanceLoader: {
+    alignSelf: 'flex-start',
+    marginVertical: 12,
   },
   walletBalanceSub: {
     fontSize: 11,

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getWorkerProfile, getWorkerBookings, getAvailableJobs, api, setAuthToken } from '../lib/api';
+import { getWorkerProfile, getWorkerBookings, getAvailableJobs, api, setAuthToken, setInvalidTokenHandler } from '../lib/api';
 
 // preferences.language stores the full English language name (see
 // SettingsScreen.tsx) — the backend's shared /api/translate endpoint (also
@@ -253,7 +253,17 @@ export const useWorkerStore = create<WorkerState>()(
       // token was already persisted from a previous session.
       onRehydrateStorage: () => (state) => {
         setAuthToken(state?.token || null);
+        // Sessions saved before partner logins issued a token (30 Sep 2026)
+        // have a worker but no token, so every protected request got 401.
+        // Send those back to login instead of a dashboard that cannot load.
+        if (state?.worker && !state.token) {
+          state.logout();
+        }
       },
     }
   )
 );
+
+setInvalidTokenHandler(() => {
+  if (useWorkerStore.getState().worker) useWorkerStore.getState().logout();
+});

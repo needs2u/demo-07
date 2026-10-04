@@ -1,7 +1,7 @@
 import express from 'express';
 import { getSettings, updateSettings } from '../controllers/settingController';
 import { authenticateToken, requirePermission } from '../middleware/auth';
-import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
+import { ADMIN_PAGES as P } from '../lib/adminPages';
 
 const router = express.Router();
 

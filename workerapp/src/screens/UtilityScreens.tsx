@@ -11,9 +11,9 @@ import { Card, Badge, Button, Input } from '../components/UI';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { api, getWorkerNotifications, markAllWorkerNotificationsRead, createWorkerTicket, getWorkerTickets } from '../lib/api';
-import { Linking, FlatList, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { Linking, FlatList, KeyboardAvoidingView, Platform } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
-import { PhoneIcon, MessageSquareIcon, CheckCircleIcon, ArrowLeftIcon, SendIcon } from '../components/CustomIcons';
+import { PhoneIcon, MessageSquareIcon, CheckCircleIcon } from '../components/CustomIcons';
 import { COLORS } from '../theme/colors';
 import { useResponsive } from '../lib/useResponsive';
 

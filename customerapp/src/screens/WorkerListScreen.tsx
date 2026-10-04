@@ -9,6 +9,7 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import useResponsive from '../lib/useResponsive';
+import { BackButton } from '../components/BackButton';
 
 export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({ route, navigation }) => {
   // Had zero tablet handling — every section stretched full-bleed edge to
@@ -82,13 +83,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
       {/* Header */}
       <View className="bg-white px-5 py-4 border-b border-slate-100/80 flex-row items-center justify-between">
         <View className="flex-row items-center flex-1">
-          <TouchableOpacity 
-            className="p-2.5 rounded-full mr-4 active:scale-95 shadow-sm shadow-blue-500/20"
-            style={{ backgroundColor: '#1D4ED8' }}
-            onPress={() => navigation.goBack()}
-          >
-            <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
           <Text className="text-slate-800 font-extrabold text-lg flex-1">
             {t(currentSubcat?.id || '') || currentSubcat?.name || t('worker_list')}
           </Text>

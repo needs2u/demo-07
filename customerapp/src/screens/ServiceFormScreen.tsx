@@ -13,6 +13,7 @@ import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
 import { useSubServiceOptions, getEffectiveSubServiceCategoryId, resolveEffectivePricing } from '../lib/subServiceCatalog';
 import { resolveThumbnailUrl } from '../api/client';
+import { BackButton } from '../components/BackButton';
 
 interface CustomFilterOption {
   title: string;
@@ -925,9 +926,9 @@ const FORM_TRANSLATIONS: Record<string, Record<string, string>> = {
 };
 
 export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = ({ route, navigation }) => {
-  const { width: screenWidth, spacing, layout, typography, isTablet, gridColumns } = useResponsive();
+  const { width: screenWidth, spacing, layout, isTablet, gridColumns } = useResponsive();
   const { subcategoryId } = route.params;
-  const { subcategories, cart, addToCart, removeFromCart, updateCartQuantity, setSelectedSubcategory } = useStore(
+  const { subcategories, cart, addToCart } = useStore(
     useShallow((state) => ({
       subcategories: state.subcategories,
       cart: state.cart,
@@ -975,7 +976,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
   const [pets, setPets] = useState<string>('None');
   const [durationType, setDurationType] = useState<'days' | 'weeks' | 'months'>('days');
   const [durationValue, setDurationValue] = useState<number>(1);
-  const [subServicePreferences, setSubServicePreferences] = useState<string[]>(() => {
+  const [, setSubServicePreferences] = useState<string[]>(() => {
     if (route.params?.preselectedOption) {
       return route.params.preselectedOption.split(',').map((s: string) => s.trim()).filter(Boolean);
     }
@@ -987,28 +988,11 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
   const [fanModalVisible, setFanModalVisible] = useState(false);
   const [fanStep, setFanStep] = useState<1 | 2 | 3>(1);
   const [selectedFanType, setSelectedFanType] = useState<string>('');
-  const [selectedAction, setSelectedAction] = useState<string>('');
-  const [selectedIssue, setSelectedIssue] = useState<string>('');
+  const [, setSelectedAction] = useState<string>('');
+  const [, setSelectedIssue] = useState<string>('');
 
 
 
-  const handleOptionPress = (opt: string) => {
-    if (opt === 'Fan Installation' || opt === 'Fan') {
-      setSelectedFanType('');
-      setSelectedAction('');
-      setSelectedIssue('');
-      setFanStep(1);
-      setFanModalVisible(true);
-    } else {
-      setSubServicePreferences((prev) => {
-        if (prev.includes(opt)) {
-          return prev.filter((x) => x !== opt);
-        } else {
-          return [...prev, opt];
-        }
-      });
-    }
-  };
 
   // Delivery & Logistics states
   const isDelivery = subcat?.categoryId === 'delivery-logistics';
@@ -1018,7 +1002,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
   );
 
   // Apartment states
-  const isApartment = subcat?.categoryId === 'apartment-community';
   const [numWorkers, setNumWorkers] = useState<number>(1);
 
   useEffect(() => {
@@ -1063,13 +1046,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
       <View className="bg-white px-6 py-4 border-b border-slate-100/60 shadow-sm shadow-slate-100/40">
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center flex-1">
-            <TouchableOpacity
-              className="p-2.5 rounded-full mr-4 active:scale-95 shadow-sm shadow-blue-500/20"
-              style={{ backgroundColor: '#1D4ED8' }}
-              onPress={() => navigation.goBack()}
-            >
-              <LucideIcon name="ArrowLeft" size={18} color="#FFFFFF" />
-            </TouchableOpacity>
+            <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
             <View className="flex-1">
               <Text className="text-slate-800 font-extrabold text-lg">
                 {t(subcat?.id || '') || subcat?.name || 'Service'}
@@ -1444,21 +1421,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                       image: subcatImage
                     };
 
-                    const handleBookOption = () => {
-                      if (!isInCart) {
-                        addToCart({
-                          ...optPricing,
-                          id: customId,
-                          categoryId: subcat?.categoryId || '',
-                          name: `${subcat?.name || 'Service'} - ${translateFormText(opt)}`,
-                          description: subcat?.description || '',
-                          icon: subcat?.icon || 'Settings',
-                          price: cardCurrentPrice,
-                          estimatedTime: metadata.duration,
-                          imageKey: subcatImageKey,
-                        });
-                      }
-                    };
 
                     // gridColumns scales with actual device class (2/3/4)
                     // instead of a fixed 2, so a large tablet/desktop gets
@@ -1797,9 +1759,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
             {/* Step Content */}
             {fanStep === 1 && (
               <View className="w-full">
-                {/* <Text className="text-slate-400 text-xxs font-bold mb-4 uppercase tracking-wider text-center w-full">
-                  Step 1: Choose the type of fan
-                </Text> */}
                 <View className="flex-row flex-wrap justify-between">
                   {[
                     // TODO: Replace 'fanclean.png' with your manual image for Ceiling Fan
@@ -1838,9 +1797,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
 
             {fanStep === 2 && (
               <View className="w-full">
-                {/* <Text className="text-slate-400 text-xxs font-bold mb-4 uppercase tracking-wider text-center w-full">
-                  Step 2: Select service for {selectedFanType}
-                </Text> */}
                 <View className="flex-row flex-wrap justify-between">
                   {[
                     { name: 'Installation', icon: 'Wrench' },
@@ -1894,9 +1850,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
 
             {fanStep === 3 && (
               <View className="w-full">
-                {/* <Text className="text-slate-400 text-xxs font-bold mb-4 uppercase tracking-wider text-center w-full">
-                  Step 3: What is the issue with your {selectedFanType}?
-                </Text> */}
                 <View className="flex-row flex-wrap justify-between">
                   {[
                     { label: 'Noise', icon: 'Volume2' },

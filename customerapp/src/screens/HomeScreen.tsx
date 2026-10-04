@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Alert, Modal, RefreshControl, FlatList, KeyboardAvoidingView, Platform, Linking, PixelRatio } from 'react-native';
 import { Image } from 'expo-image';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MainTabScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -12,40 +12,22 @@ import { StatusBar } from 'expo-status-bar';
 import { TRANSLATIONS } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
 
-import apiClient, { resolveImageUrl, resolveThumbnailUrl } from '../api/client';
+import { resolveThumbnailUrl } from '../api/client';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import * as Location from 'expo-location';
 import { useResponsive } from '../lib/useResponsive';
 import { useBottomTabBarClearance } from '../lib/tabBarShared';
 import ReanimatedAnimated from 'react-native-reanimated';
-import { getServiceIcon } from '../constants/ServiceIcons';
 import { BENTO_CONFIG } from './ServicesScreen';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { HomeHeroSlider } from '../components/HomeHeroSlider';
 import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
-import { saveOrUpdateAddress, deduplicateAddresses, formatGeocodedAddress } from '../utils/addressManager';
+import { saveOrUpdateAddress, formatGeocodedAddress } from '../utils/addressManager';
 import { useAllSubServiceRows } from '../lib/subServiceCatalog';
 
 // Utility to fix localhost image URLs for physical devices
-const getImageUrl = (url?: string) => {
-  return resolveImageUrl(url);
-};
 
 // Mapped premium styling config for database category callbacks
-const getCategoryColorSettings = (categoryId: string) => {
-  const mapping: Record<string, { accent: string }> = {
-    'daily-workers': { accent: '#ea580c' },
-    'house-workers': { accent: '#db2777' },
-    'skilled-professionals': { accent: '#ca8a04' },
-    'delivery-logistics': { accent: '#2563eb' },
-    'apartment-community': { accent: '#4f46e5' },
-    'vehicle-services': { accent: '#b45309' },
-    'emergency-services': { accent: '#dc2626' },
-    'rural-agriculture': { accent: '#16a34a' },
-    'digital-technical': { accent: '#0891b2' },
-  };
-  return mapping[categoryId] || { accent: '#5B5CEB' };
-};
 
 const HELP_SLIDES = [
   {
@@ -184,11 +166,6 @@ const SERVICE_BANNER_ITEMS: { id: string; image: any; keywords: string[] }[] = [
   { id: 'pest-control', image: require('../../assets/pest control.png'), keywords: ['pest control', 'pest'] },
 ];
 
-const NEARBY_WORKERS = [
-  { id: 'w1', name: 'Rohan Sharma', rating: '4.9', exp: '5+ years exp', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=150&auto=format&fit=crop', catId: 'skilled-professionals', subcatId: 'electrician' },
-  { id: 'w2', name: 'Priya Patel', rating: '4.8', exp: '3 years exp', avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=150&auto=format&fit=crop', catId: 'house-workers', subcatId: 'hourly-bookings' },
-  { id: 'w3', name: 'Amit Kumar', rating: '4.7', exp: '4 years exp', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?q=80&w=150&auto=format&fit=crop', catId: 'skilled-professionals', subcatId: 'plumber' },
-];
 
 export const TOP_CATEGORIES_DATA = [
   {
@@ -286,7 +263,6 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     bookings,
     loadBookings,
     cart,
-    addToCart,
     trendingServices,
     loadTrendingServices,
     recommendedServices,
@@ -319,7 +295,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   );
 
   const insets = useSafeAreaInsets();
-  const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet, isLargeTablet, gridColumns } = useResponsive();
+  const { width: screenWidth, height: screenHeight, spacing, layout, typography, isTablet, gridColumns } = useResponsive();
   // Was a flat 110 — the floating pill tab bar's actual footprint from the
   // screen's bottom edge (its own lift-up offset + height + safe-area
   // inset) changed several times since that number was picked, so content
@@ -575,7 +551,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   const [locality, setLocality] = useState('');
   const [landmark, setLandmark] = useState('');
   const [pinCode, setPinCode] = useState('');
-  const [addressType, setAddressType] = useState<'home' | 'work' | 'other'>('home');
+  const [addressType] = useState<'home' | 'work' | 'other'>('home');
 
   // Granular sub-service search entries (e.g. "2BHK Cleaning" under "Full
   // House Cleaning") used to come from a hardcoded SUB_SERVICES_MAP keyed

@@ -8,10 +8,9 @@ import {
   RefreshControl
 } from 'react-native';
 import { COLORS } from '../theme/colors';
-import { Card, Input, Button, Badge } from '../components/UI';
+import { Card, Input, Button } from '../components/UI';
 import { 
   BuildingIcon, 
-  CheckCircleIcon,
   ShieldIcon,
   WalletIcon
 } from '../components/CustomIcons';

@@ -3,18 +3,18 @@ import {
   View,
   Text,
   StyleSheet,
-  Image,
   TouchableOpacity,
   ScrollView,
   TextInput,
   ActivityIndicator,
-  Platform,
   Animated,
+  Easing,
   Alert
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../theme/colors';
+import { useWorkerStore } from '../store/workerStore';
 import { sendOtp, verifyOtp, googleLogin } from '../lib/api';
 import { signInWithGoogle } from '../lib/googleAuth';
 import { Button, Input, Card } from '../components/UI';
@@ -24,15 +24,7 @@ import {
   WalletIcon, 
   MapPinIcon, 
   ArrowRightIcon, 
-  PhoneIcon, 
-  EyeIcon, 
-  EyeOffIcon,
-  WrenchIcon,
-  UserIcon,
-  TruckIcon,
-  ZapIcon,
-  LockIcon
-} from '../components/CustomIcons';
+  UserIcon} from '../components/CustomIcons';
 
 // ==========================================
 // 1. SPLASH SCREEN
@@ -41,50 +33,62 @@ interface SplashScreenProps {
   onNext: () => void;
 }
 
+// Same opening as the customer app: the native splash shows the partner logo
+// on white, this screen continues with the identical logo (no visible jump),
+// waits until the saved session has loaded, then the logo gently zooms and
+// fades into the next screen.
+const SPLASH_MIN_VISIBLE_MS = 600;
+const SPLASH_EXIT_MS = 320;
+
 export const SplashScreen: React.FC<SplashScreenProps> = ({ onNext }) => {
-  const logoOpacity = useRef(new Animated.Value(0)).current;
-  const logoScale = useRef(new Animated.Value(0)).current;
-  const bgScale = useRef(new Animated.Value(1)).current;
-  const bgOpacity = useRef(new Animated.Value(1)).current;
+  const opacity = useRef(new Animated.Value(1)).current;
+  const scale = useRef(new Animated.Value(1)).current;
+  // App passes a new onNext on every render; keep the latest without
+  // restarting the animation each time.
+  const onNextRef = useRef(onNext);
+  onNextRef.current = onNext;
 
   React.useEffect(() => {
-    Animated.timing(logoOpacity, { toValue: 1, duration: 400, useNativeDriver: true }).start();
-    
-    Animated.sequence([
-      Animated.spring(logoScale, { toValue: 1.1, friction: 5, tension: 100, useNativeDriver: true }),
-      Animated.spring(logoScale, { toValue: 1.0, friction: 7, tension: 150, useNativeDriver: true }),
-      Animated.delay(400),
-      Animated.timing(logoScale, { toValue: 1.05, duration: 400, useNativeDriver: true }),
-      Animated.timing(logoScale, { toValue: 1.0, duration: 400, useNativeDriver: true }),
-      Animated.delay(200),
-      Animated.timing(logoScale, { toValue: 0, duration: 400, useNativeDriver: true })
-    ]).start();
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const shownAt = Date.now();
 
-    // Background expand and fade
-    Animated.sequence([
-      Animated.delay(1800),
-      Animated.parallel([
-        Animated.timing(bgScale, { toValue: 10, duration: 600, useNativeDriver: true }),
-        Animated.timing(bgOpacity, { toValue: 0, duration: 600, useNativeDriver: true })
-      ])
-    ]).start();
+    const exit = () => {
+      if (cancelled) return;
+      timer = setTimeout(() => {
+        Animated.parallel([
+          Animated.timing(opacity, { toValue: 0, duration: SPLASH_EXIT_MS, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+          Animated.timing(scale, { toValue: 1.12, duration: SPLASH_EXIT_MS, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        ]).start(() => {
+          if (!cancelled) onNextRef.current();
+        });
+      }, Math.max(0, SPLASH_MIN_VISIBLE_MS - (Date.now() - shownAt)));
+    };
 
-    const timer = setTimeout(() => {
-      onNext();
-    }, 2400);
+    // The next screen depends on whether a partner is already logged in, so
+    // wait for the saved session to finish loading first.
+    let unsubscribe: (() => void) | null = null;
+    if (useWorkerStore.persist.hasHydrated()) {
+      exit();
+    } else {
+      unsubscribe = useWorkerStore.persist.onFinishHydration(() => exit());
+    }
 
-    return () => clearTimeout(timer);
-  }, [onNext]);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      if (unsubscribe) unsubscribe();
+    };
+  }, []);
 
   return (
-    <Animated.View style={[styles.splashOverlay, { opacity: bgOpacity, transform: [{ scale: bgScale }] }]}>
-      <Animated.View style={[styles.splashLogoContainer, { opacity: logoOpacity, transform: [{ scale: logoScale }] }]}>
-        <Text style={styles.splashMainText}>
-          Needs<Text style={styles.splashHighlight1}>2</Text><Text style={styles.splashHighlight2}>U</Text>
-        </Text>
-        <Text style={styles.splashSubText}>PARTNER</Text>
-      </Animated.View>
-    </Animated.View>
+    <View style={styles.splashOverlay}>
+      <Animated.Image
+        source={require('../../assets/partner-logo.png')}
+        style={[styles.splashLogo, { opacity, transform: [{ scale }] }]}
+        resizeMode="contain"
+      />
+    </View>
   );
 };
 
@@ -464,38 +468,14 @@ const styles = StyleSheet.create({
   // Splash Screen (Animated to match customerapp)
   splashOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: '#063970', // Brand Navy Blue to match customerapp
+    backgroundColor: '#ffffff',
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 9999,
   },
-  splashLogoContainer: {
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#2ea01b',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.6,
-    shadowRadius: 20,
-    elevation: 10,
-  },
-  splashMainText: {
-    fontSize: 56,
-    fontWeight: '900',
-    color: '#ffffff',
-    letterSpacing: -1,
-  },
-  splashHighlight1: {
-    color: '#2ea01b', // Brand Green
-  },
-  splashHighlight2: {
-    color: '#612e9b', // Brand Purple
-  },
-  splashSubText: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#2ea01b',
-    letterSpacing: 6,
-    marginTop: -5,
+  splashLogo: {
+    width: 200,
+    height: 200,
   },
 
   // Welcome Screen

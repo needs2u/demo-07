@@ -12,7 +12,6 @@ import {
   TouchableOpacity, 
   TextInput, 
   Dimensions, 
-  Image,
   RefreshControl,
   Linking,
   Modal,
@@ -22,10 +21,10 @@ import {
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import MapView, { Marker, Polyline } from 'react-native-maps';
-import MapViewDirections from 'react-native-maps-directions';
+import { MapTiles, MapAttribution, MAP_TYPE } from '../components/MapTiles';
 import { COLORS } from '../theme/colors';
-import { Card, Button, Badge, Input } from '../components/UI';
-import { API_URL, api } from '../lib/api';
+import { Card, Button, Badge } from '../components/UI';
+import { API_URL } from '../lib/api';
 import { useResponsive } from '../lib/useResponsive';
 import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
@@ -36,32 +35,23 @@ import {
   PhoneIcon, 
   MessageSquareIcon, 
   CheckCircleIcon,
-  CheckIcon,
   UploadCloudIcon,
   SearchIcon,
   MoonIcon,
   AwardIcon,
-  TruckIcon,
-  HomeIcon,
   CameraIcon,
   LockIcon,
   StarIcon,
-  PackageIcon,
-  UserIcon,
-  WrenchIcon,
-  MicIcon,
   XCircleIcon,
   ClockIcon
 } from '../components/CustomIcons';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
-import { useWorkerStore, Booking } from '../store/workerStore';
+import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-import { updateBookingStatus, acceptJob, cancelJob, uploadImage, resolveImageUrl, getNetWorkerPayout, toFiniteNumber } from '../lib/api';
+import { updateBookingStatus, acceptJob, cancelJob, uploadImage, getNetWorkerPayout, toFiniteNumber } from '../lib/api';
 import SupportTicketModal from '../components/SupportTicketModal';
 import { CancelJobModal } from '../components/CancelJobModal';
-// In-app calling disabled — Phone icons now open the native dialer instead. See InAppCallScreen.tsx.
-// import InAppCallScreen from './InAppCallScreen';
 
 // Temporary mock type for Job backwards compatibility
 export interface Job {
@@ -86,7 +76,7 @@ export interface Job {
   user?: any;
 }
 
-const { width, height } = Dimensions.get('window');
+const { height } = Dimensions.get('window');
 
 interface JobScreensProps {
   isOnline: boolean;
@@ -142,9 +132,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [customerRating, setCustomerRating] = useState(5);
   const [otpValue, setOtpValue] = useState('');
   const [otpError, setOtpError] = useState('');
-  const [checklist, setChecklist] = useState<boolean[]>([false, false, false, false, false]);
+  const [] = useState<boolean[]>([false, false, false, false, false]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [socketConnected, setSocketConnected] = useState(false);
+  const [] = useState(false);
   const [routeCoordinates, setRouteCoordinates] = useState<{latitude: number, longitude: number}[]>([]);
   const [routeDistance, setRouteDistance] = useState<number | null>(null);
   const [routeDuration, setRouteDuration] = useState<number | null>(null);
@@ -202,18 +192,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [chatModalVisible, setChatModalVisible] = useState(false);
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [chatInput, setChatInput] = useState('');
-  // In-app calling disabled — Phone icons now open the native dialer instead.
-  // const [isCalling, setIsCalling] = useState(false);
   const socketRef = React.useRef<any>(null);
   
   const [elapsedTime, setElapsedTime] = useState(0);
-  // Cash on Delivery / Razorpay QR cash-collection disabled — kept commented, not deleted.
-  // const [qrModalVisible, setQrModalVisible] = useState(false);
-  // const [qrCodeData, setQrCodeData] = useState<{ id: string; image_url: string; amount: number } | null>(null);
-  // const [isGeneratingQr, setIsGeneratingQr] = useState(false);
-  // const [qrGenerationError, setQrGenerationError] = useState<string | null>(null);
-  // const [isCheckingPayment, setIsCheckingPayment] = useState(false);
-  // const [qrPaymentStatus, setQrPaymentStatus] = useState<{ isPaid: boolean; amountReceived: number } | null>(null);
   const [issueModalVisible, setIssueModalVisible] = useState(false);
   const [supportOptionsVisible, setSupportOptionsVisible] = useState(false);
   const [ticketModalVisible, setTicketModalVisible] = useState(false);
@@ -428,7 +409,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
     // Listen for customer's manual reload request
     socket.on('force_location_ping', () => {
-      console.log('Customer requested location ping. Updating immediately...');
       sendLocationUpdate();
     });
 
@@ -532,27 +512,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     };
   });
 
-  const getMarkerIcon = (serviceName?: string) => {
-    let imgSource = require('../../assets/n2pics/hel.png');
-    if (serviceName) {
-      const nameLower = serviceName.toLowerCase();
-      if (nameLower.includes('2 wheeler') || nameLower.includes('bike') || nameLower.includes('scooty')) {
-        imgSource = require('../../assets/n2pics/bike.png');
-      } else if (nameLower.includes('3 wheeler') || nameLower.includes('auto')) {
-        imgSource = require('../../assets/n2pics/auto.png');
-      } else if (nameLower.includes('truck') || nameLower.includes('packers') || nameLower.includes('mover')) {
-        imgSource = require('../../assets/n2pics/delivery1_small.png');
-      }
-    }
-    return (
-      <View style={{ alignItems: 'center', justifyContent: 'center', shadowColor: COLORS.textPrimary, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4, elevation: 5 }}>
-        <Image 
-          source={imgSource}
-          style={{ width: 40, height: 40, resizeMode: 'contain' }}
-        />
-      </View>
-    );
-  };
 
   // Filters — each pill used to just check job.tag === activeFilter, but
   // every job's tag was hardcoded to 'Nearby', so 'Urgent'/'Highest Pay'/
@@ -619,58 +578,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     setJobFlowStep('list');
   };
 
-  // Cash on Delivery / Razorpay QR cash-collection disabled — kept commented, not deleted.
-  // Opens the cash-collection QR modal and generates a real, single-use
-  // Razorpay UPI QR code for this booking's exact amount (replaces a previous
-  // placeholder that faked a UPI link and rendered it via an unrelated
-  // third-party QR image service).
-  // const handleOpenQrModal = async () => {
-  //   setQrModalVisible(true);
-  //   setQrCodeData(null);
-  //   setQrPaymentStatus(null);
-  //   setQrGenerationError(null);
-  //   setIsGeneratingQr(true);
-  //   try {
-  //     // Must include Additional Material Charges — the worker enters that
-  //     // on this same screen before tapping this button, but the QR was
-  //     // always generated for the original booking amount alone, so the
-  //     // customer's scan-to-pay QR silently excluded whatever was just added.
-  //     const amount = Number(selectedJob?.amount || selectedJob?.rawBooking?.totalAmount || 0) + (parseInt(addCharges) || 0);
-  //     if (!amount || amount <= 0) {
-  //       setQrGenerationError(t('qr_no_valid_amount'));
-  //       return;
-  //     }
-  //     const res = await api.post('/api/razorpay/create-qr', {
-  //       amount,
-  //       bookingId: selectedJob?.id,
-  //       description: `Needs2U - ${selectedJob?.serviceType || 'Service'}`,
-  //     });
-  //     setQrCodeData(res.data);
-  //   } catch (e: any) {
-  //     console.error('Failed to create Razorpay QR code:', e);
-  //     setQrGenerationError(t('qr_generation_failed'));
-  //   } finally {
-  //     setIsGeneratingQr(false);
-  //   }
-  // };
-  //
-  // const handleCheckQrPayment = async () => {
-  //   if (!qrCodeData?.id) return;
-  //   setIsCheckingPayment(true);
-  //   try {
-  //     const res = await api.get(`/api/razorpay/qr-status/${qrCodeData.id}`);
-  //     setQrPaymentStatus({ isPaid: res.data.isPaid, amountReceived: res.data.amountReceived });
-  //     if (!res.data.isPaid) {
-  //       Alert.alert(t('qr_not_received_title'), t('qr_not_received_body'));
-  //     }
-  //   } catch (e) {
-  //     console.error('Failed to check QR payment status:', e);
-  //     Alert.alert(t('error'), t('qr_check_error_body'));
-  //   } finally {
-  //     setIsCheckingPayment(false);
-  //   }
-  // };
-
   const handleSendChatMessage = () => {
     if (!chatInput.trim() || !selectedJob || !worker) return;
     
@@ -704,27 +611,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     Linking.openURL(`mailto:support@needs2u.com?subject=Worker Issue with Booking ${selectedJob?.id}: ${issue}&body=Hi Support,%0D%0A%0D%0AI have an issue with my ongoing booking (${selectedJob?.id}).%0D%0A%0D%0AIssue: ${issue}%0D%0ADetails:%0D%0A%0D%0A`);
   };
 
-  const toggleChecklist = (idx: number) => {
-    const newCheck = [...checklist];
-    newCheck[idx] = !newCheck[idx];
-    setChecklist(newCheck);
-  };
-
-  // In-app calling disabled — Phone icons now open the native dialer instead.
-  // if (isCalling && selectedJob) {
-  //   const rawB = selectedJob.rawBooking || {};
-  //   const userObj = rawB.user || selectedJob.user || {};
-  //   const targetUserId = rawB.userId || userObj._id || userObj.id || '';
-  //   const targetCustomerPhone = rawB.phone || rawB.customerPhone || userObj.phone || '';
-  //   return (
-  //     <InAppCallScreen
-  //       targetId={targetUserId}
-  //       bookingId={selectedJob.id}
-  //       targetPhone={targetCustomerPhone}
-  //       onBack={() => setIsCalling(false)}
-  //     />
-  //   );
-  // }
 
   const handleCallCustomer = () => {
     if (!selectedJob) return;
@@ -906,6 +792,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 worker's last-known position when available. */}
             <View style={styles.mockMapContainer}>
               <MapView
+                mapType={MAP_TYPE}
                 style={{ flex: 1 }}
                 scrollEnabled={false}
                 zoomEnabled={false}
@@ -922,6 +809,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     : 0.02,
                 }}
               >
+                <MapTiles />
                 <Marker coordinate={customerLocation} anchor={{ x: 0.5, y: 1.0 }}>
                   <MapCustomerMarker label={t('jobs_service_location_label')} type="customer" size={20} />
                 </Marker>
@@ -939,6 +827,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                   </Marker>
                 )}
               </MapView>
+              <MapAttribution />
               <Text style={styles.mapEtaBadge}>{selectedJob.eta} {t('jobs_travel_time_suffix')}</Text>
             </View>
 
@@ -1051,7 +940,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       {jobFlowStep === 'navigation' && selectedJob && (
         <View style={styles.navigationFullContainer}>
           {workerLocation ? (
+            <>
             <MapView
+              mapType={MAP_TYPE}
               style={StyleSheet.absoluteFill}
               initialRegion={{
                 latitude: workerLocation.latitude,
@@ -1060,6 +951,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 longitudeDelta: 0.02,
               }}
             >
+              <MapTiles />
               <Marker coordinate={workerLocation} anchor={{ x: 0.5, y: 1.0 }} tracksViewChanges={true}>
                 <MapWorkerMarker
                   serviceName={selectedJob.serviceType}
@@ -1091,6 +983,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 />
               ) : null}
             </MapView>
+            <MapAttribution />
+            </>
           ) : (
             <View style={styles.loadingMapOverlay}>
               <View style={styles.loadingRadar}>
@@ -1399,6 +1293,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 <>
                   <View style={styles.mockMapContainer}>
                     <MapView
+                      mapType={MAP_TYPE}
                       style={{ flex: 1 }}
                       scrollEnabled={false}
                       zoomEnabled={false}
@@ -1411,6 +1306,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                         longitudeDelta: Math.max(0.02, Math.abs(pickupPoint.longitude - dropPoint.longitude) * 2.2),
                       }}
                     >
+                      <MapTiles />
                       {hasPickup && (
                         <Marker coordinate={pickupPoint} anchor={{ x: 0.5, y: 1.0 }}>
                           <MapWorkerMarker serviceName={selectedJob.serviceType} categoryName={selectedJob.tag} size={28} />
@@ -1428,6 +1324,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                         />
                       )}
                     </MapView>
+                    <MapAttribution />
                   </View>
                   <TouchableOpacity
                     style={styles.wipDropRouteBtn}
@@ -1651,20 +1548,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               // collection whether or not it was ever actually paid.
               const isPaidOnline = pStatus === 'PAID' || pStatus === 'SUCCESS';
 
-              // Cash on Delivery / Razorpay QR cash-collection disabled — kept
-              // commented, not deleted. Previously showed a "Show QR" button
-              // here for unpaid-online bookings.
-              // if (!isPaidOnline) {
-              //   return (
-              //     <Button
-              //       title={t('invoice_show_qr_btn')}
-              //       onPress={handleOpenQrModal}
-              //       variant="outline"
-              //       size="lg"
-              //       style={{ width: '100%', marginTop: 16, marginBottom: 12 }}
-              //     />
-              //   );
-              // }
               if (!isPaidOnline) {
                 return null;
               }
@@ -1841,85 +1724,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           </View>
         </KeyboardAvoidingView>
       </Modal>
-
-      {/* Cash on Delivery / Razorpay QR cash-collection disabled — kept
-          commented, not deleted. */}
-      {/*
-      <Modal visible={qrModalVisible} animationType="fade" transparent={true}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', alignItems: 'center' }}>
-          <View style={{ backgroundColor: COLORS.surface, padding: 24, borderRadius: 24, width: '92%', maxWidth: 420, alignItems: 'center' }}>
-            <Text style={{ fontSize: 18, fontWeight: '900', color: COLORS.textPrimary, marginBottom: 4 }}>
-              {t('qr_modal_title')}
-            </Text>
-            <Text style={{ fontSize: 12, color: COLORS.textMuted, textAlign: 'center', marginBottom: 16 }}>
-              {t('qr_modal_sub')}
-            </Text>
-
-            <View style={{ padding: 16, backgroundColor: '#ffffff', borderRadius: 20, borderWidth: 2, borderColor: COLORS.primaryLight, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 10, elevation: 8, alignItems: 'center', justifyContent: 'center', width: Math.min(320, width * 0.78), height: Math.min(320, width * 0.78) }}>
-              {isGeneratingQr ? (
-                <ActivityIndicator size="large" color={COLORS.primary} />
-              ) : qrGenerationError ? (
-                <Text style={{ color: COLORS.danger, fontSize: 12, textAlign: 'center', maxWidth: 220 }}>
-                  {qrGenerationError}
-                </Text>
-              ) : qrCodeData ? (
-                <Image
-                  source={{ uri: qrCodeData.image_url }}
-                  style={{ width: '100%', height: '100%', borderRadius: 8 }}
-                  resizeMode="contain"
-                />
-              ) : null}
-            </View>
-
-            {qrCodeData && (
-              <>
-                <View style={{ backgroundColor: '#EFF6FF', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, marginTop: 16, borderWidth: 1, borderColor: '#BFDBFE' }}>
-                  <Text style={{ fontSize: 14, fontWeight: '800', color: '#1E40AF', textAlign: 'center' }}>
-                    {t('qr_modal_amount_prefix')} ₹{qrCodeData.amount}
-                  </Text>
-                </View>
-
-                <Text style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 8, fontWeight: '600' }}>
-                  {t('qr_modal_supports')}
-                </Text>
-
-                {qrPaymentStatus?.isPaid ? (
-                  <View style={{ backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#10B981', padding: 10, borderRadius: 12, marginTop: 12, width: '100%', alignItems: 'center' }}>
-                    <Text style={{ color: '#047857', fontWeight: '800', fontSize: 13 }}>
-                      {t('qr_modal_payment_confirmed')} (₹{qrPaymentStatus.amountReceived})
-                    </Text>
-                  </View>
-                ) : (
-                  <Button
-                    title={isCheckingPayment ? t('qr_modal_checking') : t('qr_modal_check_status')}
-                    onPress={handleCheckQrPayment}
-                    variant="outline"
-                    style={{ width: '100%', marginTop: 16 }}
-                    disabled={isCheckingPayment}
-                  />
-                )}
-              </>
-            )}
-
-            {qrGenerationError && (
-              <Button
-                title={t('qr_modal_retry')}
-                onPress={handleOpenQrModal}
-                variant="outline"
-                style={{ width: '100%', marginTop: 16 }}
-              />
-            )}
-
-            <Button
-              title={t('qr_modal_close')}
-              onPress={() => setQrModalVisible(false)}
-              variant="primary"
-              style={{ width: '100%', marginTop: 12 }}
-            />
-          </View>
-        </View>
-      </Modal>
-      */}
 
       <Modal
         visible={issueModalVisible}

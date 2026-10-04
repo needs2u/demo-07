@@ -16,6 +16,7 @@ import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../../lib/useResponsive';
 import { formatGeocodedAddress } from '../../utils/addressManager';
+import { BackButton } from '../../components/BackButton';
 
 const fallbackB2bSubcategories = [
   { id: 'b2b-pharmaceuticals', name: 'Pharmaceuticals', icon: 'flask-outline' },
@@ -44,11 +45,10 @@ export default function EditB2BBusinessScreen({ route }: any) {
   const navigation = useNavigation<any>();
   const { isTablet, layout } = useResponsive();
   const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
-  const { subcategories, user } = useStore(
+  const { subcategories } = useStore(
     useShallow((state) => ({ subcategories: state.subcategories, user: state.user }))
   );
   // Same relaxation as the "Add Business" form — see B2BHomeScreen.tsx.
-  const isAgent = user?.role === 'agent';
   
   const b2bSubcategories = subcategories.filter(s => s.categoryId === 'b2b');
   const activeB2bSubcats = b2bSubcategories.length > 0 ? b2bSubcategories : fallbackB2bSubcategories;
@@ -279,9 +279,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
   return (
     <SafeAreaView style={globalStyles.container}>
       <View style={[{ flexDirection: 'row', alignItems: 'center', padding: 20 }, centerOnTablet]}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginRight: 15 }}>
-          <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 15 }} />
         <Text style={globalStyles.heading}>{isEditing ? 'Edit Business' : 'Post New Business'}</Text>
       </View>
 

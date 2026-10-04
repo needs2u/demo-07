@@ -24,10 +24,16 @@ const createOrder: RequestHandler = async (req: Request, res: Response): Promise
       return;
     }
 
+    // Razorpay rejects receipts longer than 40 characters. The partner app's
+    // wallet top-up reference was 64, so every top-up failed here; keep the
+    // readable start and a unique tail instead of rejecting the order.
+    const rawReceipt = String(receipt || `receipt_${Date.now()}`);
+    const safeReceipt = rawReceipt.length <= 40 ? rawReceipt : `${rawReceipt.slice(0, 26)}_${Date.now()}`;
+
     const options = {
       amount: amount, // amount in the smallest currency unit
       currency: currency || 'INR',
-      receipt: receipt || `receipt_${Date.now()}`,
+      receipt: safeReceipt,
     };
 
     console.log(`[Razorpay Order Creation] Initiating order creation: amount=${options.amount} paise, currency=${options.currency}, receipt=${options.receipt}`);
@@ -42,7 +48,8 @@ const createOrder: RequestHandler = async (req: Request, res: Response): Promise
       res.status(401).json({ message: 'Razorpay authentication failed', error: error.message });
       return;
     }
-    res.status(500).json({ message: 'Failed to create order', error: error.message });
+    // Razorpay SDK errors carry the reason in error.error.description, not error.message
+    res.status(500).json({ message: 'Failed to create order', error: error.error?.description || error.description || error.message });
   }
 };
 

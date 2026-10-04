@@ -5,7 +5,6 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  Alert,
   Platform,
   KeyboardAvoidingView
 } from 'react-native';
@@ -23,7 +22,6 @@ import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { TOP_CATEGORIES_DATA } from './HomeScreen';
-import { BENTO_CONFIG } from './ServicesScreen';
 const SERVICE_IMAGES: Record<string, any> = {
   hourly_bookings: require('../../assets/withnobg/householdhelper.png'),
   bathroom_cleaning: require('../../assets/withnobg/bathcleaning.png'),
@@ -166,9 +164,6 @@ const getServiceImage = (subcat: Subcategory) => {
   return SERVICE_IMAGES[key] || { uri: getServiceIcon(subcat.id) };
 };
 
-const getCategoryImage = (categoryId: string) => {
-  return BENTO_CONFIG[categoryId]?.image;
-};
 
 const isB2BCategory = (c?: any) => {
   if (!c) return false;
@@ -228,7 +223,7 @@ const isB2BItem = (subcat?: any, cat?: any) => {
 
 export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const insets = useSafeAreaInsets();
-  const { width: screenWidth, spacing, layout, isTablet, gridColumns } = useResponsive();
+  const { width: screenWidth, gridColumns } = useResponsive();
   // Grid cells were a fixed 3-per-row (33.33%) no matter the screen size,
   // with a fixed-size card centered inside — on a tablet that meant the
   // same 3 columns just got huge empty gutters around an unchanged-size
@@ -454,7 +449,6 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     }
   };
 
-  const itemWidth = (screenWidth - 40 - 24) / 3;
 
   return (
     <SafeAreaView className="flex-1 bg-white" edges={['left', 'right']}>

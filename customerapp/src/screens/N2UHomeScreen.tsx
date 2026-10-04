@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../api/client';
 import { useResponsive } from '../lib/useResponsive';
+import { BackButton } from '../components/BackButton';
 
 export default function N2UHomeScreen({ navigation }: MainTabScreenProps<'N2UTab'>) {
   const { cart } = useStore(
@@ -23,7 +24,7 @@ export default function N2UHomeScreen({ navigation }: MainTabScreenProps<'N2UTab
   const n2uCardWidth = (screenWidth - 40 - (n2uGridColumns - 1) * 12) / n2uGridColumns;
   const [activeTab, setActiveTab] = useState('all');
   const [b2bCategories, setB2bCategories] = useState<any[]>([]);
-  const [loadingCats, setLoadingCats] = useState(true);
+  const [, setLoadingCats] = useState(true);
 
   useEffect(() => {
     apiClient.get('/categories')
@@ -70,9 +71,7 @@ export default function N2UHomeScreen({ navigation }: MainTabScreenProps<'N2UTab
       {/* Top Header Bar */}
       <View style={styles.topHeader}>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginRight: 12 }}>
-            <LucideIcon name="ArrowLeft" size={24} color="#083281" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
           <Text style={styles.topHeaderTitle}>N2U</Text>
         </View>
         <TouchableOpacity 

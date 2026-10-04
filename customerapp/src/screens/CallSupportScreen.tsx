@@ -5,6 +5,7 @@ import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useResponsive } from '../lib/useResponsive';
+import { BackButton } from '../components/BackButton';
 
 export const CallSupportScreen: React.FC<RootStackScreenProps<'CallSupport'>> = ({ navigation }) => {
   const { isTablet, layout } = useResponsive();
@@ -29,9 +30,7 @@ export const CallSupportScreen: React.FC<RootStackScreenProps<'CallSupport'>> = 
       
       {/* Header */}
       <View className="flex-row items-center px-5 py-4 border-b border-slate-100 shadow-sm z-10 bg-white" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
-        <TouchableOpacity onPress={() => navigation.goBack()} className="mr-4 p-2 -ml-2 rounded-full active:bg-slate-50">
-          <LucideIcon name="ArrowLeft" size={24} color="#1e293b" />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
         <Text className="text-slate-800 font-extrabold text-lg flex-1">Call Support</Text>
       </View>
 

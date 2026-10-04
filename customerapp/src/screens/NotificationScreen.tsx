@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, RefreshControl, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { LucideIcon } from '../components/LucideIcon';
@@ -8,6 +8,7 @@ import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../api/client';
 import { useResponsive } from '../lib/useResponsive';
+import { BackButton } from '../components/BackButton';
 
 export const NotificationScreen: React.FC<RootStackScreenProps<'Notifications'>> = ({ navigation }) => {
   const { isTablet, layout } = useResponsive();
@@ -82,9 +83,7 @@ export const NotificationScreen: React.FC<RootStackScreenProps<'Notifications'>>
       {/* Header */}
       <View className="bg-white px-5 py-4 border-b border-slate-100 flex-row items-center justify-between">
         <View className="flex-row items-center">
-          <TouchableOpacity onPress={() => navigation.goBack()} className="mr-3 p-1 rounded-full bg-slate-50">
-            <LucideIcon name="ArrowLeft" size={20} color="#1e293b" />
-          </TouchableOpacity>
+          <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
           <Text className="text-slate-800 font-extrabold text-lg">Notifications</Text>
         </View>
         

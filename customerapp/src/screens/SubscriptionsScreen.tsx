@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, RefreshControl, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, RefreshControl, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
@@ -7,10 +7,11 @@ import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import apiClient from '../api/client';
 import { useResponsive } from '../lib/useResponsive';
+import { BackButton } from '../components/BackButton';
 
 export const SubscriptionsScreen: React.FC<RootStackScreenProps<'Subscriptions'>> = ({ navigation }) => {
   const { isTablet, layout } = useResponsive();
-  const { t } = useTranslation();
+  useTranslation();
   const [plans, setPlans] = useState<any[]>([]);
   const [companies, setCompanies] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -57,18 +58,13 @@ export const SubscriptionsScreen: React.FC<RootStackScreenProps<'Subscriptions'>
       
       {/* Header */}
       <View className="bg-white px-5 py-4 border-b border-slate-100 flex-row items-center justify-between" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
-        <TouchableOpacity 
-          className="bg-slate-50 border border-slate-100 p-2.5 rounded-full mr-4 active:scale-95"
-          onPress={() => {
+        <BackButton onPress={() => {
             if (navigation.canGoBack()) {
               navigation.goBack();
             } else {
               navigation.navigate('Main', { screen: 'ProfileTab' });
             }
-          }}
-        >
-          <LucideIcon name="ArrowLeft" size={18} color="#1E293B" />
-        </TouchableOpacity>
+          }} style={{ marginRight: 16 }} />
         <Text className="text-slate-800 font-extrabold text-lg flex-1">Subscriptions</Text>
         <View className="w-10" />
       </View>

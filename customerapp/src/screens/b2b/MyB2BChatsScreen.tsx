@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { View, Text, FlatList, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -6,6 +6,7 @@ import { LucideIcon } from '../../components/LucideIcon';
 import { colors, globalStyles } from './b2bStyles';
 import apiClient from '../../api/client';
 import { useResponsive } from '../../lib/useResponsive';
+import { BackButton } from '../../components/BackButton';
 
 // The owner's "In-App Chat" inbox — one row per customer who has messaged
 // any of the owner's businesses (GET /b2b/my-chats). Previously there was
@@ -48,9 +49,7 @@ export default function MyB2BChatsScreen({ navigation }: any) {
   return (
     <SafeAreaView style={globalStyles.container}>
       <View style={[{ flexDirection: 'row', alignItems: 'center', padding: 20 }, centerOnTablet]}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginRight: 15 }}>
-          <LucideIcon name="ArrowLeft" size={24} color={colors.textMain} />
-        </TouchableOpacity>
+        <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 15 }} />
         <Text style={globalStyles.heading}>Chats</Text>
       </View>
 

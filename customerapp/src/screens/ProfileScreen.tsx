@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, TextInput, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, TextInput, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
 // expo-image instead of RN's plain Image — real disk/memory caching for the
 // remote avatar photo, consistent with the rest of the app's image usage.
 import { Image } from 'expo-image';
@@ -10,7 +10,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
-import apiClient, { resolveImageUrl } from '../api/client';
+import { resolveImageUrl } from '../api/client';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
@@ -21,7 +21,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
   const { isTablet, isLargeTablet, layout } = useResponsive();
   const quickActionColumns = isLargeTablet ? 4 : isTablet ? 3 : 2;
   const quickActionWidthPercent = 100 / quickActionColumns - (quickActionColumns > 1 ? 1.5 : 0);
-  const { walletBalance, rewardCoins, location, logout, user, checkAuth, bookings, loadBookings, updateUser, setLanguage, cart, pushNotifications, setPushNotifications } = useStore(
+  const { walletBalance, rewardCoins, location, logout, user, checkAuth, loadBookings, updateUser, setLanguage, cart, pushNotifications, setPushNotifications } = useStore(
     useShallow((state) => ({
       walletBalance: state.walletBalance,
       rewardCoins: state.rewardCoins,
@@ -349,24 +349,6 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
             </View>
           </View>
         </View>
-
-        {/* 4-Column Statistics Section */}
-        {/* <View className="flex-row justify-between mb-6 px-1">
-          {[
-            { value: bookings.length.toString(), label: 'Bookings', icon: 'Calendar', color: '#2CA01C', bg: '#ECFDF5' },
-            { value: '1', label: 'Address', icon: 'MapPin', color: '#083281', bg: '#EFF6FF' },
-            { value: '1,250', label: 'Points', icon: 'Gift', color: '#F59E0B', bg: '#FFFBEB' },
-            { value: '12', label: 'Reviews', icon: 'Star', color: '#EC4899', bg: '#FDF2F8' }
-          ].map((stat, idx) => (
-            <View key={idx} className="bg-white border border-slate-100/50 rounded-[20px] p-3 items-center flex-1 mr-2 shadow-sm" style={{ shadowOpacity: 0.02 }}>
-              <View style={{ backgroundColor: stat.bg }} className="w-8 h-8 rounded-full items-center justify-center mb-1.5">
-                <LucideIcon name={stat.icon} size={15} color={stat.color} />
-              </View>
-              <Text className="text-slate-800 font-extrabold text-[14px]">{stat.value}</Text>
-              <Text className="text-slate-400 font-bold text-[9px] mt-0.5">{stat.label}</Text>
-            </View>
-          ))}
-        </View> */}
 
         {/* Quick Actions Grid */}
         <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mb-3 px-1">Quick Actions</Text>
