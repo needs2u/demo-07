@@ -21,7 +21,6 @@ import {
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import MapView, { Marker, Polyline } from 'react-native-maps';
-import { MapTiles, MapAttribution, MAP_TYPE } from '../components/MapTiles';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge } from '../components/UI';
 import { API_URL } from '../lib/api';
@@ -792,7 +791,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 worker's last-known position when available. */}
             <View style={styles.mockMapContainer}>
               <MapView
-                mapType={MAP_TYPE}
                 style={{ flex: 1 }}
                 scrollEnabled={false}
                 zoomEnabled={false}
@@ -809,7 +807,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     : 0.02,
                 }}
               >
-                <MapTiles />
                 <Marker coordinate={customerLocation} anchor={{ x: 0.5, y: 1.0 }}>
                   <MapCustomerMarker label={t('jobs_service_location_label')} type="customer" size={20} />
                 </Marker>
@@ -827,7 +824,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                   </Marker>
                 )}
               </MapView>
-              <MapAttribution />
               <Text style={styles.mapEtaBadge}>{selectedJob.eta} {t('jobs_travel_time_suffix')}</Text>
             </View>
 
@@ -940,9 +936,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       {jobFlowStep === 'navigation' && selectedJob && (
         <View style={styles.navigationFullContainer}>
           {workerLocation ? (
-            <>
             <MapView
-              mapType={MAP_TYPE}
               style={StyleSheet.absoluteFill}
               initialRegion={{
                 latitude: workerLocation.latitude,
@@ -951,7 +945,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 longitudeDelta: 0.02,
               }}
             >
-              <MapTiles />
               <Marker coordinate={workerLocation} anchor={{ x: 0.5, y: 1.0 }} tracksViewChanges={true}>
                 <MapWorkerMarker
                   serviceName={selectedJob.serviceType}
@@ -983,8 +976,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 />
               ) : null}
             </MapView>
-            <MapAttribution />
-            </>
           ) : (
             <View style={styles.loadingMapOverlay}>
               <View style={styles.loadingRadar}>
@@ -1293,7 +1284,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 <>
                   <View style={styles.mockMapContainer}>
                     <MapView
-                      mapType={MAP_TYPE}
                       style={{ flex: 1 }}
                       scrollEnabled={false}
                       zoomEnabled={false}
@@ -1306,7 +1296,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                         longitudeDelta: Math.max(0.02, Math.abs(pickupPoint.longitude - dropPoint.longitude) * 2.2),
                       }}
                     >
-                      <MapTiles />
                       {hasPickup && (
                         <Marker coordinate={pickupPoint} anchor={{ x: 0.5, y: 1.0 }}>
                           <MapWorkerMarker serviceName={selectedJob.serviceType} categoryName={selectedJob.tag} size={28} />
@@ -1324,7 +1313,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                         />
                       )}
                     </MapView>
-                    <MapAttribution />
                   </View>
                   <TouchableOpacity
                     style={styles.wipDropRouteBtn}
