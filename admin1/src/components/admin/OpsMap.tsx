@@ -105,9 +105,12 @@ export function OpsMap({ layer, activeWorkers = {} }: { layer: Layer, activeWork
       scrollWheelZoom
       style={{ height: 460, width: "100%", background: "var(--color-card)" }}
     >
+      {/* OpenStreetMap's own tiles: free, no key. The CARTO basemap used
+          before now answers every tile with an "API KEY REQUIRED" image. */}
       <TileLayer
-        attribution='&copy; OpenStreetMap &copy; CARTO'
-        url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        maxZoom={19}
       />
       <LayerGroup>
         {layer === "heatmap" &&

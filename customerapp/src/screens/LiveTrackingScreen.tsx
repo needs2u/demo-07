@@ -7,6 +7,7 @@ import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import MapView, { Marker, Polyline } from 'react-native-maps';
+import { MapTiles, MapAttribution, MAP_TYPE } from '../components/MapTiles';
 import { SOCKET_URL } from '../api/client';
 import io from 'socket.io-client';
 import { StatusBar } from 'expo-status-bar';
@@ -448,6 +449,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
       <View className="flex-1 relative overflow-hidden" style={styles.mapContainer}>
         <MapView
+          mapType={MAP_TYPE}
           ref={mapRef}
           style={{ width: '100%', height: '100%' }}
           initialRegion={{
@@ -457,6 +459,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             longitudeDelta: 0.02
           }}
         >
+          <MapTiles />
           {/* Customer Marker */}
           <Marker
             coordinate={userLocation}
@@ -494,6 +497,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             />
           )}
         </MapView>
+        <MapAttribution />
         {booking.status !== 'Pending' && !workerLocation && (
           <View className="absolute top-4 self-center bg-white/95 px-4 py-2 rounded-full border border-slate-100 shadow-md flex-row items-center" style={{ alignSelf: 'center' }}>
             <LucideIcon name="Loader" size={14} color="#083281" className="mr-2" />

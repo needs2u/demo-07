@@ -11,6 +11,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
 import MapView, { PROVIDER_DEFAULT } from 'react-native-maps';
+import { MapTiles, MapAttribution, MAP_TYPE } from '../components/MapTiles';
 import * as Location from 'expo-location';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import { useResponsive } from '../lib/useResponsive';
@@ -932,11 +933,15 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
         <View className="flex-1 relative bg-slate-100">
           {/* Google Map */}
           <MapView
+            mapType={MAP_TYPE}
             provider={PROVIDER_DEFAULT}
             style={StyleSheet.absoluteFill}
             region={mapRegion}
             onRegionChangeComplete={handleRegionChangeComplete}
-          />
+          >
+            <MapTiles />
+          </MapView>
+          <MapAttribution />
 
           {/* Top Search bar overlay */}
           <View style={{ top: 16 + insets.top }} className="absolute left-4 right-4 z-10 space-y-2.5">
