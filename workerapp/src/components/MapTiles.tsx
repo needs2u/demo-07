@@ -7,23 +7,26 @@ import { UrlTile } from 'react-native-maps';
 // Google's base map and iOS draws Apple Maps. Expo Go is a different app with
 // its own key and ignores ours; when its Google base map comes out blank grey
 // on Android, the maps here cannot be tested. So inside Expo Go on Android the
-// base map is hidden and OpenStreetMap tiles are drawn instead.
+// base map is hidden and stand-in tiles are drawn instead (Esri's street map:
+// OpenStreetMap's own tile server answers app requests with "403 access
+// blocked" tiles). Development only; never used in our own builds.
 const IN_EXPO_GO = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
-const USE_OSM_TILES: boolean = Platform.OS === 'android' && IN_EXPO_GO;
-const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const USE_STAND_IN_TILES: boolean = Platform.OS === 'android' && IN_EXPO_GO;
+const STAND_IN_TILE_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
 
 // Pass to <MapView mapType={MAP_TYPE}>
-export const MAP_TYPE = USE_OSM_TILES ? ('none' as const) : ('standard' as const);
+export const MAP_TYPE = USE_STAND_IN_TILES ? ('none' as const) : ('standard' as const);
 
 // First child of every <MapView>
 export const MapTiles: React.FC = () =>
-  USE_OSM_TILES ? <UrlTile urlTemplate={OSM_TILE_URL} maximumZ={19} tileSize={256} zIndex={-1} /> : null;
+  USE_STAND_IN_TILES ? <UrlTile urlTemplate={STAND_IN_TILE_URL} maximumZ={19} tileSize={256} zIndex={-1} /> : null;
 
-// OpenStreetMap's licence requires visible credit. Place right after </MapView>.
+// The stand-in tiles need visible credit. Place right after </MapView>.
 export const MapAttribution: React.FC = () =>
-  USE_OSM_TILES ? (
+  USE_STAND_IN_TILES ? (
     <View style={styles.attribution} pointerEvents="none">
-      <Text style={styles.attributionText}>© OpenStreetMap contributors</Text>
+      <Text style={styles.attributionText}>Tiles © Esri</Text>
     </View>
   ) : null;
 
