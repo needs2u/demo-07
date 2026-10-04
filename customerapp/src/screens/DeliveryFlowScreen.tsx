@@ -30,7 +30,6 @@ import { useTranslation } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
 import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from 'react-native-maps';
-import { MapTiles, MapAttribution, MAP_TYPE } from '../components/MapTiles';
 import { loadAddressesFromStorage, AddressItem, formatGeocodedAddress } from '../utils/addressManager';
 import { resolveFeeAmount } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -2128,7 +2127,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 {/* Map View Section */}
                 <View className="bg-white border border-slate-100 shadow-sm rounded-[24px] overflow-hidden mb-6 relative" style={{ height: isTablet ? Math.min(260, layout.maxContentWidth * 0.5) : 260 }}>
                   <MapView
-                    mapType={MAP_TYPE}
                     ref={previewMapRef}
                     provider={PROVIDER_DEFAULT}
                     style={StyleSheet.absoluteFill}
@@ -2140,7 +2138,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       longitudeDelta: 0.04,
                     }}
                   >
-                    <MapTiles />
                     {pickupCoords && (
                       <Marker
                         coordinate={pickupCoords}
@@ -2175,7 +2172,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       />
                     )}
                   </MapView>
-                  <MapAttribution />
 
                   {/* Overlay Pin Button on Map */}
                   <TouchableOpacity
@@ -2877,7 +2873,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
           <View className="flex-1 relative">
             {/* Interactive Map View */}
             <MapView
-              mapType={MAP_TYPE}
               provider={PROVIDER_DEFAULT}
               style={StyleSheet.absoluteFill}
               region={pickerRegion}
@@ -2886,9 +2881,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 reverseGeocodePickerCoords(region.latitude, region.longitude);
               }}
             >
-              <MapTiles />
             </MapView>
-            <MapAttribution />
 
             {/* Fixed Center Pin Marker (Stays locked at center while map pans) */}
             <View className="absolute top-1/2 left-1/2 -mt-10 -ml-12 items-center justify-center z-30" style={{ pointerEvents: 'none' }}>
