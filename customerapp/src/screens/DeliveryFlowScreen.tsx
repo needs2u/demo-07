@@ -39,6 +39,7 @@ import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import apiClient from '../api/client';
 import { BackButton } from '../components/BackButton';
+import { GOOGLE_PLACES_API_KEY, GOOGLE_PLACES_HEADERS } from '../lib/googlePlaces';
 
 function calculateDistanceKm(
   lat1?: number, lon1?: number,
@@ -633,12 +634,13 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
   // Fetch Google Place Details (Lat/Lng) when user selects a Google suggestion
   const fetchGooglePlaceDetails = async (placeId: string): Promise<{ latitude: number; longitude: number; formattedAddress?: string } | null> => {
-    const googleApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
+    const googleApiKey = GOOGLE_PLACES_API_KEY;
     if (!googleApiKey) return null;
 
     try {
       const response = await fetch(
-        `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=geometry,formatted_address,name&sessiontoken=${googleSessionTokenRef.current}&key=${googleApiKey}`
+        `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=geometry,formatted_address,name&sessiontoken=${googleSessionTokenRef.current}&key=${googleApiKey}`,
+        { headers: GOOGLE_PLACES_HEADERS }
       );
       if (response.ok) {
         const data = await response.json();
@@ -693,7 +695,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
   // Multi-Provider Online Search Helper (Google Places API -> LocationIQ -> OpenStreetMap)
   const fetchOnlineAddressSuggestions = async (text: string): Promise<LocationSuggestion[]> => {
-    const googleApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY;
+    const googleApiKey = GOOGLE_PLACES_API_KEY;
     // Bias (not restrict) results toward the user's current city — without
     // this, "components=country:in" alone ranks matches across all of India
     // with no sense of distance, so a search like "mall" surfaces malls from
@@ -707,7 +709,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     if (googleApiKey && googleApiKey.trim().length > 5) {
       try {
         const response = await fetch(
-          `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(text)}&components=country:in&location=${biasLat},${biasLng}&radius=${biasRadiusMeters}&sessiontoken=${googleSessionTokenRef.current}&key=${googleApiKey}`
+          `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(text)}&components=country:in&location=${biasLat},${biasLng}&radius=${biasRadiusMeters}&sessiontoken=${googleSessionTokenRef.current}&key=${googleApiKey}`,
+          { headers: GOOGLE_PLACES_HEADERS }
         );
         if (response.ok) {
           const data = await response.json();
@@ -736,7 +739,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         console.warn('Google Places Autocomplete request failed, trying LocationIQ:', err);
       }
     } else {
-      console.warn('EXPO_PUBLIC_GOOGLE_MAPS_API_KEY / EXPO_PUBLIC_GOOGLE_PLACES_API_KEY is not set — skipping Google Places, trying LocationIQ.');
+      console.warn('No Google Maps key configured — skipping Google Places, trying LocationIQ.');
     }
 
     // 2. LocationIQ Autocomplete API — secondary provider, only if configured.

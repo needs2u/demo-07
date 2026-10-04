@@ -32,7 +32,7 @@
       "package": "com.needs2u.customer",
       "config": {
         "googleMaps": {
-          "apiKey": "AIzaSyDummyKeyToPreventAndroidCrashOnMapsInit"
+          "apiKey": "AIzaSyCDyR-zyErwCAW42UVnnpSYuqQW0iIJ39E"
         }
       },
       "permissions": [

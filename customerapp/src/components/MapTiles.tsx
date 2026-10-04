@@ -1,14 +1,13 @@
 import React from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { UrlTile } from 'react-native-maps';
 
-// On Android react-native-maps draws Google Maps, which needs a real (billed)
-// Google Maps API key in the build; app.json only has a placeholder, so the
-// base map came out blank grey in our own builds (Expo Go has its own key,
-// which is why it looked fine in development). Until a real key is added,
-// Android hides Google's base map and draws OpenStreetMap tiles instead.
-// iOS uses Apple Maps and needs none of this.
-const USE_OSM_TILES = Platform.OS === 'android';
+// app.json carries a real Google Maps key, so Android draws Google's own base
+// map and iOS draws Apple Maps. The OpenStreetMap tiles below were the
+// stand-in while that key was a placeholder (the base map came out blank grey
+// in our own builds). Set this to `Platform.OS === 'android'` to bring them
+// back if the key ever stops working (billing removed, key deleted).
+const USE_OSM_TILES: boolean = false;
 const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 // Pass to <MapView mapType={MAP_TYPE}>
