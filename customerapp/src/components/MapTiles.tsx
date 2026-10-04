@@ -1,13 +1,15 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { UrlTile } from 'react-native-maps';
 
-// app.json carries a real Google Maps key, so Android draws Google's own base
-// map and iOS draws Apple Maps. The OpenStreetMap tiles below were the
-// stand-in while that key was a placeholder (the base map came out blank grey
-// in our own builds). Set this to `Platform.OS === 'android'` to bring them
-// back if the key ever stops working (billing removed, key deleted).
-const USE_OSM_TILES: boolean = false;
+// Our own builds carry a real Google Maps key (app.json), so Android draws
+// Google's base map and iOS draws Apple Maps. Expo Go is a different app with
+// its own key and ignores ours; when its Google base map comes out blank grey
+// on Android, the maps here cannot be tested. So inside Expo Go on Android the
+// base map is hidden and OpenStreetMap tiles are drawn instead.
+const IN_EXPO_GO = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+const USE_OSM_TILES: boolean = Platform.OS === 'android' && IN_EXPO_GO;
 const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 // Pass to <MapView mapType={MAP_TYPE}>
