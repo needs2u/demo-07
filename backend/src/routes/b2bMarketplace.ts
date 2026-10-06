@@ -438,7 +438,7 @@ router.put('/quotes/:quoteId/reply', auth, async (req: AuthRequest, res: Respons
       quote.customerId,
       `Quote received from ${quote.business.name}`,
       quotedPrice != null ? `${quote.itemName || 'Your request'}: ₹${quotedPrice}` : (ownerReply as string).slice(0, 120),
-      { type: 'b2b_quote', quoteId: quote.id }
+      { type: 'b2b_quote', audience: 'buyer', quoteId: quote.id }
     );
     res.json(updated);
   } catch (error: any) {
@@ -488,10 +488,10 @@ router.put('/quotes/:quoteId/status', auth, async (req: AuthRequest, res: Respon
         quote.business.userId,
         status === 'Confirmed' ? 'Quote confirmed' : 'Quote declined',
         `${updated.customer.name} ${status === 'Confirmed' ? 'confirmed' : 'declined'} your quote for ${subject}.`,
-        { type: 'b2b_quote', quoteId: quote.id }
+        { type: 'b2b_quote', audience: 'owner', quoteId: quote.id }
       );
     } else {
-      await notifyUser(quote.customerId, `${quote.business.name} declined your request`, `Your request for ${subject} was declined.`, { type: 'b2b_quote', quoteId: quote.id });
+      await notifyUser(quote.customerId, `${quote.business.name} declined your request`, `Your request for ${subject} was declined.`, { type: 'b2b_quote', audience: 'buyer', quoteId: quote.id });
     }
     res.json(updated);
   } catch (error: any) {

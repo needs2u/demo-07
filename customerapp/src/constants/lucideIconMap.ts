@@ -158,6 +158,16 @@ import {
   Wrench,
   X,
   XCircle,
+  BadgeCheck,
+  SlidersHorizontal,
+  ClipboardList,
+  Upload,
+  MoreHorizontal,
+  Store,
+  Pill,
+  HardHat,
+  Handshake,
+  Images,
   Zap,
 } from 'lucide-react-native';
 
@@ -334,6 +344,16 @@ export const ICON_MAP: Record<string, React.ComponentType<any>> = {
   Wrench,
   X,
   XCircle,
+  BadgeCheck,
+  SlidersHorizontal,
+  ClipboardList,
+  Upload,
+  MoreHorizontal,
+  Store,
+  Pill,
+  HardHat,
+  Handshake,
+  Images,
   Zap,
 };
 

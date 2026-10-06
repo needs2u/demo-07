@@ -500,7 +500,7 @@ router.post('/:id/quote', authenticateToken as RequestHandler, async (req: AuthR
       business.userId,
       `New quote request for ${business.name}`,
       `${buyer?.name || 'A buyer'} asked about ${about}${amount}.`,
-      { type: 'b2b_quote', quoteId: newQuote.id }
+      { type: 'b2b_quote', audience: 'owner', quoteId: newQuote.id }
     );
 
     res.status(201).json(newQuote);

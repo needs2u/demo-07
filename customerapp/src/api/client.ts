@@ -101,7 +101,15 @@ export const uploadImage = async (uri: string): Promise<string> => {
   const filename = uri.split('/').pop()?.split('?')[0] || `upload-${Date.now()}.jpg`;
   const extMatch = /\.(\w+)$/.exec(filename);
   const ext = extMatch ? extMatch[1] : 'jpg';
-  const contentType = `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+  // Documents (a business brochure, a file attached to a quote request) go
+  // through here too; labelling a PDF "image/pdf" made it open as a broken
+  // image instead of a document.
+  const DOCUMENT_TYPES: Record<string, string> = {
+    pdf: 'application/pdf',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  };
+  const contentType = DOCUMENT_TYPES[ext.toLowerCase()] || `image/${ext === 'jpg' ? 'jpeg' : ext}`;
 
   // Upload directly to Supabase Storage — the same bucket the admin panel
   // already uploads to — so images survive backend redeploys. There is

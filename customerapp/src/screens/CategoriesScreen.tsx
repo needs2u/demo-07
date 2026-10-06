@@ -404,7 +404,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     }
 
     if (isB2BItem(subcat, categories.find(c => c.id === subcat.categoryId))) {
-      navigation.navigate('B2BSearch', { category: subcat.name });
+      navigation.navigate('B2BCategory', { name: subcat.name });
       return;
     }
 

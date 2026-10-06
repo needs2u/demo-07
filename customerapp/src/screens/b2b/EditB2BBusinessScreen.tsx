@@ -9,6 +9,7 @@ import { LucideIcon } from '../../components/LucideIcon';
 import { useNavigation } from '@react-navigation/native';
 import { pickImages } from '../../lib/imagePicker';
 import * as DocumentPicker from 'expo-document-picker';
+import { B2BProfileFields, B2BProfileExtra, profileExtraFrom, profileExtraPayload } from './B2BProfileFields';
 import * as Location from 'expo-location';
 import apiClient, { uploadImage, resolveImageUrl } from '../../api/client';
 import { globalStyles, colors } from './b2bStyles';
@@ -138,6 +139,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
   const [phone, setPhone] = useState(formatPhone(business?.phone || ''));
   const [altPhone, setAltPhone] = useState(formatPhone(business?.altPhone || ''));
   const [description, setDescription] = useState(business?.description || '');
+  const [extra, setExtra] = useState<B2BProfileExtra>(() => profileExtraFrom(business));
   
   // Image & Brochure states
   const [images, setImages] = useState<string[]>(business?.images || []);
@@ -230,8 +232,11 @@ export default function EditB2BBusinessScreen({ route }: any) {
         uploadedBrochure = await uploadImage(brochure);
       }
 
+      const profileFields = await profileExtraPayload(extra);
+
       if (isEditing) {
         await apiClient.put(`/b2b/${business.id}`, {
+          ...profileFields,
           name,
           category: categoryToSend,
           location,
@@ -250,6 +255,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
         ]);
       } else {
         await apiClient.post('/b2b', {
+          ...profileFields,
           name,
           category: categoryToSend,
           location,
@@ -408,6 +414,13 @@ export default function EditB2BBusinessScreen({ route }: any) {
             multiline
             value={description}
             onChangeText={setDescription}
+          />
+
+          {/* Marketplace profile: logo, cover, type, hours, tags, highlights */}
+          <B2BProfileFields
+            categoryName={selectedDropdownCategory === 'Other' ? customCategoryText.trim() : selectedDropdownCategory}
+            value={extra}
+            onChange={setExtra}
           />
 
           {/* Business Photos */}
