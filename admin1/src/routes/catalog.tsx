@@ -75,9 +75,11 @@ type Service = {
   visitationFee?: number;
   chargesType?: "Inclusive" | "Exclusive";
   freeVisitsPerUser?: number;
-  deliveryBasePrice?: number;
-  deliveryBaseKm?: number;
-  deliveryPerKmRate?: number;
+  // Edit-form only: these hold the input's text while it is being typed
+  // (so they can be ""), and are converted to numbers on save.
+  deliveryBasePrice?: number | string;
+  deliveryBaseKm?: number | string;
+  deliveryPerKmRate?: number | string;
   serviceRequestType?: "Direct Worker" | "Our Team";
   serviceCode?: string | null;
   active: boolean;
@@ -216,6 +218,11 @@ function Catalog() {
         icon: s.icon || "Tools",
         imageKey: s.imageKey || "",
         price: s.price || 500,
+        // These three were missing here, so the edit form opened with them
+        // blank and saving any service reset its discount and strikeout price.
+        discount: s.discount || 0,
+        discountType: s.discountType || "percent",
+        strikeoutPrice: s.strikeoutPrice ?? null,
         gstRate: s.gstRate !== undefined ? Number(s.gstRate) : 0,
         gstType: s.gstType || "percent",
         convenienceRate: s.convenienceRate !== undefined ? Number(s.convenienceRate) : 0,
@@ -1388,7 +1395,7 @@ function Catalog() {
 
             <div className="space-y-1.5">
               <Label>Sub-Service Code</Label>
-              <Input className="font-mono" value={editingSubService.serviceCode || ""} onChange={e => setEditingSubService((s: any) => ({ ...s, serviceCode: e.target.value }))} placeholder="Your own reference (optional)" />
+              <Input className="font-mono" value={editingSubService.serviceCode || ""} onChange={e => setEditingSubService((s: any) => ({ ...s, serviceCode: e.target.value }))} placeholder="Your own reference" />
             </div>
 
             <div className="grid grid-cols-2 gap-4">
