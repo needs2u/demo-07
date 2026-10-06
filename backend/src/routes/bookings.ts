@@ -632,6 +632,8 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         chargesType: chargesType || 'Inclusive',
         paymentMethod: paymentMethod || 'UPI',
         priorityFee: priorityFee || 0,
+        // Part of totalAmount, saved on its own so receipts can list it.
+        codFee: String(paymentMethod || '').toUpperCase() === 'COD' ? Math.max(0, Number(codFee) || 0) : 0,
         quantity: quantity || 1,
         subServicePreference,
         lat,

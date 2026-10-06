@@ -30,6 +30,7 @@ import companiesRoutes from './routes/companies';
 import propertiesRoutes from './routes/properties';
 import favoritesRoutes from './routes/favorites';
 import b2bRoutes from './routes/b2b';
+import b2bMarketplaceRoutes from './routes/b2bMarketplace';
 import razorpayRoutes from './routes/razorpay';
 import couponsRoutes from './routes/coupons';
 import settingsRoutes from './routes/settings';
@@ -112,6 +113,8 @@ app.use('/api/companies', companiesRoutes);
 app.use('/api/properties', propertiesRoutes);
 app.use('/api/favorites', favoritesRoutes);
 app.use('/api/b2b', b2bRoutes);
+// After b2bRoutes on purpose — see the note at the top of b2bMarketplace.ts.
+app.use('/api/b2b', b2bMarketplaceRoutes);
 app.use('/api/razorpay', razorpayRoutes);
 app.use('/api/coupons', couponsRoutes);
 app.use('/api/settings', settingsRoutes);

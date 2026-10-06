@@ -1,0 +1,126 @@
+import { Request } from 'express';
+import jwt from 'jsonwebtoken';
+import prisma from '../prismaClient';
+import { sendExpoPushNotification } from '../utils/push';
+
+// Shared by routes/b2b.ts (listings) and routes/b2bMarketplace.ts (items,
+// reviews, saved, quotes) so both describe a business the same way.
+
+// B2B browsing works without login, but a few responses are richer for a
+// signed-in user (is this saved? is this mine?). Returns null for no/invalid
+// token instead of rejecting the request.
+export const optionalUser = (req: Request): { id: string; role?: string } | null => {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+  if (!token) return null;
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id?: string; role?: string };
+    return decoded.id ? { id: decoded.id, role: decoded.role } : null;
+  } catch {
+    return null;
+  }
+};
+
+const toMinutes = (hhmm: string | null | undefined): number | null => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec((hhmm || '').trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  return h > 23 || min > 59 ? null : h * 60 + min;
+};
+
+// null = hours not given, so the apps show neither "Open Now" nor "Closed".
+// Evaluated in India time: every listing is in India and the server runs UTC.
+export const isOpenNow = (business: { openingTime?: string | null; closingTime?: string | null; workingDays?: number[] | null }, now = new Date()): boolean | null => {
+  const open = toMinutes(business.openingTime);
+  const close = toMinutes(business.closingTime);
+  if (open == null || close == null) return null;
+  const ist = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+  const day = ist.getUTCDay();
+  const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  const days = business.workingDays || [];
+  if (days.length > 0 && !days.includes(day)) return false;
+  // A closing time at or before opening means the business runs past midnight.
+  return close > open ? minutes >= open && minutes < close : minutes >= open || minutes < close;
+};
+
+export const distanceKm = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+const norm = (v: string | null | undefined) => (v || '').trim().toLowerCase();
+
+// A B2B category is a Subcategory row under the 'b2b' Category (managed in
+// admin's Catalog); its second level is B2BSubCategory. Listings created
+// before sub-categories existed often carry a sub-category-style value
+// ("Clinic", "Hospital") in `category` itself, so "is this business in
+// Healthcare?" has to accept the category name or any of its sub-category
+// names, in either field.
+export const loadB2BCategoryTree = async () => {
+  const [categories, subCategories] = await Promise.all([
+    prisma.subcategory.findMany({ where: { categoryId: 'b2b', active: true }, orderBy: { name: 'asc' } }),
+    prisma.b2BSubCategory.findMany({ where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
+  ]);
+  return categories.map((c) => ({
+    id: c.id,
+    name: c.name,
+    icon: c.icon,
+    image: c.imageKey && c.imageKey.startsWith('http') ? c.imageKey : null,
+    subCategories: subCategories
+      .filter((s) => s.categoryId === c.id)
+      .map((s) => ({ id: s.id, name: s.name, icon: s.icon })),
+  }));
+};
+
+export type B2BCategoryNode = Awaited<ReturnType<typeof loadB2BCategoryTree>>[number];
+
+// Every name a business may carry to count as being in `categoryName`.
+export const categoryMatchNames = (tree: B2BCategoryNode[], categoryName: string): string[] => {
+  const node = tree.find((c) => norm(c.name) === norm(categoryName));
+  if (!node) return [norm(categoryName)];
+  return [norm(node.name), ...node.subCategories.map((s) => norm(s.name))];
+};
+
+export const businessInCategory = (business: { category?: string | null; subCategory?: string | null }, names: string[]) =>
+  names.includes(norm(business.category)) || names.includes(norm(business.subCategory));
+
+// The main category a business belongs to, resolved through the tree (so a
+// legacy listing whose category is "Clinic" still reports "Healthcare").
+export const resolveMainCategory = (tree: B2BCategoryNode[], business: { category?: string | null; subCategory?: string | null }): string | null => {
+  const node = tree.find((c) => businessInCategory(business, [norm(c.name), ...c.subCategories.map((s) => norm(s.name))]));
+  return node ? node.name : null;
+};
+
+// In-app notification row plus a push, the same pair bookings use. Never
+// throws: a failed notification must not fail the request that caused it.
+export const notifyUser = async (userId: string | null | undefined, title: string, message: string, data?: Record<string, unknown>) => {
+  if (!userId) return;
+  try {
+    await prisma.notification.create({ data: { userId, title, message, type: 'system' } });
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { expoPushToken: true } });
+    if (user?.expoPushToken) await sendExpoPushNotification(user.expoPushToken, title, message, data);
+  } catch (error) {
+    console.error('Error sending B2B notification:', error);
+  }
+};
+
+// Recomputed from the review rows on every write, so B2BBusiness.rating /
+// reviews (which every list card reads) can never drift from them.
+export const refreshBusinessRating = async (b2bBusinessId: string) => {
+  const agg = await prisma.b2BReview.aggregate({
+    where: { b2bBusinessId },
+    _avg: { rating: true },
+    _count: { _all: true },
+  });
+  await prisma.b2BBusiness.update({
+    where: { id: b2bBusinessId },
+    data: {
+      rating: Math.round((agg._avg.rating || 0) * 10) / 10,
+      reviews: agg._count._all,
+    },
+  });
+};

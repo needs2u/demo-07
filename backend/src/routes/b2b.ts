@@ -4,6 +4,30 @@ import prisma from '../prismaClient';
 import { authenticateToken, adminHasPage, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 import { sendB2BVerificationEmail } from '../utils/emailService';
+import { optionalUser, isOpenNow, distanceKm, loadB2BCategoryTree, categoryMatchNames, businessInCategory, resolveMainCategory, notifyUser } from '../lib/b2b';
+
+// Profile fields a listing's owner (or admin) may set, beyond the original
+// name/category/contact set. Shared by create and update so the two accept
+// exactly the same things.
+const PROFILE_FIELDS = ['logo', 'coverImage', 'businessType', 'subCategory', 'whatsapp', 'openingTime', 'closingTime', 'workingDays', 'tags', 'highlights'] as const;
+const pickProfileFields = (body: any) => {
+  const data: any = {};
+  for (const field of PROFILE_FIELDS) {
+    if (body[field] === undefined) continue;
+    if (field === 'workingDays') {
+      data.workingDays = Array.isArray(body.workingDays)
+        ? body.workingDays.map((d: any) => Number(d)).filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6)
+        : [];
+    } else if (field === 'tags' || field === 'highlights') {
+      data[field] = Array.isArray(body[field])
+        ? body[field].map((v: any) => (typeof v === 'string' ? v.trim() : '')).filter(Boolean)
+        : [];
+    } else {
+      data[field] = typeof body[field] === 'string' && body[field].trim() ? body[field].trim() : null;
+    }
+  }
+  return data;
+};
 
 const router = Router();
 
@@ -70,11 +94,30 @@ router.get('/dashboard-stats', authenticateToken as RequestHandler, async (req: 
 // (both apps browse this without login), but includeUnverified must not be.
 router.get('/', async (req: Request, res: Response) => {
   try {
-    const { category, includeUnverified } = req.query;
+    const { category, includeUnverified, subCategory, businessType, minRating, q, location, sort, lat, lng, openNow } = req.query;
 
     let whereClause: any = {};
-    if (category && category !== 'All') {
-      whereClause.category = String(category);
+    // Category/sub-category are matched after the query (see below): a
+    // listing may hold the name in either `category` or `subCategory`.
+    if (typeof businessType === 'string' && businessType) {
+      whereClause.businessType = { in: businessType.split(',').map((t) => t.trim()).filter(Boolean) };
+    }
+    if (Number(minRating) > 0) {
+      whereClause.rating = { gte: Number(minRating) };
+    }
+    if (typeof location === 'string' && location.trim()) {
+      whereClause.location = { contains: location.trim(), mode: 'insensitive' };
+    }
+    if (typeof q === 'string' && q.trim()) {
+      const term = q.trim();
+      whereClause.OR = [
+        { name: { contains: term, mode: 'insensitive' } },
+        { category: { contains: term, mode: 'insensitive' } },
+        { subCategory: { contains: term, mode: 'insensitive' } },
+        { description: { contains: term, mode: 'insensitive' } },
+        { tags: { has: term } },
+        { items: { some: { active: true, name: { contains: term, mode: 'insensitive' } } } },
+      ];
     }
 
     // includeUnverified used to be honored for anyone who passed it — this
@@ -103,10 +146,48 @@ router.get('/', async (req: Request, res: Response) => {
       whereClause.isVerified = true;
     }
 
-    const businesses = await (prisma as any).b2BBusiness.findMany({
-      where: whereClause,
-      orderBy: { createdAt: 'desc' }
-    });
+    const viewer = optionalUser(req);
+    const [rows, tree, savedRows] = await Promise.all([
+      prisma.b2BBusiness.findMany({ where: whereClause, orderBy: { createdAt: 'desc' } }),
+      loadB2BCategoryTree(),
+      viewer ? prisma.b2BSavedBusiness.findMany({ where: { userId: viewer.id }, select: { b2bBusinessId: true } }) : [],
+    ]);
+    const savedIds = new Set(savedRows.map((r) => r.b2bBusinessId));
+    const userLat = Number(lat);
+    const userLng = Number(lng);
+    const hasUserLocation = lat !== undefined && lng !== undefined && Number.isFinite(userLat) && Number.isFinite(userLng);
+
+    let businesses = rows.map((b) => ({
+      ...b,
+      mainCategory: resolveMainCategory(tree, b),
+      isOpenNow: isOpenNow(b),
+      isSaved: savedIds.has(b.id),
+      distanceKm: hasUserLocation && b.lat != null && b.lng != null
+        ? Math.round(distanceKm(userLat, userLng, b.lat, b.lng) * 10) / 10
+        : null,
+    }));
+
+    if (typeof category === 'string' && category && category !== 'All') {
+      const names = categoryMatchNames(tree, category);
+      businesses = businesses.filter((b) => businessInCategory(b, names));
+    }
+    if (typeof subCategory === 'string' && subCategory) {
+      businesses = businesses.filter((b) => businessInCategory(b, [subCategory.trim().toLowerCase()]));
+    }
+    if (openNow === 'true') {
+      businesses = businesses.filter((b) => b.isOpenNow === true);
+    }
+
+    if (sort === 'rating') {
+      businesses.sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.reviews || 0) - (a.reviews || 0));
+    } else if (sort === 'distance' && hasUserLocation) {
+      // Listings with no coordinates go last rather than pretending to be near.
+      businesses.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+    } else if (sort === 'relevance') {
+      // Sponsored first, then best rated. Without a sort the list stays
+      // newest-first, as the current app expects.
+      businesses.sort((a, b) => Number(b.isSponsored) - Number(a.isSponsored) || (b.rating || 0) - (a.rating || 0));
+    }
 
     res.json(businesses);
   } catch (error: any) {
@@ -207,7 +288,10 @@ router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, r
     const currentUser = req.user?.id
       ? await prisma.user.findUnique({ where: { id: req.user.id }, select: { role: true } })
       : null;
-    const isAdmin = currentUser?.role === 'admin';
+    // Admin-panel accounts live in AdminUser, not User, so they are
+    // recognised by their token plus access to the B2B pages.
+    const isAdmin = currentUser?.role === 'admin' ||
+      (req.user?.role === 'admin' && await adminHasPage(req, [P.b2b, P.companies]));
 
     // Name, Category, and Location are required. Email is optional.
     if (!name || !category || !location) {
@@ -239,13 +323,17 @@ router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, r
         // to have actually produced those numbers, so they were plausible-
         // looking fabricated data shown to buyers as if genuine. A brand
         // new listing genuinely has zero reviews.
-        rating: rating !== undefined ? rating : 0,
-        reviews: reviews !== undefined ? reviews : 0,
-        isSponsored: isSponsored !== undefined ? isSponsored : false,
+        rating: isAdmin && rating !== undefined ? rating : 0,
+        reviews: isAdmin && reviews !== undefined ? reviews : 0,
+        isSponsored: isAdmin && isSponsored !== undefined ? isSponsored : false,
+        // Only an admin may set approval, sponsorship or the rating figures.
+        // These used to be taken from any caller's request, so a user could
+        // list a business that was already verified and sponsored.
         // Regular users' own listings still default unverified until admin
         // approves; admin's own "New Business" form can submit isVerified
         // directly instead of always being silently forced to false.
-        isVerified: isVerified !== undefined ? isVerified : false
+        isVerified: isAdmin && isVerified !== undefined ? isVerified : false,
+        ...pickProfileFields(req.body),
       }
     });
 
@@ -290,6 +378,16 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
     }
     if (req.body.verified !== undefined) {
       updateData.isVerified = req.body.verified;
+    }
+    Object.assign(updateData, pickProfileFields(req.body));
+    // Approval, sponsorship and the rating figures are the platform's to
+    // set: an owner editing their own listing could send isVerified /
+    // isSponsored / rating in the same request and have them saved.
+    if (req.user?.role !== 'admin') {
+      delete updateData.isVerified;
+      delete updateData.isSponsored;
+      delete updateData.rating;
+      delete updateData.reviews;
     }
 
     const business = await (prisma as any).b2BBusiness.update({
@@ -357,22 +455,53 @@ router.post('/:id/view', authenticateToken as RequestHandler, async (req: AuthRe
 // POST to request a quote
 router.post('/:id/quote', authenticateToken as RequestHandler, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { id } = req.params; 
-    const { message } = req.body;
+    const id = req.params.id as string;
+    const { message, requestType, itemId, itemName, quantity, unit, deliveryDate, budgetRange, attachment } = req.body;
+    const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
-    if (!message) {
-      res.status(400).json({ message: 'Message is required' });
+    // The older app sends only a free-text message; the structured form may
+    // leave "additional requirements" blank, so one of the two is enough.
+    if (!text(message) && !text(itemName)) {
+      res.status(400).json({ message: 'Tell the business what you need' });
       return;
     }
 
-    const newQuote = await (prisma as any).b2BQuote.create({
+    const business = await prisma.b2BBusiness.findUnique({ where: { id } });
+    if (!business) {
+      res.status(404).json({ message: 'Business not found' });
+      return;
+    }
+
+    const qty = quantity === '' || quantity == null ? null : Number(quantity);
+    const newQuote = await prisma.b2BQuote.create({
       data: {
         b2bBusinessId: id,
-        customerId: req.user?.id,
-        message,
-        status: 'Pending'
+        customerId: req.user!.id,
+        message: text(message) || `Quote request for ${text(itemName)}`,
+        status: 'Pending',
+        requestType: text(requestType),
+        itemId: text(itemId),
+        itemName: text(itemName),
+        quantity: qty != null && Number.isFinite(qty) && qty > 0 ? qty : null,
+        unit: text(unit),
+        deliveryDate: text(deliveryDate),
+        budgetRange: text(budgetRange),
+        attachment: text(attachment),
       }
     });
+
+    // The request goes to the business's owner: an in-app notification plus
+    // a push. Unowned (admin-created) listings have nobody to notify; the
+    // request still shows in admin.
+    const buyer = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { name: true } });
+    const about = newQuote.itemName || 'your business';
+    const amount = newQuote.quantity ? ` (${newQuote.quantity}${newQuote.unit ? ` ${newQuote.unit}` : ''})` : '';
+    await notifyUser(
+      business.userId,
+      `New quote request for ${business.name}`,
+      `${buyer?.name || 'A buyer'} asked about ${about}${amount}.`,
+      { type: 'b2b_quote', quoteId: newQuote.id }
+    );
 
     res.status(201).json(newQuote);
   } catch (error: any) {

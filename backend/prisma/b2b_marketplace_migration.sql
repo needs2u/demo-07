@@ -1,0 +1,114 @@
+-- =============================================================================
+-- NEEDS2U — B2B MARKETPLACE + COD FEE (run once in the Supabase SQL editor)
+--
+-- Run this BEFORE deploying the backend that contains these schema changes.
+-- Safe to run more than once: every statement is "IF NOT EXISTS".
+-- It only ADDS tables and optional columns; no existing data is changed.
+-- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- 1. Booking: cash-on-delivery fee, saved on its own so receipts can list it
+-- -----------------------------------------------------------------------------
+ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "codFee" DOUBLE PRECISION DEFAULT 0;
+
+-- -----------------------------------------------------------------------------
+-- 2. B2BBusiness: profile fields
+-- -----------------------------------------------------------------------------
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "logo" TEXT;
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "coverImage" TEXT;
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "businessType" TEXT;
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "subCategory" TEXT;
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "whatsapp" TEXT;
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "openingTime" TEXT;
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "closingTime" TEXT;
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "workingDays" INTEGER[] DEFAULT ARRAY[]::INTEGER[];
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "tags" TEXT[] DEFAULT ARRAY[]::TEXT[];
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "highlights" TEXT[] DEFAULT ARRAY[]::TEXT[];
+
+-- -----------------------------------------------------------------------------
+-- 3. B2BQuote: structured request + the owner's reply
+-- -----------------------------------------------------------------------------
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "requestType" TEXT;
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "itemId" TEXT;
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "itemName" TEXT;
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "quantity" DOUBLE PRECISION;
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "unit" TEXT;
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "deliveryDate" TEXT;
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "budgetRange" TEXT;
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "attachment" TEXT;
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "quotedPrice" DOUBLE PRECISION;
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "ownerReply" TEXT;
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "repliedAt" TIMESTAMP(3);
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+-- -----------------------------------------------------------------------------
+-- 4. B2BItem: a business's products and services
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS "B2BItem" (
+    "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    "b2bBusinessId" TEXT NOT NULL,
+    "type" TEXT NOT NULL DEFAULT 'product',
+    "name" TEXT NOT NULL,
+    "description" TEXT,
+    "category" TEXT,
+    "price" DOUBLE PRECISION,
+    "unit" TEXT,
+    "moq" DOUBLE PRECISION,
+    "moqUnit" TEXT,
+    "images" TEXT[] DEFAULT ARRAY[]::TEXT[],
+    "tag" TEXT,
+    "active" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "B2BItem_b2bBusinessId_fkey" FOREIGN KEY ("b2bBusinessId")
+        REFERENCES "B2BBusiness"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE INDEX IF NOT EXISTS "B2BItem_b2bBusinessId_idx" ON "B2BItem"("b2bBusinessId");
+
+-- -----------------------------------------------------------------------------
+-- 5. B2BReview: one review per buyer per business
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS "B2BReview" (
+    "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    "b2bBusinessId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "rating" INTEGER NOT NULL,
+    "comment" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "B2BReview_b2bBusinessId_fkey" FOREIGN KEY ("b2bBusinessId")
+        REFERENCES "B2BBusiness"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "B2BReview_userId_fkey" FOREIGN KEY ("userId")
+        REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "B2BReview_b2bBusinessId_userId_key" ON "B2BReview"("b2bBusinessId", "userId");
+
+-- -----------------------------------------------------------------------------
+-- 6. B2BSavedBusiness: a buyer's saved (hearted) businesses
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS "B2BSavedBusiness" (
+    "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    "userId" TEXT NOT NULL,
+    "b2bBusinessId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "B2BSavedBusiness_userId_fkey" FOREIGN KEY ("userId")
+        REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "B2BSavedBusiness_b2bBusinessId_fkey" FOREIGN KEY ("b2bBusinessId")
+        REFERENCES "B2BBusiness"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "B2BSavedBusiness_userId_b2bBusinessId_key" ON "B2BSavedBusiness"("userId", "b2bBusinessId");
+
+-- -----------------------------------------------------------------------------
+-- 7. B2BSubCategory: second level under a B2B category
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS "B2BSubCategory" (
+    "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    "categoryId" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "icon" TEXT,
+    "sortOrder" INTEGER NOT NULL DEFAULT 0,
+    "active" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS "B2BSubCategory_categoryId_idx" ON "B2BSubCategory"("categoryId");
