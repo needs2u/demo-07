@@ -9,6 +9,7 @@ import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import FilterChip from './components/FilterChip';
 import PrimaryButton from './components/PrimaryButton';
+import HomeDetailsFields, { LandmarkField, isHomeType, homeDetailsPayload } from './components/HomeDetailsFields';
 import { amenitiesList, filterOptions } from './data/mockData';
 import { pickImages } from '../../lib/imagePicker';
 import { uploadImage } from '../../api/client';
@@ -58,16 +59,22 @@ export default function PostPropertyScreen({ navigation }) {
     ownerName: '',
     ownerMobile: '',
     ownerAltMobile: '',
-    // Was hardcoded `true` in the submit payload with no way for the poster
-    // to ever set it otherwise (see handleSubmit below) — made every single
-    // listing's "No Brokerage" badge, and the search screen's "No
-    // Brokerage Only" filter, meaningless since 100% of listings matched.
+    // Not asked on this form (the toggle was removed): every new listing is
+    // posted as No Brokerage. It can still be changed afterwards from the
+    // Edit Property screen, which keeps its own toggle.
     noBrokerage: true,
     // Backs RentalsSearchScreen's Tenants Type / Availability filters —
     // previously nothing on the post form ever collected these, so the
     // filters had no real data to match against.
     tenantPreference: 'Family',
     availability: 'Immediate',
+    // Home (House / Apartment / Villa) details. Yes/No answers start
+    // unanswered rather than assuming either.
+    landmark: '',
+    hasKitchen: null,
+    hasDiningArea: null,
+    hasBalcony: null,
+    familyMembers: '',
   });
   const [useMyDetails, setUseMyDetails] = useState(false);
   const [photos, setPhotos] = useState([]);
@@ -77,7 +84,10 @@ export default function PostPropertyScreen({ navigation }) {
   const [newAmenityName, setNewAmenityName] = useState('');
   const [isLocating, setIsLocating] = useState(false);
 
-  const updateForm = (key, value) => setForm({ ...form, [key]: value });
+  // Updates from the latest form state, not the copy captured when this
+  // render started — two updates close together (or one made after an
+  // awaited step, like reading the clipboard) no longer overwrite each other.
+  const updateForm = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
 
   // The store's `location` is just a short display label (e.g. a city name),
   // not a real address — prefill the address field with the last full
@@ -233,6 +243,12 @@ export default function PostPropertyScreen({ navigation }) {
       Alert.alert(t('error'), t('rentalspost_fill_required'));
       return;
     }
+    // The alternative number was checked for 10 digits but the main one was
+    // not, so a listing could be posted with an unreachable contact number.
+    if (form.ownerMobile.replace(/[^0-9]/g, '').length !== 10) {
+      Alert.alert(t('error'), 'Please enter a valid 10-digit mobile number');
+      return;
+    }
     if (form.ownerAltMobile && form.ownerAltMobile.replace(/[^0-9]/g, '').length !== 10) {
       Alert.alert(t('error'), t('rentals_invalid_alt_phone') || 'Please enter a valid 10-digit alternative number');
       return;
@@ -242,6 +258,13 @@ export default function PostPropertyScreen({ navigation }) {
     // either (see properties.ts createProperty).
     if (!(parseFloat(form.price) > 0)) {
       Alert.alert(t('error'), t('rentalspost_invalid_price') || 'Please enter a valid price greater than 0.');
+      return;
+    }
+    // At least one real photo. A listing with none used to be given a stock
+    // image for its type, which made it look like it had a photo of the
+    // actual property.
+    if (photos.length === 0) {
+      Alert.alert(t('error'), 'Please add at least one photo of the property.');
       return;
     }
     setIsUploading(true);
@@ -273,23 +296,7 @@ export default function PostPropertyScreen({ navigation }) {
         }
       }
 
-      // Keyed by the subcategory's stable id, not its admin-editable name —
-      // the name can be renamed in the admin panel at any time (it already
-      // has been, see 'Apartmants'), which would silently break a name-keyed
-      // lookup the same way it broke visit-booking pricing.
-      const defaultImagesById = {
-        'rental-house': 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800',
-        'rental-apartment': 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800',
-        'rental-pg': 'https://images.unsplash.com/photo-1555854877-bab0e564b8d5?w=800',
-        'rental-commercial': 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=800',
-        'rental-warehouse': 'https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=800',
-        'rental-coworking': 'https://images.unsplash.com/photo-1527192491265-7e15c55b1ed2?w=800',
-      };
-      const selectedTypeId = rentalTypeSubcats.find(s => s.name === form.type)?.id;
-
-      const finalImages = uploadedUrls.length > 0 ? uploadedUrls : [
-        defaultImagesById[selectedTypeId] || 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800'
-      ];
+      const finalImages = uploadedUrls;
 
       const propertyData = {
         title: form.title,
@@ -335,6 +342,7 @@ export default function PostPropertyScreen({ navigation }) {
         noBrokerage: form.noBrokerage,
         tenantPreference: (!isSaleMode && !isPGHostel && !isCommercial) ? form.tenantPreference : null,
         availability: form.availability,
+        ...homeDetailsPayload(form),
         images: finalImages,
         // Both used to fall back to invented content (a canned description
         // sentence, and a claim that Parking/Water Supply/Security exist)
@@ -431,6 +439,10 @@ export default function PostPropertyScreen({ navigation }) {
     } else {
       setForm(prev => ({
         ...prev,
+        // Coming from a commercial type, bedrooms is still that type's '0' —
+        // not one of the options shown for a home, so no chip looked selected
+        // and the listing was saved as "0 BHK".
+        bedrooms: prev.bedrooms === '0' ? '2' : prev.bedrooms,
         bathrooms: '1',
         area: '',
         seats: '',
@@ -523,7 +535,8 @@ export default function PostPropertyScreen({ navigation }) {
             <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_price_label')}</Text>
             <TextInput
               value={form.price}
-              onChangeText={(v) => updateForm('price', v)}
+              // Digits only: "12,000" used to be read as 12.
+              onChangeText={(v) => updateForm('price', v.replace(/[^0-9]/g, ''))}
               placeholder={t('rentalspost_price_placeholder')}
               placeholderTextColor="#9CA3AF"
               keyboardType="numeric"
@@ -569,7 +582,7 @@ export default function PostPropertyScreen({ navigation }) {
           {/* Google Maps Location Link (Paste Option) */}
           <View className="mb-5">
             <View className="flex-row items-center justify-between mb-2">
-              <Text className="text-sm font-bold text-text-primary">Google Maps Location Link (Optional)</Text>
+              <Text className="text-sm font-bold text-text-primary">Google Maps Location Link</Text>
               <TouchableOpacity
                 onPress={handlePasteLocationLink}
                 activeOpacity={0.7}
@@ -593,6 +606,11 @@ export default function PostPropertyScreen({ navigation }) {
               className="bg-gray-50 rounded-xl px-4 py-3.5 text-base text-text-primary border border-gray-100"
             />
           </View>
+
+          {/* Landmark — homes only */}
+          {isHomeType(form.type) && (
+            <LandmarkField value={form.landmark} onChange={(v) => updateForm('landmark', v)} />
+          )}
 
           {/* Owner Details */}
           <View className="mb-5">
@@ -632,7 +650,7 @@ export default function PostPropertyScreen({ navigation }) {
             <TextInput
               value={form.ownerAltMobile}
               onChangeText={(v) => updateForm('ownerAltMobile', v.replace(/[^0-9]/g, '').slice(0, 10))}
-              placeholder={t('rentalspost_owner_alt_mobile_placeholder') || 'Alternative mobile number (optional)'}
+              placeholder={t('rentalspost_owner_alt_mobile_placeholder') || 'Alternative mobile number'}
               placeholderTextColor="#7a808aff"
               keyboardType="phone-pad"
               maxLength={10}
@@ -640,13 +658,16 @@ export default function PostPropertyScreen({ navigation }) {
             />
           </View>
 
-          {/* Area (sqft) - Visible only for Office */}
-          {isCommercial && (
+          {/* Area (sqft) — asked for every type except PG/Hostel (a room in a
+              shared building has no area of its own to quote). It used to be
+              asked for commercial types only, so a house or apartment could
+              never state its size even though the property page shows one. */}
+          {!isPGHostel && (
             <View className="mb-5">
               <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_area_label')}</Text>
               <TextInput
                 value={form.area}
-                onChangeText={(v) => updateForm('area', v)}
+                onChangeText={(v) => updateForm('area', v.replace(/[^0-9]/g, ''))}
                 placeholder={t('rentalspost_area_placeholder')}
                 placeholderTextColor="#9CA3AF"
                 keyboardType="numeric"
@@ -774,6 +795,16 @@ export default function PostPropertyScreen({ navigation }) {
             </View>
           )}
 
+          {/* Kitchen / Dining Area / Balcony / family size — homes only */}
+          {isHomeType(form.type) && (
+            <HomeDetailsFields
+              values={form}
+              onChange={updateForm}
+              familyLabel="Suitable for (number of family members)"
+              familyPlaceholder="e.g. 4"
+            />
+          )}
+
           {/* Amenities Available */}
           <View className="mb-5">
             <Text className="text-sm font-bold text-text-primary mb-2">{t('rentalspost_amenities_label') || 'Amenities Available'}</Text>
@@ -843,26 +874,6 @@ export default function PostPropertyScreen({ navigation }) {
               </View>
             </View>
           )}
-
-          {/* No Brokerage — was hardcoded true for every listing with no
-              way to ever set it otherwise; now a real, poster-controlled
-              toggle. */}
-          <View className="mb-5 flex-row items-center justify-between bg-gray-50 rounded-xl px-4 py-3.5 border border-gray-100">
-            <View style={{ flex: 1, marginRight: 12 }}>
-              <Text className="text-sm font-bold text-text-primary">{t('rentalspost_no_brokerage_label') || 'No Brokerage'}</Text>
-              <Text className="text-xs text-text-secondary mt-0.5">{t('rentalspost_no_brokerage_hint') || "Turn off if a broker's fee applies to this listing."}</Text>
-            </View>
-            <TouchableOpacity
-              onPress={() => updateForm('noBrokerage', !form.noBrokerage)}
-              activeOpacity={0.8}
-              className={`w-12 h-7 rounded-full justify-center px-0.5 ${form.noBrokerage ? 'bg-primary' : 'bg-gray-300'}`}
-            >
-              <View
-                className="w-6 h-6 rounded-full bg-white"
-                style={{ alignSelf: form.noBrokerage ? 'flex-end' : 'flex-start', elevation: 1, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } }}
-              />
-            </TouchableOpacity>
-          </View>
 
           {/* Tenants Type — hidden for Sale/PG-Hostel/Commercial listings,
               same gating RentalsSearchScreen's filter already uses. Backs

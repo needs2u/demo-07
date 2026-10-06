@@ -12,7 +12,10 @@ export interface SubServiceRow {
   id: string;
   subcategoryId: string;
   name: string;
+  description: string | null;
   imageUrl: string | null;
+  // null = inherit the parent Subcategory's estimatedTime.
+  estimatedTime: string | null;
   sortOrder: number;
   // Pricing/fee overrides — null/undefined on any of these means "inherit
   // the parent Subcategory's value", same convention the backend schema
@@ -32,6 +35,14 @@ export interface SubServiceRow {
   platformFeeType: 'percent' | 'flat' | null;
   visitationFee: number | null;
   chargesType: 'Inclusive' | 'Exclusive' | null;
+  // Detail-page sections. Empty means admin entered nothing for this
+  // sub-service, in which case the parent Subcategory's list is shown.
+  whatsIncluded: string[];
+  whatsNotIncluded: string[];
+  whyChooseUs: string[];
+  trustSafety: string[];
+  isTrending: boolean;
+  isRecommended: boolean;
 }
 
 // A sub-service's fields are null wherever admin left them blank ("inherit
@@ -80,11 +91,14 @@ const fetchAll = (): Promise<SubServiceRow[]> => {
   inFlight = apiClient
     .get('/categories/subcategories/services/all')
     .then((res) => {
-      const rows: SubServiceRow[] = (res.data || []).map((s: any) => ({
+      // Sub-services admin has switched off are never offered.
+      const rows: SubServiceRow[] = (res.data || []).filter((s: any) => s.active !== false).map((s: any) => ({
         id: s.id || s._id,
         subcategoryId: s.subcategoryId,
         name: s.name,
+        description: s.description || null,
         imageUrl: s.imageUrl || null,
+        estimatedTime: s.estimatedTime || null,
         sortOrder: s.sortOrder ?? 0,
         price: s.price ?? null,
         discount: s.discount ?? null,
@@ -98,7 +112,14 @@ const fetchAll = (): Promise<SubServiceRow[]> => {
         insuranceType: s.insuranceType ?? null,
         platformFee: s.platformFee ?? null,
         platformFeeType: s.platformFeeType ?? null,
+        visitationFee: s.visitationFee ?? null,
         chargesType: s.chargesType ?? null,
+        whatsIncluded: s.whatsIncluded || [],
+        whatsNotIncluded: s.whatsNotIncluded || [],
+        whyChooseUs: s.whyChooseUs || [],
+        trustSafety: s.trustSafety || [],
+        isTrending: !!s.isTrending,
+        isRecommended: !!s.isRecommended,
       }));
       cache = rows;
       return rows;
@@ -113,6 +134,9 @@ const fetchAll = (): Promise<SubServiceRow[]> => {
 
   return inFlight;
 };
+
+// For callers outside React (the store's trending/recommended loaders).
+export const loadSubServiceRows = (): Promise<SubServiceRow[]> => fetchAll();
 
 export interface SubServiceOptions {
   options: string[];

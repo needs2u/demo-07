@@ -42,6 +42,10 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   const insets = useSafeAreaInsets();
 
   const subcat = subcategories.find((s) => s.id === subcategoryId);
+  // The "Instant" badge belongs to House Workers only, same rule as every
+  // other screen that shows it. This screen also serves Skilled Professionals
+  // and the other categories, where it used to show the badge regardless.
+  const isInstantService = subcat?.categoryId === 'house-workers';
   const staticTranslatedName = subcat ? t(subcat.id) : '';
   const nameNeedsDynamicTranslation = !!subcat && staticTranslatedName === subcat.id;
   // subcat.name/whatsIncluded/etc. are admin-entered — a manually-curated
@@ -54,17 +58,37 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
     : '';
   const displayName = selectedOption || resolvedSubcatName || 'Service Details';
 
-  const adminInclusions = subcat?.whatsIncluded && subcat.whatsIncluded.length > 0 ? subcat.whatsIncluded : null;
-  const adminExclusions = subcat?.whatsNotIncluded && subcat.whatsNotIncluded.length > 0 ? subcat.whatsNotIncluded : null;
-  const adminWhyChoose = subcat?.whyChooseUs && subcat.whyChooseUs.length > 0 ? subcat.whyChooseUs : null;
-  const adminTrustSafety = subcat?.trustSafety && subcat.trustSafety.length > 0 ? subcat.trustSafety : null;
+  const subServiceCatalog = useSubServiceOptions(getEffectiveSubServiceCategoryId(subcat?.id));
+
+  // The selected sub-service (e.g. "2BHK Cleaning") can override price,
+  // discount, and strikeout price independently of its parent subcategory
+  // (e.g. "Full House Cleaning") — same inherit-if-null convention used
+  // everywhere else (BookingScreen, CartScreen, ServiceFormScreen's picker
+  // cards). This screen previously priced itself off `subcat` alone even
+  // when a specific sub-service was selected, so every option under a
+  // subcategory showed the same (wrong) price regardless of which one was
+  // actually picked.
+  const selectedOptionRow = selectedOption
+    ? subServiceCatalog.rowsByName[selectedOption.trim().toLowerCase()]
+    : undefined;
+  const effectivePricing = resolveEffectivePricing(selectedOptionRow, subcat);
+
+  // Same inherit-from-parent rule for the detail sections: the sub-service's
+  // own list wins when admin entered one, otherwise the parent subcategory's.
+  // These used to read `subcat` only, so every sub-service showed its
+  // parent's lists and whatever admin entered on the sub-service never
+  // appeared.
+  const pickSection = (own: string[] | undefined, parent: string[] | undefined) =>
+    own && own.length > 0 ? own : parent && parent.length > 0 ? parent : null;
+  const adminInclusions = pickSection(selectedOptionRow?.whatsIncluded, subcat?.whatsIncluded);
+  const adminExclusions = pickSection(selectedOptionRow?.whatsNotIncluded, subcat?.whatsNotIncluded);
+  const adminWhyChoose = pickSection(selectedOptionRow?.whyChooseUs, subcat?.whyChooseUs);
+  const adminTrustSafety = pickSection(selectedOptionRow?.trustSafety, subcat?.trustSafety);
 
   const translatedInclusions = useDynamicTexts(adminInclusions || []);
   const translatedExclusions = useDynamicTexts(adminExclusions || []);
   const translatedWhyChoose = useDynamicTexts(adminWhyChoose || []);
   const translatedTrustSafety = useDynamicTexts(adminTrustSafety || []);
-
-  const subServiceCatalog = useSubServiceOptions(getEffectiveSubServiceCategoryId(subcat?.id));
 
   // Dynamic fallback image resolver
   const getSubcatImage = () => {
@@ -88,23 +112,11 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
 
   const subcatImage = getSubcatImage();
 
-  // The selected sub-service (e.g. "2BHK Cleaning") can override price,
-  // discount, and strikeout price independently of its parent subcategory
-  // (e.g. "Full House Cleaning") — same inherit-if-null convention used
-  // everywhere else (BookingScreen, CartScreen, ServiceFormScreen's picker
-  // cards). This screen previously priced itself off `subcat` alone even
-  // when a specific sub-service was selected, so every option under a
-  // subcategory showed the same (wrong) price regardless of which one was
-  // actually picked.
-  const selectedOptionRow = selectedOption
-    ? subServiceCatalog.rowsByName[selectedOption.trim().toLowerCase()]
-    : undefined;
-  const effectivePricing = resolveEffectivePricing(selectedOptionRow, subcat);
-
   const metadata = {
+
     rating: '4.9',
     reviews: '20K+',
-    duration: subcat?.estimatedTime || '2 Hours',
+    duration: selectedOptionRow?.estimatedTime || subcat?.estimatedTime || '2 Hours',
     price: `₹${effectivePricing?.price || 499}`
   };
 
@@ -403,22 +415,24 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
 
           {subServiceCatalog.options.length > 1 && (
             <View className="pt-3">
-              <View className="bg-white flex-row items-center px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
-                <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
+              <View className="bg-white flex-row items-center px-3.5 py-1.5 rounded-[20px] border border-[#083281]/25 shadow-md shadow-slate-900/8">
+                <LucideIcon name="Search" size={15} color="#94a3b8" className="mr-2" />
                 <TextInput
                   placeholder="Search sub-services..."
                   placeholderTextColor="#94a3b8"
                   value={subServiceSearch}
                   onChangeText={setSubServiceSearch}
-                  className="flex-1 text-slate-800 text-sm font-bold p-0"
+                  className="flex-1 text-slate-800 font-bold text-[11px] p-0 h-7"
                 />
                 {subServiceSearch.length > 0 ? (
                   <TouchableOpacity onPress={() => setSubServiceSearch('')} className="p-1">
-                    <LucideIcon name="X" size={15} color="#94a3b8" />
+                    <LucideIcon name="X" size={14} color="#94a3b8" />
                   </TouchableOpacity>
                 ) : null}
                 <VoiceSearchButton
                   onResult={setSubServiceSearch}
+                  size={14}
+                  color="#10B981"
                 />
               </View>
             </View>
@@ -463,32 +477,34 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                     style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
                     contentFit="cover"
                   />
-                  <View
-                    style={{
-                      position: 'absolute',
-                      top: 8,
-                      left: 8,
-                      backgroundColor: '#FEF3C7',
-                      borderColor: '#F59E0B',
-                      borderWidth: 1,
-                      borderRadius: 12,
-                      paddingHorizontal: 7,
-                      paddingVertical: 2.5,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      shadowColor: '#000',
-                      shadowOffset: { width: 0, height: 1 },
-                      shadowOpacity: 0.15,
-                      shadowRadius: 2,
-                      elevation: 3,
-                      zIndex: 10,
-                    }}
-                  >
-                    <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
-                    <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
-                      {t('Instant') || 'Instant'}
-                    </Text>
-                  </View>
+                  {isInstantService && (
+                    <View
+                      style={{
+                        position: 'absolute',
+                        top: 8,
+                        left: 8,
+                        backgroundColor: '#FEF3C7',
+                        borderColor: '#F59E0B',
+                        borderWidth: 1,
+                        borderRadius: 12,
+                        paddingHorizontal: 7,
+                        paddingVertical: 2.5,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        shadowColor: '#000',
+                        shadowOffset: { width: 0, height: 1 },
+                        shadowOpacity: 0.15,
+                        shadowRadius: 2,
+                        elevation: 3,
+                        zIndex: 10,
+                      }}
+                    >
+                      <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
+                      <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
+                        {t('Instant') || 'Instant'}
+                      </Text>
+                    </View>
+                  )}
                 </View>
 
                 <View className="flex-1 flex-row items-center pl-2 pr-4 py-3.5">
@@ -498,7 +514,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                         {opt}
                       </Text>
                       <Text className="text-slate-400 font-semibold text-[10px] mt-0.5" numberOfLines={1}>
-                        Professional • Reliable • Quick Service
+                        {optRow?.description || 'Professional • Reliable • Quick Service'}
                       </Text>
 
                       <View className="flex-row items-center mt-2 space-x-3">
@@ -511,7 +527,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                         <View className="flex-row items-center">
                           <LucideIcon name="Clock" size={10} color="#94a3b8" className="mr-0.5" />
                           <Text className="text-slate-500 font-bold text-[10px]">
-                            {metadata.duration}
+                            {optRow?.estimatedTime || metadata.duration}
                           </Text>
                         </View>
                       </View>
@@ -571,32 +587,34 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
             style={styles.bannerImage}
             contentFit="cover"
           />
-          <View
-            style={{
-              position: 'absolute',
-              top: 14,
-              right: 14,
-              backgroundColor: '#FEF3C7',
-              borderColor: '#F59E0B',
-              borderWidth: 1,
-              borderRadius: 14,
-              paddingHorizontal: 10,
-              paddingVertical: 5,
-              flexDirection: 'row',
-              alignItems: 'center',
-              shadowColor: '#000',
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.2,
-              shadowRadius: 3,
-              elevation: 4,
-              zIndex: 10,
-            }}
-          >
-            <LucideIcon name="Zap" size={12} color="#D97706" fill="#F59E0B" style={{ marginRight: 4 }} />
-            <Text style={{ fontSize: 11, color: '#B45309', fontWeight: '900', letterSpacing: 0.5 }}>
-              {t('Instant') || 'Instant'}
-            </Text>
-          </View>
+          {isInstantService && (
+            <View
+              style={{
+                position: 'absolute',
+                top: 14,
+                right: 14,
+                backgroundColor: '#FEF3C7',
+                borderColor: '#F59E0B',
+                borderWidth: 1,
+                borderRadius: 14,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                flexDirection: 'row',
+                alignItems: 'center',
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.2,
+                shadowRadius: 3,
+                elevation: 4,
+                zIndex: 10,
+              }}
+            >
+              <LucideIcon name="Zap" size={12} color="#D97706" fill="#F59E0B" style={{ marginRight: 4 }} />
+              <Text style={{ fontSize: 11, color: '#B45309', fontWeight: '900', letterSpacing: 0.5 }}>
+                {t('Instant') || 'Instant'}
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Main Service Header Detail */}
@@ -619,10 +637,12 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
 
           {/* Trust Badges */}
           <View className="flex-row items-center flex-wrap gap-2 mt-5">
-            <View className="flex-row items-center px-2 py-1 bg-amber-50 rounded-full border border-amber-200/80">
-              <LucideIcon name="Zap" size={11} color="#D97706" fill="#F59E0B" className="mr-1" />
-              <Text className="text-amber-800 font-extrabold text-[9px]">{t('Instant') || 'Instant'}</Text>
-            </View>
+            {isInstantService && (
+              <View className="flex-row items-center px-2 py-1 bg-amber-50 rounded-full border border-amber-200/80">
+                <LucideIcon name="Zap" size={11} color="#D97706" fill="#F59E0B" className="mr-1" />
+                <Text className="text-amber-800 font-extrabold text-[9px]">{t('Instant') || 'Instant'}</Text>
+              </View>
+            )}
             <View className="flex-row items-center px-2 py-1 bg-slate-50 rounded-full border border-slate-100">
               <LucideIcon name="ShieldCheck" size={11} color="#083281" className="mr-1" />
               <Text className="text-slate-700 font-extrabold text-[9px]">Verified</Text>
@@ -742,10 +762,11 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
           </View>
 
           <View className="flex-row items-center flex-1 ml-3" style={{ gap: 8 }}>
-            {/* Add to Cart / Go to Cart */}
+            {/* Add to Cart / Go to Cart — icon only */}
             <TouchableOpacity
               onPress={handleCartAction}
-              className={`flex-1 flex-row items-center justify-center py-3 rounded-xl border active:scale-95 ${
+              accessibilityLabel={isInCart ? 'Go to Cart' : 'Add to Cart'}
+              className={`items-center justify-center px-4 py-3 rounded-xl border active:scale-95 ${
                 isInCart 
                   ? 'bg-emerald-50 border-emerald-200' 
                   : 'bg-white border-slate-200'
@@ -753,18 +774,9 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
             >
               <LucideIcon 
                 name={isInCart ? "Check" : "ShoppingCart"} 
-                size={15} 
+                size={18} 
                 color={isInCart ? "#059669" : "#083281"} 
-                className="mr-1.5" 
               />
-              <Text 
-                numberOfLines={1}
-                className={`font-bold text-[13px] ${
-                  isInCart ? 'text-emerald-700' : 'text-[#083281]'
-                }`}
-              >
-                {isInCart ? 'Go to Cart' : 'Add to Cart'}
-              </Text>
             </TouchableOpacity>
 
             {/* Book Now */}
@@ -772,8 +784,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
               onPress={handleBookNow}
               className="flex-1 flex-row items-center justify-center bg-[#083281] py-3 rounded-xl active:scale-95 shadow-md shadow-blue-900/10"
             >
-              <Text numberOfLines={1} className="text-white font-bold text-[13px] mr-1">Book Now</Text>
-              <LucideIcon name="ArrowRight" size={14} color="#ffffff" />
+              <Text numberOfLines={1} className="text-white font-bold text-[13px]">Book Now</Text>
             </TouchableOpacity>
           </View>
         </View>

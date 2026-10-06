@@ -177,7 +177,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const { layout, isTablet } = useResponsive();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const { cart, user, location: storeLocation, userCoordinates, addBooking, walletBalance, subcategories } = useStore(
+  const { cart, user, location: storeLocation, userCoordinates, addBooking, walletBalance, subcategories, codFee, codEnabled } = useStore(
     useShallow((state) => ({
       cart: state.cart,
       user: state.user,
@@ -185,7 +185,9 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       userCoordinates: state.userCoordinates,
       addBooking: state.addBooking,
       walletBalance: state.walletBalance,
-      subcategories: state.subcategories
+      subcategories: state.subcategories,
+      codFee: state.codFee,
+      codEnabled: state.codEnabled,
     }))
   );
 
@@ -234,6 +236,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const [deliveryDate, setDeliveryDate] = useState<string>(`Today (${getDynamicDateInfo(0)})`);
   const [deliveryTimeSlot, setDeliveryTimeSlot] = useState<string>('Immediate (10-15 mins)');
   const [paymentMethod, setPaymentMethod] = useState<string>('wallet');
+  // Cash on Delivery carries a handling fee on top of the fare — the same
+  // admin setting (COD_FEE, ₹20 unless changed) every other booking uses.
+  const codFeeAmount = codFee !== undefined ? codFee : 20;
+  const codFeeApplied = paymentMethod === 'cod' ? codFeeAmount : 0;
   const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
   const [paymentStep, setPaymentStep] = useState<'init' | 'processing' | 'success' | ''>('');
 
@@ -475,19 +481,29 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   // Preview Map Ref & Auto-Fit
   const previewMapRef = useRef<MapView | null>(null);
 
+  // The map only exists on the address step, and it is only safe to move its
+  // camera once the native map has reported itself ready. The camera fit used
+  // to fire 300ms after any coordinate change whether or not the map had
+  // finished loading, and its timer was never cancelled, so it could run
+  // against a map that was still initialising or already gone.
+  const [previewMapReady, setPreviewMapReady] = useState(false);
+
   useEffect(() => {
-    if (previewMapRef.current && (pickupCoords || dropoffCoords)) {
-      const points = [pickupCoords, dropoffCoords].filter(Boolean) as { latitude: number; longitude: number }[];
-      if (points.length > 0) {
-        setTimeout(() => {
-          previewMapRef.current?.fitToCoordinates(points, {
-            edgePadding: { top: 65, right: 65, bottom: 65, left: 65 },
-            animated: true,
-          });
-        }, 300);
+    if (!previewMapReady) return;
+    const points = [pickupCoords, dropoffCoords].filter(Boolean) as { latitude: number; longitude: number }[];
+    if (points.length === 0) return;
+    const timer = setTimeout(() => {
+      try {
+        previewMapRef.current?.fitToCoordinates(points, {
+          edgePadding: { top: 65, right: 65, bottom: 65, left: 65 },
+          animated: true,
+        });
+      } catch (e) {
+        console.warn('Preview map fitToCoordinates failed:', e);
       }
-    }
-  }, [pickupCoords, dropoffCoords]);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [pickupCoords, dropoffCoords, previewMapReady]);
 
   // Distance Pricing Settings (Fetched from Admin DB)
   const [pricingSettings, setPricingSettings] = useState({
@@ -526,30 +542,71 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     });
   }, []);
 
-  // Real trip distance in kilometers calculated from pickup and dropoff coordinates
-  const calculatedDistance = calculateDistanceKm(
-    pickupCoords?.latitude,
-    pickupCoords?.longitude,
-    dropoffCoords?.latitude,
-    dropoffCoords?.longitude
-  );
+  // Trip distance. The real one is the driving distance by road, asked from
+  // Google's Routes API for the current pickup/drop pair. Until that answers
+  // (or if it can't: no network, or the API isn't enabled on the Maps key)
+  // the straight line between the two points is used instead, which is
+  // always shorter than the road.
+  const [roadDistanceKm, setRoadDistanceKm] = useState<number | null>(null);
+  const pickupLat = pickupCoords?.latitude;
+  const pickupLng = pickupCoords?.longitude;
+  const dropLat = dropoffCoords?.latitude;
+  const dropLng = dropoffCoords?.longitude;
+
+  useEffect(() => {
+    setRoadDistanceKm(null);
+    if (pickupLat == null || pickupLng == null || dropLat == null || dropLng == null || !GOOGLE_PLACES_API_KEY) return;
+    let cancelled = false;
+    fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+      method: 'POST',
+      headers: {
+        ...GOOGLE_PLACES_HEADERS,
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY,
+        'X-Goog-FieldMask': 'routes.distanceMeters',
+      },
+      body: JSON.stringify({
+        origin: { location: { latLng: { latitude: pickupLat, longitude: pickupLng } } },
+        destination: { location: { latLng: { latitude: dropLat, longitude: dropLng } } },
+        travelMode: 'DRIVE',
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const meters = Number(data?.routes?.[0]?.distanceMeters);
+        // Same rounding and 1 km minimum as the straight-line figure.
+        if (!cancelled && meters > 0) setRoadDistanceKm(Math.max(1, Math.round(meters / 100) / 10));
+      })
+      .catch((err) => console.warn('Road distance lookup failed, using straight-line distance:', err));
+    return () => {
+      cancelled = true;
+    };
+  }, [pickupLat, pickupLng, dropLat, dropLng]);
+
+  const straightLineDistanceKm = calculateDistanceKm(pickupLat, pickupLng, dropLat, dropLng);
+  const calculatedDistance = roadDistanceKm ?? straightLineDistanceKm;
+  const distanceBasis = roadDistanceKm !== null ? 'by road' : 'straight-line';
+
+  // Admin's base fare and per-km rate for a vehicle (Settings > delivery
+  // rates). The per-km rate is what the customer is shown while choosing;
+  // the fare itself is only worked out once the real trip distance is known.
+  const getVehicleRates = (vehicleId: VehicleType) => {
+    if (vehicleId === 'auto') {
+      return { basePrice: pricingSettings.autoBase, perKmRate: pricingSettings.autoPerKm };
+    }
+    if (vehicleId === 'tata-ace') {
+      return { basePrice: pricingSettings.trolleyBase, perKmRate: pricingSettings.trolleyPerKm };
+    }
+    if (vehicleId === 'bolero-pickup' || vehicleId === 'eicher-14ft' || vehicleId === 'container-20ft') {
+      return { basePrice: pricingSettings.truckBase, perKmRate: pricingSettings.truckPerKm };
+    }
+    return { basePrice: pricingSettings.bikeBase, perKmRate: pricingSettings.bikePerKm };
+  };
 
   const getVehiclePrice = (vehicleId: VehicleType, distanceKm: number = calculatedDistance) => {
     if (!vehicleId) return 0;
-    
-    let basePrice = pricingSettings.bikeBase;
-    let perKmRate = pricingSettings.bikePerKm;
 
-    if (vehicleId === 'auto') {
-      basePrice = pricingSettings.autoBase;
-      perKmRate = pricingSettings.autoPerKm;
-    } else if (vehicleId === 'tata-ace') {
-      basePrice = pricingSettings.trolleyBase;
-      perKmRate = pricingSettings.trolleyPerKm;
-    } else if (vehicleId === 'bolero-pickup' || vehicleId === 'eicher-14ft' || vehicleId === 'container-20ft') {
-      basePrice = pricingSettings.truckBase;
-      perKmRate = pricingSettings.truckPerKm;
-    }
+    const { basePrice, perKmRate } = getVehicleRates(vehicleId);
 
     const extraKm = Math.max(0, distanceKm - pricingSettings.baseKm);
     const distanceCharge = Number((extraKm * perKmRate).toFixed(2));
@@ -1021,6 +1078,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
   // Screen entrance / transition fade effect
   useEffect(() => {
+    // The preview map is unmounted on every step but the address one.
+    if (step !== 2) setPreviewMapReady(false);
     fadeAnim.setValue(0);
     Animated.timing(fadeAnim, {
       toValue: 1,
@@ -1244,7 +1303,9 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         date: deliveryDate,
         time: deliveryTimeSlot,
         address: pickupAddress,
-        totalAmount: totalPrice,
+        // The COD fee is added on top of the fare, not carved out of it —
+        // same as BookingScreen's Cash on Delivery total.
+        totalAmount: totalPrice + codFeeApplied,
         baseAmount: totalPrice - gstAmount - convenienceFee - platformFee,
         gstAmount,
         convenienceFee,
@@ -1563,7 +1624,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       </View>
                       <View className="flex-1">
                         <Text className="text-slate-800 font-extrabold text-xs">
-                          Calculated Distance: <Text className="text-[#2CA01C]">{calculatedDistance} km</Text>
+                          Calculated Distance: <Text className="text-[#2CA01C]">{calculatedDistance} km</Text> ({distanceBasis})
                         </Text>
                         <Text className="text-slate-500 text-[10px] font-medium">
                           First {pricingSettings.baseKm} km included in base fare
@@ -1597,7 +1658,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 <View className="mb-4" style={{ gap: 6 }}>
                   {displayedVehicles.map((vehicle) => {
                     const isSelected = selectedVehicle === vehicle.id;
-                    const calculatedFare = getVehiclePrice(vehicle.id);
+                    const vehicleRates = getVehicleRates(vehicle.id);
                     return (
                       <TouchableOpacity
                         key={vehicle.id}
@@ -1661,11 +1722,14 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                           {/* Right Column: Pricing & Radio Button */}
                           <View className="items-end justify-between self-stretch py-0.5 pl-1 min-w-[65px]">
                             <View className="items-end">
+                              {/* The rate, not a total: the fare depends on the
+                                  trip distance, which isn't known yet here. */}
                               <Text className="text-[#2CA01C] font-black text-[17px] leading-5">
-                                ₹{Number(calculatedFare || 0).toFixed(2)}
+                                ₹{vehicleRates.perKmRate}
+                                <Text className="text-[11px] font-bold">/km</Text>
                               </Text>
-                              <Text className="text-slate-400 text-[10px] font-bold tracking-wider mt-0.5">
-                                {pickupCoords && dropoffCoords ? `${calculatedDistance} km` : 'Distance Price'}
+                              <Text className="text-slate-400 text-[9px] font-bold mt-0.5 text-right">
+                                Base ₹{vehicleRates.basePrice} · first {pricingSettings.baseKm} km
                               </Text>
                             </View>
 
@@ -2128,6 +2192,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 <View className="bg-white border border-slate-100 shadow-sm rounded-[24px] overflow-hidden mb-6 relative" style={{ height: isTablet ? Math.min(260, layout.maxContentWidth * 0.5) : 260 }}>
                   <MapView
                     ref={previewMapRef}
+                    onMapReady={() => setPreviewMapReady(true)}
                     provider={PROVIDER_DEFAULT}
                     style={StyleSheet.absoluteFill}
                     mapPadding={{ top: 0, right: 0, bottom: 0, left: 0 }}
@@ -2575,6 +2640,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     <Text className="text-white font-bold text-3xl">₹{Number(calculatePrice() || 0).toFixed(2)}</Text>
                     <Text className="text-emerald-50 text-s font-semibold ml-2">All Inclusive</Text>
                   </View>
+                  {/* How the total was reached, now that the distance is known */}
+                  <Text className="text-emerald-50 text-[11px] font-semibold mt-1.5">
+                    {calculatedDistance} km trip ({distanceBasis}) · ₹{getVehicleRates(selectedVehicle).basePrice} base (first {pricingSettings.baseKm} km) + ₹{getVehicleRates(selectedVehicle).perKmRate}/km after
+                  </Text>
                   <View className="h-[1px] bg-white/30 my-3.5" />
                   <View className="flex-row items-center">
                     <LucideIcon name="ShieldCheck" size={16} color="#FFFFFF" className="mr-2" />
@@ -2702,7 +2771,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       { key: 'wallet', title: 'Needs2U Wallet', sub: 'Instant payment deduction', icon: 'Wallet', badge: 'Popular' },
                       { key: 'upi', title: 'UPI / NetBanking', sub: 'Pay securely via UPI apps', icon: 'Smartphone' },
                       { key: 'card', title: 'Credit / Debit Cards', sub: 'Visa, MasterCard, RuPay cards', icon: 'CreditCard' },
-                    ].map((p) => {
+                      ...(codEnabled
+                        ? [{ key: 'cod', title: 'Cash on Delivery', sub: 'Pay in cash when your goods are delivered', icon: 'Banknote', badge: `+₹${codFeeAmount}` }]
+                        : []),
+                    ].map((p: { key: string; title: string; sub: string; icon: string; badge?: string }) => {
                       const isSelected = paymentMethod === p.key;
                       return (
                         <TouchableOpacity
@@ -2740,6 +2812,24 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         </TouchableOpacity>
                       );
                     })}
+                  </View>
+
+                  {/* What will actually be charged for the chosen method */}
+                  <View className="mt-5 pt-4 border-t border-slate-100">
+                    <View className="flex-row justify-between items-center">
+                      <Text className="text-slate-500 font-semibold text-xs">Delivery fare</Text>
+                      <Text className="text-slate-800 font-bold text-xs">₹{Number(calculatePrice() || 0).toFixed(2)}</Text>
+                    </View>
+                    {codFeeApplied > 0 && (
+                      <View className="flex-row justify-between items-center mt-2">
+                        <Text className="text-slate-500 font-semibold text-xs">Cash on Delivery fee</Text>
+                        <Text className="text-amber-600 font-bold text-xs">+₹{codFeeApplied.toFixed(2)}</Text>
+                      </View>
+                    )}
+                    <View className="flex-row justify-between items-center mt-3">
+                      <Text className="text-slate-800 font-extrabold text-sm">Total</Text>
+                      <Text className="text-[#2CA01C] font-extrabold text-base">₹{(Number(calculatePrice() || 0) + codFeeApplied).toFixed(2)}</Text>
+                    </View>
                   </View>
                 </View>
               </View>
@@ -2782,9 +2872,9 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 </View>
                 <View className="items-end">
                   <Text className="text-[#2CA01C] font-extrabold text-sm">
-                    ₹{Number(calculatePrice() || 0).toFixed(2)}
+                    ₹{getVehicleRates(selectedVehicle).perKmRate}/km
                   </Text>
-                  <Text className="text-slate-400 text-[8px] font-bold uppercase tracking-wider">Est. Price</Text>
+                  <Text className="text-slate-400 text-[8px] font-bold uppercase tracking-wider">Rate</Text>
                 </View>
               </View>
             )}
@@ -2818,7 +2908,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             >
               <Text className="text-white font-extrabold text-sm uppercase tracking-wider mr-2">
                 {step === 6
-                  ? 'Pay & Confirm Booking'
+                  ? (paymentMethod === 'cod' ? 'Confirm Booking (Cash on Delivery)' : 'Pay & Confirm Booking')
                   : step === 5
                     ? 'Proceed to Payment'
                     : 'Continue'}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert, TextInput, KeyboardAvoidingView, Platform, Linking } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Alert, TextInput, KeyboardAvoidingView, Platform, Linking } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
@@ -18,6 +18,7 @@ import * as Sharing from 'expo-sharing';
 // subpath now (the plain names throw at runtime from the main entry point).
 import * as FileSystem from 'expo-file-system/legacy';
 import CancelBookingModal from '../components/CancelBookingModal';
+import { BookingDetailsModal, getBookingServiceImage } from '../components/BookingDetailsModal';
 import apiClient from '../api/client';
 import { getPropertyImage } from './rentals/utils/imageUtils';
 import useResponsive from '../lib/useResponsive';
@@ -34,7 +35,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
       addBookingTip: state.addBookingTip,
     }))
   );
-  const [activeTab, setActiveTab] = useState<'all' | 'ongoing' | 'completed'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'ongoing' | 'completed' | 'cancelled'>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [tippingBookingId, setTippingBookingId] = useState<string | null>(null);
   const [customTip, setCustomTip] = useState<string>('');
@@ -42,6 +43,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
   const [bookingToCancel, setBookingToCancel] = useState<string | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
   const [chattingBookingId, setChattingBookingId] = useState<string | null>(null);
+  const [detailsBooking, setDetailsBooking] = useState<any | null>(null);
   const handleScroll = useTabBarScrollHandler();
   const { t } = useTranslation();
 
@@ -204,6 +206,9 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
       return ['pending', 'accepted', 'assigned', 'en route', 'enroute', 'arrived', 'in progress', 'inprogress', 'payment pending', 'paymentpending', 'ongoing', 'started'].includes(s);
     }
     if (activeTab === 'completed') return s === 'completed';
+    // Expired requests (nobody accepted in time) sit with the cancelled ones:
+    // both ended without the service happening.
+    if (activeTab === 'cancelled') return s === 'cancelled' || s === 'expired';
     return true; // 'all'
   });
 
@@ -211,23 +216,92 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
     let bg = 'bg-primary-50 border-[#083281]/80';
     let text = 'text-[#083281]';
     if (status === 'Completed') {
-      bg = 'bg-[#eaf5e8] border-[#2CA01C]';
+      bg = '';
       text = 'text-[#2CA01C]';
     } else if (['Accepted', 'Enroute', 'Arrived', 'InProgress'].includes(status)) {
       bg = 'bg-amber-50 border-amber-100';
       text = 'text-amber-700';
     } else if (status === 'Cancelled' || status === 'Expired') {
-      bg = 'bg-red-50 border-red-100';
+      bg = '';
       text = 'text-red-600';
     }
     return (
-      <View className={`${bg} px-2.5 py-1 rounded-full border`}>
-        <Text className={`${text} text-xxs font-extrabold uppercase tracking-wider`}>
+      <View className={bg ? `${bg} px-2.5 py-1 rounded-full border` : 'py-1'}>
+        <Text className={`${text} text-xxs font-extrabold`}>
           {t(status) || status}
         </Text>
       </View>
     );
   };
+
+  // The status-dependent buttons of a service booking. Shown on the card and
+  // again on its details page; `before` lets the details page close itself
+  // first, since it would otherwise stay on top of the screen being opened.
+  const renderServiceActions = (item: any, before?: () => void) => (
+    <View className="flex-row space-x-2">
+      {/* 'Ongoing' is never actually a real booking status — the backend
+          only ever sets Accepted/Enroute/Arrived/InProgress once a worker
+          is assigned and the job is underway, so this button was never
+          showing for any real active job. */}
+      {['Accepted', 'Enroute', 'Arrived', 'InProgress'].includes(item.status) && (
+        <TouchableOpacity
+          className="bg-[#083281] py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-[#083281] active:scale-95"
+          style={styles.actionBtn}
+          onPress={() => { before?.(); navigation.navigate('LiveTracking', { bookingId: item.id }); }}
+        >
+          <Text className="text-white font-extrabold text-[11px]">{t('track_location')}</Text>
+        </TouchableOpacity>
+      )}
+      {item.status === 'Completed' && (
+        <View className="flex-1 flex-row">
+          {!item.rating && (
+            <TouchableOpacity
+              className="bg-amber-550 py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-amber-600 active:scale-95 mr-2"
+              style={styles.rateBtn}
+              onPress={() => { before?.(); navigation.navigate('BookingCompleted', { bookingId: item.id }); }}
+            >
+              <Text className="text-white font-extrabold text-[11px]">{t('rate_service')}</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            className="bg-slate-800 py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-slate-700 active:scale-95"
+            onPress={() => { before?.(); handleDownloadInvoice(item); }}
+          >
+            <Text className="text-white font-extrabold text-[11px]">Invoice (PDF)</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {item.status === 'Pending' && (
+        <View className="flex-1 flex-row">
+          <TouchableOpacity
+            className="bg-[#083281] py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-[#083281] active:scale-95 mr-2"
+            style={styles.actionBtn}
+            onPress={() => { before?.(); navigation.navigate('LiveTracking', { bookingId: item.id }); }}
+          >
+            <Text className="text-white font-extrabold text-[11px]">View Search</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            className="bg-red-50 border border-red-200/80 py-3 rounded-2xl items-center flex-1 active:bg-red-100 active:scale-95"
+            onPress={() => { before?.(); openCancelModal(item.id); }}
+          >
+            <Text className="text-red-600 font-bold text-[11px]">{t('cancel') || 'Cancel'}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {item.workerId ? (
+        <TouchableOpacity
+          className="bg-slate-50 border border-slate-200/80 py-3 rounded-2xl items-center flex-1 active:bg-slate-100 active:scale-95"
+          onPress={() => { before?.(); navigation.navigate('WorkerDetails', { workerId: item.workerId._id || item.workerId }); }}
+        >
+          <Text className="text-slate-700 font-bold text-[11px]">{t('view_partner_profile')}</Text>
+        </TouchableOpacity>
+      ) : (
+        <View className="bg-slate-100 border border-slate-200/80 py-3 rounded-2xl items-center flex-1 opacity-50">
+          <Text className="text-slate-500 font-bold text-[11px]">Waiting for Partner...</Text>
+        </View>
+      )}
+    </View>
+  );
 
   const renderServiceBookingCard = (item: any) => (
     <View
@@ -236,8 +310,13 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
     >
       {/* Header info */}
       <View className="flex-row justify-between items-start border-b border-slate-100/60 pb-3 mb-3.5">
+        <Image
+          source={getBookingServiceImage(item, 160)}
+          style={{ width: 52, height: 52, borderRadius: 14, marginRight: 12, backgroundColor: '#F1F5F9' }}
+          contentFit="cover"
+        />
         <View className="flex-1 pr-4" style={{ flexShrink: 1, overflow: 'hidden' }}>
-          <Text className="text-slate-800 font-extrabold text-base" numberOfLines={1}>
+          <Text className="text-slate-800 font-extrabold text-sm" numberOfLines={1}>
             {t(item.subcategoryId?.name || item.serviceName) || item.subcategoryId?.name || 'Service'}
           </Text>
           <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider mt-0.5" numberOfLines={1} ellipsizeMode="tail">ID: #{String(item.id).slice(-6).toUpperCase()}</Text>
@@ -245,32 +324,15 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         {renderStatusBadge(item.status)}
       </View>
 
-      {/* Helper avatar and name */}
-      <View className="flex-row items-center mb-4">
-        {item.worker?.avatar && item.worker.avatar.startsWith('http') ? (
-          <Image
-            source={{ uri: item.worker.avatar }}
-            className="w-10 h-10 rounded-[12px] bg-slate-100 border border-slate-100 mr-3"
-          />
-        ) : (
-          <View className="w-10 h-10 rounded-[12px] bg-primary-50 border border-[#083281] mr-3 items-center justify-center">
-            <Text className="text-lg">{item.worker?.avatar || '👨‍🔧'}</Text>
-          </View>
-        )}
-        <View className="flex-1">
-          <Text className="text-slate-800 font-extrabold text-sm">{item.workerId?.name || 'Pending Assignment'}</Text>
-          <Text className="text-slate-400 text-xxs font-semibold mt-0.5" numberOfLines={1}>
-            {item.workerId ? t(item.workerId.profession || 'Partner') : 'Searching for partner...'}
-          </Text>
-        </View>
-        <View className="items-end">
-          <Text className="text-[#083281] font-extrabold text-sm">₹{Number(item.amount || 0).toFixed(2)}</Text>
-          <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{item.paymentMethod === 'COD' ? 'Cash on Delivery' : (t(item.paymentMethod) || item.paymentMethod)}</Text>
-        </View>
+      {/* Amount and payment method. The partner's details and the action
+          buttons are on the details page (View Details below). */}
+      <View className="flex-row items-center justify-between mb-4">
+        <Text className="text-[#083281] font-extrabold text-[13px]">₹{Number(item.amount || 0).toFixed(2)}</Text>
+        <Text className="text-slate-400 text-[10px] font-bold">{item.paymentMethod === 'COD' ? 'Cash on Delivery' : (t(item.paymentMethod) || item.paymentMethod)}</Text>
       </View>
 
       {/* Date Time info */}
-      <View className="bg-slate-50/50 rounded-2xl p-3 border border-slate-200/50 flex-row items-center justify-between mb-4">
+      <View className="bg-slate-50 rounded-2xl p-3 flex-row items-center justify-between mb-4">
         <View className="flex-row items-center flex-1 mr-2">
           <LucideIcon name="Calendar" size={12} color="#083281" className="mr-2" />
           <Text className="text-slate-600 text-xxs font-semibold" numberOfLines={1}>
@@ -289,97 +351,40 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
           here too so the customer doesn't have to open tracking just to
           find the code to hand the worker. */}
       {['Accepted', 'Enroute', 'Arrived'].includes(item.status) && item.startOtp && (
-        <View className="bg-primary-50 border border-[#083281]/30 rounded-2xl p-3 mb-4 items-center">
-          <Text className="text-slate-600 font-bold text-[10px] uppercase tracking-wider">Share OTP to Start Service</Text>
-          <Text className="text-[#083281] font-black text-xl mt-0.5" style={{ letterSpacing: 4 }}>{item.startOtp}</Text>
+        <View className="bg-primary-50 rounded-2xl p-3 mb-4 items-center">
+          <Text className="text-slate-600 font-bold text-[10px]">Share OTP to start service</Text>
+          <Text className="text-[#083281] font-black text-lg mt-0.5" style={{ letterSpacing: 4 }}>{item.startOtp}</Text>
         </View>
       )}
 
       {/* Cancellation / expiry reason */}
       {(item.status === 'Cancelled' || item.status === 'Expired') && item.cancelReason && (
-        <View className="bg-red-50 border border-red-100 rounded-2xl p-3 mb-4 flex-row items-start">
+        <View className="mb-4 flex-row items-start">
           <LucideIcon name="XCircle" size={14} color="#dc2626" className="mr-2 mt-0.5" />
           <View className="flex-1">
-            <Text className="text-red-700 text-xxs font-extrabold uppercase tracking-wider mb-0.5">
-              {item.status === 'Expired' ? 'No Helper Found' : 'Cancellation Reason'}
+            <Text className="text-red-700 text-xxs font-extrabold mb-0.5">
+              {item.status === 'Expired' ? 'No helper found' : 'Cancellation reason'}
             </Text>
-            <Text className="text-red-600 text-xs font-semibold" numberOfLines={3}>
+            <Text className="text-red-600 text-[11px] font-semibold" numberOfLines={3}>
               {item.cancelReason}
             </Text>
           </View>
         </View>
       )}
 
-      {/* Bottom Actions based on status */}
-      <View className="flex-row space-x-2">
-        {/* 'Ongoing' is never actually a real booking status — the backend
-            only ever sets Accepted/Enroute/Arrived/InProgress once a worker
-            is assigned and the job is underway, so this button was never
-            showing for any real active job. */}
-        {['Accepted', 'Enroute', 'Arrived', 'InProgress'].includes(item.status) && (
-          <TouchableOpacity
-            className="bg-[#083281] py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-[#083281] active:scale-95"
-            style={styles.actionBtn}
-            onPress={() => navigation.navigate('LiveTracking', { bookingId: item.id })}
-          >
-            <Text className="text-white font-extrabold text-xs">{t('track_location')}</Text>
-          </TouchableOpacity>
-        )}
-        {item.status === 'Completed' && (
-          <View className="flex-1 flex-row">
-            {!item.rating && (
-              <TouchableOpacity
-                className="bg-amber-550 py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-amber-600 active:scale-95 mr-2"
-                style={styles.rateBtn}
-                onPress={() => navigation.navigate('BookingCompleted', { bookingId: item.id })}
-              >
-                <Text className="text-white font-extrabold text-xs">{t('rate_service')}</Text>
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity
-              className="bg-slate-800 py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-slate-700 active:scale-95"
-              onPress={() => handleDownloadInvoice(item)}
-            >
-              <Text className="text-white font-extrabold text-xs">Invoice (PDF)</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-        {item.status === 'Pending' && (
-          <View className="flex-1 flex-row">
-            <TouchableOpacity
-              className="bg-[#083281] py-3 rounded-2xl items-center flex-1 shadow-sm active:bg-[#083281] active:scale-95 mr-2"
-              style={styles.actionBtn}
-              onPress={() => navigation.navigate('LiveTracking', { bookingId: item.id })}
-            >
-              <Text className="text-white font-extrabold text-xs">View Search</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              className="bg-red-50 border border-red-200/80 py-3 rounded-2xl items-center flex-1 active:bg-red-100 active:scale-95"
-              onPress={() => openCancelModal(item.id)}
-            >
-              <Text className="text-red-600 font-bold text-xs">{t('cancel') || 'Cancel'}</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-        {item.workerId ? (
-          <TouchableOpacity
-            className="bg-slate-50 border border-slate-200/80 py-3 rounded-2xl items-center flex-1 active:bg-slate-100 active:scale-95"
-            onPress={() => navigation.navigate('WorkerDetails', { workerId: item.workerId._id || item.workerId })}
-          >
-            <Text className="text-slate-700 font-bold text-xs">{t('view_partner_profile')}</Text>
-          </TouchableOpacity>
-        ) : (
-          <View className="bg-slate-100 border border-slate-200/80 py-3 rounded-2xl items-center flex-1 opacity-50">
-            <Text className="text-slate-500 font-bold text-xs">Waiting for Partner...</Text>
-          </View>
-        )}
-      </View>
+      <TouchableOpacity
+        className="py-1 flex-row items-center justify-center active:opacity-60"
+        onPress={() => setDetailsBooking(item)}
+      >
+        <Text className="text-[#083281] font-extrabold text-[11px] mr-1">View Details</Text>
+        <LucideIcon name="ChevronRight" size={13} color="#083281" />
+      </TouchableOpacity>
 
       {/* Tip Boost Section for Pending Jobs */}
       {item.status === 'Pending' && (
         <View className="mt-4 pt-4 border-t border-slate-100">
           <View className="flex-row items-center justify-between mb-2">
-            <Text className="text-slate-700 font-bold text-xs">Boost Priority Tip</Text>
+            <Text className="text-slate-700 font-bold text-[11px]">Boost Priority Tip</Text>
             <Text className="text-amber-600 text-[10px] font-bold">100% goes to the worker</Text>
           </View>
 
@@ -389,22 +394,22 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
                 onPress={() => handleAddTip(item.id, 20)}
                 className="bg-amber-500/10 border border-amber-500/25 px-3 py-2 rounded-xl flex-1 items-center"
               >
-                <Text className="text-amber-800 font-bold text-xs">+₹20</Text>
+                <Text className="text-amber-800 font-bold text-[11px]">+₹20</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => handleAddTip(item.id, 50)}
                 className="bg-amber-500/10 border border-amber-500/25 px-3 py-2 rounded-xl flex-1 items-center"
               >
-                <Text className="text-amber-800 font-bold text-xs">+₹50</Text>
+                <Text className="text-amber-800 font-bold text-[11px]">+₹50</Text>
               </TouchableOpacity>
               <View className="flex-row items-center border border-slate-200 rounded-xl px-2 h-9 flex-1">
-                <Text className="text-slate-500 text-xs font-bold mr-1">₹</Text>
+                <Text className="text-slate-500 text-[11px] font-bold mr-1">₹</Text>
                 <TextInput
                   placeholder="Custom"
                   keyboardType="number-pad"
                   value={customTip}
                   onChangeText={setCustomTip}
-                  className="flex-1 p-0 text-xs font-bold text-slate-700 h-full"
+                  className="flex-1 p-0 text-[11px] font-bold text-slate-700 h-full"
                 />
               </View>
               <TouchableOpacity
@@ -429,7 +434,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
               className="bg-amber-50 border border-amber-200 py-2.5 rounded-xl items-center flex-row justify-center active:scale-95"
             >
               <LucideIcon name="Zap" size={14} color="#d97706" className="mr-1.5 fill-amber-500" />
-              <Text className="text-amber-700 font-bold text-xs">Add Tip for faster response</Text>
+              <Text className="text-amber-700 font-bold text-[11px]">Add Tip for faster response</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -452,7 +457,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         {/* Header info */}
         <View className="flex-row justify-between items-start border-b border-slate-100/60 pb-3 mb-3.5">
           <View className="flex-1 pr-4" style={{ flexShrink: 1, overflow: 'hidden' }}>
-            <Text className="text-slate-800 font-extrabold text-base" numberOfLines={1}>
+            <Text className="text-slate-800 font-extrabold text-sm" numberOfLines={1}>
               Property Visit
             </Text>
             <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider mt-0.5" numberOfLines={1} ellipsizeMode="tail">ID: #{String(item.id).slice(-6).toUpperCase()}</Text>
@@ -471,13 +476,13 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
             className="w-14 h-14 rounded-2xl bg-slate-100 border border-slate-100 mr-3"
           />
           <View className="flex-1">
-            <Text className="text-slate-800 font-extrabold text-sm" numberOfLines={1}>{property.title || 'Property'}</Text>
+            <Text className="text-slate-800 font-extrabold text-[13px]" numberOfLines={1}>{property.title || 'Property'}</Text>
             <Text className="text-slate-400 text-xxs font-semibold mt-0.5" numberOfLines={1}>
               {property.location || item.address}
             </Text>
           </View>
           <View className="items-end">
-            <Text className="text-[#083281] font-extrabold text-sm">₹{Number(item.amount || 0).toFixed(2)}</Text>
+            <Text className="text-[#083281] font-extrabold text-[13px]">₹{Number(item.amount || 0).toFixed(2)}</Text>
             <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{item.paymentMethod === 'COD' ? 'Cash on Delivery' : (t(item.paymentMethod) || item.paymentMethod)}</Text>
           </View>
         </TouchableOpacity>
@@ -489,31 +494,31 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         {(property.type || property.bedrooms || property.bathrooms || property.area || property.furnishing) && (
           <View className="flex-row flex-wrap items-center mb-4" style={{ gap: 6 }}>
             {property.type && (
-              <View className="flex-row items-center bg-slate-50 border border-slate-100 rounded-full px-2.5 py-1">
+              <View className="flex-row items-center bg-slate-50 rounded-full px-2.5 py-1">
                 <LucideIcon name="Home" size={11} color="#083281" className="mr-1" />
                 <Text className="text-slate-600 text-[10px] font-bold">{property.type}</Text>
               </View>
             )}
             {!!property.bedrooms && (
-              <View className="flex-row items-center bg-slate-50 border border-slate-100 rounded-full px-2.5 py-1">
+              <View className="flex-row items-center bg-slate-50 rounded-full px-2.5 py-1">
                 <LucideIcon name="Bed" size={11} color="#083281" className="mr-1" />
                 <Text className="text-slate-600 text-[10px] font-bold">{property.bedrooms} Bed</Text>
               </View>
             )}
             {!!property.bathrooms && (
-              <View className="flex-row items-center bg-slate-50 border border-slate-100 rounded-full px-2.5 py-1">
+              <View className="flex-row items-center bg-slate-50 rounded-full px-2.5 py-1">
                 <LucideIcon name="Bath" size={11} color="#083281" className="mr-1" />
                 <Text className="text-slate-600 text-[10px] font-bold">{property.bathrooms} Bath</Text>
               </View>
             )}
             {property.area && (
-              <View className="flex-row items-center bg-slate-50 border border-slate-100 rounded-full px-2.5 py-1">
+              <View className="flex-row items-center bg-slate-50 rounded-full px-2.5 py-1">
                 <LucideIcon name="Maximize" size={11} color="#083281" className="mr-1" />
                 <Text className="text-slate-600 text-[10px] font-bold">{property.area}</Text>
               </View>
             )}
             {property.furnishing && (
-              <View className="flex-row items-center bg-slate-50 border border-slate-100 rounded-full px-2.5 py-1">
+              <View className="flex-row items-center bg-slate-50 rounded-full px-2.5 py-1">
                 <LucideIcon name="Sofa" size={11} color="#083281" className="mr-1" />
                 <Text className="text-slate-600 text-[10px] font-bold">{property.furnishing}</Text>
               </View>
@@ -522,7 +527,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         )}
 
         {/* Date Time info */}
-        <View className="bg-slate-50/50 rounded-2xl p-3 border border-slate-200/50 flex-row items-center justify-between mb-4">
+        <View className="bg-slate-50 rounded-2xl p-3 flex-row items-center justify-between mb-4">
           <View className="flex-row items-center flex-1 mr-2">
             <LucideIcon name="Calendar" size={12} color="#083281" className="mr-2" />
             <Text className="text-slate-600 text-xxs font-semibold" numberOfLines={1}>
@@ -539,13 +544,13 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
 
         {/* Cancellation reason */}
         {item.status === 'Cancelled' && item.cancelReason && (
-          <View className="bg-red-50 border border-red-100 rounded-2xl p-3 mb-4 flex-row items-start">
+          <View className="mb-4 flex-row items-start">
             <LucideIcon name="XCircle" size={14} color="#dc2626" className="mr-2 mt-0.5" />
             <View className="flex-1">
-              <Text className="text-red-700 text-xxs font-extrabold uppercase tracking-wider mb-0.5">
-                Cancellation Reason
+              <Text className="text-red-700 text-xxs font-extrabold mb-0.5">
+                Cancellation reason
               </Text>
-              <Text className="text-red-600 text-xs font-semibold" numberOfLines={3}>
+              <Text className="text-red-600 text-[11px] font-semibold" numberOfLines={3}>
                 {item.cancelReason}
               </Text>
             </View>
@@ -554,9 +559,9 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
 
         {/* Visit status */}
         {item.status === 'Pending' && (
-          <View className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3 mb-4 flex-row items-center">
+          <View className="bg-slate-50 rounded-2xl p-3 mb-4 flex-row items-center">
             <LucideIcon name="Clock" size={14} color="#64748b" className="mr-2" />
-            <Text className="text-slate-500 font-bold text-xs">Awaiting Owner Response</Text>
+            <Text className="text-slate-500 font-bold text-[11px]">Awaiting Owner Response</Text>
           </View>
         )}
 
@@ -566,9 +571,9 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
             no worker involved in a visit request, so the service-booking
             "no worker accepted" wording doesn't apply). */}
         {item.status === 'Expired' && (
-          <View className="bg-red-50 border border-red-100 rounded-2xl p-3 mb-4 flex-row items-center">
+          <View className="mb-4 flex-row items-center">
             <LucideIcon name="Clock" size={14} color="#dc2626" className="mr-2" />
-            <Text className="text-red-600 font-bold text-xs">The owner didn't respond to this visit request in time.</Text>
+            <Text className="text-red-600 font-bold text-[11px]">The owner didn't respond to this visit request in time.</Text>
           </View>
         )}
 
@@ -578,7 +583,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
             className="bg-slate-50 border border-slate-200/80 py-3 rounded-2xl items-center flex-1 active:bg-slate-100 active:scale-95"
             onPress={() => navigation.navigate('RentalsPropertyDetail', { id: property.id || property._id })}
           >
-            <Text className="text-slate-700 font-bold text-xs">View Property</Text>
+            <Text className="text-slate-700 font-bold text-[11px]">View Property</Text>
           </TouchableOpacity>
           {property.postedByAgent ? (
             // Agent-posted listings have no real point of contact behind
@@ -597,7 +602,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
                 }
               }}
             >
-              <Text className="text-white font-extrabold text-xs">Call Owner</Text>
+              <Text className="text-white font-extrabold text-[11px]">Call Owner</Text>
             </TouchableOpacity>
           ) : (
             <TouchableOpacity
@@ -606,7 +611,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
               disabled={isChatting}
               onPress={() => handleChatWithOwner(property)}
             >
-              <Text className="text-white font-extrabold text-xs">{isChatting ? 'Opening…' : 'Chat with Owner'}</Text>
+              <Text className="text-white font-extrabold text-[11px]">{isChatting ? 'Opening…' : 'Chat with Owner'}</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -616,7 +621,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
             className="bg-red-50 border border-red-200/80 py-3 rounded-2xl items-center mt-2 active:bg-red-100 active:scale-95"
             onPress={() => openCancelModal(item.id)}
           >
-            <Text className="text-red-600 font-bold text-xs">{t('cancel') || 'Cancel Visit'}</Text>
+            <Text className="text-red-600 font-bold text-[11px]">{t('cancel') || 'Cancel Visit'}</Text>
           </TouchableOpacity>
         )}
 
@@ -625,7 +630,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
             className="bg-slate-800 py-3 rounded-2xl items-center mt-2 shadow-sm active:bg-slate-700 active:scale-95"
             onPress={() => handleDownloadInvoice(item)}
           >
-            <Text className="text-white font-extrabold text-xs">Invoice (PDF)</Text>
+            <Text className="text-white font-extrabold text-[11px]">Invoice (PDF)</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -643,8 +648,9 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
 
       {/* Tabs */}
       <View className="bg-white py-3.5 px-5 border-b border-slate-100 flex-row" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <TouchableOpacity
-          className={`px-5 py-2 rounded-full mr-2 transition-all active:scale-95 ${activeTab === 'all' ? 'bg-[#083281]' : 'bg-slate-100/80'}`}
+          className={`px-4 py-2 rounded-full mr-2 transition-all active:scale-95 ${activeTab === 'all' ? 'bg-[#083281]' : 'bg-slate-100/80'}`}
           style={activeTab === 'all' ? styles.activeTab : {}}
           onPress={() => setActiveTab('all')}
         >
@@ -654,7 +660,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         </TouchableOpacity>
 
         <TouchableOpacity
-          className={`px-5 py-2 rounded-full mr-2 transition-all active:scale-95 ${activeTab === 'ongoing' ? 'bg-[#083281]' : 'bg-slate-100/80'}`}
+          className={`px-4 py-2 rounded-full mr-2 transition-all active:scale-95 ${activeTab === 'ongoing' ? 'bg-[#083281]' : 'bg-slate-100/80'}`}
           style={activeTab === 'ongoing' ? styles.activeTab : {}}
           onPress={() => setActiveTab('ongoing')}
         >
@@ -664,7 +670,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         </TouchableOpacity>
 
         <TouchableOpacity
-          className={`px-5 py-2 rounded-full transition-all active:scale-95 ${activeTab === 'completed' ? 'bg-[#083281]' : 'bg-slate-100/80'}`}
+          className={`px-4 py-2 rounded-full mr-2 transition-all active:scale-95 ${activeTab === 'completed' ? 'bg-[#083281]' : 'bg-slate-100/80'}`}
           style={activeTab === 'completed' ? styles.activeTab : {}}
           onPress={() => setActiveTab('completed')}
         >
@@ -672,6 +678,17 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
             {t('completed_tab')}
           </Text>
         </TouchableOpacity>
+
+        <TouchableOpacity
+          className={`px-4 py-2 rounded-full transition-all active:scale-95 ${activeTab === 'cancelled' ? 'bg-[#083281]' : 'bg-slate-100/80'}`}
+          style={activeTab === 'cancelled' ? styles.activeTab : {}}
+          onPress={() => setActiveTab('cancelled')}
+        >
+          <Text className={`text-xs font-bold ${activeTab === 'cancelled' ? 'text-white' : 'text-slate-600'}`}>
+            {t('Cancelled') || 'Cancelled'}
+          </Text>
+        </TouchableOpacity>
+        </ScrollView>
       </View>
 
       {/* Bookings List */}
@@ -702,6 +719,12 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         )}
       />
       </KeyboardAvoidingView>
+
+      <BookingDetailsModal
+        booking={detailsBooking}
+        onClose={() => setDetailsBooking(null)}
+        actions={detailsBooking ? renderServiceActions(detailsBooking, () => setDetailsBooking(null)) : null}
+      />
 
       <CancelBookingModal
         visible={cancelModalVisible}

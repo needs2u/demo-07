@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import SearchBar from './components/SearchBar';
 import { VoiceSearchButton } from '../../components/VoiceSearchButton';
 import FilterChip from './components/FilterChip';
+import HomeDetailsFields, { LandmarkField } from './components/HomeDetailsFields';
 import PropertyListCard from './components/PropertyListCard';
 import PrimaryButton from './components/PrimaryButton';
 import { filterOptions, amenitiesList } from './data/mockData';
@@ -44,6 +45,11 @@ export default function SearchScreen({ navigation, route }) {
   const [selectedFurnishing, setSelectedFurnishing] = useState('Any');
   const [selectedAvailability, setSelectedAvailability] = useState(null);
   const [selectedParking, setSelectedParking] = useState(null);
+
+  // Home (House / Apartment / Villa) filters. Yes/No start as null = "any".
+  const [homeFilters, setHomeFilters] = useState({ landmark: '', hasKitchen: null, hasDiningArea: null, hasBalcony: null, familyMembers: '' });
+  const setHomeFilter = (key, value) => setHomeFilters((prev) => ({ ...prev, [key]: value }));
+  const clearHomeFilters = () => setHomeFilters({ landmark: '', hasKitchen: null, hasDiningArea: null, hasBalcony: null, familyMembers: '' });
 
   // PG/Hostel Specific Filters (multiple options enabled)
   const [selectedSharing, setSelectedSharing] = useState([]);
@@ -103,6 +109,12 @@ export default function SearchScreen({ navigation, route }) {
       setShowFilters(true);
     }
   }, [openFilters]);
+
+  // Home filters do not apply to PG/Hostel or commercial searches.
+  useEffect(() => {
+    if (isPGHostel || isCommercial) clearHomeFilters();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedType]);
 
   // Reset states when property type changes
   useEffect(() => {
@@ -219,6 +231,7 @@ export default function SearchScreen({ navigation, route }) {
     setSelectedBedroom(null);
     setSelectedTenant(null);
     setSelectedParking(null);
+    clearHomeFilters();
     setSelectedSharing([]);
     setSelectedBathroom(null);
     setSelectedHostelType(null);
@@ -354,6 +367,18 @@ export default function SearchScreen({ navigation, route }) {
       if (selectedTenant) {
         if (property.tenantPreference !== selectedTenant) return false;
       }
+
+      // Home details. Each one only narrows the results once it is set, and
+      // then only listings that actually state a matching answer pass — a
+      // listing that never said whether it has a balcony is not assumed to.
+      const landmarkQuery = homeFilters.landmark.trim().toLowerCase();
+      if (landmarkQuery && !(property.landmark || '').toLowerCase().includes(landmarkQuery)) return false;
+      if (homeFilters.hasKitchen !== null && property.hasKitchen !== homeFilters.hasKitchen) return false;
+      if (homeFilters.hasDiningArea !== null && property.hasDiningArea !== homeFilters.hasDiningArea) return false;
+      if (homeFilters.hasBalcony !== null && property.hasBalcony !== homeFilters.hasBalcony) return false;
+      // The home must be suitable for at least this many people.
+      const familySize = parseInt(homeFilters.familyMembers, 10);
+      if (familySize > 0 && !(property.familyMembers >= familySize)) return false;
     } else if (isPGHostel) {
       // Was comparing against property.bedrooms (a numeric count, always 1
       // for every PG/Hostel listing) instead of property.sharing (the real
@@ -822,6 +847,26 @@ export default function SearchScreen({ navigation, route }) {
                     />
                   ))}
                 </View>
+              </View>
+            )}
+
+            {/* Home details — House / Apartment / Villa only, same gating
+                as Tenants Type above. Asks the same questions as the Post
+                form (see components/HomeDetailsFields.jsx). */}
+            {!isPGHostel && !isCommercial && (
+              <View className="px-5 mb-1">
+                <LandmarkField
+                  value={homeFilters.landmark}
+                  onChange={(v) => setHomeFilter('landmark', v)}
+                  placeholder="Search by landmark, e.g. Metro Station"
+                />
+                <HomeDetailsFields
+                  values={homeFilters}
+                  onChange={setHomeFilter}
+                  title="Must Have"
+                  familyLabel="Number of Family Members"
+                  familyPlaceholder="How many people will live there?"
+                />
               </View>
             )}
 

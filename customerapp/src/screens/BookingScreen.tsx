@@ -1084,7 +1084,11 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   </View>
                 )}
                 
-                {!isSkilled && (
+                {/* Only when the customer actually chose a duration on the
+                    service form. This row used to show for every non-skilled
+                    booking, so one that never asked for a duration still said
+                    "Duration: 1 days" from the default of 1. */}
+                {!isSkilled && !!formRequirements?.durationValue && (
                   <View style={styles.priceRow}>
                     <Text style={styles.priceLabel}>{t('service_duration') || 'Duration'}</Text>
                     <Text style={styles.priceValue}>{durationFactor} {t(formRequirements?.durationType || 'days') || formRequirements?.durationType || 'days'}</Text>
@@ -1098,14 +1102,30 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   </View>
                 )}
                 
-                {/* GST, Platform Fee, and Convenience Fee were three
-                    separate line items — combined into one "GST &
-                    Convenience" line so the breakdown reads more simply,
-                    without changing what's actually charged underneath. */}
-                {(gstAmount + platformFeeAmount + convenienceFeeAmount) > 0 && (
+                {/* One line per charge admin configured for this service
+                    (Catalog > service > GST / Convenience / Platform Fee),
+                    each shown only when it is actually charged. These were
+                    once merged into a single "GST & Convenience" line, which
+                    hid the platform fee: most services have a platform fee
+                    and no convenience fee, so the label named the wrong one. */}
+                {platformFeeAmount > 0 && (
                   <View style={styles.priceRow}>
-                    <Text style={styles.priceLabel}>GST & Convenience</Text>
-                    <Text style={styles.priceValue}>₹{(gstAmount + platformFeeAmount + convenienceFeeAmount).toFixed(2)}</Text>
+                    <Text style={styles.priceLabel}>Platform Fee{platformFeeType === 'percent' ? ` (${platformFeeVal}%)` : ''}</Text>
+                    <Text style={styles.priceValue}>₹{platformFeeAmount.toFixed(2)}</Text>
+                  </View>
+                )}
+
+                {convenienceFeeAmount > 0 && (
+                  <View style={styles.priceRow}>
+                    <Text style={styles.priceLabel}>Convenience Fee{convenienceType === 'percent' ? ` (${convenienceRate}%)` : ''}</Text>
+                    <Text style={styles.priceValue}>₹{convenienceFeeAmount.toFixed(2)}</Text>
+                  </View>
+                )}
+
+                {gstAmount > 0 && (
+                  <View style={styles.priceRow}>
+                    <Text style={styles.priceLabel}>GST{gstType === 'percent' ? ` (${gstRate}%)` : ''}</Text>
+                    <Text style={styles.priceValue}>₹{gstAmount.toFixed(2)}</Text>
                   </View>
                 )}
 

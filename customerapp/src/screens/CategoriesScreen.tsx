@@ -19,6 +19,7 @@ import { useResponsive } from '../lib/useResponsive';
 import { Subcategory } from '../types';
 import { getServiceIcon } from '../constants/ServiceIcons';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
+import { BackButton } from '../components/BackButton';
 import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { TOP_CATEGORIES_DATA } from './HomeScreen';
@@ -234,9 +235,9 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const catCellWidthPercent = 100 / catGridColumns;
   const catCardWidth = Math.floor(screenWidth / catGridColumns) - 24;
   const catCardImageHeight = catCardWidth;
-  // +38 over the image+name height accommodates the price/strikeout row
-  // and the Book Now pill added below the name.
-  const catCardHeight = Math.round(catCardWidth * (148 / 104)) + 38;
+  // Square image plus the text block below it: a two-line name, the rating
+  // row and the price row, stacked with no spare space between them.
+  const catCardHeight = catCardWidth + 86;
 
   // ==========================================
   // --- MANUAL COLOR CONFIGURATION ---
@@ -284,7 +285,10 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const categoryOrder = TOP_CATEGORIES_DATA.map((cat) => cat.id);
 
   const sortedCategories = [...categories]
-    .filter(cat => categoryOrder.includes(cat.id) || isB2BCategory(cat))
+    // Only the main categories. The b2b-textiles / b2b-toys / … rows are B2B's
+    // own product groups, not app categories; they are reached from inside the
+    // B2B section and must not appear as chips or sections here.
+    .filter(cat => categoryOrder.includes(cat.id))
     .sort((a, b) => {
       const idxA = isB2BCategory(a) ? categoryOrder.indexOf('b2b') : categoryOrder.indexOf(a.id);
       const idxB = isB2BCategory(b) ? categoryOrder.indexOf('b2b') : categoryOrder.indexOf(b.id);
@@ -457,21 +461,31 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
       {/* HEADER SECTION - Solid Green Theme */}
       <View style={{ backgroundColor: headerBgColor, paddingTop: insets.top + 8 }} className="px-5 pb-4 z-10">
         <View className="flex-row items-center justify-between mb-4">
-          <View className="bg-white flex-row items-center flex-1 px-3.5 py-1.5 rounded-[20px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
-            <LucideIcon name="Search" size={14} color="#94a3b8" className="mr-2" />
+          <BackButton
+            onPress={() => {
+              if (navigation.canGoBack()) {
+                navigation.goBack();
+              } else {
+                navigation.navigate('HomeTab');
+              }
+            }}
+            style={{ marginRight: 12 }}
+          />
+          <View className="flex-1 bg-white flex-row items-center px-3.5 py-1.5 rounded-[20px] border border-[#083281]/25 shadow-md shadow-slate-900/8">
+            <LucideIcon name="Search" size={15} color="#94a3b8" className="mr-2" />
             <TextInput
               placeholder="Search for services..."
               placeholderTextColor="#94a3b8"
-              className="flex-1 text-slate-800 font-bold text-xs p-0 h-6"
+              className="flex-1 text-slate-800 font-bold text-[11px] p-0 h-7"
               value={searchQuery}
               onChangeText={setSearchQuery}
             />
             {searchQuery.length > 0 ? (
-              <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1 ml-1">
-                <LucideIcon name="X" size={13} color="#94a3b8" />
+              <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1">
+                <LucideIcon name="X" size={14} color="#94a3b8" />
               </TouchableOpacity>
             ) : null}
-            <VoiceSearchButton onResult={setSearchQuery} size={16} color={micIconColor} />
+            <VoiceSearchButton onResult={setSearchQuery} size={14} color={micIconColor} />
           </View>
         </View>
 
@@ -552,8 +566,6 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                     ? (subcat.discountType === 'flat' ? subcat.discount : (cardBasePrice * subcat.discount) / 100)
                     : 0;
                   const cardCurrentPrice = Math.max(0, cardBasePrice - cardDiscountAmount);
-                  const cardOriginalPrice = (subcat.strikeoutPrice && subcat.strikeoutPrice > cardCurrentPrice) ? subcat.strikeoutPrice : cardBasePrice;
-                  const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
                   const isHouseHelper = subcat.categoryId === 'house-workers' || cat.id === 'house-workers';
                   const isB2B = isB2BCategory(cat) || isB2BItem(subcat, cat);
 
@@ -603,40 +615,40 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                             </View>
                           )}
                         </View>
-                        <View className={`flex-1 ${isB2B ? 'justify-center py-2' : 'justify-start pt-1'} items-center px-1.5 w-full`}>
-                          <Text
-                            style={{ fontSize: 9.5, lineHeight: 12 }}
-                            className="text-slate-800 font-extrabold text-center uppercase tracking-wide"
-                            numberOfLines={2}
-                            ellipsizeMode="tail"
-                          >
-                            {nameResolved}
-                          </Text>
+                        {/* Text block laid out like the Trending Services cards
+                            (name, rating with time, price with arrow), scaled
+                            down to fit this narrower card. */}
+                        <View className={`flex-1 ${isB2B ? 'justify-center' : 'justify-start'} px-2 pt-1.5 pb-1.5 w-full`}>
+                          <View>
+                            <Text
+                              style={{ fontSize: 11, lineHeight: 13.5 }}
+                              className={`text-slate-800 font-extrabold ${isB2B ? 'text-center' : ''}`}
+                              numberOfLines={2}
+                              ellipsizeMode="tail"
+                            >
+                              {nameResolved}
+                            </Text>
+
+                            {!isB2B && (
+                              <View className="flex-row items-center mt-1">
+                                <LucideIcon name="Star" size={9} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
+                                <Text style={{ fontSize: 9.5 }} className="text-slate-800 font-bold">4.8</Text>
+                                <Text style={{ fontSize: 8.5 }} className="text-slate-400 font-semibold ml-1" numberOfLines={1}>
+                                  ({subcat.estimatedTime || '1 hr'})
+                                </Text>
+                              </View>
+                            )}
+                          </View>
 
                           {!isB2B && (
-                            <>
-                              <View className="flex-row items-baseline justify-center mt-1">
-                                <Text style={{ fontSize: 8.5 }} className="text-slate-400 font-semibold mr-0.5">
-                                  {t('starts_at') || 'Starts'}
-                                </Text>
-                                <Text style={{ fontSize: 10.5 }} className="text-primary-600 font-extrabold">
-                                  ₹{cardCurrentPrice.toFixed(2)}
-                                </Text>
-                                {cardHasDiscount && (
-                                  <Text style={{ fontSize: 8.5 }} className="font-medium text-neutral-400 line-through ml-1">
-                                    ₹{cardOriginalPrice.toFixed(2)}
-                                  </Text>
-                                )}
+                            <View className="flex-row items-center justify-between mt-1 pt-1 border-t border-slate-50">
+                              <Text style={{ fontSize: 11.5 }} className="text-[#10B981] font-bold" numberOfLines={1}>
+                                ₹{cardCurrentPrice.toFixed(2)}
+                              </Text>
+                              <View className="bg-[#10B981] p-1.5 rounded-md">
+                                <LucideIcon name="ArrowRight" size={9} color="#ffffff" />
                               </View>
-
-                              <View className="w-full px-1 pb-1 mt-1">
-                                <View className="bg-[#5BAF93] rounded-full py-1 items-center justify-center">
-                                  <Text style={{ fontSize: 8.5 }} className="text-white font-extrabold uppercase tracking-wide">
-                                    Book Now
-                                  </Text>
-                                </View>
-                              </View>
-                            </>
+                            </View>
                           )}
                         </View>
                       </View>

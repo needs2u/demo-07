@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import FilterChip from './components/FilterChip';
 import PrimaryButton from './components/PrimaryButton';
+import HomeDetailsFields, { LandmarkField, isHomeType, homeDetailsPayload } from './components/HomeDetailsFields';
 import { amenitiesList, filterOptions } from './data/mockData';
 import { pickImages } from '../../lib/imagePicker';
 import apiClient, { uploadImage, resolveImageUrl } from '../../api/client';
@@ -102,6 +103,12 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
     // Same gap as noBrokerage above — never editable here at all.
     tenantPreference: property.tenantPreference || 'Family',
     availability: property.availability || 'Immediate',
+    // Home (House / Apartment / Villa) details.
+    landmark: property.landmark || '',
+    hasKitchen: property.hasKitchen ?? null,
+    hasDiningArea: property.hasDiningArea ?? null,
+    hasBalcony: property.hasBalcony ?? null,
+    familyMembers: property.familyMembers ? String(property.familyMembers) : '',
   });
 
   // Existing photos can be stored as relative paths — resolve to absolute URLs
@@ -114,7 +121,9 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
 
   const [useMyDetails, setUseMyDetails] = useState(false);
 
-  const updateForm = (key, value) => setForm({ ...form, [key]: value });
+  // Updates from the latest form state, so two updates close together (or
+  // one made after an awaited step) do not overwrite each other.
+  const updateForm = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
 
   const handlePasteLocationLink = async () => {
     try {
@@ -167,6 +176,10 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
   const handleUpdate = async () => {
     if (!form.title || !form.price || !form.address || !form.ownerName || !form.ownerPhone) {
       Alert.alert(t('error'), t('rentalspost_fill_required'));
+      return;
+    }
+    if (String(form.ownerPhone).replace(/[^0-9]/g, '').length !== 10) {
+      Alert.alert(t('error'), 'Please enter a valid 10-digit mobile number');
       return;
     }
     if (form.ownerAltPhone && form.ownerAltPhone.replace(/[^0-9]/g, '').length !== 10) {
@@ -249,6 +262,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
         noBrokerage: form.noBrokerage,
         tenantPreference: (!isSaleMode && !isPGHostel && !isCommercial) ? form.tenantPreference : null,
         availability: form.availability,
+        ...homeDetailsPayload(form),
         images: uploadedUrls,
         description: form.description,
         amenities: selectedAmenities,
@@ -421,7 +435,8 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
                 <TextInput
                   className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 font-bold"
                   value={form.price}
-                  onChangeText={(val) => updateForm('price', val)}
+                  // Digits only: "12,000" used to be read as 12.
+                  onChangeText={(val) => updateForm('price', val.replace(/[^0-9]/g, ''))}
                   keyboardType="numeric"
                   placeholder={t('rentalsedit_price_placeholder')}
                 />
@@ -432,7 +447,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
                 <TextInput
                   className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 font-medium"
                   value={form.area}
-                  onChangeText={(val) => updateForm('area', val)}
+                  onChangeText={(val) => updateForm('area', val.replace(/[^0-9]/g, ''))}
                   keyboardType="numeric"
                   placeholder={t('rentalsedit_area_placeholder')}
                 />
@@ -454,7 +469,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
 
             <View className="mt-3 mb-1">
               <View className="flex-row items-center justify-between mb-1">
-                <Text className="text-xs font-bold text-slate-600">Google Maps Location Link (Optional)</Text>
+                <Text className="text-xs font-bold text-slate-600">Google Maps Location Link</Text>
                 <TouchableOpacity
                   onPress={handlePasteLocationLink}
                   activeOpacity={0.7}
@@ -519,14 +534,14 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
               />
             </View>
             <View className="mt-3">
-              <Text className="text-xs font-bold text-slate-600 mb-1">{t('rentalsedit_owner_alt_mobile_optional') || 'Alternative Number (Optional)'}</Text>
+              <Text className="text-xs font-bold text-slate-600 mb-1">{t('rentalsedit_owner_alt_mobile_optional') || 'Alternative Number'}</Text>
               <TextInput
                 className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 font-medium"
                 value={form.ownerAltPhone}
                 onChangeText={(val) => updateForm('ownerAltPhone', val.replace(/[^0-9]/g, '').slice(0, 10))}
                 keyboardType="phone-pad"
                 maxLength={10}
-                placeholder={t('rentalspost_owner_alt_mobile_placeholder') || 'Alternative mobile number (optional)'}
+                placeholder={t('rentalspost_owner_alt_mobile_placeholder') || 'Alternative mobile number'}
               />
             </View>
           </View>
@@ -665,6 +680,19 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
               ))}
             </View>
           </View>
+
+          {/* Landmark, Kitchen / Dining Area / Balcony, family size — homes only */}
+          {isHomeType(form.type) && (
+            <View className="bg-white p-4 rounded-2xl border border-slate-100 mb-4 shadow-sm">
+              <LandmarkField value={form.landmark} onChange={(v) => updateForm('landmark', v)} />
+              <HomeDetailsFields
+                values={form}
+                onChange={updateForm}
+                familyLabel="Suitable for (number of family members)"
+                familyPlaceholder="e.g. 4"
+              />
+            </View>
+          )}
 
           {/* Amenities */}
           <View className="bg-white p-4 rounded-2xl border border-slate-100 mb-4 shadow-sm">

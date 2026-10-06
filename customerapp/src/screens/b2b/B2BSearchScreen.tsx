@@ -1,4 +1,4 @@
-import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity, KeyboardAvoidingView, Platform, Modal } from 'react-native';
+import { View, Text, ScrollView, TextInput, StyleSheet, TouchableOpacity, KeyboardAvoidingView, Platform, Modal, Animated, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { VoiceSearchButton } from '../../components/VoiceSearchButton';
@@ -10,7 +10,7 @@ import { useBottomTabBarClearance } from '../../lib/tabBarShared';
 import { useResponsive } from '../../lib/useResponsive';
 import apiClient from '../../api/client';
 import { useFocusEffect } from '@react-navigation/native';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { BackButton } from '../../components/BackButton';
 
 const fallbackB2bSubcategories = [
@@ -75,9 +75,12 @@ export default function B2BSearchScreen({ route, navigation }: any) {
   // default behind a Filters button, matching how a "filters" affordance
   // normally works (tap to reveal, not a fixed permanent panel).
   const [showFilters, setShowFilters] = useState(false);
-
-  // Dropdown open modals/menus
-  const [openDropdown, setOpenDropdown] = useState<'verification' | 'location' | 'sort' | null>(null);
+  const drawerSlide = useRef(new Animated.Value(DRAWER_WIDTH)).current;
+  useEffect(() => {
+    if (!showFilters) return;
+    drawerSlide.setValue(DRAWER_WIDTH);
+    Animated.timing(drawerSlide, { toValue: 0, duration: 220, useNativeDriver: true }).start();
+  }, [showFilters, drawerSlide]);
 
   const fetchBusinesses = async () => {
     try {
@@ -144,8 +147,15 @@ export default function B2BSearchScreen({ route, navigation }: any) {
         set.add(b.location.trim());
       }
     });
-    return ['All', ...Array.from(set).slice(0, 15)];
+    return ['All', ...Array.from(set)];
   }, [businesses]);
+
+  // Shown under the Locality box in the filter panel: only the areas matching
+  // what has been typed there, and only a handful of them.
+  const typedArea = areaSearchQuery.trim().toLowerCase();
+  const matchingAreas = typedArea
+    ? availableAreas.filter((area) => area !== 'All' && area.toLowerCase().includes(typedArea) && area.toLowerCase() !== typedArea).slice(0, 6)
+    : [];
 
   const activeFilterCount = (activeFilter !== 'All' ? 1 : 0) +
     (verificationFilter !== 'all' ? 1 : 0) +
@@ -233,28 +243,6 @@ export default function B2BSearchScreen({ route, navigation }: any) {
       return 0;
     });
 
-  const getVerificationLabel = () => {
-    if (verificationFilter === 'verified') return 'Verified';
-    if (verificationFilter === 'unverified') return 'Unverified';
-    return 'Status: All';
-  };
-
-  const getLocationLabel = () => {
-    if (locationFilter === '5km') return 'Near Me (<5 km)';
-    if (locationFilter === '10km') return 'Within 10 km';
-    if (locationFilter === '25km') return 'Within 25 km';
-    if (locationFilter === '50km') return 'Within 50 km';
-    if (locationFilter !== 'All') return locationFilter;
-    return 'Location: All';
-  };
-
-  const getSortLabel = () => {
-    if (sortBy === 'name_asc') return 'Sort: A-Z';
-    if (sortBy === 'name_desc') return 'Sort: Z-A';
-    if (sortBy === 'nearest') return 'Sort: Nearest';
-    return 'Sort: Default';
-  };
-
   return (
     <SafeAreaView style={globalStyles.container}>
       {/* Header with Search & Filters Container */}
@@ -302,100 +290,6 @@ export default function B2BSearchScreen({ route, navigation }: any) {
           </TouchableOpacity>
         </View>
 
-        {/* Filters panel — hidden until the Filters button above is tapped */}
-        {showFilters && (
-        <View style={styles.filtersContainerCard}>
-          {/* Row 1: Dropdown Action Buttons */}
-          <View style={styles.dropdownRow}>
-            {/* Location Dropdown Trigger */}
-            <TouchableOpacity
-              style={[styles.dropdownTriggerBtn, locationFilter !== 'All' && styles.dropdownTriggerBtnActive]}
-              onPress={() => setOpenDropdown(openDropdown === 'location' ? null : 'location')}
-            >
-              <LucideIcon name="MapPin" size={14} color={locationFilter !== 'All' ? '#ffffff' : colors.primary} />
-              <Text style={[styles.dropdownTriggerText, locationFilter !== 'All' && styles.dropdownTriggerTextActive]} numberOfLines={1}>
-                {getLocationLabel()}
-              </Text>
-              <LucideIcon name="ChevronDown" size={14} color={locationFilter !== 'All' ? '#ffffff' : colors.textMuted} />
-            </TouchableOpacity>
-
-            {/* Verification Dropdown Trigger */}
-            <TouchableOpacity
-              style={[styles.dropdownTriggerBtn, verificationFilter !== 'all' && styles.dropdownTriggerBtnActive]}
-              onPress={() => setOpenDropdown(openDropdown === 'verification' ? null : 'verification')}
-            >
-              <LucideIcon name="ShieldCheck" size={14} color={verificationFilter !== 'all' ? '#ffffff' : colors.primary} />
-              <Text style={[styles.dropdownTriggerText, verificationFilter !== 'all' && styles.dropdownTriggerTextActive]}>
-                {getVerificationLabel()}
-              </Text>
-              <LucideIcon name="ChevronDown" size={14} color={verificationFilter !== 'all' ? '#ffffff' : colors.textMuted} />
-            </TouchableOpacity>
-
-            {/* Sort Dropdown Trigger */}
-            <TouchableOpacity
-              style={[styles.dropdownTriggerBtn, sortBy !== 'default' && styles.dropdownTriggerBtnActive]}
-              onPress={() => setOpenDropdown(openDropdown === 'sort' ? null : 'sort')}
-            >
-              <LucideIcon name="ArrowUpDown" size={14} color={sortBy !== 'default' ? '#ffffff' : colors.primary} />
-              <Text style={[styles.dropdownTriggerText, sortBy !== 'default' && styles.dropdownTriggerTextActive]}>
-                {getSortLabel()}
-              </Text>
-              <LucideIcon name="ChevronDown" size={14} color={sortBy !== 'default' ? '#ffffff' : colors.textMuted} />
-            </TouchableOpacity>
-          </View>
-
-          {/* Area / Locality Search Input & Quick Chips */}
-          <View style={{ marginTop: 10 }}>
-            <View style={styles.areaInputBox}>
-              <LucideIcon name="MapPin" size={15} color={colors.textMuted} />
-              <TextInput
-                style={styles.areaInput}
-                placeholder="Search specific locality (e.g. Madhapur, Gachibowli)..."
-                placeholderTextColor={colors.textMuted}
-                value={areaSearchQuery}
-                onChangeText={setAreaSearchQuery}
-              />
-              {areaSearchQuery.length > 0 && (
-                <TouchableOpacity onPress={() => setAreaSearchQuery('')}>
-                  <LucideIcon name="X" size={16} color={colors.textMuted} />
-                </TouchableOpacity>
-              )}
-              <VoiceSearchButton
-                onResult={setAreaSearchQuery}
-              />
-            </View>
-
-            {availableAreas.length > 1 && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  {availableAreas.map(area => (
-                    <TouchableOpacity
-                      key={area}
-                      style={[styles.smallChip, locationFilter === area && styles.smallChipActive]}
-                      onPress={() => setLocationFilter(locationFilter === area ? 'All' : area)}
-                    >
-                      <Text style={[styles.smallChipText, locationFilter === area && styles.smallChipTextActive]}>{area}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </ScrollView>
-            )}
-          </View>
-
-          {/* Reset button bar if active filters exist */}
-          {activeFilterCount > 0 && (
-            <View style={styles.resetRow}>
-              <Text style={{ fontSize: 12, color: colors.textMuted, fontWeight: '600' }}>
-                {activeFilterCount} filter{activeFilterCount > 1 ? 's' : ''} applied
-              </Text>
-              <TouchableOpacity onPress={clearAllFilters} style={styles.resetBtn}>
-                <LucideIcon name="RotateCcw" size={13} color={colors.danger} />
-                <Text style={styles.resetBtnText}>Reset Filters</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-        </View>
-        )}
       </View>
 
       {/* Categories Horizontal Scroll Bar */}
@@ -458,18 +352,24 @@ export default function B2BSearchScreen({ route, navigation }: any) {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* Dropdown Selection Modal / Bottom Sheet */}
-      <Modal visible={openDropdown !== null} transparent animationType="fade" onRequestClose={() => setOpenDropdown(null)}>
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setOpenDropdown(null)}>
-          <View style={styles.modalContentCard}>
-            {openDropdown === 'location' && (
-              <View>
-                <View style={styles.modalHeader}>
-                  <Text style={styles.modalTitle}>Select Location / Distance</Text>
-                  <TouchableOpacity onPress={() => setOpenDropdown(null)}>
-                    <LucideIcon name="X" size={20} color={colors.textMuted} />
-                  </TouchableOpacity>
-                </View>
+      {/* Filters — a panel that slides in from the right over a dark
+          backdrop, opened only by the Filters button. Every filter is laid
+          out top to bottom with its options visible, so nothing needs a
+          second pop-up. */}
+      <Modal visible={showFilters} transparent animationType="fade" onRequestClose={() => setShowFilters(false)}>
+        <View style={styles.drawerOverlay}>
+          <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={() => setShowFilters(false)} />
+          <Animated.View style={[styles.drawerPanel, { transform: [{ translateX: drawerSlide }] }]}>
+            <SafeAreaView style={{ flex: 1 }}>
+              <View style={styles.drawerHeader}>
+                <Text style={styles.modalTitle}>Filters</Text>
+                <TouchableOpacity onPress={() => setShowFilters(false)} hitSlop={10}>
+                  <LucideIcon name="X" size={20} color={colors.textMuted} />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 24 }}>
+                <Text style={styles.drawerSectionTitle}>Location / Distance</Text>
                 {[
                   { id: 'All', label: 'All Locations' },
                   { id: '5km', label: 'Near Me (< 5 km)' },
@@ -480,73 +380,156 @@ export default function B2BSearchScreen({ route, navigation }: any) {
                   <TouchableOpacity
                     key={opt.id}
                     style={[styles.modalOptionRow, locationFilter === opt.id && styles.modalOptionRowActive]}
-                    onPress={() => { setLocationFilter(opt.id); setOpenDropdown(null); }}
+                    onPress={() => setLocationFilter(opt.id)}
                   >
                     <Text style={[styles.modalOptionText, locationFilter === opt.id && styles.modalOptionTextActive]}>{opt.label}</Text>
                     {locationFilter === opt.id && <LucideIcon name="Check" size={18} color={colors.primary} />}
                   </TouchableOpacity>
                 ))}
-              </View>
-            )}
 
-            {openDropdown === 'verification' && (
-              <View>
-                <View style={styles.modalHeader}>
-                  <Text style={styles.modalTitle}>Verification Status</Text>
-                  <TouchableOpacity onPress={() => setOpenDropdown(null)}>
-                    <LucideIcon name="X" size={20} color={colors.textMuted} />
-                  </TouchableOpacity>
+                <Text style={[styles.drawerSectionTitle, { marginTop: 18 }]}>Locality</Text>
+                <View style={styles.areaInputBox}>
+                  <LucideIcon name="MapPin" size={15} color={colors.textMuted} />
+                  <TextInput
+                    style={styles.areaInput}
+                    placeholder="e.g. Madhapur, Gachibowli"
+                    placeholderTextColor={colors.textMuted}
+                    value={areaSearchQuery}
+                    onChangeText={setAreaSearchQuery}
+                  />
+                  {areaSearchQuery.length > 0 && (
+                    <TouchableOpacity onPress={() => setAreaSearchQuery('')}>
+                      <LucideIcon name="X" size={16} color={colors.textMuted} />
+                    </TouchableOpacity>
+                  )}
+                  <VoiceSearchButton onResult={setAreaSearchQuery} />
                 </View>
+                {/* Areas are suggested only for what has been typed, never the
+                    whole list of every address. */}
+                {matchingAreas.map(area => (
+                  <TouchableOpacity
+                    key={area}
+                    style={styles.modalOptionRow}
+                    onPress={() => setAreaSearchQuery(area)}
+                  >
+                    <Text style={styles.modalOptionText}>{area}</Text>
+                  </TouchableOpacity>
+                ))}
+
+                <Text style={[styles.drawerSectionTitle, { marginTop: 18 }]}>Verification Status</Text>
                 {[
-                  { id: 'all', label: 'All Statuses (Verified & Unverified)' },
-                  { id: 'verified', label: 'Verified Businesses Only' },
-                  { id: 'unverified', label: 'Unverified Businesses Only' },
+                  { id: 'all', label: 'All' },
+                  { id: 'verified', label: 'Verified only' },
+                  { id: 'unverified', label: 'Unverified only' },
                 ].map(opt => (
                   <TouchableOpacity
                     key={opt.id}
                     style={[styles.modalOptionRow, verificationFilter === opt.id && styles.modalOptionRowActive]}
-                    onPress={() => { setVerificationFilter(opt.id as any); setOpenDropdown(null); }}
+                    onPress={() => setVerificationFilter(opt.id as any)}
                   >
                     <Text style={[styles.modalOptionText, verificationFilter === opt.id && styles.modalOptionTextActive]}>{opt.label}</Text>
                     {verificationFilter === opt.id && <LucideIcon name="Check" size={18} color={colors.primary} />}
                   </TouchableOpacity>
                 ))}
-              </View>
-            )}
 
-            {openDropdown === 'sort' && (
-              <View>
-                <View style={styles.modalHeader}>
-                  <Text style={styles.modalTitle}>Sort Results</Text>
-                  <TouchableOpacity onPress={() => setOpenDropdown(null)}>
-                    <LucideIcon name="X" size={20} color={colors.textMuted} />
-                  </TouchableOpacity>
-                </View>
+                <Text style={[styles.drawerSectionTitle, { marginTop: 18 }]}>Sort By</Text>
                 {[
                   { id: 'default', label: 'Default' },
-                  { id: 'nearest', label: 'Nearest First' },
+                  { id: 'nearest', label: 'Nearest first' },
                   { id: 'name_asc', label: 'Name (A to Z)' },
                   { id: 'name_desc', label: 'Name (Z to A)' },
                 ].map(opt => (
                   <TouchableOpacity
                     key={opt.id}
                     style={[styles.modalOptionRow, sortBy === opt.id && styles.modalOptionRowActive]}
-                    onPress={() => { setSortBy(opt.id); setOpenDropdown(null); }}
+                    onPress={() => setSortBy(opt.id)}
                   >
                     <Text style={[styles.modalOptionText, sortBy === opt.id && styles.modalOptionTextActive]}>{opt.label}</Text>
                     {sortBy === opt.id && <LucideIcon name="Check" size={18} color={colors.primary} />}
                   </TouchableOpacity>
                 ))}
+              </ScrollView>
+
+              <View style={styles.drawerFooter}>
+                <TouchableOpacity onPress={clearAllFilters} style={[styles.drawerFooterBtn, styles.drawerResetBtn]} disabled={activeFilterCount === 0}>
+                  <Text style={[styles.drawerResetText, activeFilterCount === 0 && { opacity: 0.4 }]}>Reset</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => setShowFilters(false)} style={[styles.drawerFooterBtn, styles.drawerApplyBtn]}>
+                  <Text style={styles.drawerApplyText}>Show {filteredBusinesses.length} results</Text>
+                </TouchableOpacity>
               </View>
-            )}
-          </View>
-        </TouchableOpacity>
+            </SafeAreaView>
+          </Animated.View>
+        </View>
       </Modal>
     </SafeAreaView>
   );
 }
 
+// The filters panel covers most of the screen's width, from the right edge.
+const DRAWER_WIDTH = Math.min(340, Math.round(Dimensions.get('window').width * 0.84));
+
 const styles = StyleSheet.create({
+  drawerOverlay: {
+    flex: 1,
+    flexDirection: 'row',
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+  },
+  drawerPanel: {
+    width: DRAWER_WIDTH,
+    backgroundColor: '#ffffff',
+    borderTopLeftRadius: 20,
+    borderBottomLeftRadius: 20,
+    overflow: 'hidden',
+  },
+  drawerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  drawerSectionTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.textMuted,
+    marginBottom: 6,
+  },
+  drawerFooter: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  drawerFooterBtn: {
+    height: 46,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  drawerResetBtn: {
+    paddingHorizontal: 18,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  drawerResetText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.danger,
+  },
+  drawerApplyBtn: {
+    flex: 1,
+    backgroundColor: colors.primary,
+  },
+  drawerApplyText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#ffffff',
+  },
   header: {
     paddingHorizontal: 20,
     paddingTop: 16,

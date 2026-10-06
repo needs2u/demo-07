@@ -21,11 +21,10 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
   const { isTablet, isLargeTablet, layout } = useResponsive();
   const quickActionColumns = isLargeTablet ? 4 : isTablet ? 3 : 2;
   const quickActionWidthPercent = 100 / quickActionColumns - (quickActionColumns > 1 ? 1.5 : 0);
-  const { walletBalance, rewardCoins, location, logout, user, checkAuth, loadBookings, updateUser, setLanguage, cart, pushNotifications, setPushNotifications } = useStore(
+  const { walletBalance, rewardCoins, logout, user, checkAuth, loadBookings, updateUser, setLanguage, cart, pushNotifications, setPushNotifications } = useStore(
     useShallow((state) => ({
       walletBalance: state.walletBalance,
       rewardCoins: state.rewardCoins,
-      location: state.location,
       logout: state.logout,
       user: state.user,
       checkAuth: state.checkAuth,
@@ -301,6 +300,17 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                   )}
                 </TouchableOpacity>
               </View>
+
+              {/* Delete Account — lives with the other account edits rather
+                  than at the bottom of the page next to Log Out. */}
+              <TouchableOpacity
+                className="py-3 mt-2 flex-row items-center justify-center active:opacity-60"
+                disabled={isSaveLoading}
+                onPress={() => setDeleteAccountModalVisible(true)}
+              >
+                <LucideIcon name="Trash2" size={13} color="#ef4444" className="mr-1.5" />
+                <Text className="text-red-500 font-bold text-xs">Delete Account</Text>
+              </TouchableOpacity>
             </View>
           ) : (
             <View className="flex-row items-center">
@@ -384,14 +394,10 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         {/* Account Details & Settings Section */}
         <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mb-3 px-1">{t('account_details')}</Text>
         <View className="mb-6">
-          {renderProfileCard('Wallet', t('wallet_balance'), 'Manage your money & checkout faster', 'bg-primary-50/50', '#083281', () => navigation.navigate('Wallet'))}
-          {renderProfileCard('Gift', 'My Rewards', 'View Milestones and Coins', 'bg-amber-50/50', '#d97706', () => navigation.navigate('Rewards'))}
-          {renderProfileCard('Tag', 'Coupons & Offers', 'Exclusive discounts and promo codes', 'bg-rose-50/50', '#EC4899', () => navigation.navigate('Coupons'))}
-          {renderProfileCard('Ticket', 'My Support Tickets', 'Raise & track helpdesk tickets', 'bg-cyan-50/50', '#0891B2', () => navigation.navigate('Tickets', { initialView: 'list' }))}
-          {renderProfileCard('MapPin', t('saved_address'), location.split(',')[0] || 'Configure delivery address', 'bg-cyan-50/50', '#0891b2', () => navigation.navigate('Address'))}
-          {renderProfileCard('History', t('bookings_history'), 'Track active, resolved & past bookings', 'bg-primary-50/50', '#083281', () => navigation.navigate('Bookings'))}
+          {/* Wallet, Rewards, Coupons, Tickets, Saved Address, Bookings and
+              B2B Posts are in Quick Actions above, so they are not
+              repeated here. */}
           {renderProfileCard('Home', 'My Rental Properties', 'Manage your posted properties & tenant leads', 'bg-blue-50/50', '#083281', () => navigation.navigate('RentalsMyProperties'))}
-          {renderProfileCard('Briefcase', 'My B2B Posts', 'Manage your posted businesses & customer leads', 'bg-indigo-50/50', '#4f46e5', () => navigation.navigate('MyB2BBusinesses'))}
           {renderProfileCard('Repeat', 'Subscriptions', 'Manage active membership subscriptions', 'bg-violet-50/50', '#7c3aed', () => navigation.navigate('Subscriptions'))}
           {renderProfileCard('Lock', 'Change Password', 'Update password with OTP verification', 'bg-purple-50/50', '#7c3aed', () => navigation.navigate('ChangePassword'))}
         </View>
@@ -436,19 +442,11 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
 
         {/* Log Out CTA */}
         <TouchableOpacity
-          className="border-2 border-red-500/80 bg-red-50/30 py-4 rounded-[20px] flex-row items-center justify-center mb-3 active:bg-red-50 active:scale-[0.98] transition-all"
+          className="border-2 border-red-500/80 bg-red-50/30 py-4 rounded-[20px] flex-row items-center justify-center mb-6 active:bg-red-50 active:scale-[0.98] transition-all"
           onPress={handleLogout}
         >
           <LucideIcon name="LogOut" size={16} color="#ef4444" className="mr-2" />
           <Text className="text-red-500 font-extrabold text-sm">{t('log_out')}</Text>
-        </TouchableOpacity>
-
-        {/* Delete Account CTA */}
-        <TouchableOpacity
-          className="py-3 flex-row items-center justify-center mb-6 active:opacity-60"
-          onPress={() => setDeleteAccountModalVisible(true)}
-        >
-          <Text className="text-slate-400 font-semibold text-xs">Delete Account</Text>
         </TouchableOpacity>
       </ReanimatedAnimated.ScrollView>
       </KeyboardAvoidingView>

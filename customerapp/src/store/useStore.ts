@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { Category, Subcategory, Worker, Booking, Transaction } from '../types';
 import { Language } from '../constants/translations';
-import apiClient, { setAuthToken } from '../api/client';
+import apiClient, { setAuthToken, resolveImageUrl } from '../api/client';
+import { loadSubServiceRows, resolveEffectivePricing } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Android can reclaim this app's whole process while a camera/gallery
@@ -167,12 +168,20 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
     date: b.date,
     time: b.time,
     address: b.address,
+    dropAddress: b.dropAddress,
+    notes: b.notes,
+    quantity: b.quantity,
     durationHours: b.durationHours || 8,
     amount: b.totalAmount !== undefined ? b.totalAmount : (b.amount || 0),
     baseAmount: b.baseAmount || 0,
     gstAmount: b.gstAmount || 0,
     convenienceFee: b.convenienceFee || 0,
     insuranceFee: b.insuranceFee || 0,
+    platformFee: b.platformFee || 0,
+    visitationFee: b.visitationFee || 0,
+    discountAmount: b.discountAmount || 0,
+    couponCode: b.couponCode,
+    coinsUsed: b.coinsUsed || 0,
     chargesType: b.chargesType || 'Inclusive',
     priorityFee: b.priorityFee || 0,
     paymentMethod: b.paymentMethod || 'UPI',
@@ -327,8 +336,13 @@ interface AppState {
   loadPlatformSettings: () => Promise<void>;
 }
 
-const processSubcategories = (subcats: any[]) => {
-  let list = subcats.map((item: any) => {
+// "Active" switches in admin. A category that is switched off takes its
+// services with it; both simply stop being listed (the admin panel reads the
+// same endpoints and still needs to see them, so the filtering is done here).
+let inactiveCategoryIds = new Set<string>();
+const isVisibleService = (s: any) => s.active !== false && !inactiveCategoryIds.has(s.categoryId);
+
+const processSubcategories = (subcats: any[]) => {  let list = subcats.map((item: any) => {
     let copy = { ...item, id: item._id || item.id };
     if (copy.id === 'apt-car-wash') {
       copy.name = 'Car Cleaning';
@@ -341,11 +355,42 @@ const processSubcategories = (subcats: any[]) => {
   // Filter out the combined card apt-care
   list = list.filter((s: any) => s.id !== 'apt-care');
 
-  return list;
+  return list.filter(isVisibleService);
 };
 
-export const useStore = create<AppState>((set, get) => ({
-  // Auth initial state
+// Admin can flag a sub-service (not just a service) as trending/recommended.
+// Each flagged one becomes a card of its own: the parent service's data with
+// the sub-service's name, image, time and pricing on top. `subcategoryId` +
+// `selectedOption` are what the screens' tap handlers use to open it.
+const flaggedSubServiceCards = async (flag: 'isTrending' | 'isRecommended', loadedServices: any[]) => {
+  try {
+    const rows = (await loadSubServiceRows()).filter((r) => r[flag]);
+    if (rows.length === 0) return [];
+    const parents = loadedServices.length > 0
+      ? loadedServices
+      : processSubcategories((await apiClient.get('/categories/subcategories/all')).data);
+    return rows.flatMap((row) => {
+      const parent = parents.find((p: any) => p.id === row.subcategoryId);
+      if (!parent) return [];
+      const image = resolveImageUrl(row.imageUrl);
+      return [{
+        ...resolveEffectivePricing(row, parent),
+        id: `${parent.id}::${row.id}`,
+        name: row.name,
+        estimatedTime: row.estimatedTime || parent.estimatedTime,
+        imageKey: image || parent.imageKey,
+        images: image ? [image] : parent.images,
+        subcategoryId: parent.id,
+        selectedOption: row.name,
+      }];
+    });
+  } catch (err: any) {
+    console.warn('Failed to load flagged sub-services:', err?.message);
+    return [];
+  }
+};
+
+export const useStore = create<AppState>((set, get) => ({  // Auth initial state
   isAuthenticated: false,
   isAuthLoading: true,
   user: null,
@@ -724,8 +769,17 @@ export const useStore = create<AppState>((set, get) => ({
     try {
       const res = await apiClient.get('/categories');
       // Map MongoDB _id or id to id to match frontend types
-      const mapped = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
-      set({ categories: mapped, isLoading: false });
+      const all = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
+      inactiveCategoryIds = new Set(all.filter((c: any) => c.active === false).map((c: any) => c.id));
+      const mapped = all.filter((c: any) => c.active !== false);
+      // Services may have loaded before this did, so re-apply the switch to them.
+      set((state) => ({
+        categories: mapped,
+        subcategories: state.subcategories.filter(isVisibleService),
+        trendingServices: state.trendingServices.filter(isVisibleService),
+        recommendedServices: state.recommendedServices.filter(isVisibleService),
+        isLoading: false,
+      }));
       queuedCacheWrite('cached_categories', JSON.stringify(mapped)).catch((cacheErr) => {
         console.warn('Failed to cache categories:', cacheErr);
       });
@@ -811,7 +865,10 @@ export const useStore = create<AppState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const res = await apiClient.get('/categories/subcategories/trending');
-      const mapped = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
+      const mapped = [
+        ...res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id })).filter(isVisibleService),
+        ...(await flaggedSubServiceCards('isTrending', get().subcategories)),
+      ];
       set({ trendingServices: mapped, isLoading: false });
       queuedCacheWrite('cached_trending_services', JSON.stringify(mapped)).catch((cacheErr) => {
         console.warn('Failed to cache trending services:', cacheErr);
@@ -839,7 +896,10 @@ export const useStore = create<AppState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const res = await apiClient.get('/categories/subcategories/recommended');
-      const mapped = res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id }));
+      const mapped = [
+        ...res.data.map((item: any) => ({ ...item, id: item.id || item._id || item.id })).filter(isVisibleService),
+        ...(await flaggedSubServiceCards('isRecommended', get().subcategories)),
+      ];
       set({ recommendedServices: mapped, isLoading: false });
       queuedCacheWrite('cached_recommended_services', JSON.stringify(mapped)).catch((cacheErr) => {
         console.warn('Failed to cache recommended services:', cacheErr);

@@ -285,6 +285,32 @@ export default function PropertyDetailScreen({ navigation, route }) {
           )}
         </View>
 
+        {/* Home details (House / Apartment / Villa) — only the ones the
+            poster actually filled in. */}
+        {(() => {
+          if (isCommercial || isPGHostel) return null;
+          const yesNo = (v) => (v === true ? 'Yes' : v === false ? 'No' : null);
+          const rows = [
+            ['Landmark', property.landmark || null],
+            ['Kitchen', yesNo(property.hasKitchen)],
+            ['Dining Area', yesNo(property.hasDiningArea)],
+            ['Balcony', yesNo(property.hasBalcony)],
+            ['Suitable for', property.familyMembers ? `${property.familyMembers} family member${property.familyMembers > 1 ? 's' : ''}` : null],
+          ].filter(([, value]) => value !== null);
+          if (rows.length === 0) return null;
+          return (
+            <View className="px-5 mb-5">
+              <Text className="text-base font-bold text-text-primary mb-2">Home Details</Text>
+              {rows.map(([label, value]) => (
+                <View key={label} className="flex-row justify-between py-2 border-b border-gray-100">
+                  <Text className="text-sm text-text-secondary mr-4">{label}</Text>
+                  <Text className="text-sm font-bold text-text-primary flex-1 text-right">{value}</Text>
+                </View>
+              ))}
+            </View>
+          );
+        })()}
+
         {/* Description */}
         <View className="px-5 mb-5">
           <Text className="text-base font-bold text-text-primary mb-2">{t('rentalsdetail_description')}</Text>
