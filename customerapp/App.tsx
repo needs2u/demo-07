@@ -22,6 +22,7 @@ import AppNavigator from './src/navigation/AppNavigator';
 import AnimatedAppSplash from './src/components/AnimatedAppSplash';
 import ErrorBoundary from './src/components/ErrorBoundary';
 import { useStore } from './src/store/useStore';
+import { setCrashUser } from './src/lib/crashReporting';
 
 // Belt-and-suspenders alongside app.json's top-level "backgroundColor" (which
 // expo-system-ui's config plugin bakes into the native root view/window theme
@@ -176,6 +177,10 @@ export default function App() {
   // native splash just stays up (no visible change, no second screen) until
   // real content is actually ready to show directly.
   const isAuthLoading = useStore((s) => s.isAuthLoading);
+  const userId = useStore((s) => s.user?._id || s.user?.id);
+  React.useEffect(() => {
+    setCrashUser(userId);
+  }, [userId]);
   const isFullyReady = isReadyToShowContent && !isAuthLoading;
   React.useEffect(() => {
     if (isFullyReady) {

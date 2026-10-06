@@ -1,5 +1,6 @@
 /// <reference path="./nativewind-env.d.ts" />
 import { registerRootComponent } from 'expo';
+import './src/lib/crashReporting';
 import { LogBox } from 'react-native';
 
 LogBox.ignoreLogs([

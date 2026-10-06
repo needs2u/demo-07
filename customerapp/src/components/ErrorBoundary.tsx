@@ -1,6 +1,7 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { reportError } from '../lib/crashReporting';
 
 interface Props {
   children: ReactNode;
@@ -26,6 +27,8 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('[ErrorBoundary caught exception]:', error, errorInfo);
+    // Caught here, so it never reaches Crashlytics' own global handler.
+    reportError(error, `ErrorBoundary: ${this.props.fallbackTitle || 'app root'}`);
     this.setState({ errorInfo });
   }
 

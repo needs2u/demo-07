@@ -1,4 +1,5 @@
 import { registerRootComponent } from 'expo';
+import './src/lib/crashReporting';
 import { LogBox } from 'react-native';
 
 LogBox.ignoreLogs([

@@ -37,6 +37,7 @@ SystemUI.setBackgroundColorAsync('#ffffff').catch(() => {});
 import { getWorkerById, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs, getNetWorkerPayout } from './src/lib/api';
 import { socket } from './src/lib/socket';
 import { useWorkerStore } from './src/store/workerStore';
+import { setCrashUser } from './src/lib/crashReporting';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from './src/constants/translations';
 import * as Notifications from 'expo-notifications';
@@ -311,6 +312,10 @@ export default function App() {
   }, [worker, activeScreen]);
 
   const [incomingJobData, setIncomingJobData] = useState<any>(null);
+
+  useEffect(() => {
+    setCrashUser(worker?._id);
+  }, [worker?._id]);
   
   useEffect(() => {
     // Setup Push Notifications if logged in and the worker hasn't opted out

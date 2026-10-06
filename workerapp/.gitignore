@@ -42,6 +42,7 @@ yarn-error.*
 # push relay delivers through FCM, see app.config.js) but is excluded too
 # since it's still project-identifying — keep a local copy for builds.
 google-services.json
+GoogleService-Info.plist
 *firebase-adminsdk*.json
 
 # typescript
