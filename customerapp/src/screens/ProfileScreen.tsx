@@ -509,7 +509,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
                         <Text className={`font-extrabold text-sm ${isSelected ? 'text-[#083281]' : 'text-slate-800'}`}>
                           {lang.label}
                         </Text>
-                        <Text className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mt-0.5">
+                        <Text className="text-[9px] font-bold text-slate-400 mt-0.5">
                           {lang.subLabel}
                         </Text>
                       </View>

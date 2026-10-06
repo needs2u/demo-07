@@ -259,7 +259,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
               </View>
 
               <View className="bg-[#eaf5e8] px-2.5 py-1 rounded-full border border-[#2CA01C]">
-                <Text className="text-[#2CA01C] text-xxs font-bold uppercase tracking-wider">
+                <Text className="text-[#2CA01C] text-xxs font-bold">
                   {t(item.availability) || item.availability}
                 </Text>
               </View>

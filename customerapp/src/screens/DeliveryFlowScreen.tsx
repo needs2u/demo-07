@@ -2907,7 +2907,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 : 'bg-[#2CA01C] shadow-emerald-100 active:bg-[#248817]'
                 }`}
             >
-              <Text className="text-white font-extrabold text-sm uppercase tracking-wider mr-2">
+              <Text className="text-white font-extrabold text-sm mr-2">
                 {step === 6
                   ? (paymentMethod === 'cod' ? 'Confirm Booking (Cash on Delivery)' : 'Pay & Confirm Booking')
                   : step === 5
@@ -3041,7 +3041,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                   mapPickerTarget === 'dropoff' ? 'bg-[#EF4444]' : 'bg-[#2CA01C]'
                 }`}
               >
-                <Text className="text-white font-extrabold text-sm uppercase tracking-wider">
+                <Text className="text-white font-extrabold text-sm">
                   Confirm {mapPickerTarget === 'dropoff' ? 'Dropoff' : 'Pickup'} Location
                 </Text>
               </TouchableOpacity>

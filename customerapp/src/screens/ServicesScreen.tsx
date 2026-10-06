@@ -950,7 +950,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       <View style={{ paddingHorizontal: spacing.md, paddingBottom: spacing.lg }}>
                         {/* Status Badge */}
                         <View style={{ backgroundColor: bento.badgeBg }} className="px-3 py-1 rounded-full self-start mb-3">
-                          <Text style={{ color: bento.badgeTextColor }} className="font-extrabold uppercase tracking-widest text-[9px]">
+                          <Text style={{ color: bento.badgeTextColor }} className="font-extrabold text-[9px]">
                             {bento.badge}
                           </Text>
                         </View>
@@ -977,7 +977,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                             which is a business directory, not something to book. */}
                         {category.id !== 'b2b' && (
                           <View style={{ backgroundColor: bento.iconBg, gap: 4 }} className="flex-row items-center px-3 py-1.5 rounded-full self-start">
-                            <Text style={{ fontSize: 9, fontWeight: '800', color: bento.iconColor }} className="uppercase tracking-wider">
+                            <Text style={{ fontSize: 9, fontWeight: '800', color: bento.iconColor }} className="tracking-wider">
                               Book Now
                             </Text>
                             <LucideIcon name="ArrowRight" size={layout.iconSize(12)} color={bento.iconColor} />
@@ -1139,7 +1139,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                   <View className="flex-row justify-between items-center mb-3.5 px-6">
                     <Text className="text-slate-800 text-[16px] font-bold">Recent Booking</Text>
                     <TouchableOpacity onPress={() => navigation.navigate('Bookings')}>
-                      <Text className="text-[#10B981] text-[11px] font-bold uppercase tracking-wider">View All</Text>
+                      <Text className="text-[#10B981] text-[11px] font-bold">View All</Text>
                     </TouchableOpacity>
                   </View>
                   <ScrollView

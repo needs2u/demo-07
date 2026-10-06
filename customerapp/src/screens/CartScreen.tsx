@@ -102,11 +102,13 @@ const getNext7Days = () => {
 interface CardProps {
   item: any;
   unitPrice: number;
+  // The "was" price to strike through; null when there is nothing to show.
+  originalPrice: number | null;
   onRemove: () => void;
   onUpdateQty: (qty: number) => void;
 }
 
-const CartItemCard: React.FC<CardProps> = ({ item, unitPrice, onRemove, onUpdateQty }) => {
+const CartItemCard: React.FC<CardProps> = ({ item, unitPrice, originalPrice, onRemove, onUpdateQty }) => {
   // Admin-uploaded photo takes priority over the bundled local illustrations,
   // matching every other screen that shows this subcategory's image.
   const fallbackImage = (item.imageKey && item.imageKey.startsWith('http'))
@@ -116,82 +118,84 @@ const CartItemCard: React.FC<CardProps> = ({ item, unitPrice, onRemove, onUpdate
     || SERVICE_IMAGES[item.id.replace(/-/g, '_')]
     || require('../../assets/n2pics/help.png');
 
-  const metadata = { image: fallbackImage };
+  const quantity = item.quantity || 1;
+  const percentOff = originalPrice ? Math.round(((originalPrice - unitPrice) / originalPrice) * 100) : 0;
 
   return (
     <View
       style={{
         shadowColor: '#64748B',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.04,
-        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.05,
+        shadowRadius: 10,
         elevation: 2,
       }}
-      className="bg-white rounded-[20px] border border-slate-100/90 p-3.5 mb-3.5 flex-row"
+      className="bg-white rounded-2xl border border-slate-100 p-3 mb-3 flex-row"
     >
-      {/* Left side: Image, Name, and Price */}
-      <View className="flex-1 justify-between pr-2">
-        <View className="flex-row items-center">
-          {/* Rounded Service Image (72-90px) */}
-          <View 
-            style={{ width: 68, height: 68, borderRadius: 16, borderWidth: 1.5, borderColor: '#e2b37a', overflow: 'hidden' }}
-            className="bg-slate-50 items-center justify-center shadow-inner"
+      <Image
+        source={fallbackImage}
+        style={{ width: 72, height: 72, borderRadius: 14, backgroundColor: '#F1F5F9' }}
+        contentFit="cover"
+        recyclingKey={item.id}
+      />
+
+      {/* Name on top, price and quantity on one line beneath it. The name
+          wraps inside its own column (flex-1 + minWidth 0) so a long title
+          can no longer run under the delete button or the stepper. */}
+      <View style={{ flex: 1, minWidth: 0, marginLeft: 12, justifyContent: 'space-between' }}>
+        <View className="flex-row items-start">
+          <Text
+            className="text-slate-800 font-bold text-[14px] leading-5"
+            style={{ flex: 1, minWidth: 0, marginRight: 8 }}
+            numberOfLines={2}
           >
-            <Image
-              source={metadata.image}
-              style={{ width: 66, height: 66, borderRadius: 15 }}
-              contentFit="cover"
-              recyclingKey={item.id}
-            />
+            {item.name}
+          </Text>
+          <TouchableOpacity onPress={onRemove} hitSlop={10} className="p-1 active:scale-95">
+            <LucideIcon name="Trash2" size={16} color="#F43F5E" />
+          </TouchableOpacity>
+        </View>
+
+        <View className="flex-row items-end justify-between mt-2">
+          <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
+            <View className="flex-row items-baseline flex-wrap">
+              <Text className="text-slate-900 font-extrabold text-[17px]">
+                ₹{Number(unitPrice).toFixed(2)}
+              </Text>
+              {originalPrice ? (
+                <Text className="text-slate-400 font-medium text-xs line-through ml-1.5">
+                  ₹{Number(originalPrice).toFixed(2)}
+                </Text>
+              ) : null}
+            </View>
+            {percentOff > 0 ? (
+              <Text className="text-[#2CA01C] font-bold text-[11px] mt-0.5">{percentOff}% off</Text>
+            ) : null}
           </View>
 
-          {/* Details Layout */}
-          <View className="flex-1 ml-4.5 justify-center">
-            <Text className="text-slate-800 font-extrabold text-[14.5px] leading-5">
-              {item.name}
+          {/* Quantity stepper — plain, no tinted panel behind the number. */}
+          <View className="flex-row items-center">
+            <TouchableOpacity
+              onPress={() => onUpdateQty(quantity - 1)}
+              hitSlop={6}
+              className="w-7 h-7 rounded-full border border-slate-300 items-center justify-center active:scale-90"
+            >
+              <LucideIcon name="Minus" size={13} color="#334155" />
+            </TouchableOpacity>
+
+            <Text className="text-slate-800 font-extrabold text-sm text-center" style={{ minWidth: 28 }}>
+              {quantity}
             </Text>
+
+            <TouchableOpacity
+              onPress={() => onUpdateQty(quantity + 1)}
+              hitSlop={6}
+              className="w-7 h-7 rounded-full border border-[#083281] items-center justify-center active:scale-90"
+            >
+              <LucideIcon name="Plus" size={13} color="#083281" />
+            </TouchableOpacity>
           </View>
         </View>
-
-        {/* Price on left side (no starting at text) */}
-        <View className="mt-4 pl-1">
-          <Text className="text-amber-700 font-bold text-[22px]">
-            ₹{Number(unitPrice).toFixed(2)}
-          </Text>
-        </View>
-      </View>
-
-      {/* Right side: Delete icon, Quantity selector underneath it, Book Now button */}
-      <View className="items-end justify-between pl-2" style={{ minWidth: 120 }}>
-        {/* Red Trash Delete Button */}
-        <TouchableOpacity 
-          onPress={onRemove}
-          className="bg-rose-50 border border-rose-100 p-2 rounded-xl active:scale-95 shadow-sm"
-        >
-          <LucideIcon name="Trash2" size={14} color="#F43F5E" />
-        </TouchableOpacity>
-
-        {/* Quantity selector (placed below delete button) */}
-        <View className="flex-row items-center bg-slate-50 border border-slate-200/60 rounded-[14px] p-0.5 shadow-sm my-2">
-          <TouchableOpacity
-            onPress={() => onUpdateQty((item.quantity || 1) - 1)}
-            className="bg-white p-1.5 rounded-lg border border-slate-150 shadow-sm active:scale-90"
-          >
-            <LucideIcon name="Minus" size={10} color="#64748B" />
-          </TouchableOpacity>
-          
-          <Text className="text-slate-800 font-extrabold text-xs text-center mx-2.5 min-w-[14px]">
-            {item.quantity || 1}
-          </Text>
-          
-          <TouchableOpacity
-            onPress={() => onUpdateQty((item.quantity || 1) + 1)}
-            className="bg-white p-1.5 rounded-lg border border-slate-150 shadow-sm active:scale-90"
-          >
-            <LucideIcon name="Plus" size={10} color="#64748B" />
-          </TouchableOpacity>
-        </View>
-
       </View>
     </View>
   );
@@ -340,6 +344,12 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       ? resolveDiscountedUnitPrice(pricing, item.price || 299)
       : (item.price || 299);
     const itemBase = unitPrice * (item.quantity || 1);
+    // Strikethrough "was" price, same rule as the service cards: admin's
+    // strikeout price when it is above what is charged, otherwise the
+    // pre-discount price.
+    const listPrice = resolvedSubcat ? (pricing?.price || item.price || 299) : unitPrice;
+    const strikePrice = pricing?.strikeoutPrice && pricing.strikeoutPrice > unitPrice ? pricing.strikeoutPrice : listPrice;
+    const originalPrice = strikePrice > unitPrice ? strikePrice : null;
     // GST is charged on (base + convenience + insurance + platform fee), not
     // on the raw base alone — matches BookingScreen.tsx's "Exclusive" branch
     // (the one reference implementation that already had this right) and
@@ -353,7 +363,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     const gst = resolveFeeAmount(pricing?.gstRate ?? 18, pricing?.gstType ?? 'percent', itemBase + convenience + platform + insurance + visitation);
     const chargesType = pricing?.chargesType ?? 'Inclusive';
 
-    return { resolvedSubcategoryId, resolvedSubcat, optionName, unitPrice, itemBase, gst, convenience, platform, insurance, visitation, chargesType };
+    return { resolvedSubcategoryId, resolvedSubcat, optionName, unitPrice, originalPrice, itemBase, gst, convenience, platform, insurance, visitation, chargesType };
   };
 
   const itemPricings = cart.map(resolveItemPricing);
@@ -756,6 +766,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                   key={item.id}
                   item={item}
                   unitPrice={itemPricings[idx].unitPrice}
+                  originalPrice={itemPricings[idx].originalPrice}
                   onRemove={() => removeFromCart(item.id)}
                   onUpdateQty={(qty) => updateCartQuantity(item.id, qty)}
                 />
@@ -775,7 +786,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
               onPress={() => navigation.navigate('Main', { screen: 'ServicesTab' })}
               className="mt-8 bg-[#083281] px-8 py-3.5 rounded-full active:scale-95 shadow-lg shadow-[#083281]/25"
             >
-              <Text className="text-white text-xs font-bold uppercase tracking-wider">Browse Services</Text>
+              <Text className="text-white text-xs font-bold">Browse Services</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -813,7 +824,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           >
             {/* Overlay a simulated purple gradient side */}
             <View className="absolute inset-0 bg-purple-600 opacity-20 rounded-[18px]" style={{ right: '50%' }} />
-            <Text className="text-white font-extrabold text-[16px] uppercase tracking-wider">Continue</Text>
+            <Text className="text-white font-extrabold text-[16px]">Continue</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -1346,7 +1357,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                   {allSlotsSelected && (
                     <View className="absolute inset-0 bg-purple-600 opacity-20 rounded-[18px]" style={{ right: '50%' }} />
                   )}
-                  <Text className="text-white font-extrabold text-[16px] uppercase tracking-wider">
+                  <Text className="text-white font-extrabold text-[16px]">
                     Continue →
                   </Text>
                 </TouchableOpacity>
@@ -1366,7 +1377,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                   ) : (
                     <View className="absolute inset-0 bg-purple-600 opacity-20 rounded-[18px]" style={{ right: '50%' }} />
                   )}
-                  <Text className="text-white font-extrabold text-[16px] uppercase tracking-wider">
+                  <Text className="text-white font-extrabold text-[16px]">
                     {isPlaceOrderLoading ? 'Placing Order...' : 'Place Order'}
                   </Text>
                 </TouchableOpacity>

@@ -373,7 +373,7 @@ export default function CouponsScreen() {
                                 isCopied && styles.copyButtonTextActive,
                               ]}
                             >
-                              {isCopied ? 'COPIED' : 'COPY'}
+                              {isCopied ? 'Copied' : 'Copy'}
                             </Text>
                           </TouchableOpacity>
 
@@ -382,7 +382,7 @@ export default function CouponsScreen() {
                             style={styles.useButton}
                             activeOpacity={0.8}
                           >
-                            <Text style={styles.useButtonText}>USE</Text>
+                            <Text style={styles.useButtonText}>Use</Text>
                           </TouchableOpacity>
                         </View>
                       </View>
@@ -463,7 +463,7 @@ export default function CouponsScreen() {
               <Text style={styles.stepNumberText}>1</Text>
             </View>
             <Text style={styles.stepDesc}>
-              Tap <Text style={{ fontWeight: '700' }}>COPY</Text> on any coupon above to copy the code.
+              Tap <Text style={{ fontWeight: '700' }}>Copy</Text> on any coupon above to copy the code.
             </Text>
           </View>
           <View style={styles.stepItem}>

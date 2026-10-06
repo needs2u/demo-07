@@ -545,7 +545,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                   {resolveCategoryTitle(cat)}
                 </Text>
                 <TouchableOpacity onPress={() => handleCategoryNavigation(cat)}>
-                  <Text style={{ color: exploreTextColor }} className="text-[11px] font-bold uppercase tracking-wider">
+                  <Text style={{ color: exploreTextColor }} className="text-[11px] font-bold">
                     Explore
                   </Text>
                 </TouchableOpacity>

@@ -503,7 +503,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                 onPress={handleGPSLocate}
                 className="bg-white rounded-full py-3 px-5 items-center justify-between flex-row mt-5 shadow-sm active:scale-[0.98] w-48"
               >
-                <Text className="text-[#059669] text-xs font-bold uppercase tracking-wider">Enable Location</Text>
+                <Text className="text-[#059669] text-xs font-bold">Enable Location</Text>
                 <LucideIcon name="ArrowRight" size={12} color="#059669" />
               </TouchableOpacity>
             </LinearGradient>
@@ -556,7 +556,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                           <Text className="text-[#0F172A] font-extrabold text-sm">{item.title}</Text>
                           {item.isDefault && (
                             <View className="bg-[#2CA01C]/70 border border-[#2CA01C]/50 rounded-md px-1.5 py-0.5 ml-2">
-                              <Text className="text-[#047857] text-[8px] font-bold uppercase">Default</Text>
+                              <Text className="text-[#047857] text-[8px] font-bold">Default</Text>
                             </View>
                           )}
                         </View>
@@ -912,14 +912,14 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                   }}
                   className="bg-white border border-slate-200 rounded-full py-3.5 items-center justify-center flex-1 mr-3 active:scale-95 shadow-sm"
                 >
-                  <Text className="text-slate-500 font-bold text-sm uppercase tracking-wider">Cancel</Text>
+                  <Text className="text-slate-500 font-bold text-sm">Cancel</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   onPress={handleSaveAddress}
                   className="bg-[#2CA01C] rounded-full py-3.5 items-center justify-center flex-row shadow-md shadow-emerald-100/40 active:scale-95 flex-1"
                 >
-                  <Text className="text-white font-bold text-sm uppercase tracking-wider">Save</Text>
+                  <Text className="text-white font-bold text-sm">Save</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -965,7 +965,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
               className="bg-white self-center px-4 py-2 rounded-full shadow-sm flex-row items-center border border-[#2CA01C]"
             >
               <View className="w-2.5 h-2.5 rounded-full bg-[#2CA01C] mr-2" />
-              <Text className="text-[#2CA01C] font-bold text-xxs uppercase tracking-wider">Use Current Location</Text>
+              <Text className="text-[#2CA01C] font-bold text-xxs">Use Current Location</Text>
             </TouchableOpacity>
           </View>
 
@@ -1039,7 +1039,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                 className="bg-[#2CA01C] flex-1 rounded-full py-3.5 items-center justify-center flex-row shadow-md active:scale-95"
                 style={isReverseGeocoding ? { opacity: 0.6 } : undefined}
               >
-                <Text className="text-white font-bold text-xs uppercase tracking-wider mr-1.5">Confirm Location</Text>
+                <Text className="text-white font-bold text-xs mr-1.5">Confirm Location</Text>
                 <View className="bg-white/20 p-1.5 rounded-full">
                   <LucideIcon name="ArrowRight" size={10} color="#ffffff" />
                 </View>

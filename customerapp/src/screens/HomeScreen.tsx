@@ -1273,7 +1273,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                         ₹{Number(item.price || 0).toFixed(2)}
                       </Text>
                       <View style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.xs }} className="bg-indigo-50 rounded-full border border-indigo-100/30">
-                        <Text style={{ fontSize: typography.caption }} className="text-indigo-600 font-bold uppercase tracking-wider">Book</Text>
+                        <Text style={{ fontSize: typography.caption }} className="text-indigo-600 font-bold">Book</Text>
                       </View>
                     </View>
                   </View>
@@ -1404,7 +1404,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     }}
                     className="rounded-full self-start active:scale-95 shadow-sm mt-3.5"
                   >
-                    <Text style={{ fontSize: isTablet ? typography.subheadline : 13 }} className="text-white font-bold uppercase">
+                    <Text style={{ fontSize: isTablet ? typography.subheadline : 13 }} className="text-white font-bold">
                       {translatedSlides[currentHelpSlideIndex].btnText}
                     </Text>
                   </TouchableOpacity>
@@ -1503,7 +1503,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
               </View>
             ) : (
               <>
-                <Text className="text-slate-400 font-bold text-[10px] uppercase tracking-widest px-4 pt-3 pb-1.5">
+                <Text className="text-slate-400 font-bold text-[10px] px-4 pt-3 pb-1.5">
                   {filteredItems.length} {filteredItems.length === 1 ? 'result' : 'results'}
                 </Text>
                 <FlatList
@@ -1598,7 +1598,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     <View className="mr-2">
                       <LucideIcon name="Navigation" size={15} color="#ffffff" />
                     </View>
-                    <Text className="text-white text-xs font-bold uppercase tracking-wider">Enable Location</Text>
+                    <Text className="text-white text-xs font-bold">Enable Location</Text>
                   </View>
                   <Text className="text-emerald-100 text-[10px] font-bold mt-1">
                     Allow location access to automatically detect your address and provide faster, more accurate service.
@@ -1609,21 +1609,21 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                   onPress={handleGPSGrant}
                   className="bg-white px-5 py-2.5 rounded-xl active:scale-95 shadow-sm"
                 >
-                  <Text className="text-emerald-600 text-xs font-bold uppercase">Enable</Text>
+                  <Text className="text-emerald-600 text-xs font-bold">Enable</Text>
                 </TouchableOpacity>
               </LinearGradient>
 
               {/* Delivery Address Section Header */}
               <View className="px-6 pt-6 pb-3 flex-row items-center justify-between">
                 <View>
-                  <Text className="text-slate-800 text-sm font-bold uppercase tracking-wider">Delivery Address</Text>
+                  <Text className="text-slate-800 text-sm font-bold">Delivery Address</Text>
                   <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Choose where you want our professional to arrive.</Text>
                 </View>
                 <TouchableOpacity onPress={() => {
                   setAddressModalVisible(false);
                   navigation.navigate('Address');
                 }} className="active:opacity-75">
-                  <Text className="text-emerald-600 text-xs font-bold uppercase">View All →</Text>
+                  <Text className="text-emerald-600 text-xs font-bold">View All →</Text>
                 </TouchableOpacity>
               </View>
 
@@ -1717,7 +1717,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                         <Text className="text-slate-400 font-semibold text-[10px] mt-0.5">Enter your complete delivery address</Text>
                       </View>
                       <TouchableOpacity onPress={() => setShowManualForm(false)}>
-                        <Text className="text-slate-400 text-xs font-extrabold uppercase">Cancel</Text>
+                        <Text className="text-slate-400 text-xs font-extrabold">Cancel</Text>
                       </TouchableOpacity>
                     </View>
 
@@ -1749,7 +1749,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                       onPress={handleSaveManualAddress}
                       className="bg-[#10B981] rounded-2xl py-3.5 items-center justify-center shadow-md shadow-emerald-100 active:bg-emerald-600"
                     >
-                      <Text className="text-white text-xs font-extrabold uppercase tracking-wider">Save & Continue</Text>
+                      <Text className="text-white text-xs font-extrabold">Save & Continue</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -1771,10 +1771,10 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
         <View style={styles.modalBackdrop}>
           <View style={styles.modalContent}>
             <View className="items-center mb-4">
-              <Text className="text-base font-bold text-slate-800 text-center uppercase tracking-wider">
+              <Text className="text-base font-bold text-slate-800 text-center">
                 {t.select_language}
               </Text>
-              <Text className="text-[10px] text-slate-400 font-bold text-center mt-1 uppercase">
+              <Text className="text-[10px] text-slate-400 font-bold text-center mt-1">
                 {t.choose_language}
               </Text>
             </View>
@@ -1814,7 +1814,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                         <Text className={`font-extrabold text-sm ${isSelected ? 'text-indigo-655' : 'text-slate-800'}`}>
                           {lang.label}
                         </Text>
-                        <Text className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mt-0.5">
+                        <Text className="text-[9px] font-bold text-slate-400 mt-0.5">
                           {lang.subLabel}
                         </Text>
                       </View>

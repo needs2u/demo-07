@@ -1730,7 +1730,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
             onPress={handleSubmit}
             className="bg-[#083281] rounded-2xl py-4 items-center justify-center mb-10 shadow-md shadow-blue-900/15 active:scale-[0.98]"
           >
-            <Text className="text-white font-extrabold text-base uppercase tracking-wider">
+            <Text className="text-white font-extrabold text-base">
               {translateFormText('find_available_workers') || 'Book Now'}
             </Text>
           </TouchableOpacity>

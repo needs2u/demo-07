@@ -442,7 +442,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
               navigation.navigate('Main', { screen: 'HelpTab' });
             }}
           >
-            <Text className="text-white font-extrabold text-xs uppercase tracking-wider">{t('get_help')}</Text>
+            <Text className="text-white font-extrabold text-xs">{t('get_help')}</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

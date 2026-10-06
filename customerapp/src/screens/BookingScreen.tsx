@@ -906,7 +906,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                           : 'bg-white border-slate-100/80'
                       }`}
                     >
-                      <Text className={`text-[11px] font-bold uppercase ${isSelected ? 'text-blue-200' : 'text-slate-600'}`}>
+                      <Text className={`text-[11px] font-bold ${isSelected ? 'text-blue-200' : 'text-slate-600'}`}>
                         {item.month}
                       </Text>
                       <Text className={`text-2xl font-bold my-0.5 ${isSelected ? 'text-white' : 'text-slate-800'}`}>
