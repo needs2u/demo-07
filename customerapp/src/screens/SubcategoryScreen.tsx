@@ -145,21 +145,21 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
 
         {/* Search Bar — inside the header, below the title row */}
         <View className="pt-3">
-          <View className="bg-white flex-row items-center px-4 py-3 rounded-[28px] border-2 border-[#083281]/30 shadow-lg shadow-slate-900/12">
-            <LucideIcon name="Search" size={16} color="#94a3b8" className="mr-2.5" />
+          <View className="bg-white flex-row items-center px-3.5 py-1.5 rounded-[20px] border border-[#083281]/25 shadow-md shadow-slate-900/8">
+            <LucideIcon name="Search" size={15} color="#94a3b8" className="mr-2" />
             <TextInput
               placeholder="Search services..."
               placeholderTextColor="#94a3b8"
               value={searchQuery}
               onChangeText={setSearchQuery}
-              className="flex-1 text-slate-800 text-sm font-bold p-0"
+              className="flex-1 text-slate-800 font-bold text-[11px] p-0 h-7"
             />
             {searchQuery.length > 0 ? (
               <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1">
-                <LucideIcon name="X" size={15} color="#94a3b8" />
+                <LucideIcon name="X" size={14} color="#94a3b8" />
               </TouchableOpacity>
             ) : null}
-            <VoiceSearchButton onResult={setSearchQuery} size={16} color="#083281" />
+            <VoiceSearchButton onResult={setSearchQuery} size={14} color="#10B981" />
           </View>
         </View>
       </View>

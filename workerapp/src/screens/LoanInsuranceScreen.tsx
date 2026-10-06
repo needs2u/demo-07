@@ -304,7 +304,7 @@ export const LoanInsuranceScreen: React.FC<LoanInsuranceScreenProps> = ({ onBack
                   <Input label="Nominee Phone" placeholder="10-digit mobile number" value={nomineePhone} onChangeText={setNomineePhone} keyboardType="numeric" />
 
                   <Input
-                    label="Anything else you'd like to declare (optional)"
+                    label="Anything else you'd like to declare"
                     placeholder="e.g. existing health condition, vehicle details"
                     value={declarationNotes}
                     onChangeText={setDeclarationNotes}

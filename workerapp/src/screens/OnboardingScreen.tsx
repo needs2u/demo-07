@@ -1278,7 +1278,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 style={{ marginBottom: 16 }}
               />
               <Input
-                label="PAN Number (Optional)"
+                label="PAN Number"
                 placeholder="ABCDE1234F"
                 value={panNumber}
                 onChangeText={(text) => setPanNumber(text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))}

@@ -20,6 +20,7 @@ import { useBottomTabBarClearance } from '../lib/tabBarShared';
 import ReanimatedAnimated from 'react-native-reanimated';
 import { BENTO_CONFIG } from './ServicesScreen';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
+import { AutoScrollRow } from '../components/AutoScrollRow';
 import { HomeHeroSlider } from '../components/HomeHeroSlider';
 import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
 import { saveOrUpdateAddress, formatGeocodedAddress } from '../utils/addressManager';
@@ -408,6 +409,18 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
   const [addresses, setAddresses] = useState<any[]>([]);
   const [selectedFullAddress, setSelectedFullAddress] = useState<string>('');
+
+  // The header shows one line only (the full-address line under it was
+  // removed), so the area is appended to it whenever `location` is just the
+  // first piece of the address (a flat number or label) and doesn't already
+  // name the area.
+  const headerLocation = (() => {
+    const saved = addresses.find((a: any) => a.subtitle === selectedFullAddress);
+    const parts = (selectedFullAddress || '').split(',').map((p) => p.trim()).filter(Boolean);
+    const area = saved?.locality || (parts.length > 1 && parts[0] === location ? parts[1] : '');
+    if (!area || (location || '').toLowerCase().includes(area.toLowerCase())) return location;
+    return `${location}, ${area}`;
+  })();
 
   const loadSelectedFullAddress = async () => {
     try {
@@ -831,6 +844,13 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   // skilled-professionals subcategory still needs the sub-service picker,
   // it was never meant to skip straight to a raw Booking screen).
   const handleTrendingPress = (subcat: any) => {
+    // A trending/recommended card standing for a sub-service opens that
+    // sub-service's own detail page.
+    if (subcat.selectedOption && subcat.subcategoryId) {
+      navigation.navigate('HouseWorkerDetails', { subcategoryId: subcat.subcategoryId, selectedOption: subcat.selectedOption });
+      return;
+    }
+
     setSelectedSubcategory(subcat);
 
     if (subcat.categoryId === 'rentals') {
@@ -873,6 +893,11 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subcategories]);
+
+  // Same as the Services page's Trending/Recommended cards and the View All
+  // page's cards: a square image area the (square) service photo fills.
+  const homeCardWidth = isTablet ? 220 : 180;
+  const homeCardImageHeight = homeCardWidth;
 
   const getTrendingImage = (subcat: any, width = 300, height = width, fit: 'cover' | 'contain' = 'contain') => {
     const raw = (subcat.images && subcat.images.length > 0) ? subcat.images[0] : subcat.imageKey;
@@ -953,14 +978,9 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     </View>
                     <View className="ml-1.5 flex-col flex-1">
                       <View className="flex-row items-center">
-                        <Text className="text-slate-950 font-bold text-sm mr-1" numberOfLines={1}>{location}</Text>
+                        <Text className="text-slate-950 font-bold text-sm mr-1 flex-shrink" numberOfLines={1}>{headerLocation}</Text>
                         <LucideIcon name="ChevronDown" size={14} color="#0F172A" />
                       </View>
-                      {selectedFullAddress ? (
-                        <Text className="text-slate-500 font-semibold text-[10px] mt-0.5" numberOfLines={2}>
-                          {selectedFullAddress}
-                        </Text>
-                      ) : null}
                     </View>
                   </TouchableOpacity>
 
@@ -992,23 +1012,23 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
             }}
             style={{ zIndex: 100, position: 'relative', alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : '100%', marginTop: -70 }}
           >
-            <View className="bg-white flex-row items-center px-5 py-3.5 rounded-[28px] border border-[#083281]/25 shadow-md shadow-slate-900/8">
-              <LucideIcon name="Search" size={18} color="#94a3b8" className="mr-3" />
+            <View className="bg-white flex-row items-center px-3.5 py-1.5 rounded-[20px] border border-[#083281]/25 shadow-md shadow-slate-900/8">
+              <LucideIcon name="Search" size={15} color="#94a3b8" className="mr-2" />
               <TextInput
                 ref={searchInputRef}
                 placeholder={heroSlides[0].placeholder}
                 placeholderTextColor="#94a3b8"
-                className="flex-1 text-slate-800 font-bold text-sm p-0"
+                className="flex-1 text-slate-800 font-bold text-[11px] p-0 h-7"
                 numberOfLines={1}
                 value={searchQuery}
                 onChangeText={setSearchQuery}
               />
               {searchQuery.length > 0 ? (
-                <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1 active:scale-90 mr-1">
+                <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1">
                   <LucideIcon name="X" size={16} color="#94a3b8" />
                 </TouchableOpacity>
               ) : null}
-              <VoiceSearchButton onResult={setSearchQuery} size={16} color="#083281" />
+              <VoiceSearchButton onResult={setSearchQuery} size={14} color="#10B981" />
             </View>
           </View>
         </LinearGradient>
@@ -1162,28 +1182,22 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
           {recommendedForYou.length > 0 && (
           <View className="mb-6">
             <Text style={{ fontSize: typography.title2 }} className="text-slate-900 font-extrabold mb-4 px-1">Recommended For You</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5 px-5">
+            <AutoScrollRow horizontal showsHorizontalScrollIndicator={false} className="-mx-5 px-5">
               {recommendedForYou.map((item: any) => (
                 <TouchableOpacity
                   key={item.id}
                   activeOpacity={0.9}
-                  className="bg-white overflow-hidden border border-slate-100 shadow-md shadow-slate-200/20 mr-4 active:scale-[0.98]"
-                  style={{ width: isTablet ? 265 : 230, borderRadius: layout.borderRadius(24) }}
+                  className="bg-white overflow-hidden border border-slate-400 shadow-md shadow-slate-200/20 mr-4 active:scale-[0.98]"
+                  style={{ width: homeCardWidth, borderRadius: layout.borderRadius(24) }}
                   onPress={() => handleTrendingPress(item)}
                 >
                   {/* Top Image with Floating Rating */}
-                  <View className="relative w-full overflow-hidden bg-slate-100" style={{ height: isTablet ? 205 : 175, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}>
+                  <View className="relative w-full overflow-hidden bg-slate-100" style={{ height: homeCardImageHeight, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}>
                     <Image
-                      source={getTrendingImage(item, isTablet ? 265 : 230, isTablet ? 205 : 175)}
+                      source={getTrendingImage(item, homeCardWidth, homeCardImageHeight, 'cover')}
                       style={{ width: '100%', height: '100%' }}
-                      // Was "cover" (+ a top-anchor to protect heads) — but
-                      // cover still always zooms the source to fill this
-                      // fixed box and crops whatever overflows, which is
-                      // exactly what was cutting photos off. "contain" shows
-                      // the whole photo unmodified — see getTrendingImage's
-                      // own comment for the matching server-side half of
-                      // this fix.
-                      contentFit="contain"
+                      // Square box + "cover": the square service photo fills it uncropped.
+                      contentFit="cover"
                     />
 
                     {item.categoryId === 'house-workers' && (
@@ -1239,7 +1253,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                   </View>
                 </TouchableOpacity>
               ))}
-            </ScrollView>
+            </AutoScrollRow>
           </View>
           )}
 
@@ -1249,28 +1263,21 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
           {/* 8. Trending Services Cards — same card style as the Services page's Trending Services section */}
           <View className="mb-6">
             <Text style={{ fontSize: typography.title2 }} className="text-slate-800 font-extrabold mb-4 px-1">Trending Services</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5 px-5">
+            <AutoScrollRow horizontal showsHorizontalScrollIndicator={false} className="-mx-5 px-5">
               {trendingServices.map((item: any) => (
                 <TouchableOpacity
                   key={item.id}
                   activeOpacity={0.9}
-                  className="bg-white border border-slate-100 shadow-sm shadow-slate-200/10 overflow-hidden mr-3 active:scale-[0.98]"
-                  style={{ width: isTablet ? 245 : 218, borderRadius: layout.borderRadius(24) }}
+                  className="bg-white border border-slate-400 shadow-sm shadow-slate-200/10 overflow-hidden mr-3 active:scale-[0.98]"
+                  style={{ width: homeCardWidth, borderRadius: layout.borderRadius(24) }}
                   onPress={() => handleTrendingPress(item)}
                 >
                   <View className="bg-slate-100">
                     <Image
-                      source={getTrendingImage(item, isTablet ? 245 : 218, isTablet ? 165 : 143)}
-                      style={{ width: '100%', height: isTablet ? 165 : 143, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}
-                      // Same fix as Recommended For You above — "cover" was
-                      // zooming/cropping every photo to force it into this
-                      // fixed box; "contain" shows the whole photo. Also
-                      // corrected the width/height passed to
-                      // getTrendingImage, which were requesting exactly 2x
-                      // this card's real box size for no reason (unrelated
-                      // to this fix, just a stray inconsistency found while
-                      // touching this call).
-                      contentFit="contain"
+                      source={getTrendingImage(item, homeCardWidth, homeCardImageHeight, 'cover')}
+                      style={{ width: '100%', height: homeCardImageHeight, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}
+                      // Square box + "cover": the square service photo fills it uncropped.
+                      contentFit="cover"
                     />
                     {item.categoryId === 'house-workers' && (
                       <View
@@ -1329,7 +1336,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                   </View>
                 </TouchableOpacity>
               ))}
-            </ScrollView>
+            </AutoScrollRow>
           </View>
 
           {/* Sliding Help Hero Banner Carousel (Moved from top) */}

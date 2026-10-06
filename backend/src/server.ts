@@ -571,6 +571,11 @@ const ensureDatabaseColumns = async () => {
     `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "lat" DOUBLE PRECISION;`,
     `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "lng" DOUBLE PRECISION;`,
     `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "isRented" BOOLEAN DEFAULT false;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "landmark" TEXT;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "hasKitchen" BOOLEAN;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "hasDiningArea" BOOLEAN;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "hasBalcony" BOOLEAN;`,
+    `ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "familyMembers" INTEGER;`,
 
     // B2BBusiness columns
     `ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "altPhone" TEXT;`,

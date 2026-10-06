@@ -36,6 +36,11 @@ export interface Subcategory {
   trustSafety?: string[];
   images?: string[];
   isTrending?: boolean;
+  active?: boolean;
+  // Set only on trending/recommended cards that stand for a sub-service:
+  // the real parent Subcategory id, and the sub-service's name.
+  subcategoryId?: string;
+  selectedOption?: string;
 }
 
 export interface Worker {
@@ -77,6 +82,14 @@ export interface Booking {
   gstAmount?: number;
   convenienceFee?: number;
   insuranceFee?: number;
+  platformFee?: number;
+  visitationFee?: number;
+  discountAmount?: number;
+  couponCode?: string | null;
+  coinsUsed?: number;
+  dropAddress?: string | null;
+  notes?: string | null;
+  quantity?: number;
   chargesType?: 'Inclusive' | 'Exclusive';
   priorityFee?: number;
   paymentMethod: string;

@@ -43,6 +43,7 @@ inspect-archive/
 # project-identifying; EAS Build needs it uploaded separately (eas secret
 # or an EAS environment file), not committed to git.
 google-services.json
+GoogleService-Info.plist
 *firebase-adminsdk*.json
 
 # typescript

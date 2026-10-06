@@ -27,6 +27,7 @@ import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
 import { useBottomTabBarClearance } from '../lib/tabBarShared';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
+import { AutoScrollRow } from '../components/AutoScrollRow';
 import { resolveThumbnailUrl } from '../api/client';
 import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
 import { BackButton } from '../components/BackButton';
@@ -347,6 +348,20 @@ const ScaleButton: React.FC<{
 
 export const ServicesScreen: React.FC<any> = ({ navigation }) => {
   const { width: screenWidth, spacing, layout, typography, isTablet } = useResponsive();
+
+  // Trending / Recent Booking / Recommended cards — same image treatment as
+  // the View All (Categories) page's cards: a square image area the photo
+  // fills edge to edge. Admin's service photos are square, so "cover" on a
+  // square box shows the whole photo with no empty band.
+  const serviceCardWidth = isTablet ? 220 : 180;
+  const serviceCardImageHeight = serviceCardWidth;
+  const serviceCardThumb = (url: string) =>
+    resolveThumbnailUrl(url, serviceCardWidth * 2, serviceCardImageHeight * 2, 'cover');
+
+  // One Special Offers card fills the screen width (minus the side padding);
+  // everything inside it is scaled up from the original 260x125 design.
+  const offerCardWidth = Math.min(screenWidth, isTablet ? layout.maxContentWidth : screenWidth) - 40;
+  const offerScale = offerCardWidth / 260;
   // Was a flat 60 — too little clearance for the floating pill tab bar's
   // actual footprint, so the last bit of content ended up hidden under it.
   const bottomTabBarClearance = useBottomTabBarClearance();
@@ -553,6 +568,13 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
   };
 
   const handleSubcategoryBook = (subcat: any) => {
+    // A trending/recommended card standing for a sub-service opens that
+    // sub-service's own detail page.
+    if (subcat.selectedOption && subcat.subcategoryId) {
+      navigation.navigate('HouseWorkerDetails', { subcategoryId: subcat.subcategoryId, selectedOption: subcat.selectedOption });
+      return;
+    }
+
     if (subcat.categoryId === 'b2b') {
       navigation.navigate('B2BMain');
       return;
@@ -949,13 +971,16 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                           {bento.subTitle}
                         </Text>
 
-                        {/* Pill Button with "Book Now" and Arrow */}
-                        <View style={{ backgroundColor: bento.iconBg, gap: 4 }} className="flex-row items-center px-3 py-1.5 rounded-full self-start">
-                          <Text style={{ fontSize: 9, fontWeight: '800', color: bento.iconColor }} className="uppercase tracking-wider">
-                            Book Now
-                          </Text>
-                          <LucideIcon name="ArrowRight" size={layout.iconSize(12)} color={bento.iconColor} />
-                        </View>
+                        {/* Pill Button with "Book Now" and Arrow — not on B2B,
+                            which is a business directory, not something to book. */}
+                        {category.id !== 'b2b' && (
+                          <View style={{ backgroundColor: bento.iconBg, gap: 4 }} className="flex-row items-center px-3 py-1.5 rounded-full self-start">
+                            <Text style={{ fontSize: 9, fontWeight: '800', color: bento.iconColor }} className="uppercase tracking-wider">
+                              Book Now
+                            </Text>
+                            <LucideIcon name="ArrowRight" size={layout.iconSize(12)} color={bento.iconColor} />
+                          </View>
+                        )}
                       </View>
                     </ScaleButton>
                   );
@@ -970,6 +995,8 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{ paddingHorizontal: 20 }}
+                snapToInterval={offerCardWidth + 12}
+                decelerationRate="fast"
               >
                 {coupons.filter(c => c.isActive).map((coupon, index) => {
                   const title = coupon.discountType === 'percentage' ? `Flat ${coupon.discountValue}% OFF` : `₹${coupon.discountValue} Cashback`;
@@ -980,7 +1007,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                     <ScaleButton
                       key={coupon.id}
                       onPress={() => Alert.alert('Promo Applied', `Coupon code ${coupon.code} copied!`)}
-                      style={{ width: 260, height: 125, marginRight: 12 }}
+                      style={{ width: offerCardWidth, height: Math.round(125 * offerScale), marginRight: 12 }}
                       className="rounded-[20px] overflow-hidden"
                     >
                       <View
@@ -1007,24 +1034,24 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                         />
 
                         {/* Content Area (Left 58% to leave room for 3D gift box & badge on the right) */}
-                        <View style={{ width: '58%', height: '100%', paddingLeft: 14, paddingRight: 6, paddingTop: 38, paddingBottom: 10, justifyContent: 'space-between' }}>
+                        <View style={{ width: '58%', height: '100%', paddingLeft: 14 * offerScale, paddingRight: 6, paddingTop: 38 * offerScale, paddingBottom: 10 * offerScale, justifyContent: 'space-between' }}>
                           <View>
-                            <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#064E3B', letterSpacing: -0.2 }} numberOfLines={1}>
+                            <Text style={{ fontSize: 13.5 * offerScale, fontWeight: '900', color: '#064E3B', letterSpacing: -0.2 }} numberOfLines={1}>
                               {title}
                             </Text>
-                            <Text style={{ fontSize: 9.5, fontWeight: '600', color: '#047857', marginTop: 2 }} numberOfLines={1}>
+                            <Text style={{ fontSize: 9.5 * offerScale, fontWeight: '600', color: '#047857', marginTop: 2 }} numberOfLines={1}>
                               {subtitle}
                             </Text>
                           </View>
 
                           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, borderTopWidth: 1, borderTopColor: 'rgba(5, 150, 105, 0.2)' }}>
                             <View style={{ backgroundColor: '#ffffff', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: '#A7F3D0' }}>
-                              <Text style={{ fontSize: 9, fontWeight: '900', color: '#065F46', letterSpacing: 0.8 }}>
+                              <Text style={{ fontSize: 9 * offerScale, fontWeight: '900', color: '#065F46', letterSpacing: 0.8 }}>
                                 {coupon.code}
                               </Text>
                             </View>
                             <View style={{ backgroundColor: '#059669', paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 6 }}>
-                              <Text style={{ fontSize: 8.5, fontWeight: '900', color: '#ffffff', letterSpacing: 0.5 }}>
+                              <Text style={{ fontSize: 8.5 * offerScale, fontWeight: '900', color: '#ffffff', letterSpacing: 0.5 }}>
                                 COPY
                               </Text>
                             </View>
@@ -1040,7 +1067,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
             {/* TRENDING SERVICES */}
             <View className="mt-7">
               <Text className="text-slate-800 text-[16px] font-bold mb-3.5 px-6">Trending Services</Text>
-              <ScrollView
+              <AutoScrollRow
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{ paddingHorizontal: 20 }}
@@ -1058,20 +1085,18 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                   // the value really is a real URL.
                   const rawTrendingImg = (item.images && item.images.length > 0) ? item.images[0] : item.imageKey;
                   const trendingImg = rawTrendingImg && rawTrendingImg.startsWith('http')
-                    ? { uri: resolveThumbnailUrl(rawTrendingImg, 390, 250, 'contain') }
+                    ? { uri: serviceCardThumb(rawTrendingImg) }
                     : SERVICE_IMAGES[rawTrendingImg || '']
                       || { uri: 'https://images.unsplash.com/photo-1621905252507-b354bc25edac?q=80&w=300' };
                   return (
                   <ScaleButton
                     key={item.id}
                     onPress={() => handleSubcategoryBook(item)}
-                    style={{ width: 195, marginRight: 12 }}
-                    className="bg-white rounded-[24px] border border-slate-100/80 shadow-sm shadow-slate-200/10 overflow-hidden"
+                    style={{ width: serviceCardWidth, marginRight: 12 }}
+                    className="bg-white rounded-[24px] border border-slate-400 shadow-sm shadow-slate-200/10 overflow-hidden"
                   >
-                    {/* contentFit="contain" (not "cover") so the full admin
-                        photo shows instead of being cropped to fill this
-                        fixed-height box — same fix as Home's cards. */}
-                    <ExpoImage source={trendingImg} style={{ width: '100%', height: 125, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F1F5F9' }} contentFit="contain" />
+                        {/* Square image area filled edge to edge, same as the cards on the View All page. */}
+                    <ExpoImage source={trendingImg} style={{ width: '100%', height: serviceCardImageHeight, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF' }} contentFit="cover" />
 
                     {!!item.discount && (
                       <View className="absolute top-3 left-3 bg-red-500 px-2 py-1 rounded">
@@ -1098,7 +1123,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                   </ScaleButton>
                   );
                 })}
-              </ScrollView>
+              </AutoScrollRow>
             </View>
 
             {/* RECENT BOOKINGS */}
@@ -1125,7 +1150,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                         ? (booking.subcategoryId.id || booking.subcategoryId._id || '') 
                         : (booking.subcategoryId || '');
                       
-                      const dateText = booking.status && !booking.date.startsWith('Completed')
+                      const dateText = booking.status && !String(booking.date || '').startsWith('Completed')
                         ? `${booking.status} on ${booking.date}` 
                         : booking.date;
 
@@ -1133,7 +1158,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       // static local map, which only covers the old hardcoded catalog.
                       const matchedSubcat = subcategories.find(s => s.id === subcatId);
                       let serviceImg: any = matchedSubcat?.imageKey && matchedSubcat.imageKey.startsWith('http')
-                        ? { uri: resolveThumbnailUrl(matchedSubcat.imageKey, 390, 250) }
+                        ? { uri: serviceCardThumb(matchedSubcat.imageKey) }
                         : null;
                       if (!serviceImg) serviceImg = SERVICE_IMAGES[subcatId];
                       if (!serviceImg) {
@@ -1152,14 +1177,13 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                           onPress={() => {
                             if (matchedSubcat) handleSubcategoryBook(matchedSubcat);
                           }}
-                          style={{ width: 195, marginRight: 12 }}
-                          className="bg-white rounded-[24px] border border-slate-100 shadow-sm shadow-slate-200/10 overflow-hidden"
+                          style={{ width: serviceCardWidth, marginRight: 12 }}
+                          className="bg-white rounded-[24px] border border-slate-400 shadow-sm shadow-slate-200/10 overflow-hidden"
                         >
                           <ExpoImage
                             source={typeof serviceImg === 'string' || (serviceImg && serviceImg.uri) ? (typeof serviceImg === 'string' ? { uri: serviceImg } : serviceImg) : serviceImg}
-                            style={{ width: '100%', height: 145, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F1F5F9' }}
+                            style={{ width: '100%', height: serviceCardImageHeight, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF' }}
                             contentFit="cover"
-                            contentPosition="top"
                           />
 
                           <View className="pt-2.5 px-3.5 pb-3.5">
@@ -1192,7 +1216,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
             {recommendedServices.length > 0 && (
               <View className="mt-7">
                 <Text className="text-slate-800 text-[16px] font-bold mb-3.5 px-6">Recommended Services</Text>
-                <ScrollView
+                <AutoScrollRow
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={{ paddingHorizontal: 20 }}
@@ -1200,20 +1224,18 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                   {recommendedServices.map((item) => {
                     const rawRecommendedImg = (item.images && item.images.length > 0) ? item.images[0] : item.imageKey;
                     const recommendedImg = rawRecommendedImg && rawRecommendedImg.startsWith('http')
-                      ? { uri: resolveThumbnailUrl(rawRecommendedImg, 390, 250, 'contain') }
+                      ? { uri: serviceCardThumb(rawRecommendedImg) }
                       : SERVICE_IMAGES[rawRecommendedImg || '']
                         || { uri: 'https://images.unsplash.com/photo-1621905252507-b354bc25edac?q=80&w=300' };
                     return (
                     <ScaleButton
                       key={item.id}
                       onPress={() => handleSubcategoryBook(item)}
-                      style={{ width: 195, marginRight: 12 }}
+                      style={{ width: serviceCardWidth, marginRight: 12 }}
                       className="bg-white rounded-[24px] border border-slate-400 shadow-sm shadow-slate-200/10 overflow-hidden"
                     >
-                      {/* contentFit="contain" (not "cover") so the full admin
-                          photo shows instead of being cropped to fill this
-                          fixed-height box — same fix as Home's cards. */}
-                      <ExpoImage source={recommendedImg} style={{ width: '100%', height: 145, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F1F5F9' }} contentFit="contain" />
+                          {/* Square image area filled edge to edge, same as the cards on the View All page. */}
+                      <ExpoImage source={recommendedImg} style={{ width: '100%', height: serviceCardImageHeight, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF' }} contentFit="cover" />
 
                       {!!item.discount && (
                         <View className="absolute top-3 left-3 bg-red-500 px-2 py-1 rounded">
@@ -1240,7 +1262,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                     </ScaleButton>
                     );
                   })}
-                </ScrollView>
+                </AutoScrollRow>
               </View>
             )}
 

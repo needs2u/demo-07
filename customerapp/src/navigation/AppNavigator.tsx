@@ -25,7 +25,7 @@ import { useResponsive } from '../lib/useResponsive';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import Reanimated, { useAnimatedStyle, useSharedValue, interpolate, withTiming, withSpring, Easing as ReanimatedEasing } from 'react-native-reanimated';
-import { getTabBarSharedValue, getTabBarHeight } from '../lib/tabBarShared';
+import { getTabBarSharedValue, getTabBarHeight, getTabBarBottomInset } from '../lib/tabBarShared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 // Import Screens
@@ -169,14 +169,10 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
   // instead of clear of it. insets.bottom is that reserved system-UI
   // height (0 on devices with none, e.g. old 3-button Android nav).
   const insets = useSafeAreaInsets();
-  // On some Android devices/OS versions, react-native-safe-area-context
-  // reports insets.bottom as 0 (or too small) for the gesture-nav area even
-  // though it's still physically there on screen — this floor guarantees
-  // the bar (and its tab buttons/labels below) never collapses to sit flush
-  // against the real screen edge on those devices. Must match the same
-  // floor in useBottomTabBarClearance() (tabBarShared.ts), or a screen's
-  // scroll-content padding and the bar's actual height can disagree.
-  const safeBottomInset = Math.max(insets.bottom, 20);
+  // The system's own inset when it reports one, otherwise a small margin —
+  // see getTabBarBottomInset() in tabBarShared.ts, shared with
+  // useBottomTabBarClearance() so the two can't disagree.
+  const safeBottomInset = getTabBarBottomInset(insets.bottom);
   // Shared with useBottomTabBarClearance() (tabBarShared.ts) — screens
   // computing their own scroll-content bottom padding read the same
   // constants from there instead of guessing, so they can't drift apart.

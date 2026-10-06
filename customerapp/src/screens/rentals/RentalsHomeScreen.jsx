@@ -222,7 +222,6 @@ export default function HomeScreen({ navigation, route }) {
         <Header
           location={location || t('rentalshome_select_location')}
           onLocationPress={() => navigation.navigate('Address')}
-          onMyPropertiesPress={() => navigation.navigate('RentalsMyProperties')}
           onChatsPress={() => navigation.navigate('RentalsChats')}
           onSavedPress={() => navigation.navigate('RentalsSaved')}
           onBackPress={() => navigation.navigate('HomeTab')}

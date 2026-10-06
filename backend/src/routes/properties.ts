@@ -230,7 +230,12 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
       ownerPhone,
       ownerAltPhone,
       tenantPreference,
-      availability
+      availability,
+      landmark,
+      hasKitchen,
+      hasDiningArea,
+      hasBalcony,
+      familyMembers
     } = req.body || {};
 
     const propertyData: any = {
@@ -270,6 +275,12 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
       hostelType: hostelType ? String(hostelType) : null,
       tenantPreference: tenantPreference ? String(tenantPreference) : null,
       availability: availability ? String(availability) : null,
+      landmark: landmark ? String(landmark).trim() || null : null,
+      // Only a real true/false is stored; anything else means "not specified".
+      hasKitchen: typeof hasKitchen === 'boolean' ? hasKitchen : null,
+      hasDiningArea: typeof hasDiningArea === 'boolean' ? hasDiningArea : null,
+      hasBalcony: typeof hasBalcony === 'boolean' ? hasBalcony : null,
+      familyMembers: Number.isInteger(Number(familyMembers)) && Number(familyMembers) > 0 ? Number(familyMembers) : null,
       ownerName: ownerName ? String(ownerName) : null,
       ownerPhone: ownerPhone ? String(ownerPhone) : null,
       ownerAltPhone: ownerAltPhone ? String(ownerAltPhone) : null,

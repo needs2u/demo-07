@@ -30,16 +30,24 @@ export const TAB_BAR_HEIGHT = 68;
 // Same ~1.15x ratio the rest of the bar already uses.
 export const getTabBarHeight = (isTablet: boolean) => (isTablet ? 78 : TAB_BAR_HEIGHT);
 
+// Space the bar leaves under its icons for the system navigation area.
+// When the phone reports one (gesture pill or 3-button bar), exactly that
+// much is left. When it reports none — gesture navigation with the pill
+// hidden, or a phone with hardware keys — there is nothing down there to
+// clear, so only a small margin is kept. This used to be floored at 20 for
+// every phone, which left a visible empty band under the icons on exactly
+// those phones.
+const NO_SYSTEM_NAV_MARGIN = 6;
+export const getTabBarBottomInset = (reportedBottomInset: number) =>
+  reportedBottomInset > 0 ? reportedBottomInset : NO_SYSTEM_NAV_MARGIN;
+
 // Total clear space a screen's scrollable content needs at the bottom to
 // never sit under the tab bar, plus a little breathing room.
 export const useBottomTabBarClearance = (extra: number = 20) => {
   const insets = useSafeAreaInsets();
   const { isTablet } = useResponsive();
-  // Math.max(insets.bottom, 20): must match AppNavigator.tsx's CustomTabBar
-  // safeBottomInset floor exactly — insets.bottom is unreliable (reports 0
-  // on some Android devices/OS versions even with a real gesture-nav area),
-  // and if this hook and the bar itself disagreed on the floor, a screen's
-  // scroll content could be padded for a shorter bar than what's actually
-  // rendered, sitting partly hidden behind it again.
-  return getTabBarHeight(isTablet) + Math.max(insets.bottom, 20) + extra;
+  // Same getTabBarBottomInset() the bar itself uses (AppNavigator.tsx's
+  // CustomTabBar): if the two disagreed, a screen's scroll content would be
+  // padded for a different bar height than the one actually rendered.
+  return getTabBarHeight(isTablet) + getTabBarBottomInset(insets.bottom) + extra;
 };

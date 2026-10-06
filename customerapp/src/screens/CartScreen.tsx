@@ -1256,14 +1256,26 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                       <Text className="text-slate-700 font-bold text-xs">₹{Number(totalAmount || 0).toFixed(2)}</Text>
                     </View>
 
-                    {/* GST, Platform Fee, and Convenience Fee were three
-                        separate line items — combined into one "GST &
-                        Convenience" line so the breakdown reads more simply,
-                        without changing what's actually charged underneath. */}
-                    {(Number(gstAmount || 0) + Number(platformFee || 0) + Number(convenienceFeeTotal || 0)) > 0 && (
+                    {/* One line per charge admin configured, each shown only
+                        when charged — same as BookingScreen's breakdown. */}
+                    {Number(platformFee || 0) > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
-                        <Text className="text-slate-500 font-semibold text-xs">GST & Convenience</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{(Number(gstAmount || 0) + Number(platformFee || 0) + Number(convenienceFeeTotal || 0)).toFixed(2)}</Text>
+                        <Text className="text-slate-500 font-semibold text-xs">Platform Fee</Text>
+                        <Text className="text-slate-700 font-bold text-xs">₹{Number(platformFee || 0).toFixed(2)}</Text>
+                      </View>
+                    )}
+
+                    {Number(convenienceFeeTotal || 0) > 0 && (
+                      <View className="flex-row justify-between items-center mb-2.5">
+                        <Text className="text-slate-500 font-semibold text-xs">Convenience Fee</Text>
+                        <Text className="text-slate-700 font-bold text-xs">₹{Number(convenienceFeeTotal || 0).toFixed(2)}</Text>
+                      </View>
+                    )}
+
+                    {Number(gstAmount || 0) > 0 && (
+                      <View className="flex-row justify-between items-center mb-2.5">
+                        <Text className="text-slate-500 font-semibold text-xs">GST</Text>
+                        <Text className="text-slate-700 font-bold text-xs">₹{Number(gstAmount || 0).toFixed(2)}</Text>
                       </View>
                     )}
 

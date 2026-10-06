@@ -236,7 +236,7 @@ function Properties() {
           <Input
             value={state.ownerAltPhone || ''}
             onChange={e => setState({...state, ownerAltPhone: e.target.value})}
-            placeholder="Optional alternative contact number"
+            placeholder="Alternative contact number"
           />
         </div>
         <div className="space-y-1.5 col-span-2">

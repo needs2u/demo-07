@@ -134,7 +134,6 @@ export default function B2BHomeScreen({ navigation }: any) {
   // Text inputs states
   const [bizName, setBizName] = useState('');
   const [selectedDropdownCategory, setSelectedDropdownCategory] = useState('');
-  const [customCategoryText, setCustomCategoryText] = useState('');
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [bizLocation, setBizLocation] = useState(location || '');
   const [bizLocationLink, setBizLocationLink] = useState('');
@@ -311,6 +310,14 @@ export default function B2BHomeScreen({ navigation }: any) {
   // then custom ones appended as discovered) stays as-is.
   const sortedDropdownCategories = [...dynamicCategories].sort((a, b) => a.name.localeCompare(b.name));
 
+  // The category field is typed into; these drive its suggestion list.
+  const typedCategory = selectedDropdownCategory.trim();
+  const existingCategoryMatch = sortedDropdownCategories.find((c) => c.name.toLowerCase() === typedCategory.toLowerCase());
+  // Hidden once the text is exactly an existing category: nothing left to suggest.
+  const matchingCategories = existingCategoryMatch
+    ? []
+    : sortedDropdownCategories.filter((c) => c.name.toLowerCase().includes(typedCategory.toLowerCase()));
+
 
 
 
@@ -364,7 +371,6 @@ export default function B2BHomeScreen({ navigation }: any) {
     setBrochureName('');
     setBizName('');
     setSelectedDropdownCategory('');
-    setCustomCategoryText('');
     setShowCategoryDropdown(false);
     setBizLocation(location || '');
     setBizLocationLink('');
@@ -377,7 +383,9 @@ export default function B2BHomeScreen({ navigation }: any) {
   };
 
   const handleSubmit = async () => {
-    const categoryToSend = selectedDropdownCategory === 'Other' ? customCategoryText.trim() : selectedDropdownCategory;
+    // An existing category is sent with its own spelling/capitals even when
+    // typed differently; anything else is a new category, sent as typed.
+    const categoryToSend = existingCategoryMatch ? existingCategoryMatch.name : typedCategory;
 
     if (!bizName.trim() || !categoryToSend || !bizLocation.trim()) {
       alert('Please fill out all required fields marked with *');
@@ -448,9 +456,6 @@ export default function B2BHomeScreen({ navigation }: any) {
       <View style={styles.topHeader}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <BackButton onPress={() => navigation.navigate('HomeTab')} style={{ marginRight: 5 }} />
-          <View style={styles.logoIcon}>
-            <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 20 }}>N</Text>
-          </View>
           <Text style={{ fontSize: 22, fontWeight: 'bold', color: colors.textMain }}>Needs2u B2B</Text>
         </View>
         <View style={{ flexDirection: 'row', gap: 15, alignItems: 'center' }}>
@@ -604,29 +609,28 @@ export default function B2BHomeScreen({ navigation }: any) {
               />
               
               <Text style={styles.label}>Primary Industry / Category <Text style={{color:"red"}}>*</Text></Text>
-              <TouchableOpacity 
-                style={[styles.input, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}
-                onPress={() => setShowCategoryDropdown(!showCategoryDropdown)}
-              >
-                <Text style={{ color: selectedDropdownCategory ? colors.textMain : colors.textLight }}>
-                  {selectedDropdownCategory || 'Select a Category'}
-                </Text>
-                <LucideIcon name={showCategoryDropdown ? 'ChevronUp' : 'ChevronDown'} size={20} color={colors.textMuted} />
-              </TouchableOpacity>
+              {/* Type-ahead: the field is typed into directly. Categories that
+                  already exist and match what has been typed are offered
+                  underneath; picking one fills the field, and anything else
+                  typed is used as a new category. */}
+              <TextInput
+                style={styles.input}
+                placeholder="Type a category, e.g. Textiles"
+                value={selectedDropdownCategory}
+                onChangeText={(text) => {
+                  setSelectedDropdownCategory(text);
+                  setShowCategoryDropdown(true);
+                }}
+                onFocus={() => setShowCategoryDropdown(true)}
+              />
 
-              {showCategoryDropdown && (
+              {showCategoryDropdown && matchingCategories.length > 0 && (
                 <View style={styles.dropdownContainer}>
-                  <ScrollView nestedScrollEnabled={true} style={{ maxHeight: 200 }}>
-                    {/* Was activeB2bSubcats — the static/admin-managed list
-                        only, so a custom category someone typed via "Other"
-                        never showed up here for the next person to pick, even
-                        though it already appeared elsewhere on this same
-                        screen (the icon grid) via dynamicCategories, which
-                        scans existing businesses for custom category names. */}
-                    {sortedDropdownCategories.map((cat, idx) => (
-                      <TouchableOpacity 
+                  <ScrollView nestedScrollEnabled={true} keyboardShouldPersistTaps="handled" style={{ maxHeight: 200 }}>
+                    {matchingCategories.map((cat, idx) => (
+                      <TouchableOpacity
                         key={idx}
-                        style={styles.dropdownOption}
+                        style={[styles.dropdownOption, idx === matchingCategories.length - 1 && { borderBottomWidth: 0 }]}
                         onPress={() => {
                           setSelectedDropdownCategory(cat.name);
                           setShowCategoryDropdown(false);
@@ -635,28 +639,7 @@ export default function B2BHomeScreen({ navigation }: any) {
                         <Text style={styles.dropdownOptionText}>{cat.name}</Text>
                       </TouchableOpacity>
                     ))}
-                    <TouchableOpacity 
-                      style={[styles.dropdownOption, { borderBottomWidth: 0 }]}
-                      onPress={() => {
-                        setSelectedDropdownCategory('Other');
-                        setShowCategoryDropdown(false);
-                      }}
-                    >
-                      <Text style={[styles.dropdownOptionText, { color: colors.primary, fontWeight: 'bold' }]}>Other (Custom Category)</Text>
-                    </TouchableOpacity>
                   </ScrollView>
-                </View>
-              )}
-
-              {selectedDropdownCategory === 'Other' && (
-                <View style={{ marginTop: 5 }}>
-                  <Text style={styles.label}>Enter Custom Category Name <Text style={{color:"red"}}>*</Text></Text>
-                  <TextInput 
-                    style={styles.input} 
-                    placeholder="e.g. Space Tech, AI Consulting" 
-                    value={customCategoryText}
-                    onChangeText={setCustomCategoryText}
-                  />
                 </View>
               )}
               
@@ -678,9 +661,13 @@ export default function B2BHomeScreen({ navigation }: any) {
                   </Text>
                 </TouchableOpacity>
               </View>
+              {/* Two lines tall: a full address (especially one filled in by
+                  "Use Current Location") does not fit on one. */}
               <TextInput
-                style={styles.input}
+                style={[styles.input, { height: undefined, minHeight: 68, paddingVertical: 10, textAlignVertical: 'top' }]}
                 placeholder="e.g. Mumbai, MH"
+                multiline
+                numberOfLines={2}
                 value={bizLocation}
                 // Editing the text after using "Use Current Location" would
                 // otherwise leave the old GPS lat/lng attached to a now-
@@ -689,7 +676,7 @@ export default function B2BHomeScreen({ navigation }: any) {
               />
 
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Text style={styles.label}>Google Maps Link (Optional)</Text>
+                <Text style={styles.label}>Google Maps Link</Text>
                 <TouchableOpacity
                   onPress={handlePasteLocationLink}
                   activeOpacity={0.7}
@@ -715,7 +702,7 @@ export default function B2BHomeScreen({ navigation }: any) {
                 }}
               />
 
-              <Text style={styles.label}>Business Email (Optional)</Text>
+              <Text style={styles.label}>Business Email</Text>
               <TextInput 
                 style={styles.input} 
                 placeholder="contact@company.com" 
@@ -734,7 +721,7 @@ export default function B2BHomeScreen({ navigation }: any) {
                 onChangeText={handleBizPhoneChange}
               />
 
-              <Text style={styles.label}>Alternative Number (Optional)</Text>
+              <Text style={styles.label}>Alternative Number</Text>
               <TextInput
                 style={styles.input}
                 placeholder="9876543210"
@@ -828,14 +815,6 @@ const styles = StyleSheet.create({
   backBtn: {
     marginRight: 5,
     padding: 5,
-  },
-  logoIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   searchSection: {
     paddingHorizontal: 20,

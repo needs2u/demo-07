@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "scheme": "needs2ucustomer",
     "orientation": "default",
-    "icon": "./assets/n2pics/logo-full-color.png",
+    "icon": "./assets/app-icon/icon-1024.png",
     "userInterfaceStyle": "light",
     "backgroundColor": "#ffffff",
     "ios": {
@@ -61,6 +61,7 @@
       "./plugins/withGradleProperties.js",
       "./plugins/withResizeableActivity.js",
       "./plugins/withPerDeviceOrientation.js",
+      "./plugins/withLauncherIcons.js",
       "expo-speech-recognition",
       "expo-system-ui",
       [

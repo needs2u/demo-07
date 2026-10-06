@@ -200,7 +200,7 @@ function Roles() {
                     </select>
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Category Assignment (Optional)</Label>
+                    <Label>Category Assignment</Label>
                     <select className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm" value={newAdmin.categoryId} onChange={e => setNewAdmin({...newAdmin, categoryId: e.target.value})}>
                       <option value="">All Categories (Super Admin)</option>
                       {categories.map((c: any) => <option key={c.id || c._id} value={c.id || c._id}>{c.title || c.name}</option>)}
