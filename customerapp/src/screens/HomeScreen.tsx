@@ -9,7 +9,9 @@ import { LucideIcon } from '../components/LucideIcon';
 import { ExploreOurWorkSection } from '../components/ExploreOurWorkSection';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
-import { TRANSLATIONS } from '../constants/translations';
+import { TRANSLATIONS, useTranslation } from '../constants/translations';
+import { isCustomCategory } from '../lib/categoryRouting';
+import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { resolveThumbnailUrl } from '../api/client';
@@ -381,6 +383,28 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
   const [langModalVisible, setLangModalVisible] = useState(false);
   const t = TRANSLATIONS[language] || TRANSLATIONS.en;
+  const { tName } = useTranslation();
+
+  // "Top Services" follows admin's catalog: a built-in tile is shown only
+  // while its category is still active there, it carries admin's title, and
+  // any category admin has added gets a tile of its own. This used to render
+  // the fixed list as-is, so a switched-off category stayed on Home and a
+  // new one never appeared. Until the first load there is nothing to go on,
+  // so the built-in list is shown.
+  const topCategoryTiles = useMemo(() => {
+    if (categories.length === 0) {
+      return TOP_CATEGORIES_DATA.map((c) => ({ id: c.id, title: c.title, bgColor: c.bgColor, image: c.image as any }));
+    }
+    const builtIn = TOP_CATEGORIES_DATA.flatMap((c) => {
+      const live = categories.find((l: any) => l.id === c.id);
+      return live ? [{ id: c.id, title: live.title || c.title, bgColor: c.bgColor, image: c.image as any }] : [];
+    });
+    const custom = categories
+      .filter((c: any) => isCustomCategory(c.id))
+      .map((c: any) => ({ id: c.id as string, title: c.title as string, bgColor: '#F1F5F9', image: require('../../assets/n2pics/help.png') as any }));
+    return [...builtIn, ...custom];
+  }, [categories]);
+  const dynamicTileTitles = useDynamicTexts(topCategoryTiles.map((c) => c.title));
 
   const translatedSlides = useMemo(() => {
     return HELP_SLIDES.map((slide, index) => {
@@ -667,7 +691,8 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     } else if (
       item.categoryId === 'house-workers' ||
       item.categoryId === 'daily-workers' ||
-      (item.categoryId === 'apartment-community' && 
+      isCustomCategory(item.categoryId) ||
+      (item.categoryId === 'apartment-community' &&
        !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(item.subcatId))
     ) {
       navigation.navigate('HouseWorkerDetails', {
@@ -860,6 +885,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     } else if (
       subcat.categoryId === 'house-workers' ||
       subcat.categoryId === 'daily-workers' ||
+      isCustomCategory(subcat.categoryId) ||
       (subcat.categoryId === 'apartment-community' &&
        !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcat.id))
     ) {
@@ -1069,7 +1095,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
             </View>
 
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
-              {TOP_CATEGORIES_DATA.map((cat) => {
+              {topCategoryTiles.map((cat, tileIndex) => {
                 // Admin-uploaded category photo (set in the admin panel)
                 // takes priority over the bundled illustration — same
                 // priority order the Services page's own Top Services
@@ -1122,7 +1148,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                       transition={200}
                     />
                     <Text style={{ fontSize: 10, height: 30, backgroundColor: cat.bgColor }} className="text-slate-900 font-extrabold text-center leading-3 mt-1 px-1" numberOfLines={2}>
-                      {language === 'en' ? cat.title : (t[cat.id] || cat.title)}
+                      {tName(cat.id, cat.title) || dynamicTileTitles[tileIndex] || cat.title}
                     </Text>
                   </View>
                 </TouchableOpacity>

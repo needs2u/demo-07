@@ -66,11 +66,11 @@ export const BookingDetailsModal: React.FC<Props> = ({ booking, onClose, actions
   const charges: [string, string][] = ([
     [t('base_rate') || 'Base Rate', booking.baseAmount, ''],
     ['Platform Fee', booking.platformFee, ''],
-    ['Convenience Fee', booking.convenienceFee, ''],
-    ['GST', booking.gstAmount, ''],
+    ['Convenience Fee & GST', (Number(booking.convenienceFee) || 0) + (Number(booking.gstAmount) || 0), ''],
     ['Insurance Fee', booking.insuranceFee, ''],
     [t('visitation_charges') || 'Visitation Charges', booking.visitationFee, '+'],
     [t('Priority Fee') || 'Priority Tip', booking.priorityFee, '+'],
+    ['Cash on Delivery Fee', booking.codFee, '+'],
   ] as [string, number, string][])
     .filter(([, amount]) => Number(amount) > 0)
     .map(([label, amount, sign]) => [label, `${sign}${money(amount)}`]);

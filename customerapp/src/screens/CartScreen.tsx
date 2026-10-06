@@ -26,7 +26,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
 import { resolveThumbnailUrl } from '../api/client';
-import { useAllSubServiceRows, resolveEffectivePricing, resolveFeeAmount, normalizeSubServiceName } from '../lib/subServiceCatalog';
+import { useAllSubServiceRows, resolveEffectivePricing, resolveFeeAmount, normalizeSubServiceName, resolveDiscountedUnitPrice, maxRewardCoins } from '../lib/subServiceCatalog';
 import { BackButton } from '../components/BackButton';
 
 
@@ -101,11 +101,12 @@ const getNext7Days = () => {
 // Premium Animated Card Component
 interface CardProps {
   item: any;
+  unitPrice: number;
   onRemove: () => void;
   onUpdateQty: (qty: number) => void;
 }
 
-const CartItemCard: React.FC<CardProps> = ({ item, onRemove, onUpdateQty }) => {
+const CartItemCard: React.FC<CardProps> = ({ item, unitPrice, onRemove, onUpdateQty }) => {
   // Admin-uploaded photo takes priority over the bundled local illustrations,
   // matching every other screen that shows this subcategory's image.
   const fallbackImage = (item.imageKey && item.imageKey.startsWith('http'))
@@ -155,7 +156,7 @@ const CartItemCard: React.FC<CardProps> = ({ item, onRemove, onUpdateQty }) => {
         {/* Price on left side (no starting at text) */}
         <View className="mt-4 pl-1">
           <Text className="text-amber-700 font-bold text-[22px]">
-            ₹{Number(item.price || 299).toFixed(2)}
+            ₹{Number(unitPrice).toFixed(2)}
           </Text>
         </View>
       </View>
@@ -289,10 +290,6 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   const { rows: allSubServiceRows } = useAllSubServiceRows();
 
   const totalItems = cart.reduce((acc, item) => acc + (item.quantity || 1), 0);
-  const totalAmount = cart.reduce((acc, item) => {
-    const priceNum = item.price || 299;
-    return acc + priceNum * (item.quantity || 1);
-  }, 0);
 
   // Cart items resolving to the same subcategory become one combined
   // booking at checkout (see executeFinalBooking) — so they share one
@@ -333,7 +330,16 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       : undefined;
     const pricing = resolveEffectivePricing(matchedSubService, resolvedSubcat);
 
-    const itemBase = (item.price || 299) * (item.quantity || 1);
+    // The price is read live from the catalog, less the service's own
+    // discount — the same unit price BookingScreen charges. It used to be
+    // the undiscounted price saved on the cart row when the item was added,
+    // so an admin price change (or any discount) made the cart disagree with
+    // "Book Now" and could fail the server's price check. The saved price is
+    // only a fallback for an item whose service can no longer be resolved.
+    const unitPrice = resolvedSubcat
+      ? resolveDiscountedUnitPrice(pricing, item.price || 299)
+      : (item.price || 299);
+    const itemBase = unitPrice * (item.quantity || 1);
     // GST is charged on (base + convenience + insurance + platform fee), not
     // on the raw base alone — matches BookingScreen.tsx's "Exclusive" branch
     // (the one reference implementation that already had this right) and
@@ -347,10 +353,11 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     const gst = resolveFeeAmount(pricing?.gstRate ?? 18, pricing?.gstType ?? 'percent', itemBase + convenience + platform + insurance + visitation);
     const chargesType = pricing?.chargesType ?? 'Inclusive';
 
-    return { resolvedSubcategoryId, resolvedSubcat, optionName, itemBase, gst, convenience, platform, insurance, visitation, chargesType };
+    return { resolvedSubcategoryId, resolvedSubcat, optionName, unitPrice, itemBase, gst, convenience, platform, insurance, visitation, chargesType };
   };
 
   const itemPricings = cart.map(resolveItemPricing);
+  const totalAmount = itemPricings.reduce((sum, p) => sum + p.itemBase, 0);
   const gstAmount = Number(itemPricings.reduce((sum, p) => sum + p.gst, 0).toFixed(2));
   const convenienceFeeTotal = Number(itemPricings.reduce((sum, p) => sum + p.convenience, 0).toFixed(2));
   const platformFee = Number(itemPricings.reduce((sum, p) => sum + p.platform, 0).toFixed(2));
@@ -361,12 +368,12 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   const discountAmount = appliedCoupon?.discountAmount || 0;
 
   // Dynamic coins usage
-  const maxCoinsToUse = Math.min(rewardCoins || 0, Math.floor(totalAmount * 0.1)); // Example limit: 10% of total
-  const coinsUsed = useCoins ? maxCoinsToUse : 0;
-
   const isCodSelected = selectedPaymentMethod === 'COD';
   const activeCodFee = isCodSelected ? (codFee !== undefined ? codFee : 20) : 0;
-  const grandTotal = Math.max(0, totalAmount + gstAmount + platformFee + convenienceFeeTotal + insuranceFeeTotal + visitationFeeTotal + activeCodFee - discountAmount - coinsUsed);
+  const totalBeforeCoins = Math.max(0, totalAmount + gstAmount + platformFee + convenienceFeeTotal + insuranceFeeTotal + visitationFeeTotal + activeCodFee - discountAmount);
+  const maxCoinsToUse = maxRewardCoins(rewardCoins, totalAmount, totalBeforeCoins);
+  const coinsUsed = useCoins ? maxCoinsToUse : 0;
+  const grandTotal = Math.max(0, totalBeforeCoins - coinsUsed);
 
   const handleApplyCoupon = async (codeToApply?: string) => {
     const code = codeToApply || couponCode;
@@ -587,6 +594,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           visitationFee: groupVisitationFee,
           chargesType: groupChargesType,
           priorityFee: 0,
+          codFee: groupCodFee,
           quantity: groupQuantity,
           couponCode: appliedCoupon?.code,
           discountAmount: groupDiscount,
@@ -743,10 +751,11 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       >
         {cart.length > 0 ? (
           <View className="mb-6">
-            {cart.map((item) => (
+            {cart.map((item, idx) => (
                 <CartItemCard
                   key={item.id}
                   item={item}
+                  unitPrice={itemPricings[idx].unitPrice}
                   onRemove={() => removeFromCart(item.id)}
                   onUpdateQty={(qty) => updateCartQuantity(item.id, qty)}
                 />
@@ -1078,7 +1087,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                               Slot: {selectedSlots[getSlotKey(item)]?.date}, {selectedSlots[getSlotKey(item)]?.time}
                             </Text>
                           </View>
-                          <Text className="text-slate-800 font-bold text-sm">₹{((item.price || 299) * (item.quantity || 1)).toFixed(2)}</Text>
+                          <Text className="text-slate-800 font-bold text-sm">₹{itemPricings[idx].itemBase.toFixed(2)}</Text>
                         </View>
                         {idx < cart.length - 1 && <View className="h-[1px] bg-slate-100/60" />}
                       </View>
@@ -1265,17 +1274,11 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                       </View>
                     )}
 
-                    {Number(convenienceFeeTotal || 0) > 0 && (
+                    {/* Convenience fee and GST are shown as one combined line. */}
+                    {Number(convenienceFeeTotal || 0) + Number(gstAmount || 0) > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
-                        <Text className="text-slate-500 font-semibold text-xs">Convenience Fee</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{Number(convenienceFeeTotal || 0).toFixed(2)}</Text>
-                      </View>
-                    )}
-
-                    {Number(gstAmount || 0) > 0 && (
-                      <View className="flex-row justify-between items-center mb-2.5">
-                        <Text className="text-slate-500 font-semibold text-xs">GST</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{Number(gstAmount || 0).toFixed(2)}</Text>
+                        <Text className="text-slate-500 font-semibold text-xs">Convenience Fee & GST</Text>
+                        <Text className="text-slate-700 font-bold text-xs">₹{(Number(convenienceFeeTotal || 0) + Number(gstAmount || 0)).toFixed(2)}</Text>
                       </View>
                     )}
 

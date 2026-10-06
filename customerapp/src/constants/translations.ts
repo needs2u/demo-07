@@ -5130,6 +5130,22 @@ export const useTranslation = () => {
     }
     return key;
   };
-  
-  return { t, language };
+
+  // Service names are admin-managed, so the curated entry for a service id is
+  // only valid while it still describes the same service: admin has since
+  // renamed several of the original ids (e.g. 'warehouse-worker' is now
+  // "Borewell Drilling / Repair"), and t(id) kept showing the old built-in
+  // name instead. Returns the curated translation only when the built-in
+  // English name still matches what admin has; null means "use the admin
+  // name" (callers translate that on demand for non-English).
+  const tName = (id: string | undefined | null, adminName: string | undefined | null): string | null => {
+    if (!id || language === 'en') return null;
+    const curated = TRANSLATIONS[language]?.[id];
+    const builtIn = TRANSLATIONS.en?.[id];
+    if (!curated || !builtIn) return null;
+    const norm = (v: string | undefined | null) => (v || '').trim().toLowerCase();
+    return norm(builtIn) === norm(adminName) ? curated : null;
+  };
+
+  return { t, tName, language };
 };

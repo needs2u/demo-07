@@ -1313,6 +1313,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         insuranceFee: 0,
         chargesType: 'Inclusive',
         priorityFee: 0,
+        codFee: codFeeApplied,
         lat: resolvedPickupCoords.latitude,
         lng: resolvedPickupCoords.longitude,
         dropAddress: dropAddress || undefined,

@@ -13,7 +13,7 @@ import * as Location from 'expo-location';
 import { loadAddressesFromStorage, AddressItem, formatGeocodedAddress } from '../utils/addressManager';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { resolveThumbnailUrl } from '../api/client';
-import { useSubServiceOptions, resolveEffectivePricing, normalizeSubServiceName } from '../lib/subServiceCatalog';
+import { useSubServiceOptions, resolveEffectivePricing, normalizeSubServiceName, maxRewardCoins } from '../lib/subServiceCatalog';
 import useResponsive from '../lib/useResponsive';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { BackButton } from '../components/BackButton';
@@ -123,7 +123,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       loadPlatformSettings: state.loadPlatformSettings,
     }))
   );
-  const { t } = useTranslation();
+  const { t, tName } = useTranslation();
   const insets = useSafeAreaInsets();
 
   const selectedSubcategory = storeSubcategory || (params.subcategoryId ? (subcategories || []).find((s: any) => s.id === params.subcategoryId) : null);
@@ -518,8 +518,12 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
   const couponDiscountAmount = appliedCoupon?.discountAmount || 0;
   // Deduct coins if toggled
-  const coinsDiscount = useCoins ? (rewardCoins || 0) : 0;
-  finalAmount = Math.max(0, finalAmount - couponDiscountAmount - coinsDiscount);
+  // Capped the same way as the cart. This used to deduct the whole coin
+  // balance, which the server rejects above 10% of the booking total.
+  const totalBeforeCoins = Math.max(0, finalAmount - couponDiscountAmount);
+  const maxCoinsToUse = maxRewardCoins(rewardCoins, baseAmount, totalBeforeCoins);
+  const coinsDiscount = useCoins ? maxCoinsToUse : 0;
+  finalAmount = Math.max(0, totalBeforeCoins - coinsDiscount);
 
   // Calendar Math Helpers
   const year = currentMonthDate.getFullYear();
@@ -599,6 +603,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       visitationFee: visitationFeeAmount,
       chargesType: chargesType,
       priorityFee: priorityFee,
+      codFee: effectiveCodFee,
       quantity: serviceQuantity,
       lat: userCoordinates?.latitude,
       lng: userCoordinates?.longitude,
@@ -862,7 +867,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                 )}
                 <View className="flex-1">
                   <Text className="text-slate-800 font-extrabold text-base">{worker.name}</Text>
-                  <Text className="text-slate-400 font-bold text-xs mt-0.5">{t(worker.subcategories?.[0]?.id) || worker.subcategories?.[0]?.name}</Text>
+                  <Text className="text-slate-400 font-bold text-xs mt-0.5">{tName(worker.subcategories?.[0]?.id, worker.subcategories?.[0]?.name) || worker.subcategories?.[0]?.name}</Text>
                   <View className="flex-row items-center mt-1.5">
                     <LucideIcon name="Star" size={12} color="#f59e0b" fill="#f59e0b" className="mr-1" />
                     <Text className="text-slate-600 font-bold text-xs">{Number(worker.rating || 0).toFixed(1)} • {worker.reviewsCount} {t('reviews')}</Text>
@@ -1115,17 +1120,11 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   </View>
                 )}
 
-                {convenienceFeeAmount > 0 && (
+                {/* Convenience fee and GST are shown as one combined line. */}
+                {convenienceFeeAmount + gstAmount > 0 && (
                   <View style={styles.priceRow}>
-                    <Text style={styles.priceLabel}>Convenience Fee{convenienceType === 'percent' ? ` (${convenienceRate}%)` : ''}</Text>
-                    <Text style={styles.priceValue}>₹{convenienceFeeAmount.toFixed(2)}</Text>
-                  </View>
-                )}
-
-                {gstAmount > 0 && (
-                  <View style={styles.priceRow}>
-                    <Text style={styles.priceLabel}>GST{gstType === 'percent' ? ` (${gstRate}%)` : ''}</Text>
-                    <Text style={styles.priceValue}>₹{gstAmount.toFixed(2)}</Text>
+                    <Text style={styles.priceLabel}>Convenience Fee & GST</Text>
+                    <Text style={styles.priceValue}>₹{(convenienceFeeAmount + gstAmount).toFixed(2)}</Text>
                   </View>
                 )}
 
@@ -1313,7 +1312,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                     </View>
                     <View>
                       <Text className="text-slate-800 font-bold text-sm">Use Reward Coins</Text>
-                      <Text className="text-amber-700 text-xs mt-0.5">Balance: {rewardCoins} Coins (₹{Number(rewardCoins || 0).toFixed(2)})</Text>
+                      <Text className="text-amber-700 text-xs mt-0.5">Balance: {rewardCoins} coins (Max use: {maxCoinsToUse})</Text>
                     </View>
                   </View>
                   <TouchableOpacity

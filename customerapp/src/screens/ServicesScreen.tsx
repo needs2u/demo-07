@@ -22,6 +22,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
+import { isCustomCategory } from '../lib/categoryRouting';
 import { Subcategory } from '../types';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
@@ -420,7 +421,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     }))
   );
 
-  const { t } = useTranslation();
+  const { t, tName } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
   const handleScroll = useTabBarScrollHandler();
 
@@ -586,7 +587,8 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     if (
       subcat.categoryId === 'house-workers' ||
       subcat.categoryId === 'daily-workers' ||
-      isApartmentWorker
+      isApartmentWorker ||
+      isCustomCategory(subcat.categoryId)
     ) {
       navigation.navigate('HouseWorkerDetails', { subcategoryId: subcat.id });
     } else {
@@ -704,7 +706,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
         <View className="flex-1 justify-between pl-3 pr-4 py-3">
           <View>
             <Text className="text-slate-800 font-extrabold leading-5" style={{ fontSize: typography.headline + 1 }} numberOfLines={1}>
-              {t(subcat.id) === subcat.id ? subcat.name : t(subcat.id)}
+              {tName(subcat.id, subcat.name) || subcat.name}
             </Text>
             <Text className="text-slate-400 font-semibold mt-0.5" style={{ fontSize: typography.caption }} numberOfLines={1}>
               {subcatSub}
@@ -764,7 +766,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
 
   const searchResults = searchQuery.trim().length > 0
     ? subcategories.filter((subcat) => {
-      const displayName = t(subcat.id) === subcat.id ? subcat.name : t(subcat.id);
+      const displayName = tName(subcat.id, subcat.name) || subcat.name;
       return (
         displayName.toLowerCase().includes(searchQuery.toLowerCase()) ||
         subcat.name.toLowerCase().includes(searchQuery.toLowerCase())

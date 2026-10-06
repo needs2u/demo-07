@@ -52,23 +52,53 @@ export interface SubServiceRow {
 // of them getting it wrong or forgetting a field.
 export function resolveEffectivePricing(subService: SubServiceRow | undefined, parent: any): any {
   if (!subService) return parent;
+  // An amount and its percent/flat type inherit together. They used to
+  // inherit separately, so a sub-service with a blank rate but its own saved
+  // type (admin's form always saved one) took the parent's "10" and read it
+  // as ₹10 flat instead of 10% — undercharging, and failing the server's
+  // price check when two such items shared a cart. Keep in step with
+  // backend/src/routes/bookings.ts.
+  const pair = (amount: number | null | undefined, type: string | null | undefined, parentAmount: any, parentType: any) =>
+    amount == null ? [parentAmount, parentType] : [amount, type ?? parentType];
+  const [discount, discountType] = pair(subService.discount, subService.discountType, parent?.discount, parent?.discountType);
+  const [gstRate, gstType] = pair(subService.gstRate, subService.gstType, parent?.gstRate, parent?.gstType);
+  const [convenienceRate, convenienceType] = pair(subService.convenienceRate, subService.convenienceType, parent?.convenienceRate, parent?.convenienceType);
+  const [insuranceFee, insuranceType] = pair(subService.insuranceFee, subService.insuranceType, parent?.insuranceFee, parent?.insuranceType);
+  const [platformFee, platformFeeType] = pair(subService.platformFee, subService.platformFeeType, parent?.platformFee, parent?.platformFeeType);
   return {
     ...parent,
     price: subService.price ?? parent?.price,
-    discount: subService.discount ?? parent?.discount,
-    discountType: subService.discountType ?? parent?.discountType,
+    discount,
+    discountType,
     strikeoutPrice: subService.strikeoutPrice ?? parent?.strikeoutPrice,
-    gstRate: subService.gstRate ?? parent?.gstRate,
-    gstType: subService.gstType ?? parent?.gstType,
-    convenienceRate: subService.convenienceRate ?? parent?.convenienceRate,
-    convenienceType: subService.convenienceType ?? parent?.convenienceType,
-    insuranceFee: subService.insuranceFee ?? parent?.insuranceFee,
-    insuranceType: subService.insuranceType ?? parent?.insuranceType,
-    platformFee: subService.platformFee ?? parent?.platformFee,
-    platformFeeType: subService.platformFeeType ?? parent?.platformFeeType,
+    gstRate,
+    gstType,
+    convenienceRate,
+    convenienceType,
+    insuranceFee,
+    insuranceType,
+    platformFee,
+    platformFeeType,
     visitationFee: subService.visitationFee ?? parent?.visitationFee,
     chargesType: subService.chargesType ?? parent?.chargesType,
   };
+}
+
+// What one unit actually costs: the configured price less the service's own
+// discount. BookingScreen and CartScreen both charge this, and the backend's
+// price check expects it.
+export function resolveDiscountedUnitPrice(pricing: any, fallbackPrice: number): number {
+  const price = pricing?.price || fallbackPrice;
+  const discount = pricing?.discount
+    ? (pricing.discountType === 'flat' ? pricing.discount : (price * pricing.discount) / 100)
+    : 0;
+  return Math.max(0, price - discount);
+}
+
+// Reward coins may cover at most 10% of what is finally charged — the rule
+// the backend enforces. `totalBeforeCoins` is the bill after any coupon.
+export function maxRewardCoins(balance: number | null | undefined, baseAmount: number, totalBeforeCoins: number): number {
+  return Math.max(0, Math.min(balance || 0, Math.floor(baseAmount * 0.1), Math.floor(totalBeforeCoins / 11)));
 }
 
 // Apartment & Community is now a fully normal, admin-managed category with

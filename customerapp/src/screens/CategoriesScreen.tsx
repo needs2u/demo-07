@@ -23,6 +23,7 @@ import { BackButton } from '../components/BackButton';
 import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { TOP_CATEGORIES_DATA } from './HomeScreen';
+import { isCustomCategory } from '../lib/categoryRouting';
 const SERVICE_IMAGES: Record<string, any> = {
   hourly_bookings: require('../../assets/withnobg/householdhelper.png'),
   bathroom_cleaning: require('../../assets/withnobg/bathcleaning.png'),
@@ -266,7 +267,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     }))
   );
 
-  const { t, language } = useTranslation();
+  const { t, tName } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
   const filterScrollViewRef = useRef<ScrollView>(null);
@@ -288,7 +289,9 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     // Only the main categories. The b2b-textiles / b2b-toys / … rows are B2B's
     // own product groups, not app categories; they are reached from inside the
     // B2B section and must not appear as chips or sections here.
-    .filter(cat => categoryOrder.includes(cat.id))
+    // Categories admin has added beyond the built-in ones are listed too,
+    // after them.
+    .filter(cat => categoryOrder.includes(cat.id) || isCustomCategory(cat.id))
     .sort((a, b) => {
       const idxA = isB2BCategory(a) ? categoryOrder.indexOf('b2b') : categoryOrder.indexOf(a.id);
       const idxB = isB2BCategory(b) ? categoryOrder.indexOf('b2b') : categoryOrder.indexOf(b.id);
@@ -304,10 +307,10 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   // such entry. For those, fall back to the backend's on-demand translation
   // (useDynamicTexts) instead of silently staying in English.
   const untranslatedCategoryTitles = sortedCategories
-    .filter((c) => t(c.id) === c.id)
+    .filter((c) => tName(c.id, c.title) === null)
     .map((c) => c.title);
   const untranslatedSubcatNames = subcategories
-    .filter((s: any) => t(s.id) === s.id)
+    .filter((s: any) => tName(s.id, s.name) === null)
     .map((s: any) => s.name);
   const dynamicSourceTexts = [...untranslatedCategoryTitles, ...untranslatedSubcatNames];
   const dynamicTranslated = useDynamicTexts(dynamicSourceTexts);
@@ -315,16 +318,10 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   dynamicSourceTexts.forEach((text, i) => { dynamicMap[text] = dynamicTranslated[i]; });
 
   const resolveCategoryTitle = (cat: any) => {
-    if (language === 'en') return cat.title;
-    const trans = t(cat.id);
-    if (trans !== cat.id) return trans;
-    return dynamicMap[cat.title] || cat.title;
+    return tName(cat.id, cat.title) || dynamicMap[cat.title] || cat.title;
   };
   const resolveSubcatName = (subcat: any) => {
-    if (language === 'en') return subcat.name;
-    const trans = t(subcat.id);
-    if (trans !== subcat.id) return trans;
-    return dynamicMap[subcat.name] || subcat.name;
+    return tName(subcat.id, subcat.name) || dynamicMap[subcat.name] || subcat.name;
   };
 
   const filterOptions = [
@@ -417,7 +414,8 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     if (
       subcat.categoryId === 'house-workers' || 
       subcat.categoryId === 'daily-workers' ||
-      isApartmentWorker
+      isApartmentWorker ||
+      isCustomCategory(subcat.categoryId)
     ) {
       navigation.navigate('HouseWorkerDetails', { subcategoryId: subcat.id });
       return;
@@ -519,7 +517,6 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
         scrollEventThrottle={16}
       >
         {searchQuery.trim().length > 0 && !subcategories.some(s =>
-          s.id !== 'roadside-helper' && s.id !== 'appliance-repair' &&
           resolveSubcatName(s).toLowerCase().includes(searchQuery.trim().toLowerCase())
         ) && (
           <View className="items-center py-16 px-6">
@@ -531,7 +528,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
         {sortedCategories.filter(cat => activeFilter === 'all' || cat.id === activeFilter).map((cat) => {
           const normalizedQuery = searchQuery.trim().toLowerCase();
           const catSubcats = subcategories
-            .filter(s => s.categoryId === cat.id && s.id !== 'roadside-helper' && s.id !== 'appliance-repair')
+            .filter(s => s.categoryId === cat.id)
             .filter(s => !normalizedQuery || resolveSubcatName(s).toLowerCase().includes(normalizedQuery))
             .sort((a, b) => resolveSubcatName(a).localeCompare(resolveSubcatName(b)));
 

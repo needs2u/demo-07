@@ -711,7 +711,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
                   <Text className="text-slate-800 font-bold text-[12px]">₹{Number(baseAmount || 0).toFixed(2)}</Text>
                 </View>
                 <View className="flex-row justify-between items-center py-0.5">
-                  <Text className="text-slate-600 text-[12px] font-medium">Taxes and Fees</Text>
+                  <Text className="text-slate-600 text-[12px] font-medium">Convenience Fee & GST</Text>
                   <Text className="text-slate-800 font-bold text-[12px]">₹{Number(((booking as any)?.convenienceFee || 0) + ((booking as any)?.gstAmount || 0)).toFixed(2)}</Text>
                 </View>
                 <View className="flex-row justify-between items-center py-0.5">

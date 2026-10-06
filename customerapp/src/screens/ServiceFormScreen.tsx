@@ -21,10 +21,15 @@ interface CustomFilterOption {
   options: string[];
 }
 
+// Used while a service has no admin-managed sub-services. This used to offer
+// a built-in "Standard Speed / Express Assignment (+₹40)" pair that existed
+// nowhere in admin (and the +₹40 was never actually charged); such a service
+// now skips this picker and opens its detail page directly (see the redirect
+// effect in the component).
 const DEFAULT_FILTER: CustomFilterOption = {
-  title: 'Service Speed Priority',
-  subtitle: 'Select standard speed or express assignment',
-  options: ['Standard Speed', 'Express Assignment (+₹40)']
+  title: '',
+  subtitle: '',
+  options: []
 };
 
 const FORM_TRANSLATIONS: Record<string, Record<string, string>> = {
@@ -938,7 +943,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
       setSelectedSubcategory: state.setSelectedSubcategory,
     }))
   );
-  const { t, language } = useTranslation();
+  const { t, tName, language } = useTranslation();
 
   const translateFormText = (text: string): string => {
     if (!text || typeof text !== 'string') return '';
@@ -1027,6 +1032,16 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                                 (subcat?.categoryId === 'apartment-community' && 
                                  !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcat?.id || ''));
 
+  // Nothing to pick from: go straight to the service's own detail page
+  // instead of showing an empty picker.
+  const hasNoSubServices = !!subcat && !isDelivery && !isHouseWorkersDefault &&
+    !subServiceCatalog.loading && !subServiceCatalog.hasData;
+  useEffect(() => {
+    if (hasNoSubServices) {
+      navigation.replace('HouseWorkerDetails', { subcategoryId });
+    }
+  }, [hasNoSubServices, subcategoryId]);
+
   const handleSubmit = () => {
     if (subcat) {
       navigation.navigate('Booking', {
@@ -1049,7 +1064,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
             <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
             <View className="flex-1">
               <Text className="text-slate-800 font-extrabold text-lg">
-                {t(subcat?.id || '') || subcat?.name || 'Service'}
+                {tName(subcat?.id, subcat?.name) || subcat?.name || 'Service'}
               </Text>
             </View>
           </View>
@@ -1111,7 +1126,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                 </View>
                 <View className="flex-1">
                   <Text className="text-slate-800 font-extrabold text-base">
-                    {t(subcat?.id || '') || subcat?.name}
+                    {tName(subcat?.id, subcat?.name) || subcat?.name}
                   </Text>
                   <Text className="text-slate-500 text-xs font-semibold mt-0.5">
                     {t((subcat?.id || '') + '_desc') || subcat?.description}

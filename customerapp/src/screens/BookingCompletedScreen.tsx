@@ -125,23 +125,27 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
           </View>
 
           <View className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-1">
-            <Text className="text-slate-400 text-xs font-semibold">Service Cost ({booking.chargesType === 'Exclusive' ? 'Base Price' : 'Includes Taxes'})</Text>
-            <Text className="text-slate-500 font-semibold text-xs">₹{Number((booking.chargesType === 'Exclusive' ? (booking.baseAmount || booking.amount) : booking.amount) || 0).toFixed(2)}</Text>
+            <Text className="text-slate-400 text-xs font-semibold">Service Cost (Base Price)</Text>
+            <Text className="text-slate-500 font-semibold text-xs">₹{Number(booking.baseAmount || booking.amount || 0).toFixed(2)}</Text>
           </View>
 
-          {(booking.insuranceFee || 0) > 0 && (
-            <View className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-3">
-              <Text className="text-slate-400 text-xs font-semibold">Insurance Fee</Text>
-              <Text className="text-slate-500 font-semibold text-xs">₹{Number(booking.insuranceFee || 0).toFixed(2)}</Text>
+          {/* Every charge behind the amount paid, so the lines add up to it —
+              the old "Taxes and Fees" line left out the platform fee. */}
+          {booking.baseAmount ? ([
+            ['Platform Fee', booking.platformFee, ''],
+            ['Convenience Fee & GST', (Number(booking.convenienceFee) || 0) + (Number(booking.gstAmount) || 0), ''],
+            ['Insurance Fee', booking.insuranceFee, ''],
+            ['Visitation Charges', booking.visitationFee, ''],
+            ['Priority Tip', booking.priorityFee, ''],
+            ['Cash on Delivery Fee', booking.codFee, ''],
+            ['Coupon Discount', booking.discountAmount, '-'],
+            ['Reward Coins Discount', booking.coinsUsed, '-'],
+          ] as [string, number, string][]).filter(([, value]) => Number(value) > 0).map(([label, value, sign]) => (
+            <View key={label} className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-3">
+              <Text className="text-slate-400 text-xs font-semibold">{label}</Text>
+              <Text className="text-slate-500 font-semibold text-xs">{sign}₹{Number(value).toFixed(2)}</Text>
             </View>
-          )}
-
-          {((booking.gstAmount || 0) + (booking.convenienceFee || 0)) > 0 ? (
-            <View className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-3">
-              <Text className="text-slate-400 text-xs font-semibold">Taxes and Fees</Text>
-              <Text className="text-slate-500 font-semibold text-xs">₹{Number((booking.gstAmount || 0) + (booking.convenienceFee || 0)).toFixed(2)}</Text>
-            </View>
-          ) : null}
+          )) : null}
         </View>
 
         {/* Interactive Feedback Review Form */}

@@ -34,7 +34,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
       addToCart: state.addToCart,
     }))
   );
-  const { t } = useTranslation();
+  const { t, tName } = useTranslation();
   // Was destructuring only `spacing` even though useResponsive() was already
   // called — isTablet/layout were computed and simply never used, so none
   // of this screen's cards adapted to a tablet width at all.
@@ -46,8 +46,8 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   // other screen that shows it. This screen also serves Skilled Professionals
   // and the other categories, where it used to show the badge regardless.
   const isInstantService = subcat?.categoryId === 'house-workers';
-  const staticTranslatedName = subcat ? t(subcat.id) : '';
-  const nameNeedsDynamicTranslation = !!subcat && staticTranslatedName === subcat.id;
+  const staticTranslatedName = subcat ? tName(subcat.id, subcat.name) : null;
+  const nameNeedsDynamicTranslation = !!subcat && !staticTranslatedName;
   // subcat.name/whatsIncluded/etc. are admin-entered — a manually-curated
   // static translation exists for a fixed set of known ids, but anything
   // the admin adds/renames/edits has no such entry. For that content, fall

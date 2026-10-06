@@ -346,6 +346,11 @@ function Catalog() {
     return Number.isNaN(n) ? null : n;
   };
 
+  // A percent/flat type only means something next to an amount. Saving one
+  // beside a blank (inherited) amount made the apps read the parent's rate
+  // with this sub-service's type — e.g. the parent's 10% as ₹10 flat.
+  const typeOrNull = (amount: any, type: any) => (numOrNull(amount) === null ? null : (type || null));
+
   const numOrZero = (v: any) => {
     if (v === "" || v === undefined || v === null) return 0;
     const n = Number(v);
@@ -363,16 +368,16 @@ function Catalog() {
         imageUrl: editingSubService.imageUrl || null,
         price: numOrNull(editingSubService.price),
         discount: numOrNull(editingSubService.discount),
-        discountType: editingSubService.discountType || null,
+        discountType: typeOrNull(editingSubService.discount, editingSubService.discountType),
         strikeoutPrice: numOrNull(editingSubService.strikeoutPrice),
         gstRate: numOrNull(editingSubService.gstRate),
-        gstType: editingSubService.gstType || null,
+        gstType: typeOrNull(editingSubService.gstRate, editingSubService.gstType),
         convenienceRate: numOrNull(editingSubService.convenienceRate),
-        convenienceType: editingSubService.convenienceType || null,
+        convenienceType: typeOrNull(editingSubService.convenienceRate, editingSubService.convenienceType),
         insuranceFee: numOrNull(editingSubService.insuranceFee),
-        insuranceType: editingSubService.insuranceType || null,
+        insuranceType: typeOrNull(editingSubService.insuranceFee, editingSubService.insuranceType),
         platformFee: numOrNull(editingSubService.platformFee),
-        platformFeeType: editingSubService.platformFeeType || null,
+        platformFeeType: typeOrNull(editingSubService.platformFee, editingSubService.platformFeeType),
         visitationFee: numOrNull(editingSubService.visitationFee),
         chargesType: editingSubService.chargesType || null,
         estimatedTime: editingSubService.estimatedTime || null,
@@ -1362,6 +1367,18 @@ function Catalog() {
                       <div className="text-sm font-medium truncate">{ss.name}</div>
                       <div className="text-[11px] text-muted-foreground">{ss.price != null ? `₹${ss.price}` : `Inherits ₹${activeSubServiceParent?.price}`}</div>
                     </div>
+                    {/* The customer app drops any sub-service with active=false, but
+                        nothing here showed or could change that flag. */}
+                    <Switch checked={ss.active !== false} onCheckedChange={(v) => {
+                      if (!activeSubServiceParent) return;
+                      setSubServiceList(list => list.map(x => x.id === ss.id ? { ...x, active: v } : x));
+                      api.updateSubService(activeSubServiceParent.categoryId, activeSubServiceParent.id, ss.id, { active: v })
+                        .then(() => toast.success(v ? "Sub-service activated" : "Sub-service deactivated"))
+                        .catch(() => {
+                          setSubServiceList(list => list.map(x => x.id === ss.id ? { ...x, active: !v } : x));
+                          toast.error("Failed to update sub-service status");
+                        });
+                    }} />
                     <button onClick={() => openEditSubService(ss)} className="rounded border border-input bg-muted/50 px-2 py-1 text-[10px] hover:bg-accent transition-colors"><Pencil className="h-3 w-3" /></button>
                     <button onClick={() => handleDeleteSubService(ss.id)} className="rounded border border-input bg-red-500/10 text-red-500 px-2 py-1 text-[10px] hover:bg-red-500/20 transition-colors"><Trash2 className="h-3 w-3" /></button>
                   </div>

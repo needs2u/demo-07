@@ -184,6 +184,7 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
     coinsUsed: b.coinsUsed || 0,
     chargesType: b.chargesType || 'Inclusive',
     priorityFee: b.priorityFee || 0,
+    codFee: b.codFee || 0,
     paymentMethod: b.paymentMethod || 'UPI',
     status: b.status || 'Pending',
     etaMinutes: b.etaMinutes || 12,

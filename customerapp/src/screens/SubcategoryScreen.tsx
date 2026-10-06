@@ -11,7 +11,8 @@ import { StatusBar } from 'expo-status-bar';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useTranslation } from '../constants/translations';
 import { resolveThumbnailUrl } from '../api/client';
-import { useDynamicTexts } from '../lib/useDynamicTranslation';
+import { useDynamicText, useDynamicTexts } from '../lib/useDynamicTranslation';
+import { isCustomCategory } from '../lib/categoryRouting';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { BackButton } from '../components/BackButton';
@@ -33,7 +34,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
       updateCartQuantity: state.updateCartQuantity,
     }))
   );
-  const { t } = useTranslation();
+  const { t, tName } = useTranslation();
   const { width: screenWidth, spacing, typography, isTablet } = useResponsive();
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -77,20 +78,28 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
   // to the backend's on-demand translation (useDynamicTexts) instead of
   // silently staying in English.
   const untranslatedSubcatNames = subcategories
-    .filter((s) => s.categoryId === categoryId && t(s.id) === s.id)
+    .filter((s) => s.categoryId === categoryId && tName(s.id, s.name) === null)
     .map((s) => s.name);
   const dynamicTranslatedNames = useDynamicTexts(untranslatedSubcatNames);
   const dynamicNameMap: Record<string, string> = {};
   untranslatedSubcatNames.forEach((name, i) => { dynamicNameMap[name] = dynamicTranslatedNames[i]; });
 
+  // Same rule for the header: admin's category title, not the built-in one.
+  const curatedCategoryTitle = tName(currentCategory?.id, currentCategory?.title);
+  const dynamicCategoryTitle = useDynamicText(curatedCategoryTitle ? null : currentCategory?.title);
+  const categoryTitle = curatedCategoryTitle || dynamicCategoryTitle || currentCategory?.title || t('subcategories');
+
   const resolvedName = (s: Subcategory) => {
-    const translated = t(s.id);
-    if (translated !== s.id) return translated;
+    const translated = tName(s.id, s.name);
+    if (translated) return translated;
     return dynamicNameMap[s.name] || s.name;
   };
+  // Which services are listed is decided by the "Active" switch in admin
+  // alone — 'appliance-repair' and 'roadside-helper' used to be dropped here
+  // by id, which hid two live admin services (the latter since renamed to
+  // "Borewell Motor Installation") with no way to bring them back.
   const filteredSubcategories = subcategories
     .filter((s) => s.categoryId === categoryId)
-    .filter((s) => s.id !== 'appliance-repair' && s.id !== 'roadside-helper')
     .filter((s) => {
       const name = resolvedName(s).toLowerCase();
       const sub = s.id.includes('electrician')
@@ -125,7 +134,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
           <View className="flex-row items-center flex-1">
             <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
             <Text className="text-slate-800 font-extrabold text-lg">
-              {t(currentCategory?.id || '') || currentCategory?.title || t('subcategories')}
+              {categoryTitle}
             </Text>
           </View>
 
@@ -274,7 +283,8 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
  
              const isDirectToDetails = categoryId === 'house-workers' || 
                                       categoryId === 'daily-workers' ||
-                                      (categoryId === 'apartment-community' && 
+                                      isCustomCategory(categoryId) ||
+                                      (categoryId === 'apartment-community' &&
                                        !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcat.id));
              const isHouseHelper = categoryId === 'house-workers' || subcat.categoryId === 'house-workers';
              const CardContainer = TouchableOpacity;

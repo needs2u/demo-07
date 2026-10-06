@@ -148,8 +148,12 @@ const getWorkers: RequestHandler = async (req, res): Promise<void> => {
     // requireAdminAuth middleware already proven correct on the KYC/bank/
     // vehicle status routes, rather than re-deciding "is this an admin?"
     // per request here.
+    // Each worker's services are sent without their long text/image fields:
+    // the customer app only reads name and pricing from them, and those
+    // fields made up ~95% of this list's size.
     res.json(workers.map(w => sanitizePublicWorker({
       ...sanitizeWorker(w),
+      subcategories: (w.subcategories || []).map(({ description, features, images, whatsIncluded, whatsNotIncluded, whyChooseUs, trustSafety, ...s }: any) => s),
       _id: w.id,
       kycStatus: w.kyc?.status || 'Pending'
     })));
