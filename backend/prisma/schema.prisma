@@ -589,6 +589,14 @@ model Property {
   // poster picked, so selecting either changed zero search results.
   tenantPreference String? // Family, Bachelor Boys, Bachelor Girls
   availability     String? // Immediate, Within 7 Days, Within 30 Days
+  // Home (House / Apartment / Villa) details — always null for PG/Hostel and
+  // commercial listings. The Yes/No ones are nullable on purpose: null means
+  // the poster did not say, which is different from "No".
+  landmark         String?
+  hasKitchen       Boolean?
+  hasDiningArea    Boolean?
+  hasBalcony       Boolean?
+  familyMembers    Int?    // how many family members the home suits
   verified    Boolean  @default(false)
   // Admin explicitly declined this listing (distinct from just not-yet-
   // reviewed) — still excluded from public browsing same as unverified, but
