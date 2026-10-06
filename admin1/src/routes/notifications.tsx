@@ -71,7 +71,7 @@ type NotificationTemplate = {
 function ImageUploadWidget({
   value,
   onChange,
-  label = "Banner Image (Optional)",
+  label = "Banner Image",
 }: {
   value: string;
   onChange: (url: string) => void;
@@ -717,7 +717,7 @@ function Notifications() {
             {/* Template quick loader */}
             {templates.length > 0 && (
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Load from Saved Template (Optional)</Label>
+                <Label className="text-xs font-semibold">Load from Saved Template</Label>
                 <Select onValueChange={handleApplyTemplateInCompose}>
                   <SelectTrigger className="h-9 text-xs">
                     <SelectValue placeholder="Choose a template to autofill..." />
@@ -805,7 +805,7 @@ function Notifications() {
 
             {/* Tap Action Route */}
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Tap Action Route (Optional)</Label>
+              <Label className="text-xs font-semibold">Tap Action Route</Label>
               <Select
                 value={composeForm.route}
                 onValueChange={(val) => setComposeForm({ ...composeForm, route: val })}
@@ -827,7 +827,7 @@ function Notifications() {
             <ImageUploadWidget
               value={composeForm.imageUrl}
               onChange={(url) => setComposeForm({ ...composeForm, imageUrl: url })}
-              label="Banner Image (Optional)"
+              label="Banner Image"
             />
           </div>
 
@@ -938,7 +938,7 @@ function Notifications() {
             </div>
 
             <div className="space-y-1">
-              <Label className="text-xs font-semibold">Link Route / Screen (Optional)</Label>
+              <Label className="text-xs font-semibold">Link Route / Screen</Label>
               <Select
                 value={editingTemplate?.route || ""}
                 onValueChange={(val) => setEditingTemplate({ ...editingTemplate, route: val })}
@@ -960,7 +960,7 @@ function Notifications() {
             <ImageUploadWidget
               value={editingTemplate?.imageUrl || ""}
               onChange={(url) => setEditingTemplate({ ...editingTemplate, imageUrl: url })}
-              label="Banner Image (Optional)"
+              label="Banner Image"
             />
           </div>
 

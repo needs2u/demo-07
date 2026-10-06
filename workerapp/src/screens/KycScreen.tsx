@@ -510,20 +510,20 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
               {renderDocBox('aadhaarBack', aadhaarBackImage, aadhaarBackImageFailed, setAadhaarBackImageFailed, 'Tap to upload Aadhaar back')}
             </Card>
 
-            <Text style={styles.sectionHeading}>PAN Details (Optional)</Text>
+            <Text style={styles.sectionHeading}>PAN Card Number</Text>
             <Card style={styles.formCard}>
               <Input
-                label="PAN Card Number (Optional)"
+                label="PAN Card Number"
                 placeholder="ABCDE1234F"
                 value={pan}
                 onChangeText={setPan}
                 maxLength={10}
                 editable={!isVerified}
               />
-              {renderDocBox('pan', panImage, panImageFailed, setPanImageFailed, 'Tap to upload PAN card (Optional)')}
+              {renderDocBox('pan', panImage, panImageFailed, setPanImageFailed, 'Tap to upload PAN card')}
             </Card>
 
-            <Text style={styles.sectionHeading}>Driving License (Optional)</Text>
+            <Text style={styles.sectionHeading}>Driving License</Text>
             <Card style={styles.formCard}>
               <Text style={styles.docSubLabel}>Front Side</Text>
               {renderDocBox('drivingLicense', drivingLicenseImage, drivingLicenseImageFailed, setDrivingLicenseImageFailed, 'Tap to upload license front')}

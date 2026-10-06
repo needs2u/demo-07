@@ -136,7 +136,7 @@ export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({
                 {selectedReason === 'Other reason' && (
                   <TextInput
                     style={styles.textInput}
-                    placeholder="Tell us more (optional)..."
+                    placeholder="Tell us more..."
                     placeholderTextColor="#94a3b8"
                     value={otherReasonText}
                     onChangeText={setOtherReasonText}

@@ -244,7 +244,7 @@ function Coupons() {
             </div>
 
             <div className="grid gap-2">
-              <Label>Expiry Date (Optional)</Label>
+              <Label>Expiry Date</Label>
               <Input 
                 type="date"
                 value={editingCoupon.expiryDate ? editingCoupon.expiryDate.split('T')[0] : ''} 
@@ -253,7 +253,7 @@ function Coupons() {
             </div>
 
             <div className="grid gap-2">
-              <Label>Applicable Category (Optional)</Label>
+              <Label>Applicable Category</Label>
               <select 
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background"
                 value={editingCoupon.applicableCategories?.[0] || ""}
@@ -271,7 +271,7 @@ function Coupons() {
             </div>
 
             <div className="grid gap-2">
-              <Label>Applicable Service (Optional)</Label>
+              <Label>Applicable Service</Label>
               <select 
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background"
                 value={editingCoupon.applicableSubcategories?.[0] || ""}

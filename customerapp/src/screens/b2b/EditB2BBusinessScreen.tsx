@@ -372,7 +372,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
             onChangeText={(v) => { setLocation(v); setLat(null); setLng(null); }}
           />
 
-          <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Email (Optional)</Text>
+          <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Email</Text>
           <TextInput
             style={globalStyles.input}
             placeholder="e.g. hello@acme.com"
@@ -391,7 +391,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
             maxLength={10}
           />
 
-          <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Alternative Number (Optional)</Text>
+          <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Alternative Number</Text>
           <TextInput
             style={globalStyles.input}
             placeholder="e.g. 9876543210"
