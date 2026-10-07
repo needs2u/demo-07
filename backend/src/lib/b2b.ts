@@ -110,17 +110,30 @@ export const notifyUser = async (userId: string | null | undefined, title: strin
 
 // Recomputed from the review rows on every write, so B2BBusiness.rating /
 // reviews (which every list card reads) can never drift from them.
+//
+// A listing may already carry a rating and review count from before buyers
+// could review (admin entered them). Those are captured once, the first
+// time a review is written, and every real review is then added on top —
+// so those figures are built on, not thrown away.
 export const refreshBusinessRating = async (b2bBusinessId: string) => {
-  const agg = await prisma.b2BReview.aggregate({
-    where: { b2bBusinessId },
-    _avg: { rating: true },
-    _count: { _all: true },
-  });
+  const [business, agg] = await Promise.all([
+    prisma.b2BBusiness.findUnique({ where: { id: b2bBusinessId }, select: { rating: true, reviews: true, seedRating: true, seedReviews: true } }),
+    prisma.b2BReview.aggregate({ where: { b2bBusinessId }, _sum: { rating: true }, _count: { _all: true } }),
+  ]);
+  if (!business) return;
+  const seedTaken = business.seedReviews != null;
+  // A rating with no reviews behind it (the admin form's default 5.0) has
+  // no weight and is not carried over.
+  const seedReviews = seedTaken ? business.seedReviews! : Math.max(0, business.reviews || 0);
+  const seedRating = seedTaken ? business.seedRating || 0 : seedReviews > 0 ? business.rating || 0 : 0;
+  const total = seedReviews + agg._count._all;
   await prisma.b2BBusiness.update({
     where: { id: b2bBusinessId },
     data: {
-      rating: Math.round((agg._avg.rating || 0) * 10) / 10,
-      reviews: agg._count._all,
+      seedRating,
+      seedReviews,
+      rating: total > 0 ? Math.round(((seedRating * seedReviews + (agg._sum.rating || 0)) / total) * 10) / 10 : 0,
+      reviews: total,
     },
   });
 };

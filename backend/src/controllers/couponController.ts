@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../prismaClient';
+import { findCoupon, couponProblem, computeCouponDiscount, countCouponUses } from '../lib/coupons';
+import { optionalUser } from '../lib/b2b';
 
 export const createCoupon = async (req: Request, res: Response) => {
   try {
@@ -63,44 +65,29 @@ export const deleteCoupon = async (req: Request, res: Response) => {
 
 export const validateCoupon = async (req: Request, res: Response) => {
   try {
-    const { code, cartTotal, categoryId, subcategoryId } = req.body;
-    const coupon = await prisma.coupon.findUnique({
-      where: { code: code.toUpperCase() }
-    });
-    
-    if (!coupon || !coupon.isActive) {
-      return res.status(404).json({ error: 'Invalid or inactive coupon' });
-    }
-
-    if (coupon.expiryDate && new Date() > coupon.expiryDate) {
-      return res.status(400).json({ error: 'Coupon has expired' });
+    const { code, categoryId, subcategoryId } = req.body;
+    const cartTotal = Number(req.body.cartTotal) || 0;
+    // Same rules booking creation applies (lib/coupons.ts), so a coupon
+    // that applies here is not then refused at checkout, or the reverse.
+    const coupon = await findCoupon(code);
+    const problem = couponProblem(coupon, { categoryId, subcategoryId });
+    if (!coupon || problem) {
+      return res.status(!coupon || !coupon.isActive ? 404 : 400).json({ error: problem });
     }
 
     if (coupon.minOrderValue && cartTotal < coupon.minOrderValue) {
       return res.status(400).json({ error: `Minimum order value of ₹${coupon.minOrderValue} required` });
     }
 
-    if (coupon.applicableCategories && coupon.applicableCategories.length > 0) {
-      if (!categoryId || !coupon.applicableCategories.includes(categoryId)) {
-        return res.status(400).json({ error: 'Coupon is not applicable for this category' });
-      }
+    // This route needs no login, but the app sends its token: when the
+    // caller is known, tell them now if they have no uses left instead of
+    // letting the checkout fail.
+    const viewer = optionalUser(req);
+    if (viewer && (await countCouponUses(viewer.id, coupon)) >= coupon.usageLimitPerUser) {
+      return res.status(400).json({ error: coupon.usageLimitPerUser === 1 ? 'You have already used this coupon.' : 'You have used this coupon the maximum number of times.' });
     }
 
-    if (coupon.applicableSubcategories && coupon.applicableSubcategories.length > 0) {
-      if (!subcategoryId || !coupon.applicableSubcategories.includes(subcategoryId)) {
-        return res.status(400).json({ error: 'Coupon is not applicable for this service' });
-      }
-    }
-
-    let discountAmount = 0;
-    if (coupon.discountType === 'flat') {
-      discountAmount = coupon.discountValue;
-    } else if (coupon.discountType === 'percentage') {
-      discountAmount = (cartTotal * coupon.discountValue) / 100;
-      if (coupon.maxDiscount && discountAmount > coupon.maxDiscount) {
-        discountAmount = coupon.maxDiscount;
-      }
-    }
+    const discountAmount = computeCouponDiscount(coupon, cartTotal);
 
     res.status(200).json({
       coupon: coupon.code,

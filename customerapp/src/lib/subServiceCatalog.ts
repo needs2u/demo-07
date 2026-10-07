@@ -112,6 +112,10 @@ export function getEffectiveSubServiceCategoryId(id: string | undefined): string
 }
 
 let cache: SubServiceRow[] | null = null;
+// Whether the most recent fetch failed. An empty list then means "could not
+// load", not "this service has no sub-services" — callers must not treat
+// the two alike.
+let lastLoadFailed = false;
 let inFlight: Promise<SubServiceRow[]> | null = null;
 
 const fetchAll = (): Promise<SubServiceRow[]> => {
@@ -152,10 +156,12 @@ const fetchAll = (): Promise<SubServiceRow[]> => {
         isRecommended: !!s.isRecommended,
       }));
       cache = rows;
+      lastLoadFailed = false;
       return rows;
     })
     .catch((err) => {
       console.warn('Failed to fetch sub-service catalog:', err);
+      lastLoadFailed = true;
       return [];
     })
     .finally(() => {
@@ -183,6 +189,9 @@ export interface SubServiceOptions {
   // Standard/Express delivery speed picker) for anything not covered by
   // the admin-managed catalog, instead of showing an empty grid.
   hasData: boolean;
+  // The catalog could not be fetched, so `hasData: false` says nothing
+  // about whether this service really has sub-services.
+  loadFailed: boolean;
 }
 
 export const normalizeSubServiceName = (name: string | null | undefined): string =>
@@ -235,6 +244,7 @@ export function useAllSubServiceRows(): { rows: SubServiceRow[]; loading: boolea
 export function useSubServiceOptions(subcategoryId: string | undefined): SubServiceOptions {
   const [rows, setRows] = useState<SubServiceRow[] | null>(cache);
   const [loading, setLoading] = useState(!cache);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // Refetches every time this screen gains focus rather than once per app
   // session — the module-level cache above previously meant an admin
@@ -249,6 +259,7 @@ export function useSubServiceOptions(subcategoryId: string | undefined): SubServ
       fetchAll().then((all) => {
         if (!cancelled) {
           setRows(all);
+          setLoadFailed(lastLoadFailed);
           setLoading(false);
         }
       });
@@ -259,7 +270,7 @@ export function useSubServiceOptions(subcategoryId: string | undefined): SubServ
   );
 
   if (!subcategoryId || !rows) {
-    return { options: [], imagesByName: {}, rowsByName: {}, loading, hasData: false };
+    return { options: [], imagesByName: {}, rowsByName: {}, loading, hasData: false, loadFailed };
   }
 
   const matched = rows
@@ -279,5 +290,6 @@ export function useSubServiceOptions(subcategoryId: string | undefined): SubServ
     rowsByName,
     loading,
     hasData: matched.length > 0,
+    loadFailed,
   };
 }

@@ -718,6 +718,11 @@ model B2BBusiness {
   tags         String[] @default([])
   // "Key Highlights" grid on the profile, e.g. "On-Time Delivery".
   highlights   String[] @default([])
+  // The rating / review count a listing carried before buyers could review
+  // (entered by admin). Kept so the first real review adds to those figures
+  // instead of replacing them. Null until the first review is written.
+  seedRating   Float?
+  seedReviews  Int?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   quotes      B2BQuote[]
@@ -848,6 +853,22 @@ model Coupon {
   applicableSubcategories String[] // Array of Subcategory IDs
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
+}
+
+// One row per checkout a user spent a coupon on. A cart checkout can create
+// several bookings; they share one checkoutId and count as a single use.
+model CouponUsage {
+  id            String   @id @default(uuid())
+  couponId      String
+  userId        String
+  checkoutId    String
+  // Total discount given across this checkout's bookings. 0 until a booking
+  // is actually created, so an attempt that failed does not use the coupon up.
+  discountGiven Float    @default(0)
+  createdAt     DateTime @default(now())
+
+  @@unique([couponId, userId, checkoutId])
+  @@index([userId, couponId])
 }
 
 model Setting {

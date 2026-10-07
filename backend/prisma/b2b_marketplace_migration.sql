@@ -1,5 +1,5 @@
 -- =============================================================================
--- NEEDS2U — B2B MARKETPLACE + COD FEE (run once in the Supabase SQL editor)
+-- NEEDS2U — B2B MARKETPLACE + COD FEE + COUPON USES (run once in the Supabase SQL editor)
 --
 -- Run this BEFORE deploying the backend that contains these schema changes.
 -- Safe to run more than once: every statement is "IF NOT EXISTS".
@@ -112,3 +112,23 @@ CREATE TABLE IF NOT EXISTS "B2BSubCategory" (
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS "B2BSubCategory_categoryId_idx" ON "B2BSubCategory"("categoryId");
+
+-- -----------------------------------------------------------------------------
+-- 8. B2BBusiness: keep the rating figures a listing had before real reviews
+-- -----------------------------------------------------------------------------
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "seedRating" DOUBLE PRECISION;
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "seedReviews" INTEGER;
+
+-- -----------------------------------------------------------------------------
+-- 9. CouponUsage: which user spent which coupon on which checkout
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS "CouponUsage" (
+    "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    "couponId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "checkoutId" TEXT NOT NULL,
+    "discountGiven" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "CouponUsage_couponId_userId_checkoutId_key" ON "CouponUsage"("couponId", "userId", "checkoutId");
+CREATE INDEX IF NOT EXISTS "CouponUsage_userId_couponId_idx" ON "CouponUsage"("userId", "couponId");

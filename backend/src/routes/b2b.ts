@@ -370,7 +370,10 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
     // getting overwritten by whatever the request body happened to contain.
     const editableFields = [
       'name', 'category', 'location', 'locationLink', 'lat', 'lng', 'email', 'phone', 'altPhone', 'description',
-      'images', 'brochure', 'rating', 'reviews', 'isSponsored', 'isVerified',
+      // rating / reviews are not here: they are calculated from the review
+      // rows (lib/b2b.ts refreshBusinessRating). The admin form sends the
+      // whole row back on every save, which would overwrite them.
+      'images', 'brochure', 'isSponsored', 'isVerified',
     ];
     const updateData: any = {};
     for (const field of editableFields) {

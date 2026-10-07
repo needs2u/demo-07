@@ -1035,7 +1035,10 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
   // Nothing to pick from: go straight to the service's own detail page
   // instead of showing an empty picker.
   const hasNoSubServices = !!subcat && !isDelivery && !isHouseWorkersDefault &&
-    !subServiceCatalog.loading && !subServiceCatalog.hasData;
+    !subServiceCatalog.loading && !subServiceCatalog.hasData &&
+    // Only when the list really is empty. If it merely failed to load, the
+    // picker is kept (with a message) rather than skipped.
+    !subServiceCatalog.loadFailed;
   useEffect(() => {
     if (hasNoSubServices) {
       navigation.replace('HouseWorkerDetails', { subcategoryId });
@@ -1350,6 +1353,12 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
             {!isHouseWorkersDefault && subServiceCatalog.loading ? (
               <View className="mb-5" style={{ paddingVertical: 24, alignItems: 'center' }}>
                 <ActivityIndicator size="small" color="#083281" />
+              </View>
+            ) : !isHouseWorkersDefault && subServiceCatalog.loadFailed && !subServiceCatalog.hasData ? (
+              <View className="mb-5 items-center py-10 px-6">
+                <LucideIcon name="AlertCircle" size={30} color="#cbd5e1" />
+                <Text className="text-slate-500 font-bold text-sm mt-3 text-center">Could not load the options</Text>
+                <Text className="text-slate-400 text-xs mt-1 text-center">Check your connection, then go back and open this service again.</Text>
               </View>
             ) : !isHouseWorkersDefault && (
               <View className="mb-5">

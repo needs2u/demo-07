@@ -13,6 +13,7 @@ import * as Location from 'expo-location';
 import { loadAddressesFromStorage, AddressItem, formatGeocodedAddress } from '../utils/addressManager';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { resolveThumbnailUrl } from '../api/client';
+import { isCouponUsable, newCheckoutId } from '../lib/coupons';
 import { useSubServiceOptions, resolveEffectivePricing, normalizeSubServiceName, maxRewardCoins } from '../lib/subServiceCatalog';
 import useResponsive from '../lib/useResponsive';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -270,11 +271,19 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       const categoryId = worker?.subcategories?.[0]?.categoryId || selectedSubcategory?.categoryId;
       const subcategoryId = worker?.subcategories?.[0]?.id || selectedSubcategory?.id;
       
-      const workersFactor = formRequirements?.numWorkers || 1;
-      const baseWorkerRate = (worker && worker.pricePerDay) ? worker.pricePerDay : (pricing?.price || 500);
-      const originalBaseAmount = baseWorkerRate * (formRequirements?.durationType === 'months' ? 30 : (formRequirements?.durationType === 'weeks' ? 7 : (formRequirements?.durationValue || 1))) * workersFactor;
-      
-      const res = await validateCoupon(code, originalBaseAmount, categoryId, subcategoryId);
+      // The same base the bill below is built on (see baseAmount): the rate
+      // after the service's own discount, times duration, workers and
+      // quantity. This used to ignore the quantity and the discount, and
+      // multiplied by 7 or 30 for weeks/months, so a percentage coupon and
+      // the minimum-order check were worked out on a different amount from
+      // the one charged.
+      const rate = (worker && worker.pricePerDay) ? worker.pricePerDay : (pricing?.price || 500);
+      const serviceDiscount = pricing?.discount
+        ? (pricing.discountType === 'flat' ? pricing.discount : (rate * pricing.discount) / 100)
+        : 0;
+      const orderBase = Math.max(0, rate - serviceDiscount) * (formRequirements?.durationValue || 1) * (formRequirements?.numWorkers || 1) * serviceQuantity;
+
+      const res = await validateCoupon(code, orderBase, categoryId, subcategoryId);
       setAppliedCoupon({ ...res, code: code });
       setCouponCode(code);
     } catch (err: any) {
@@ -284,6 +293,14 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       setIsApplyingCoupon(false);
     }
   };
+
+  // Changing the quantity changes what the coupon is worth, so an applied
+  // coupon is checked again.
+  const appliedCode: string | undefined = appliedCoupon?.code;
+  useEffect(() => {
+    if (appliedCode) handleApplyCoupon(appliedCode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serviceQuantity]);
 
   const handleRemoveCoupon = () => {
     setCouponCode('');
@@ -604,6 +621,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       chargesType: chargesType,
       priorityFee: priorityFee,
       codFee: effectiveCodFee,
+      checkoutId: newCheckoutId(),
       quantity: serviceQuantity,
       lat: userCoordinates?.latitude,
       lng: userCoordinates?.longitude,
@@ -1226,7 +1244,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
               </View>
 
               {/* Available Coupons Slider */}
-              {Array.isArray(coupons) && coupons.filter(c => c && c.isActive).length > 0 && !appliedCoupon && (
+              {Array.isArray(coupons) && coupons.filter(isCouponUsable).length > 0 && !appliedCoupon && (
                 <View className="mb-6">
                   <View className="flex-row items-center justify-between mb-3">
                     <Text className="text-slate-800 font-bold text-sm">Available Coupons</Text>
@@ -1235,7 +1253,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                     </TouchableOpacity>
                   </View>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: 20 }}>
-                    {coupons.filter(c => c && c.isActive).map((coupon) => {
+                    {coupons.filter(isCouponUsable).map((coupon) => {
                       const title = coupon.discountType === 'percentage' ? `Flat ${coupon.discountValue}% OFF` : `₹${coupon.discountValue} Cashback`;
                       const subtitle = coupon.minOrderValue ? `On orders above ₹${coupon.minOrderValue}` : 'Valid on selected services';
 

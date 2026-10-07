@@ -26,6 +26,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
 import { resolveThumbnailUrl } from '../api/client';
+import { isCouponUsable, newCheckoutId } from '../lib/coupons';
 import { useAllSubServiceRows, resolveEffectivePricing, resolveFeeAmount, normalizeSubServiceName, resolveDiscountedUnitPrice, maxRewardCoins } from '../lib/subServiceCatalog';
 import { BackButton } from '../components/BackButton';
 
@@ -381,7 +382,25 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   const isCodSelected = selectedPaymentMethod === 'COD';
   const activeCodFee = isCodSelected ? (codFee !== undefined ? codFee : 20) : 0;
   const totalBeforeCoins = Math.max(0, totalAmount + gstAmount + platformFee + convenienceFeeTotal + insuranceFeeTotal + visitationFeeTotal + activeCodFee - discountAmount);
-  const maxCoinsToUse = maxRewardCoins(rewardCoins, totalAmount, totalBeforeCoins);
+  // Each service in the cart becomes its own booking, and the server applies
+  // the 10% coin limit to every booking separately. Coins and the coupon are
+  // split between them by price share, so the limit is taken from the
+  // booking with the least room — otherwise that one would be refused at
+  // checkout.
+  const groupTotals = new Map<string, { base: number; gross: number }>();
+  itemPricings.forEach((p) => {
+    const group = groupTotals.get(p.resolvedSubcategoryId) || { base: 0, gross: 0 };
+    group.base += p.itemBase;
+    group.gross += p.itemBase + p.gst + p.convenience + p.platform + p.insurance + (p.visitation || 0);
+    groupTotals.set(p.resolvedSubcategoryId, group);
+  });
+  const perBookingCoinRoom = Math.min(
+    ...[...groupTotals.values()].filter((g) => g.base > 0 && totalAmount > 0).map((g) => {
+      const share = g.base / totalAmount;
+      return (g.gross - discountAmount * share) / 11 / share;
+    })
+  );
+  const maxCoinsToUse = Math.max(0, Math.min(maxRewardCoins(rewardCoins, totalAmount, totalBeforeCoins), Math.floor(perBookingCoinRoom)));
   const coinsUsed = useCoins ? maxCoinsToUse : 0;
   const grandTotal = Math.max(0, totalBeforeCoins - coinsUsed);
 
@@ -391,9 +410,13 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     setIsApplyingCoupon(true);
     setCouponError('');
     try {
-      // We pass the totalAmount and optionally the first categoryId/subcategoryId if required
-      const categoryId = cart[0]?.categoryId;
-      const subcategoryId = cart[0]?.id;
+      // A coupon limited to a category or service is checked against the
+      // first item. The service id is the real one, not the cart's own item
+      // key (e.g. "<service>-<option>"), which never matched a coupon's
+      // service list.
+      const first = itemPricings[0];
+      const categoryId = first?.resolvedSubcat?.categoryId || cart[0]?.categoryId;
+      const subcategoryId = first?.resolvedSubcategoryId || cart[0]?.id;
       const res = await validateCoupon(code, totalAmount, categoryId, subcategoryId);
       setAppliedCoupon({ ...res, code: code });
       setCouponCode(code);
@@ -404,6 +427,15 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       setIsApplyingCoupon(false);
     }
   };
+
+  // What a coupon gives depends on the order (a percentage, a minimum
+  // order value), so an applied one is checked again whenever the items or
+  // quantities change — it used to keep the amount from when it was tapped.
+  const appliedCode: string | undefined = appliedCoupon?.code;
+  useEffect(() => {
+    if (appliedCode) handleApplyCoupon(appliedCode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [totalAmount]);
 
   const handleRemoveCoupon = () => {
     setCouponCode('');
@@ -506,6 +538,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     // succeeded. Now each group is tried independently, and only what
     // actually failed stays in the cart.
     let firstBookingId: string | null = null;
+    const checkoutId = newCheckoutId();
     const succeededItemIds: string[] = [];
     const failedGroupNames: string[] = [];
     try {
@@ -605,6 +638,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           chargesType: groupChargesType,
           priorityFee: 0,
           codFee: groupCodFee,
+          checkoutId,
           quantity: groupQuantity,
           couponCode: appliedCoupon?.code,
           discountAmount: groupDiscount,
@@ -1170,7 +1204,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                     </View>
 
                     {/* Available Coupons Slider */}
-                    {coupons.filter(c => c.isActive).length > 0 && !appliedCoupon && (
+                    {coupons.filter(isCouponUsable).length > 0 && !appliedCoupon && (
                       <View className="mb-6">
                         <View className="flex-row items-center justify-between mb-3">
                           <Text className="text-slate-800 font-bold text-sm">Available Coupons</Text>
@@ -1179,7 +1213,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                           </TouchableOpacity>
                         </View>
                         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: 20 }}>
-                          {coupons.filter(c => c.isActive).map((coupon, index) => {
+                          {coupons.filter(isCouponUsable).map((coupon, index) => {
                             const title = coupon.discountType === 'percentage' ? `Flat ${coupon.discountValue}% OFF` : `₹${coupon.discountValue} Cashback`;
                             const subtitle = coupon.minOrderValue ? `On orders above ₹${coupon.minOrderValue}` : 'Valid on selected services';
 

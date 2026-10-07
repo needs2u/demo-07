@@ -626,6 +626,17 @@ router.post('/:id/reviews', auth, async (req: AuthRequest, res: Response): Promi
       res.status(403).json({ message: 'You cannot review your own business' });
       return;
     }
+    // Only someone who has actually dealt with the business through the app
+    // (sent it a quote request or a chat message) can review it. Without
+    // this, any account could rate any business.
+    const [quoted, chatted] = await Promise.all([
+      prisma.b2BQuote.findFirst({ where: { b2bBusinessId, customerId: userId }, select: { id: true } }),
+      prisma.message.findFirst({ where: { b2bBusinessId, userId, isUser: true }, select: { id: true } }),
+    ]);
+    if (!quoted && !chatted) {
+      res.status(403).json({ message: 'You can review a business after contacting it here, by chat or a quote request.' });
+      return;
+    }
     const comment = str(req.body.comment);
     const review = await prisma.b2BReview.upsert({
       where: { b2bBusinessId_userId: { b2bBusinessId, userId } },

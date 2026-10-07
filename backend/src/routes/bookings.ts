@@ -2,6 +2,7 @@ import express, { Response, RequestHandler } from 'express';
 import crypto from 'crypto';
 import fetch from 'node-fetch';
 import prisma from '../prismaClient';
+import { claimCouponForBooking, confirmCouponClaim } from '../lib/coupons';
 import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
 import { BOOKING_PAGES } from '../lib/adminPages';
 import { getDistanceFromLatLonInKm } from '../utils/geo';
@@ -239,7 +240,7 @@ const DELIVERY_VEHICLE_RATE_KEYS: Record<string, { baseKey: string; perKmKey: st
 
 const createBooking: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, notes, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, visitationFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, codFee, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
+    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, notes, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, visitationFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, codFee, checkoutId, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
 
     // Ensure user exists before connecting
     if (!req.user?.id) {
@@ -393,7 +394,14 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // honest floor for the bundle instead.
     let combinedSubServicesFloor: number | null = null;
     if (subcategory && subServicePreference) {
-      const prefNames = String(subServicePreference).split(',').map((s) => s.trim()).filter(Boolean);
+      // The whole text is tried as one sub-service name first: several real
+      // names contain a comma themselves ("Tap, Mixer Repair"), and splitting
+      // those would look for two sub-services that do not exist.
+      const wholeName = String(subServicePreference).trim();
+      const wholeMatch = wholeName.includes(',')
+        ? await prisma.subService.findFirst({ where: { subcategoryId: subcategory.id, name: { equals: wholeName, mode: 'insensitive' } } })
+        : null;
+      const prefNames = wholeMatch ? [wholeName] : wholeName.split(',').map((s) => s.trim()).filter(Boolean);
       if (prefNames.length > 1) {
         const matches = await prisma.subService.findMany({
           where: { subcategoryId: subcategory.id, name: { in: prefNames, mode: 'insensitive' } }
@@ -562,6 +570,25 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       upiPaymentVerified = true;
     }
 
+    // A coupon discount is honoured only for a real, usable coupon, within
+    // what that coupon gives, and within the user's allowed number of uses.
+    // The amount used to be taken from the request as sent.
+    const couponResult = await claimCouponForBooking({
+      userId: user.id,
+      couponCode,
+      discountAmount,
+      checkoutId,
+      totalAmount: Number(finalTotalAmount) || 0,
+      coinsUsed: Number(coinsUsed) || 0,
+      clientBase: Number(baseAmount) || 0,
+      categoryId: subcategory?.categoryId,
+      subcategoryId: subcategory?.id,
+    });
+    if ('error' in couponResult) {
+      res.status(400).json({ message: couponResult.error });
+      return;
+    }
+
     // Wallet balance check up front — the actual decrement now happens
     // inside the same transaction as the booking create below (was two
     // separate awaits: decrement, then create. If create() threw for ANY
@@ -662,6 +689,8 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         }
       });
     });
+    // Only now does the coupon count as used: the booking exists.
+    await confirmCouponClaim(couponResult.claim);
     res.status(201).json({
       ...booking,
       _id: booking.id,
