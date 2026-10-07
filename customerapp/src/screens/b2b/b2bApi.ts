@@ -156,22 +156,138 @@ const clean = (params: Record<string, any>) => {
 const get = <T,>(url: string, params?: Record<string, any>) =>
   apiClient.get(url, { params: params ? clean(params) : undefined }).then((res) => res.data as T);
 
+// ---------------------------------------------------------------------------
+// Older backend
+//
+// A backend from before the marketplace has the listings, the B2B categories
+// and the free-text quote requests, but none of the routes added with it
+// (they answer 404). So that the screens still show the data that exists
+// instead of coming up empty, each read below falls back to what that
+// backend does offer. Saving, reviews, products and structured quotes have
+// no older equivalent and simply stay unavailable until it is updated.
+// ---------------------------------------------------------------------------
+
+const isMissingRoute = (error: any) => error?.response?.status === 404;
+const lower = (value: string | null | undefined) => (value || '').trim().toLowerCase();
+
+// The marketplace backend adds these fields to every listing; without them
+// the list came from the older backend, which ignores search and filters.
+const fromOlderBackend = (rows: B2BBusiness[]) => rows.length > 0 && !('isOpenNow' in rows[0]);
+
+const legacyBusinesses = () => get<B2BBusiness[]>('/b2b');
+
+// Apply on the device the filters and sort the older backend ignores.
+const filterLocally = (rows: B2BBusiness[], query: BusinessQuery) => {
+  const q = lower(query.q);
+  const category = lower(query.category);
+  const subCategory = lower(query.subCategory);
+  const location = lower(query.location);
+  const types = (query.businessType || '').split(',').map(lower).filter(Boolean);
+  const out = rows
+    .map((row) => ({ ...row, mainCategory: row.mainCategory ?? row.category, isOpenNow: row.isOpenNow ?? null, isSaved: !!row.isSaved, distanceKm: row.distanceKm ?? null }))
+    .filter((row) => {
+      if (q && ![row.name, row.category, row.description, row.location].some((field) => lower(field).includes(q))) return false;
+      if (category && lower(row.category) !== category) return false;
+      if (subCategory && lower(row.category) !== subCategory && lower(row.subCategory) !== subCategory) return false;
+      if (location && !lower(row.location).includes(location)) return false;
+      if (query.minRating && (row.rating || 0) < query.minRating) return false;
+      // Business type and opening hours do not exist on an older listing.
+      if (types.length > 0 || query.openNow) return false;
+      return true;
+    });
+  if (query.sort === 'rating') out.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+  else if (query.sort === 'relevance') out.sort((a, b) => Number(b.isSponsored) - Number(a.isSponsored) || (b.rating || 0) - (a.rating || 0));
+  return out;
+};
+
+const legacyCategories = async (): Promise<B2BCategory[]> => {
+  const [rows, businesses] = await Promise.all([
+    get<any[]>('/categories/b2b/subcategories'),
+    legacyBusinesses().catch(() => [] as B2BBusiness[]),
+  ]);
+  return rows
+    .filter((row) => row.active !== false)
+    .map((row) => ({
+      id: row.id || row._id,
+      name: row.name,
+      icon: row.icon,
+      image: typeof row.imageKey === 'string' && row.imageKey.startsWith('http') ? row.imageKey : null,
+      businessCount: businesses.filter((b) => lower(b.category) === lower(row.name)).length,
+      subCategories: [],
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+};
+
+const legacyBusiness = async (id: string): Promise<B2BBusinessDetail | null> => {
+  const [listed, mine] = await Promise.all([
+    legacyBusinesses().catch(() => [] as B2BBusiness[]),
+    // The owner's own not-yet-verified listing is only in this list.
+    get<B2BBusiness[]>('/b2b/my-businesses').catch(() => [] as B2BBusiness[]),
+  ]);
+  const own = mine.find((b) => b.id === id);
+  const found = own || listed.find((b) => b.id === id);
+  if (!found) return null;
+  return {
+    ...found,
+    subCategory: found.subCategory ?? null,
+    mainCategory: found.category,
+    isOpenNow: null,
+    isSaved: false,
+    isOwner: !!own,
+    items: [],
+    reviewList: [],
+    myReview: null,
+  };
+};
+
+// Reads that have no older equivalent return this instead of failing.
+const emptyIfMissing = <T,>(fallback: T) => (error: any): T => {
+  if (isMissingRoute(error)) return fallback;
+  throw error;
+};
+
 export const b2bApi = {
-  categories: () => get<B2BCategory[]>('/b2b/categories'),
-  businesses: (query: BusinessQuery = {}) => get<B2BBusiness[]>('/b2b', query),
-  business: (id: string) => get<B2BBusinessDetail>(`/b2b/${id}`),
+  categories: () => get<B2BCategory[]>('/b2b/categories').catch((error) => {
+    if (isMissingRoute(error)) return legacyCategories();
+    throw error;
+  }),
+  businesses: async (query: BusinessQuery = {}) => {
+    const rows = await get<B2BBusiness[]>('/b2b', query);
+    if (!fromOlderBackend(rows)) return rows;
+    return filterLocally(rows, query);
+  },
+  business: (id: string) => get<B2BBusinessDetail>(`/b2b/${id}`).catch(async (error) => {
+    if (!isMissingRoute(error)) throw error;
+    const found = await legacyBusiness(id);
+    if (!found) throw error;
+    return found;
+  }),
   recordView: (id: string) => apiClient.post(`/b2b/${id}/view`).catch(() => undefined),
-  items: (query: ItemQuery = {}) => get<B2BItem[]>('/b2b/items', query),
+  items: (query: ItemQuery = {}) => get<B2BItem[]>('/b2b/items', query).catch(emptyIfMissing<B2BItem[]>([])),
 
   // Buyer
   toggleSave: (id: string, saved: boolean) => apiClient.post(`/b2b/${id}/save`, { saved }).then((res) => res.data as { saved: boolean }),
-  saved: () => get<B2BBusiness[]>('/b2b/saved'),
-  myReviews: () => get<B2BReview[]>('/b2b/my-reviews'),
+  saved: () => get<B2BBusiness[]>('/b2b/saved').catch(emptyIfMissing<B2BBusiness[]>([])),
+  myReviews: () => get<B2BReview[]>('/b2b/my-reviews').catch(emptyIfMissing<B2BReview[]>([])),
   saveReview: (id: string, rating: number, comment: string) => apiClient.post(`/b2b/${id}/reviews`, { rating, comment }).then((res) => res.data as B2BReview),
   deleteReview: (reviewId: string) => apiClient.delete(`/b2b/reviews/${reviewId}`).then((res) => res.data),
-  requestQuote: (id: string, body: Record<string, any>) => apiClient.post(`/b2b/${id}/quote`, body).then((res) => res.data as B2BQuote),
-  myEnquiries: () => get<B2BQuote[]>('/b2b/my-enquiries'),
-  mySummary: () => get<{ enquiries: number; quotes: number; orders: number; saved: number; reviews: number; recentEnquiries: B2BQuote[] }>('/b2b/my-summary'),
+  requestQuote: (id: string, body: Record<string, any>) =>
+    apiClient.post(`/b2b/${id}/quote`, body).then((res) => res.data as B2BQuote).catch((error) => {
+      // The older backend stores only a free-text message and rejects a
+      // request without one, so the form's fields are sent as that message.
+      if (error?.response?.status !== 400 || body.message) throw error;
+      const summary = [
+        body.requestType && body.itemName ? `${body.requestType}: ${body.itemName}` : body.itemName,
+        body.quantity ? `Quantity: ${body.quantity}${body.unit ? ` ${body.unit}` : ''}` : null,
+        body.deliveryDate ? `Needed by: ${body.deliveryDate}` : null,
+        body.budgetRange ? `Budget: ${body.budgetRange}` : null,
+      ].filter(Boolean).join('\n');
+      return apiClient.post(`/b2b/${id}/quote`, { ...body, message: summary }).then((res) => res.data as B2BQuote);
+    }),
+  myEnquiries: () => get<B2BQuote[]>('/b2b/my-enquiries').catch(emptyIfMissing<B2BQuote[]>([])),
+  mySummary: () =>
+    get<{ enquiries: number; quotes: number; orders: number; saved: number; reviews: number; recentEnquiries: B2BQuote[] }>('/b2b/my-summary')
+      .catch(emptyIfMissing({ enquiries: 0, quotes: 0, orders: 0, saved: 0, reviews: 0, recentEnquiries: [] as B2BQuote[] })),
   setQuoteStatus: (quoteId: string, status: 'Confirmed' | 'Rejected') => apiClient.put(`/b2b/quotes/${quoteId}/status`, { status }).then((res) => res.data as B2BQuote),
 
   // Owner
@@ -186,14 +302,36 @@ export const b2bApi = {
     rating: number;
     leads: number;
     recentEnquiries: B2BQuote[];
-  }>('/b2b/owner-summary', { days }),
+  }>('/b2b/owner-summary', { days }).catch(async (error) => {
+    if (!isMissingRoute(error)) throw error;
+    // Built from the two lists the older backend does have: the owner's
+    // listings and the requests they received.
+    const [businesses, quotes] = await Promise.all([
+      get<B2BBusiness[]>('/b2b/my-businesses'),
+      get<B2BQuote[]>('/b2b/my-quotes').catch(() => [] as B2BQuote[]),
+    ]);
+    const since = Date.now() - days * 24 * 60 * 60 * 1000;
+    const inPeriod = quotes.filter((quote) => new Date(quote.createdAt).getTime() >= since);
+    const reviewTotal = businesses.reduce((n, b) => n + (b.reviews || 0), 0);
+    return {
+      days,
+      businesses,
+      enquiries: inPeriod.length,
+      newQuotes: inPeriod.filter((quote) => quote.status === 'Pending').length,
+      orders: inPeriod.filter((quote) => quote.status === 'Confirmed').length,
+      products: 0,
+      rating: reviewTotal > 0 ? Math.round((businesses.reduce((n, b) => n + (b.rating || 0) * (b.reviews || 0), 0) / reviewTotal) * 10) / 10 : 0,
+      leads: businesses.reduce((n, b) => n + (b.views || 0), 0),
+      recentEnquiries: quotes.slice(0, 5),
+    };
+  }),
   incomingQuotes: () => get<B2BQuote[]>('/b2b/my-quotes'),
   replyToQuote: (quoteId: string, quotedPrice: string, ownerReply: string) => apiClient.put(`/b2b/quotes/${quoteId}/reply`, { quotedPrice, ownerReply }).then((res) => res.data as B2BQuote),
-  myItems: (businessId?: string) => get<B2BItem[]>('/b2b/my-items', { businessId }),
+  myItems: (businessId?: string) => get<B2BItem[]>('/b2b/my-items', { businessId }).catch(emptyIfMissing<B2BItem[]>([])),
   createItem: (businessId: string, body: Record<string, any>) => apiClient.post(`/b2b/${businessId}/items`, body).then((res) => res.data as B2BItem),
   updateItem: (itemId: string, body: Record<string, any>) => apiClient.put(`/b2b/items/${itemId}`, body).then((res) => res.data as B2BItem),
   deleteItem: (itemId: string) => apiClient.delete(`/b2b/items/${itemId}`).then((res) => res.data),
-  receivedReviews: () => get<B2BReview[]>('/b2b/received-reviews'),
+  receivedReviews: () => get<B2BReview[]>('/b2b/received-reviews').catch(emptyIfMissing<B2BReview[]>([])),
 };
 
 // The server's own explanation when there is one ("You cannot review your
