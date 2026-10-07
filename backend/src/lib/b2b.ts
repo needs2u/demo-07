@@ -117,6 +117,23 @@ export const resolveMainCategory = (tree: B2BCategoryNode[], business: { categor
   return node ? node.name : null;
 };
 
+// A business belongs to a category by NAME (B2BBusiness.category /
+// subCategory, B2BItem.category), not by id. So when admin renames a B2B
+// category or sub-category, everything filed under the old name is moved to
+// the new one — otherwise the renamed category would show as empty and the
+// old name would reappear as a separate, owner-typed category.
+export const renameB2BCategoryEverywhere = async (oldName: string, newName: string) => {
+  const from = (oldName || '').trim();
+  const to = (newName || '').trim();
+  if (!from || !to || from.toLowerCase() === to.toLowerCase()) return;
+  const matches = { equals: from, mode: 'insensitive' as const };
+  await prisma.$transaction([
+    prisma.b2BBusiness.updateMany({ where: { category: matches }, data: { category: to } }),
+    prisma.b2BBusiness.updateMany({ where: { subCategory: matches }, data: { subCategory: to } }),
+    prisma.b2BItem.updateMany({ where: { category: matches }, data: { category: to } }),
+  ]);
+};
+
 // In-app notification row plus a push, the same pair bookings use. Never
 // throws: a failed notification must not fail the request that caused it.
 export const notifyUser = async (userId: string | null | undefined, title: string, message: string, data?: Record<string, unknown>) => {

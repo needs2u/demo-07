@@ -4,7 +4,7 @@ import { authenticateToken, adminHasPage, requirePermission, AuthRequest } from 
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 import {
   optionalUser, isOpenNow, loadB2BCategoryTree, categoryMatchNames, businessInCategory,
-  resolveMainCategory, notifyUser, refreshBusinessRating, resolveBusinessType,
+  resolveMainCategory, notifyUser, refreshBusinessRating, resolveBusinessType, renameB2BCategoryEverywhere,
 } from '../lib/b2b';
 
 // The B2B marketplace on top of the listings in routes/b2b.ts: categories,
@@ -48,10 +48,21 @@ const businessCard = { id: true, name: true, location: true, logo: true, images:
 // landing page.
 router.get('/categories', async (_req: Request, res: Response) => {
   try {
-    const [tree, businesses] = await Promise.all([
+    const [tree, businesses, offCategories, offSubCategories] = await Promise.all([
       loadB2BCategoryTree(),
       prisma.b2BBusiness.findMany({ where: { isVerified: true }, select: { category: true, subCategory: true } }),
+      prisma.subcategory.findMany({ where: { categoryId: 'b2b', active: false }, select: { id: true, name: true } }),
+      prisma.b2BSubCategory.findMany({ select: { name: true, active: true, categoryId: true } }),
     ]);
+    // A category or sub-category admin switched off must not come back
+    // through the "owner-typed" list below just because businesses still
+    // carry its name. Switching a category off takes its sub-categories
+    // with it, whether or not each of those is switched off itself.
+    const offCategoryIds = new Set(offCategories.map((row) => row.id));
+    const switchedOff = new Set(
+      [...offCategories, ...offSubCategories.filter((row) => !row.active || offCategoryIds.has(row.categoryId))]
+        .map((row) => row.name.trim().toLowerCase())
+    );
     const managed = tree.map((c) => ({
       ...c,
       custom: false,
@@ -73,6 +84,7 @@ router.get('/categories', async (_req: Request, res: Response) => {
       const name = (b.category || '').trim();
       if (!name || resolveMainCategory(tree, b)) continue;
       const key = name.toLowerCase();
+      if (switchedOff.has(key)) continue;
       const entry = customCounts.get(key);
       if (entry) entry.count += 1;
       else customCounts.set(key, { name, count: 1 });
@@ -141,7 +153,10 @@ router.put('/subcategories/:subId', auth, adminOnly, async (req: Request, res: R
     if (req.body.icon !== undefined) data.icon = str(req.body.icon);
     if (req.body.sortOrder !== undefined) data.sortOrder = num(req.body.sortOrder) ?? 0;
     if (req.body.active !== undefined) data.active = !!req.body.active;
-    res.json(await prisma.b2BSubCategory.update({ where: { id: req.params.subId as string }, data }));
+    const before = await prisma.b2BSubCategory.findUnique({ where: { id: req.params.subId as string }, select: { name: true } });
+    const updated = await prisma.b2BSubCategory.update({ where: { id: req.params.subId as string }, data });
+    if (before && before.name !== updated.name) await renameB2BCategoryEverywhere(before.name, updated.name);
+    res.json(updated);
   } catch (error: any) {
     res.status(500).json({ message: 'Error updating sub-category', error: error.message });
   }

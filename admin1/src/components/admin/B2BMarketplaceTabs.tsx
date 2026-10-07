@@ -35,7 +35,7 @@ export function B2BSubCategoriesTab() {
   const [editing, setEditing] = useState<any | null>(null);
 
   // B2B categories are the services under the "B2B" category in Catalog.
-  const { data: categories = [] } = useQuery({ queryKey: ["subcategories", "b2b"], queryFn: () => api.getSubcategories("b2b") });
+  const { data: categories = [] } = useQuery({ queryKey: ["subcategories", "b2b"], queryFn: () => api.getSubcategories("b2b"), staleTime: 0 });
   const { data: subCategories = [], isLoading } = useQuery({ queryKey: ["b2b-subcategories"], queryFn: api.getB2BSubCategories });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["b2b-subcategories"] });

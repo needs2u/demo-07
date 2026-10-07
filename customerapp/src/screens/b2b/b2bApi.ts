@@ -245,7 +245,9 @@ const legacyCategories = async (): Promise<B2BCategory[]> => {
 
   // Categories owners typed in themselves ("Other" on the registration
   // form), listed after admin's — same as the marketplace backend does.
-  const known = new Set(managed.map((c) => lower(c.name)));
+  // Includes the ones admin switched off: those must not come back as an
+  // owner-typed category just because businesses still carry the name.
+  const known = new Set(rows.map((row) => lower(row.name)));
   const custom = new Map<string, B2BCategory>();
   businesses.forEach((b) => {
     const name = (b.category || '').trim();

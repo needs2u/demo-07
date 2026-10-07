@@ -2,6 +2,7 @@ import express, { RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import { authenticateToken, requirePermission } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
+import { renameB2BCategoryEverywhere } from '../lib/b2b';
 
 
 const router = express.Router();
@@ -77,7 +78,13 @@ const updateSubcategory: RequestHandler = async (req, res): Promise<void> => {
   try {
     const data = { ...req.body };
     if (typeof data.serviceCode === 'string' && data.serviceCode.trim() === '') data.serviceCode = null;
+    const before = await prisma.subcategory.findUnique({ where: { id: req.params.subId as string }, select: { name: true, categoryId: true } });
     const subcategory = await prisma.subcategory.update({ where: { id: req.params.subId as string }, data });
+    // The entries under the "B2B" category are the B2B marketplace's
+    // categories; renaming one moves its businesses and items with it.
+    if (before && subcategory.categoryId === 'b2b' && before.name !== subcategory.name) {
+      await renameB2BCategoryEverywhere(before.name, subcategory.name);
+    }
     res.json({ ...subcategory, _id: subcategory.id });
   } catch (error: any) {
     if (error?.code === 'P2002' && error?.meta?.target?.includes?.('serviceCode')) {

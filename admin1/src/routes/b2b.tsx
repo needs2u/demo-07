@@ -55,6 +55,10 @@ function B2BBusinesses() {
   const { data: b2bSubcategories = [] } = useQuery({
     queryKey: ["subcategories", "b2b"],
     queryFn: () => api.getSubcategories("b2b"),
+    // Categories are added and renamed on the Catalog page, which does not
+    // share this cache; without this a new one could be missing here for
+    // up to 30 seconds.
+    staleTime: 0,
   });
 
   // Category field was free text with no list at all — an admin creating a
