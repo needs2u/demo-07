@@ -3,7 +3,7 @@ import { View, Text, FlatList, ScrollView, TouchableOpacity, Modal, useWindowDim
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import useResponsive from '../../lib/useResponsive';
-import { b2bApi, B2BItem, ItemQuery } from './b2bApi';
+import { b2bApi, B2BItem, ItemQuery, sortByName } from './b2bApi';
 import { B, B2BHeader, Chip, ItemGridCard, ItemRow, SearchField, Loading, Empty } from './b2bUi';
 
 type ItemType = 'product' | 'service';
@@ -39,7 +39,7 @@ export default function B2BItemsScreen({ navigation, route }: any) {
     if (businessId) return;
     // Every category, the same list All Categories shows: an item is filed
     // under its business's category, which may be one an owner typed in.
-    b2bApi.categories().then((rows) => setCategories(rows.map((c) => c.name))).catch(() => undefined);
+    b2bApi.categories().then((rows) => setCategories(sortByName(rows).map((c) => c.name))).catch(() => undefined);
   }, [businessId]);
 
   const load = useCallback(async () => {

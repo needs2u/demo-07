@@ -283,6 +283,12 @@ const legacyBusiness = async (id: string): Promise<B2BBusinessDetail | null> => 
   };
 };
 
+// A to Z, ignoring case. The server lists admin's categories first and the
+// owner-typed ones after; screens that show the whole list as one use this
+// so, for example, Hospital sits next to Healthcare.
+export const sortByName = <T extends { name: string }>(rows: T[]): T[] =>
+  [...rows].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+
 // Reads that have no older equivalent return this instead of failing.
 const emptyIfMissing = <T,>(fallback: T) => (error: any): T => {
   if (isMissingRoute(error)) return fallback;

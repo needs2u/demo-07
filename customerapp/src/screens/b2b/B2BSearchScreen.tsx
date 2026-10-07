@@ -7,7 +7,7 @@ import { LucideIcon } from '../../components/LucideIcon';
 import { VoiceSearchButton } from '../../components/VoiceSearchButton';
 import { useStore } from '../../store/useStore';
 import { useBottomTabBarClearance } from '../../lib/tabBarShared';
-import { b2bApi, B2BCategory } from './b2bApi';
+import { b2bApi, B2BCategory, sortByName } from './b2bApi';
 import { B, B2BHeader, CategoryTile, Chip, PrimaryButton, SearchField, SectionHeader, ui } from './b2bUi';
 import { BUSINESS_TYPES } from './B2BBusinessListScreen';
 
@@ -231,7 +231,7 @@ export default function B2BSearchScreen({ navigation, route }: any) {
           {filterRow('category', 'LayoutGrid', 'Category', category || 'Select Category', (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
               <Chip label="All" active={!category} onPress={() => setCategory('')} style={{ marginBottom: 8 }} />
-              {categories.map((entry) => (
+              {sortByName(categories).map((entry) => (
                 <Chip key={entry.id} label={entry.name} active={category === entry.name} onPress={() => setCategory(category === entry.name ? '' : entry.name)} style={{ marginBottom: 8 }} />
               ))}
             </View>

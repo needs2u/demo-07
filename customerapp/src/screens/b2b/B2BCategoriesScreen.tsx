@@ -3,7 +3,7 @@ import { View, ScrollView } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useBottomTabBarClearance } from '../../lib/tabBarShared';
 import useResponsive from '../../lib/useResponsive';
-import { b2bApi, B2BCategory } from './b2bApi';
+import { b2bApi, B2BCategory, sortByName } from './b2bApi';
 import { B, B2BHeader, CategoryTile, SearchField, Loading, Empty } from './b2bUi';
 
 // "All Categories" — also the Categories tab of the B2B bottom bar.
@@ -18,7 +18,7 @@ export default function B2BCategoriesScreen({ navigation }: any) {
     useCallback(() => {
       let cancelled = false;
       b2bApi.categories()
-        .then((rows) => { if (!cancelled) setCategories(rows); })
+        .then((rows) => { if (!cancelled) setCategories(sortByName(rows)); })
         .catch((error) => console.warn('Failed to load B2B categories:', error))
         .finally(() => { if (!cancelled) setLoading(false); });
       return () => { cancelled = true; };
