@@ -1520,7 +1520,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
               >
                 <Text className="text-white font-extrabold text-sm">
                   {/* The same label whichever payment method is selected. */}
-                  Confirm Booking
+                  Pay Now
                 </Text>
               </TouchableOpacity>
 

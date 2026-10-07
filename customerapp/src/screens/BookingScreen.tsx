@@ -1663,7 +1663,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                 ) : (
                   <Text className="text-white font-extrabold text-sm">
                     {/* The same label whichever payment method is selected. */}
-                    {t('confirm_booking') || 'Confirm Booking'}
+                    {t('Pay Now') || 'Pay Now'}
                   </Text>
                 )}
               </TouchableOpacity>
