@@ -541,7 +541,10 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
               onLayout={(e) => { sectionOffsetsRef.current[cat.id] = e.nativeEvent.layout.y; }}
             >
               <View className="flex-row justify-between items-center mb-5 px-5">
-                <Text className="text-slate-900 text-lg font-bold capitalize flex-1 pr-4">
+                {/* The category's title exactly as Home shows it (admin's wording).
+                    It used to be force-capitalised here, so "House services" on
+                    Home read "House Services" on this page. */}
+                <Text className="text-slate-900 text-lg font-bold flex-1 pr-4">
                   {resolveCategoryTitle(cat)}
                 </Text>
                 <TouchableOpacity onPress={() => handleCategoryNavigation(cat)}>
@@ -565,6 +568,10 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                   const cardCurrentPrice = Math.max(0, cardBasePrice - cardDiscountAmount);
                   const isHouseHelper = subcat.categoryId === 'house-workers' || cat.id === 'house-workers';
                   const isB2B = isB2BCategory(cat) || isB2BItem(subcat, cat);
+                  // Rental types (PG, flat, villa...) are not something with a
+                  // price or a duration: the figure shown was the catalog's
+                  // default, not a rent. Like B2B, the card is just the name.
+                  const hidePricing = isB2B || cat.id === 'rentals';
 
                   return (
                     <TouchableOpacity
@@ -578,7 +585,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                         className="mb-2 bg-white items-center justify-start"
                         style={{
                           width: catCardWidth,
-                          height: isB2B ? Math.round(catCardWidth * (148 / 104)) : catCardHeight,
+                          height: hidePricing ? Math.round(catCardWidth * (148 / 104)) : catCardHeight,
                           borderRadius: 18,
                           overflow: 'hidden',
                           borderWidth: 1,
@@ -615,29 +622,31 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                         {/* Text block laid out like the Trending Services cards
                             (name, rating with time, price with arrow), scaled
                             down to fit this narrower card. */}
-                        <View className={`flex-1 ${isB2B ? 'justify-center' : 'justify-start'} px-2 pt-1.5 pb-1.5 w-full`}>
+                        <View className={`flex-1 ${hidePricing ? 'justify-center' : 'justify-start'} px-2 pt-1.5 pb-1.5 w-full`}>
                           <View>
                             <Text
                               style={{ fontSize: 11, lineHeight: 13.5 }}
-                              className={`text-slate-800 font-extrabold ${isB2B ? 'text-center' : ''}`}
+                              className={`text-slate-800 font-extrabold ${hidePricing ? 'text-center' : ''}`}
                               numberOfLines={2}
                               ellipsizeMode="tail"
                             >
                               {nameResolved}
                             </Text>
 
-                            {!isB2B && (
+                            {/* Duration only. A "4.8" star used to sit here: a
+                                figure written into the app, the same on
+                                every card. */}
+                            {!hidePricing && (
                               <View className="flex-row items-center mt-1">
-                                <LucideIcon name="Star" size={9} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
-                                <Text style={{ fontSize: 9.5 }} className="text-slate-800 font-bold">4.8</Text>
-                                <Text style={{ fontSize: 8.5 }} className="text-slate-400 font-semibold ml-1" numberOfLines={1}>
-                                  ({subcat.estimatedTime || '1 hr'})
+                                <LucideIcon name="Clock" size={9} color="#94a3b8" className="mr-0.5" />
+                                <Text style={{ fontSize: 8.5 }} className="text-slate-400 font-semibold ml-0.5" numberOfLines={1}>
+                                  {subcat.estimatedTime || '1 hr'}
                                 </Text>
                               </View>
                             )}
                           </View>
 
-                          {!isB2B && (
+                          {!hidePricing && (
                             <View className="flex-row items-center justify-between mt-1 pt-1 border-t border-slate-50">
                               <Text style={{ fontSize: 11.5 }} className="text-[#10B981] font-bold" numberOfLines={1}>
                                 ₹{cardCurrentPrice.toFixed(2)}
