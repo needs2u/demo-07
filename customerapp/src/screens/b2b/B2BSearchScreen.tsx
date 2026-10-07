@@ -52,12 +52,23 @@ export default function B2BSearchScreen({ navigation, route }: any) {
   const [maxPrice, setMaxPrice] = useState('');
   const [count, setCount] = useState<number | null>(null);
 
-  // A voice search from Home, or a category tapped elsewhere, arrives as a
-  // route param after this tab screen is already mounted.
+  // This is a tab screen: it stays mounted, so without this it would reopen
+  // showing the previous search's text and filters. Every screen that opens
+  // it passes a new `fresh` value, which starts it clean with whatever that
+  // screen handed over (a spoken query from Home, a category from its page).
   useEffect(() => {
-    if (route.params?.query !== undefined) setQuery(route.params.query || '');
-    if (route.params?.category !== undefined) setCategory(route.params.category || '');
-  }, [route.params?.query, route.params?.category]);
+    if (route.params?.fresh === undefined) return;
+    setScope('businesses');
+    setQuery(route.params?.query || '');
+    setCategory(route.params?.category || '');
+    setLocation('');
+    setTypes([]);
+    setMinRating(0);
+    setOpenNow(false);
+    setMinPrice('');
+    setMaxPrice('');
+    setOpen(null);
+  }, [route.params?.fresh]);
 
   useFocusEffect(
     useCallback(() => {

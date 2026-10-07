@@ -188,11 +188,18 @@ router.get('/items', async (req: Request, res: Response) => {
     const max = num(maxPrice);
     if (min != null || max != null) where.price = { ...(min != null ? { gte: min } : {}), ...(max != null ? { lte: max } : {}) };
     if (typeof q === 'string' && q.trim()) {
-      where.OR = [
-        { name: { contains: q.trim(), mode: 'insensitive' } },
-        { description: { contains: q.trim(), mode: 'insensitive' } },
-        { business: { name: { contains: q.trim(), mode: 'insensitive' } } },
-      ];
+      // Each word must match the item or the business that lists it, in any
+      // order (see the same rule on the business search in routes/b2b.ts).
+      const terms = q.trim().split(/\s+/).filter(Boolean).slice(0, 8);
+      where.AND = terms.map((term) => ({
+        OR: [
+          { name: { contains: term, mode: 'insensitive' } },
+          { description: { contains: term, mode: 'insensitive' } },
+          { category: { contains: term, mode: 'insensitive' } },
+          { tag: { contains: term, mode: 'insensitive' } },
+          { business: { name: { contains: term, mode: 'insensitive' } } },
+        ],
+      }));
     }
     const orderBy = sort === 'price_asc' ? { price: 'asc' as const }
       : sort === 'price_desc' ? { price: 'desc' as const }

@@ -113,15 +113,22 @@ router.get('/', async (req: Request, res: Response) => {
       whereClause.location = { contains: location.trim(), mode: 'insensitive' };
     }
     if (typeof q === 'string' && q.trim()) {
-      const term = q.trim();
-      whereClause.OR = [
-        { name: { contains: term, mode: 'insensitive' } },
-        { category: { contains: term, mode: 'insensitive' } },
-        { subCategory: { contains: term, mode: 'insensitive' } },
-        { description: { contains: term, mode: 'insensitive' } },
-        { tags: { has: term } },
-        { items: { some: { active: true, name: { contains: term, mode: 'insensitive' } } } },
-      ];
+      // Every word typed must be found somewhere on the listing, in any
+      // order and in any of these fields — so "dental kukatpally" finds a
+      // dental clinic in Kukatpally. The whole text used to be matched as
+      // one phrase, and the address was not searched at all.
+      const terms = q.trim().split(/\s+/).filter(Boolean).slice(0, 8);
+      whereClause.AND = terms.map((term) => ({
+        OR: [
+          { name: { contains: term, mode: 'insensitive' } },
+          { category: { contains: term, mode: 'insensitive' } },
+          { subCategory: { contains: term, mode: 'insensitive' } },
+          { description: { contains: term, mode: 'insensitive' } },
+          { location: { contains: term, mode: 'insensitive' } },
+          { tags: { has: term } },
+          { items: { some: { active: true, name: { contains: term, mode: 'insensitive' } } } },
+        ],
+      }));
     }
 
     // includeUnverified used to be honored for anyone who passed it — this

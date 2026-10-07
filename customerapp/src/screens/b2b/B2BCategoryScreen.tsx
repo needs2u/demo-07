@@ -60,7 +60,7 @@ export default function B2BCategoryScreen({ navigation, route }: any) {
       <B2BHeader
         title={name}
         onBack={() => navigation.goBack()}
-        right={<HeaderAction icon="Search" onPress={() => navigation.navigate('B2BSearch', { category: name })} />}
+        right={<HeaderAction icon="Search" onPress={() => navigation.navigate('B2BSearch', { category: name, fresh: Date.now() })} />}
       />
 
       <View style={{ flexDirection: 'row', backgroundColor: '#fff', margin: 16, marginBottom: 0, borderRadius: 12, borderWidth: 1, borderColor: B.border, padding: 3 }}>

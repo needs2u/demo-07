@@ -95,9 +95,9 @@ export default function B2BHomeScreen({ navigation }: any) {
           </Text>
 
           <SearchField
-            onPress={() => navigation.navigate('B2BSearch')}
+            onPress={() => navigation.navigate('B2BSearch', { fresh: Date.now() })}
             style={{ marginTop: 16, borderWidth: 0 }}
-            right={<VoiceSearchButton finalOnly onResult={(text) => navigation.navigate('B2BSearch', { query: text })} size={16} color={B.primary} />}
+            right={<VoiceSearchButton finalOnly onResult={(text) => navigation.navigate('B2BSearch', { query: text, fresh: Date.now() })} size={16} color={B.primary} />}
           />
         </LinearGradient>
 

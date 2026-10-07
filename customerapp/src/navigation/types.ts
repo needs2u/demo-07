@@ -75,7 +75,7 @@ export type RootStackParamList = {
 
   // B2B Screens
   B2BMain: undefined;
-  B2BSearch: { category?: string; query?: string } | undefined;
+  B2BSearch: { category?: string; query?: string; fresh?: number } | undefined;
   N2UCategories: { categoryId?: string; categoryName?: string } | undefined;
   N2UProduct: { product: any } | undefined;
   B2BProfile: { id: number | string; business?: any } | undefined;
@@ -109,7 +109,7 @@ export type MainTabParamList = {
   ProfileTab: undefined;
   RentalsHome: { activeCategory?: string } | undefined;
   B2BMain: undefined;
-  B2BSearch: { category?: string; query?: string } | undefined;
+  B2BSearch: { category?: string; query?: string; fresh?: number } | undefined;
   B2BDashboard: undefined;
   B2BCategories: undefined;
   MyB2B: undefined;

@@ -203,7 +203,8 @@ const legacyBusinesses = () => get<B2BBusiness[]>('/b2b');
 
 // Apply on the device the filters and sort the older backend ignores.
 const filterLocally = (rows: B2BBusiness[], query: BusinessQuery) => {
-  const q = lower(query.q);
+  // Same rule as the server's search: every word must be found somewhere.
+  const words = lower(query.q).split(/\s+/).filter(Boolean);
   const category = lower(query.category);
   const subCategory = lower(query.subCategory);
   const location = lower(query.location);
@@ -211,7 +212,8 @@ const filterLocally = (rows: B2BBusiness[], query: BusinessQuery) => {
   const out = rows
     .map((row) => ({ ...row, businessType: resolveBusinessType(row), mainCategory: row.mainCategory ?? row.category, isOpenNow: row.isOpenNow ?? null, isSaved: !!row.isSaved, distanceKm: row.distanceKm ?? null }))
     .filter((row) => {
-      if (q && ![row.name, row.category, row.description, row.location].some((field) => lower(field).includes(q))) return false;
+      const haystack = [row.name, row.category, row.subCategory, row.description, row.location].map(lower).join(' ');
+      if (!words.every((word) => haystack.includes(word))) return false;
       if (category && lower(row.category) !== category) return false;
       if (subCategory && lower(row.category) !== subCategory && lower(row.subCategory) !== subCategory) return false;
       if (location && !lower(row.location).includes(location)) return false;
