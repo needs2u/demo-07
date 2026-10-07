@@ -114,8 +114,6 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
 
   const metadata = {
 
-    rating: '4.9',
-    reviews: '20K+',
     duration: selectedOptionRow?.estimatedTime || subcat?.estimatedTime || '2 Hours',
     price: `₹${effectivePricing?.price || 499}`
   };
@@ -352,12 +350,6 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
 
                       <View className="flex-row items-center mt-2 space-x-3">
                         <View className="flex-row items-center">
-                          <LucideIcon name="Star" size={10} color="#F59E0B" className="mr-0.5 fill-amber-400" />
-                          <Text className="text-slate-800 font-extrabold text-[10px]">
-                            {metadata.rating} <Text className="text-slate-400 font-semibold">({metadata.reviews})</Text>
-                          </Text>
-                        </View>
-                        <View className="flex-row items-center">
                           <LucideIcon name="Clock" size={10} color="#94a3b8" className="mr-0.5" />
                           <Text className="text-slate-500 font-bold text-[10px]">
                             {optRow?.estimatedTime || metadata.duration}
@@ -457,12 +449,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
           </Text>
 
           <View className="flex-row items-center mt-3 space-x-3 flex-wrap">
-            <View className="flex-row items-center bg-amber-50 px-2 py-0.5 rounded-lg border border-amber-100/40">
-              <LucideIcon name="Star" size={13} color="#F59E0B" fill="#F59E0B" className="mr-1" />
-              <Text className="text-slate-800 font-bold text-sm">{metadata.rating}</Text>
-            </View>
-            <Text className="text-slate-500 font-semibold text-sm">({metadata.reviews} Reviews)</Text>
-            <View className="flex-row items-center space-x-1 ml-1">
+            <View className="flex-row items-center space-x-1">
               <LucideIcon name="Clock" size={14} color="#64748b" />
               <Text className="text-slate-600 font-extrabold text-sm">{metadata.duration}</Text>
             </View>

@@ -617,8 +617,6 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       || require('../../assets/n2pics/help.png');
 
     const metadata = {
-      rating: '4.8',
-      reviews: '1.2K',
       duration: subcat.estimatedTime || '1 - 2 Hours',
       price: `₹${subcat.price || 299}`,
       image: fallbackImage,
@@ -709,12 +707,6 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
             </Text>
 
             <View className="flex-row items-center mt-2 space-x-3.5">
-              <View className="flex-row items-center">
-                <LucideIcon name="Star" size={12} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
-                <Text className="text-slate-800 font-extrabold" style={{ fontSize: typography.small + 1 }}>
-                  {metadata.rating} <Text className="text-slate-400 font-semibold" style={{ fontSize: typography.small }}>({metadata.reviews})</Text>
-                </Text>
-              </View>
               <View className="flex-row items-center">
                 <LucideIcon name="Clock" size={12} color="#94a3b8" className="mr-0.5" />
                 <Text className="text-slate-500 font-bold" style={{ fontSize: typography.small + 1 }}>{metadata.duration}</Text>

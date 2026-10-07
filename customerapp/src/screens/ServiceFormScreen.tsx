@@ -1437,8 +1437,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                     const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
 
                     const metadata = {
-                      rating: '4.8',
-                      reviews: '1.2K',
                       duration: subcat?.estimatedTime || '1 - 2 Hours',
                       price: `₹${cardCurrentPrice.toFixed(2)}`,
                       iconName: 'Grid',
@@ -1497,12 +1495,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
 
                               {/* Rating & reviews + duration info row */}
                               <View className="flex-row items-center mt-2 space-x-3">
-                                <View className="flex-row items-center">
-                                  <LucideIcon name="Star" size={10} color="#F59E0B" className="mr-0.5 fill-amber-400" />
-                                  <Text className="text-slate-800 font-extrabold text-[10px]">
-                                    {metadata.rating} <Text className="text-slate-400 font-semibold">({metadata.reviews})</Text>
-                                  </Text>
-                                </View>
                                 <View className="flex-row items-center">
                                   <LucideIcon name="Clock" size={10} color="#94a3b8" className="mr-0.5" />
                                   <Text className="text-slate-500 font-bold text-[10px]">
