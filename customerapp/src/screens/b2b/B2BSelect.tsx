@@ -47,10 +47,9 @@ export const B2BSelect: React.FC<{
   );
 };
 
-export const FieldLabel: React.FC<{ label: string; required?: boolean; optional?: boolean }> = ({ label, required, optional }) => (
+export const FieldLabel: React.FC<{ label: string; required?: boolean; optional?: boolean }> = ({ label, required }) => (
   <View style={{ flexDirection: 'row', marginBottom: 6, marginTop: 14 }}>
     <Text style={{ color: B.muted, fontSize: 12.5, fontWeight: '600' }}>{label}</Text>
     {required ? <Text style={{ color: B.red, fontSize: 12.5, fontWeight: '700' }}> *</Text> : null}
-    {optional ? <Text style={{ color: B.faint, fontSize: 12.5 }}> (Optional)</Text> : null}
   </View>
 );

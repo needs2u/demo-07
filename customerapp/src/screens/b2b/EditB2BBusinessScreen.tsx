@@ -222,8 +222,22 @@ export default function EditB2BBusinessScreen({ route }: any) {
   const handleUpdate = async () => {
     const categoryToSend = selectedDropdownCategory === 'Other' ? customCategoryText.trim() : selectedDropdownCategory;
 
-    if (!name || !categoryToSend || !location) {
-      Alert.alert('Error', 'Please fill all required fields');
+    // Each problem is named, instead of one "fill all required fields" for
+    // everything. Spaces alone no longer count as filled in.
+    const problem =
+      !name.trim() ? 'Please enter the business name.'
+      : !categoryToSend ? 'Please choose a category.'
+      : !location.trim() ? 'Please enter the location.'
+      : email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? 'Please enter a valid email address.'
+      // A number is optional, but a partly typed one cannot be called.
+      : phone && phone.length !== 10 ? 'Mobile number must be 10 digits.'
+      : altPhone && altPhone.length !== 10 ? 'Alternative number must be 10 digits.'
+      : extra.whatsapp && extra.whatsapp.replace(/[^0-9]/g, '').length < 10 ? 'WhatsApp number must be at least 10 digits.'
+      // Opening hours only mean something as a pair.
+      : !!extra.openingTime !== !!extra.closingTime ? 'Please set both the opening and the closing time, or neither.'
+      : null;
+    if (problem) {
+      Alert.alert('Check the form', problem);
       return;
     }
     
@@ -251,15 +265,15 @@ export default function EditB2BBusinessScreen({ route }: any) {
       if (isEditing) {
         await apiClient.put(`/b2b/${business.id}`, {
           ...profileFields,
-          name,
+          name: name.trim(),
           category: categoryToSend,
-          location,
+          location: location.trim(),
           lat,
           lng,
-          email,
+          email: email.trim(),
           phone,
           altPhone: altPhone || null,
-          description,
+          description: description.trim(),
           images: uploadedImages,
           brochure: uploadedBrochure
         });
@@ -270,15 +284,15 @@ export default function EditB2BBusinessScreen({ route }: any) {
       } else {
         const created = await apiClient.post('/b2b', {
           ...profileFields,
-          name,
+          name: name.trim(),
           category: categoryToSend,
-          location,
+          location: location.trim(),
           lat,
           lng,
-          email,
+          email: email.trim(),
           phone,
           altPhone: altPhone || null,
-          description,
+          description: description.trim(),
           images: uploadedImages,
           brochure: uploadedBrochure
         });
@@ -395,11 +409,16 @@ export default function EditB2BBusinessScreen({ route }: any) {
               </Text>
             </TouchableOpacity>
           </View>
+          {/* Two lines tall: a full address (especially one filled in by "Use
+              Current Location") does not fit on one and used to scroll out
+              of sight sideways. */}
           <TextInput
-            style={globalStyles.input}
-            placeholder="e.g. Mumbai, MH"
+            style={[globalStyles.input, { minHeight: 64, textAlignVertical: 'top' }]}
+            placeholder="e.g. Shop 12, MG Road, Kukatpally, Hyderabad"
             value={location}
             onChangeText={(v) => { setLocation(v); setLat(null); setLng(null); }}
+            multiline
+            numberOfLines={2}
           />
 
           <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Email</Text>
