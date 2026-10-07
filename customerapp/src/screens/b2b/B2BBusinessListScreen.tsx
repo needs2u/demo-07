@@ -30,9 +30,8 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
   const [sort, setSort] = useState<Sort>(params.sort || 'relevance');
   const [sortOpen, setSortOpen] = useState(false);
   // The type chips narrow the loaded list on the device, so switching is
-  // instant and each chip can show how many businesses it holds. (Types
-  // chosen on the Search screen arrive as params.businessType and are
-  // applied by the server.)
+  // instant. (Types chosen on the Search screen arrive as
+  // params.businessType and are applied by the server.)
   const [businessType, setBusinessType] = useState<string>('');
   const toggleSave = useSaveToggle(setBusinesses);
 
@@ -70,10 +69,6 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
   // Coming back from a profile may have changed a heart or a rating.
   useEffect(() => navigation.addListener('focus', load), [navigation, load]);
 
-  const typeCounts: Record<string, number> = {};
-  businesses.forEach((b) => {
-    if (b.businessType) typeCounts[b.businessType] = (typeCounts[b.businessType] || 0) + 1;
-  });
   const visible = businessType ? businesses.filter((b) => b.businessType === businessType) : businesses;
 
   const title = params.title || (params.q ? `Results for "${params.q}"` : params.subCategory || params.category || 'Businesses');
@@ -85,20 +80,10 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
 
       <View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12 }}>
-          <Chip label={loading ? 'All' : `All (${businesses.length})`} active={!businessType} onPress={() => setBusinessType('')} />
-          {BUSINESS_TYPES.map((type) => {
-            const count = typeCounts[type] || 0;
-            return (
-              <Chip
-                key={type}
-                label={loading ? `${type}s` : `${type}s (${count})`}
-                active={businessType === type}
-                onPress={() => setBusinessType(businessType === type ? '' : type)}
-                // A type with nothing in it stays visible, but faded.
-                style={!loading && count === 0 ? { opacity: 0.5 } : undefined}
-              />
-            );
-          })}
+          <Chip label="All" active={!businessType} onPress={() => setBusinessType('')} />
+          {BUSINESS_TYPES.map((type) => (
+            <Chip key={type} label={`${type}s`} active={businessType === type} onPress={() => setBusinessType(businessType === type ? '' : type)} />
+          ))}
         </ScrollView>
       </View>
 
