@@ -13,6 +13,7 @@ import { B2BProfileFields, B2BProfileExtra, profileExtraFrom, profileExtraPayloa
 import { B2BItemDrafts, B2BItemDraft, saveItemDrafts } from './B2BItemDrafts';
 import { b2bApi } from './b2bApi';
 import * as Location from 'expo-location';
+import { getDeviceLocation } from '../../lib/deviceLocation';
 import apiClient, { uploadImage, resolveImageUrl } from '../../api/client';
 import { globalStyles, colors } from './b2bStyles';
 import { useStore } from '../../store/useStore';
@@ -120,9 +121,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
         }
         return;
       }
-      let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-      if (!loc) loc = await Location.getLastKnownPositionAsync({});
-      if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      let loc = await getDeviceLocation();
       const geocode = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
       if (geocode && geocode.length > 0) {
         const fullAddress = formatGeocodedAddress(geocode[0]);

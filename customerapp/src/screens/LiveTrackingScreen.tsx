@@ -12,6 +12,7 @@ import io from 'socket.io-client';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import * as Location from 'expo-location';
+import { getDeviceLocation } from '../lib/deviceLocation';
 import CancelBookingModal from '../components/CancelBookingModal';
 import SupportTicketModal from '../components/SupportTicketModal';
 import { useResponsive } from '../lib/useResponsive';
@@ -168,19 +169,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
         return;
       }
 
-      // A recent cached fix from the OS returns near-instantly; only fall
-      // back to a brand new GPS fix (can take several seconds) when there's
-      // no cache at all — this previously tried the slow fresh-fix path
-      // first every time, only falling back to the cache on an outright
-      // error rather than proactively trying it first for speed.
-      let loc;
-      try {
-        loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-        if (!loc) loc = await Location.getLastKnownPositionAsync({});
-        if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      } catch (e) {
-        loc = await Location.getLastKnownPositionAsync({});
-      }
+      const loc = await getDeviceLocation().catch(() => null);
       if (!loc) return;
       
       setUserLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });

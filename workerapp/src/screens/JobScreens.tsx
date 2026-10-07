@@ -332,7 +332,11 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       try {
         let loc;
         try {
-          loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low });
+          // GPS-grade: this is the position the customer watches on the live
+          // tracking map during the job. It was read at "Low" accuracy, which
+          // is only good to within a few kilometres, so the partner appeared
+          // in the wrong place.
+          loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
         } catch (e) {
           loc = await Location.getLastKnownPositionAsync({});
         }

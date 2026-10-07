@@ -12,6 +12,7 @@ import { useTranslation } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
 import MapView, { PROVIDER_DEFAULT } from 'react-native-maps';
 import * as Location from 'expo-location';
+import { getDeviceLocation } from '../lib/deviceLocation';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
@@ -178,30 +179,10 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
       setIsReverseGeocoding(true);
       setCurrentView('map');
 
-      // Same fast-path HomeScreen's location grant already uses: a recent
-      // cached fix from the OS returns near-instantly, so only fall back to
-      // requesting a brand new GPS fix (slower) when no cache exists at
-      // all — previously this always requested a fresh fix, which is why
-      // it felt much slower here than on Home for the same action.
-      let loc: Location.LocationObject | null = null;
-      try {
-        loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-        if (!loc) loc = await Location.getLastKnownPositionAsync({});
-      } catch (cacheErr) {
-        console.warn('Could not read cached position:', cacheErr);
-      }
-      if (!loc) {
-        // getCurrentPositionAsync can hang indefinitely with no location fix
-        // available (location services off, poor signal, some simulators) —
-        // without this, the user was left staring at "Geocoding
-        // location..." forever with no explanation.
-        loc = await Promise.race([
-          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('GPS location timed out')), 15000)
-          ),
-        ]);
-      }
+      // A recent accurate fix if the phone has one, otherwise a new GPS
+      // reading (see lib/deviceLocation.ts). It gives up after a few
+      // seconds rather than hanging when no fix is available.
+      const loc = await getDeviceLocation();
       const newRegion = {
         latitude: loc.coords.latitude,
         longitude: loc.coords.longitude,

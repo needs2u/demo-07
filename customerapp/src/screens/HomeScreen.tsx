@@ -17,6 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { resolveThumbnailUrl } from '../api/client';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import * as Location from 'expo-location';
+import { getDeviceLocation } from '../lib/deviceLocation';
 import { useResponsive } from '../lib/useResponsive';
 import { useBottomTabBarClearance } from '../lib/tabBarShared';
 import ReanimatedAnimated from 'react-native-reanimated';
@@ -489,9 +490,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
         // — same fast-path already used by the explicit "Enable Location"
         // button (handleGPSGrant below), which this automatic background
         // fetch never had.
-        let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-        if (!loc) loc = await Location.getLastKnownPositionAsync({});
-        if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        let loc = await getDeviceLocation();
         const coords = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
         setUserCoordinates(coords);
         const geocode = await Location.reverseGeocodeAsync(coords);
@@ -740,9 +739,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
       let loc: any = null;
       try {
-        loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-        if (!loc) loc = await Location.getLastKnownPositionAsync({});
-        if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        loc = await getDeviceLocation();
       } catch (posErr) {
         console.warn('Could not read current position directly:', posErr);
       }

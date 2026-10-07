@@ -34,6 +34,7 @@ import { loadAddressesFromStorage, AddressItem, formatGeocodedAddress } from '..
 import { resolveFeeAmount } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import { getDeviceLocation } from '../lib/deviceLocation';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import apiClient from '../api/client';
@@ -284,9 +285,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
           // A recent cached fix from the OS returns near-instantly; only
           // fall back to a brand new GPS fix (can take several seconds)
           // when there's no cache at all.
-          let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-          if (!loc) loc = await Location.getLastKnownPositionAsync({});
-          if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          let loc = await getDeviceLocation();
           if (isMounted && loc?.coords) {
             const currentCoords = {
               latitude: loc.coords.latitude,
@@ -402,9 +401,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       // A recent cached fix from the OS returns near-instantly; only fall
       // back to a brand new GPS fix (can take several seconds) when there's
       // no cache at all.
-      let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-      if (!loc) loc = await Location.getLastKnownPositionAsync({});
-      if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      let loc = await getDeviceLocation();
       const coords = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
       setPickupCoords(coords);
 
