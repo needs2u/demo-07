@@ -1519,7 +1519,8 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                 onPress={handleProceedPayment}
               >
                 <Text className="text-white font-extrabold text-sm">
-                  {selectedPaymentMethod === 'COD' ? 'Confirm Booking (Cash on Delivery)' : 'Pay & Book'}
+                  {/* The same label whichever payment method is selected. */}
+                  Confirm Booking
                 </Text>
               </TouchableOpacity>
 

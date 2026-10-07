@@ -1662,7 +1662,8 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   <ActivityIndicator size="small" color="#ffffff" />
                 ) : (
                   <Text className="text-white font-extrabold text-sm">
-                    {selectedPaymentMethod === 'COD' ? 'Confirm Booking (Cash on Delivery)' : (t('Pay Now') || 'Pay Now')}
+                    {/* The same label whichever payment method is selected. */}
+                    {t('confirm_booking') || 'Confirm Booking'}
                   </Text>
                 )}
               </TouchableOpacity>

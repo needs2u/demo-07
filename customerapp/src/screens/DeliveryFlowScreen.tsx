@@ -2906,7 +2906,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             >
               <Text className="text-white font-extrabold text-sm mr-2">
                 {step === 6
-                  ? (paymentMethod === 'cod' ? 'Confirm Booking (Cash on Delivery)' : 'Pay & Confirm Booking')
+                  ? 'Confirm Booking'
                   : step === 5
                     ? 'Proceed to Payment'
                     : 'Continue'}
