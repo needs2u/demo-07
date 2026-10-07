@@ -4,6 +4,7 @@ import prisma from '../prismaClient';
 import { authenticateToken, adminHasPage, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 import { sendB2BVerificationEmail } from '../utils/emailService';
+import { resolveBusinessType } from '../lib/b2b';
 import { optionalUser, isOpenNow, distanceKm, loadB2BCategoryTree, categoryMatchNames, businessInCategory, resolveMainCategory, notifyUser } from '../lib/b2b';
 
 // Profile fields a listing's owner (or admin) may set, beyond the original
@@ -99,9 +100,12 @@ router.get('/', async (req: Request, res: Response) => {
     let whereClause: any = {};
     // Category/sub-category are matched after the query (see below): a
     // listing may hold the name in either `category` or `subCategory`.
-    if (typeof businessType === 'string' && businessType) {
-      whereClause.businessType = { in: businessType.split(',').map((t) => t.trim()).filter(Boolean) };
-    }
+    // Business type is filtered after the query (below): for a listing with
+    // none saved it is worked out from the category, which the database
+    // cannot match on.
+    const wantedTypes = typeof businessType === 'string'
+      ? businessType.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)
+      : [];
     if (Number(minRating) > 0) {
       whereClause.rating = { gte: Number(minRating) };
     }
@@ -159,6 +163,9 @@ router.get('/', async (req: Request, res: Response) => {
 
     let businesses = rows.map((b) => ({
       ...b,
+      // Admin's list keeps the saved value as it is: its edit form sends the
+      // row back, which would otherwise save a worked-out type as if chosen.
+      businessType: isAdmin ? b.businessType : resolveBusinessType(b),
       mainCategory: resolveMainCategory(tree, b),
       isOpenNow: isOpenNow(b),
       isSaved: savedIds.has(b.id),
@@ -176,6 +183,9 @@ router.get('/', async (req: Request, res: Response) => {
     }
     if (openNow === 'true') {
       businesses = businesses.filter((b) => b.isOpenNow === true);
+    }
+    if (wantedTypes.length > 0) {
+      businesses = businesses.filter((b) => wantedTypes.includes(resolveBusinessType(b).toLowerCase()));
     }
 
     if (sort === 'rating') {

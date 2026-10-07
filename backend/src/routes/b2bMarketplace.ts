@@ -4,7 +4,7 @@ import { authenticateToken, adminHasPage, requirePermission, AuthRequest } from 
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 import {
   optionalUser, isOpenNow, loadB2BCategoryTree, categoryMatchNames, businessInCategory,
-  resolveMainCategory, notifyUser, refreshBusinessRating,
+  resolveMainCategory, notifyUser, refreshBusinessRating, resolveBusinessType,
 } from '../lib/b2b';
 
 // The B2B marketplace on top of the listings in routes/b2b.ts: categories,
@@ -555,6 +555,7 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
     ]);
     res.json({
       ...business,
+      businessType: resolveBusinessType(business),
       mainCategory: resolveMainCategory(tree, business),
       isOpenNow: isOpenNow(business),
       isSaved: !!saved,

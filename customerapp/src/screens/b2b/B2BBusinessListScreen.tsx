@@ -29,8 +29,11 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
   const [refreshing, setRefreshing] = useState(false);
   const [sort, setSort] = useState<Sort>(params.sort || 'relevance');
   const [sortOpen, setSortOpen] = useState(false);
-  // The quick type chips refine whatever the Search screen already chose.
-  const [businessType, setBusinessType] = useState<string>(params.businessType || '');
+  // The type chips narrow the loaded list on the device, so switching is
+  // instant and each chip can show how many businesses it holds. (Types
+  // chosen on the Search screen arrive as params.businessType and are
+  // applied by the server.)
+  const [businessType, setBusinessType] = useState<string>('');
   const toggleSave = useSaveToggle(setBusinesses);
 
   const hasLocation = userCoordinates?.latitude != null && userCoordinates?.longitude != null;
@@ -44,7 +47,7 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
         minRating: params.minRating,
         location: params.location,
         openNow: params.openNow,
-        businessType,
+        businessType: params.businessType,
         sort,
         // Sent whenever known, so cards can show how far each business is.
         lat: hasLocation ? userCoordinates!.latitude : undefined,
@@ -57,7 +60,7 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [params.q, params.category, params.subCategory, params.minRating, params.location, params.openNow, businessType, sort, hasLocation, userCoordinates]);
+  }, [params.q, params.category, params.subCategory, params.minRating, params.location, params.openNow, params.businessType, sort, hasLocation, userCoordinates]);
 
   useEffect(() => {
     setLoading(true);
@@ -66,6 +69,12 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
 
   // Coming back from a profile may have changed a heart or a rating.
   useEffect(() => navigation.addListener('focus', load), [navigation, load]);
+
+  const typeCounts: Record<string, number> = {};
+  businesses.forEach((b) => {
+    if (b.businessType) typeCounts[b.businessType] = (typeCounts[b.businessType] || 0) + 1;
+  });
+  const visible = businessType ? businesses.filter((b) => b.businessType === businessType) : businesses;
 
   const title = params.title || (params.q ? `Results for "${params.q}"` : params.subCategory || params.category || 'Businesses');
   const sortLabel = SORTS.find((s) => s.key === sort)?.label || 'Sort';
@@ -76,16 +85,26 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
 
       <View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12 }}>
-          <Chip label="All" active={!businessType} onPress={() => setBusinessType('')} />
-          {BUSINESS_TYPES.map((type) => (
-            <Chip key={type} label={`${type}s`} active={businessType === type} onPress={() => setBusinessType(businessType === type ? '' : type)} />
-          ))}
+          <Chip label={loading ? 'All' : `All (${businesses.length})`} active={!businessType} onPress={() => setBusinessType('')} />
+          {BUSINESS_TYPES.map((type) => {
+            const count = typeCounts[type] || 0;
+            return (
+              <Chip
+                key={type}
+                label={loading ? `${type}s` : `${type}s (${count})`}
+                active={businessType === type}
+                onPress={() => setBusinessType(businessType === type ? '' : type)}
+                // A type with nothing in it stays visible, but faded.
+                style={!loading && count === 0 ? { opacity: 0.5 } : undefined}
+              />
+            );
+          })}
         </ScrollView>
       </View>
 
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 8 }}>
         <Text style={{ color: B.muted, fontSize: 13, fontWeight: '600' }}>
-          {loading ? 'Searching...' : `${businesses.length} ${businesses.length === 1 ? 'result' : 'results'}`}
+          {loading ? 'Searching...' : `${visible.length} ${visible.length === 1 ? 'result' : 'results'}`}
         </Text>
         <Text style={{ color: B.faint, fontSize: 12 }}>Sorted by {sortLabel.toLowerCase()}</Text>
       </View>
@@ -94,13 +113,17 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
         <Loading />
       ) : (
         <FlatList
-          data={businesses}
+          data={visible}
           keyExtractor={(item) => item.id}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={B.primary} />}
           ListEmptyComponent={
-            <Empty icon="Building2" title="No businesses found" subtitle="Try a different search, or remove a filter." />
+            <Empty
+              icon="Building2"
+              title={businessType ? `No ${businessType.toLowerCase()}s here` : 'No businesses found'}
+              subtitle={businessType ? 'Tap "All" to see every business in this list.' : 'Try a different search, or remove a filter.'}
+            />
           }
           renderItem={({ item }) => (
             <BusinessCard

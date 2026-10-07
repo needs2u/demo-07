@@ -177,6 +177,28 @@ const lower = (value: string | null | undefined) => (value || '').trim().toLower
 // the list came from the older backend, which ignores search and filters.
 const fromOlderBackend = (rows: B2BBusiness[]) => rows.length > 0 && !('isOpenNow' in rows[0]);
 
+// Listings created before "business type" existed have none saved, which
+// would leave every type filter empty. Until an owner or admin picks one,
+// the type is read off the listing's category: clear makers, wholesalers,
+// suppliers and shops are recognised by name, and anything else — clinics,
+// schools, banks, salons, repair — is a service provider. A type that was
+// actually chosen always wins.
+// (Keep this list identical in backend/src/lib/b2b.ts and the customer app's
+// b2bApi.ts.)
+const BUSINESS_TYPE_RULES: [string, RegExp][] = [
+  ['Manufacturer', /manufactur|factory|machinery|packaging|processing|fabricat|industr|solar/],
+  ['Wholesaler', /wholesale|distribut|trader|trading/],
+  ['Supplier', /supplier|supplies|medical equipment|agricultur|pharmaceutical|milk|dairy/],
+  ['Retailer', /store|shop|boutique|jewel|textile|garment|electronic|toys?\b|bags?\b|luggage|optical|kirana|decor|furniture|cafe|chai|\btea\b|food court|restaurant|bakery|mobile|footwear|saree|fashion|mart\b/],
+];
+
+export const resolveBusinessType = (business: { businessType?: string | null; category?: string | null; subCategory?: string | null }): string => {
+  if (business.businessType) return business.businessType;
+  const text = `${business.category || ''} ${business.subCategory || ''}`.toLowerCase();
+  const match = BUSINESS_TYPE_RULES.find(([, pattern]) => pattern.test(text));
+  return match ? match[0] : 'Service Provider';
+};
+
 const legacyBusinesses = () => get<B2BBusiness[]>('/b2b');
 
 // Apply on the device the filters and sort the older backend ignores.
@@ -187,15 +209,16 @@ const filterLocally = (rows: B2BBusiness[], query: BusinessQuery) => {
   const location = lower(query.location);
   const types = (query.businessType || '').split(',').map(lower).filter(Boolean);
   const out = rows
-    .map((row) => ({ ...row, mainCategory: row.mainCategory ?? row.category, isOpenNow: row.isOpenNow ?? null, isSaved: !!row.isSaved, distanceKm: row.distanceKm ?? null }))
+    .map((row) => ({ ...row, businessType: resolveBusinessType(row), mainCategory: row.mainCategory ?? row.category, isOpenNow: row.isOpenNow ?? null, isSaved: !!row.isSaved, distanceKm: row.distanceKm ?? null }))
     .filter((row) => {
       if (q && ![row.name, row.category, row.description, row.location].some((field) => lower(field).includes(q))) return false;
       if (category && lower(row.category) !== category) return false;
       if (subCategory && lower(row.category) !== subCategory && lower(row.subCategory) !== subCategory) return false;
       if (location && !lower(row.location).includes(location)) return false;
       if (query.minRating && (row.rating || 0) < query.minRating) return false;
-      // Business type and opening hours do not exist on an older listing.
-      if (types.length > 0 || query.openNow) return false;
+      if (types.length > 0 && !types.includes(lower(row.businessType))) return false;
+      // Opening hours do not exist on an older listing.
+      if (query.openNow) return false;
       return true;
     });
   if (query.sort === 'rating') out.sort((a, b) => (b.rating || 0) - (a.rating || 0));
@@ -247,6 +270,7 @@ const legacyBusiness = async (id: string): Promise<B2BBusinessDetail | null> => 
   return {
     ...found,
     subCategory: found.subCategory ?? null,
+    businessType: resolveBusinessType(found),
     mainCategory: found.category,
     isOpenNow: null,
     isSaved: false,

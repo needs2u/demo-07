@@ -21,6 +21,28 @@ export const optionalUser = (req: Request): { id: string; role?: string } | null
   }
 };
 
+// Listings created before "business type" existed have none saved, which
+// would leave every type filter empty. Until an owner or admin picks one,
+// the type is read off the listing's category: clear makers, wholesalers,
+// suppliers and shops are recognised by name, and anything else — clinics,
+// schools, banks, salons, repair — is a service provider. A type that was
+// actually chosen always wins.
+// (Keep this list identical in backend/src/lib/b2b.ts and the customer app's
+// b2bApi.ts.)
+const BUSINESS_TYPE_RULES: [string, RegExp][] = [
+  ['Manufacturer', /manufactur|factory|machinery|packaging|processing|fabricat|industr|solar/],
+  ['Wholesaler', /wholesale|distribut|trader|trading/],
+  ['Supplier', /supplier|supplies|medical equipment|agricultur|pharmaceutical|milk|dairy/],
+  ['Retailer', /store|shop|boutique|jewel|textile|garment|electronic|toys?\b|bags?\b|luggage|optical|kirana|decor|furniture|cafe|chai|\btea\b|food court|restaurant|bakery|mobile|footwear|saree|fashion|mart\b/],
+];
+
+export const resolveBusinessType = (business: { businessType?: string | null; category?: string | null; subCategory?: string | null }): string => {
+  if (business.businessType) return business.businessType;
+  const text = `${business.category || ''} ${business.subCategory || ''}`.toLowerCase();
+  const match = BUSINESS_TYPE_RULES.find(([, pattern]) => pattern.test(text));
+  return match ? match[0] : 'Service Provider';
+};
+
 const toMinutes = (hhmm: string | null | undefined): number | null => {
   const m = /^(\d{1,2}):(\d{2})$/.exec((hhmm || '').trim());
   if (!m) return null;
