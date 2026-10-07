@@ -37,7 +37,8 @@ export default function B2BItemsScreen({ navigation, route }: any) {
 
   useEffect(() => {
     if (businessId) return;
-    b2bApi.categories().then((rows) => setCategories(rows.map((c) => c.name))).catch(() => undefined);
+    // Items are filed under admin's categories, so only those are offered.
+    b2bApi.categories().then((rows) => setCategories(rows.filter((c) => !c.custom).map((c) => c.name))).catch(() => undefined);
   }, [businessId]);
 
   const load = useCallback(async () => {

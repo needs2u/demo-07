@@ -52,14 +52,44 @@ router.get('/categories', async (_req: Request, res: Response) => {
       loadB2BCategoryTree(),
       prisma.b2BBusiness.findMany({ where: { isVerified: true }, select: { category: true, subCategory: true } }),
     ]);
-    res.json(tree.map((c) => ({
+    const managed = tree.map((c) => ({
       ...c,
+      custom: false,
       businessCount: businesses.filter((b) => businessInCategory(b, categoryMatchNames(tree, c.name))).length,
       subCategories: c.subCategories.map((s) => ({
         ...s,
         businessCount: businesses.filter((b) => businessInCategory(b, [s.name.trim().toLowerCase()])).length,
       })),
-    })));
+    }));
+
+    // A category an owner typed in under "Other" while registering is a
+    // real, live category the moment their listing is approved: it is
+    // listed here too (after admin's own), so those businesses can be
+    // browsed to instead of only being findable by search. Admin can adopt
+    // one at any time by adding it as a category or sub-category, at which
+    // point it stops being listed separately.
+    const customCounts = new Map<string, { name: string; count: number }>();
+    for (const b of businesses) {
+      const name = (b.category || '').trim();
+      if (!name || resolveMainCategory(tree, b)) continue;
+      const key = name.toLowerCase();
+      const entry = customCounts.get(key);
+      if (entry) entry.count += 1;
+      else customCounts.set(key, { name, count: 1 });
+    }
+    const custom = [...customCounts.entries()]
+      .map(([key, entry]) => ({
+        id: `custom-${key.replace(/[^a-z0-9]+/g, '-')}`,
+        name: entry.name,
+        icon: 'Briefcase',
+        image: null,
+        custom: true,
+        businessCount: entry.count,
+        subCategories: [],
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    res.json([...managed, ...custom]);
   } catch (error: any) {
     console.error('Error fetching B2B categories:', error);
     res.status(500).json({ message: 'Error fetching categories', error: error.message });

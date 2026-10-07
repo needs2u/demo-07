@@ -18,6 +18,9 @@ export interface B2BCategory {
   image: string | null;
   businessCount: number;
   subCategories: B2BSubCategory[];
+  // True for a category an owner typed in while registering, as opposed to
+  // one admin manages.
+  custom?: boolean;
 }
 
 export interface B2BBusiness {
@@ -205,7 +208,7 @@ const legacyCategories = async (): Promise<B2BCategory[]> => {
     get<any[]>('/categories/b2b/subcategories'),
     legacyBusinesses().catch(() => [] as B2BBusiness[]),
   ]);
-  return rows
+  const managed: B2BCategory[] = rows
     .filter((row) => row.active !== false)
     .map((row) => ({
       id: row.id || row._id,
@@ -216,6 +219,20 @@ const legacyCategories = async (): Promise<B2BCategory[]> => {
       subCategories: [],
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
+
+  // Categories owners typed in themselves ("Other" on the registration
+  // form), listed after admin's — same as the marketplace backend does.
+  const known = new Set(managed.map((c) => lower(c.name)));
+  const custom = new Map<string, B2BCategory>();
+  businesses.forEach((b) => {
+    const name = (b.category || '').trim();
+    const key = lower(name);
+    if (!name || known.has(key)) return;
+    const entry = custom.get(key);
+    if (entry) entry.businessCount += 1;
+    else custom.set(key, { id: `custom-${key.replace(/[^a-z0-9]+/g, '-')}`, name, icon: 'Briefcase', image: null, businessCount: 1, subCategories: [], custom: true });
+  });
+  return [...managed, ...[...custom.values()].sort((a, b) => a.name.localeCompare(b.name))];
 };
 
 const legacyBusiness = async (id: string): Promise<B2BBusinessDetail | null> => {
