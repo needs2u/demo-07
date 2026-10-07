@@ -672,13 +672,21 @@ function Catalog() {
   const isDeliveryCategory = activeCategoryTitle.includes('delivery') || activeCategoryId.includes('delivery');
   const isStandardService = !isB2BCategory && !isRentalsCategory && !isDeliveryCategory;
 
+  // Whether a service in this category has the four detail sections
+  // (What's Included, What's Not Included, Why Choose, Trust & Safety).
+  // The customer app shows them on its service detail page, which every
+  // category uses except B2B, Rentals and Delivery (those have their own
+  // screens). This used to be limited to the four original categories by id
+  // or by a word in the title, so a category added later had no boxes to
+  // fill in, and renaming one could make its boxes disappear.
   const isFourCategory = (catId?: string) => {
     if (!catId) return false;
     const idLower = catId.toLowerCase();
     if (FOUR_CATEGORIES.includes(idLower)) return true;
     const cat = categories.find(c => c.id === catId);
     const titleLower = (cat?.title || '').toLowerCase();
-    return titleLower.includes('house') || titleLower.includes('skilled') || titleLower.includes('daily') || titleLower.includes('apartment');
+    const isOtherFlow = ['b2b', 'rental', 'delivery'].some(word => idLower.includes(word) || titleLower.includes(word));
+    return !isOtherFlow;
   };
 
   if (loading) return <AdminShell><div className="flex h-[50vh] items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div></AdminShell>;
@@ -1276,8 +1284,8 @@ function Catalog() {
             {isFourCategory(editingSrv.categoryId) && (
               <div className="space-y-4 border-t border-border pt-4 mt-4">
                 <div className="space-y-1">
-                  <h4 className="font-semibold text-sm text-foreground">Service Details Sections (Preloaded Default Content)</h4>
-                  <p className="text-xs text-muted-foreground">Manage sections shown on the mobile app service detail screen for House Workers, Skilled Professionals, Daily Workers & Apartment & Community.</p>
+                  <h4 className="font-semibold text-sm text-foreground">Service Details Sections</h4>
+                  <p className="text-xs text-muted-foreground">Shown on this service's detail page in the app, exactly as typed here. A section left blank is not shown. Sub-services use these unless they have their own.</p>
                 </div>
                 
                 <div className="space-y-1.5">
@@ -1575,8 +1583,8 @@ function Catalog() {
 
             <div className="space-y-4 border-t border-border pt-4 mt-4">
               <div className="space-y-1">
-                <h4 className="font-semibold text-sm text-foreground">Service Details Sections (Preloaded Default Content)</h4>
-                <p className="text-xs text-muted-foreground">Same detail sections shown on the main service — leave blank to show none for this specific sub-service.</p>
+                <h4 className="font-semibold text-sm text-foreground">Service Details Sections</h4>
+                <p className="text-xs text-muted-foreground">Shown on this sub-service's detail page in the app. A section left blank uses the main service's text; if that is blank too, the section is not shown.</p>
               </div>
 
               <div className="space-y-1.5">

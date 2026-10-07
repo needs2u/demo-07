@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet, Alert } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,14 +26,21 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   // below is what actually lets the customer choose one.
   const [selectedOption] = useState<string | undefined>(preselectedOption);
   const [subServiceSearch, setSubServiceSearch] = useState('');
-  const { subcategories, setSelectedSubcategory, cart, addToCart } = useStore(
+  const { subcategories, setSelectedSubcategory, cart, addToCart, loadAllSubcategories } = useStore(
     useShallow((state) => ({
       subcategories: state.subcategories,
       setSelectedSubcategory: state.setSelectedSubcategory,
       cart: state.cart,
       addToCart: state.addToCart,
+      loadAllSubcategories: state.loadAllSubcategories,
     }))
   );
+
+  // The service itself is fetched again each time this page is opened, so
+  // what admin just saved for it (description, price, the four detail
+  // sections) is what shows. Sub-services already refetch on focus; the
+  // parent service used to be whatever an earlier screen had loaded.
+  useEffect(() => navigation.addListener('focus', () => { loadAllSubcategories(); }), [navigation, loadAllSubcategories]);
   const { t, tName } = useTranslation();
   // Was destructuring only `spacing` even though useResponsive() was already
   // called — isTablet/layout were computed and simply never used, so none
