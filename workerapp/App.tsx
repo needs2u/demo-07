@@ -1279,7 +1279,7 @@ export default function App() {
               </View>
               <View>
                 <Text style={styles.webPortalTitle}>Needs2U Partner</Text>
-                <Text style={styles.webPortalSub}>Worker Hub & Logistics Terminal</Text>
+                <Text style={styles.webPortalSub}>Helper Hub & Logistics Terminal</Text>
               </View>
             </View>
             

@@ -245,31 +245,11 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
               ? { text: 'Most Booked', bg: 'bg-primary-50', textClass: 'text-indigo-700' }
               : { text: 'Top Rated', bg: 'bg-amber-50', textClass: 'text-amber-700' };
 
-             const subcatSub = subcat.id.includes('electrician')
-               ? 'Installation • Repair • Maintenance'
-               : subcat.id.includes('plumber') || subcat.id === 'apt-plumbing'
-               ? 'Leakage • Installation • Repair'
-               : subcat.id.includes('carpenter')
-               ? 'Furniture • Repair • Installation'
-               : subcat.id.includes('ac-cooling') || subcat.id === 'apt-ac'
-               ? 'AC Repair • Installation • Servicing'
-               : subcat.id === 'apt-maid' || subcat.id === 'maid'
-               ? 'Regular Cleaning • Dusting • Wiping'
-               : subcat.id === 'apt-housekeeping'
-               ? 'Common Area Cleaning • Deep Scrubbing'
-               : subcat.id === 'apt-security'
-               ? 'Gate Entry Control • Patrol • Visitor Logs'
-               : subcat.id === 'apt-pest-control'
-               ? 'Anti-Termite • Mosquito Spray • Sanitization'
-               : subcat.id === 'apt-laundry'
-               ? 'Wash & Fold • Steam Press • Doorstep Delivery'
-               : subcat.id === 'apt-car-wash'
-               ? 'Exterior Foam Wash • Vacuum • Polish'
-               : subcat.id === 'apt-care'
-               ? 'Newborn Care • Elder Assistance'
-               : subcat.id === 'apt-lift'
-               ? 'Elevator Inspection • Safety Check'
-               : 'Professional • Reliable • Quick Service';
+             // The line under a service's name is admin's own description of it. It
+             // used to be one of a few taglines built into the app and picked by the
+             // service's id ("Installation • Repair • Maintenance", or a generic
+             // "Professional • Reliable • Quick Service"), which is not in admin.
+             const subcatSub = (subcat.description || '').trim();
  
              const subcatIcon = subcat.id.includes('electrician')
                ? { name: 'Zap', color: '#ea580c', bg: '#FFFBEB' }

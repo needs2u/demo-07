@@ -397,7 +397,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         <View className="mt-4 pt-4 border-t border-slate-100">
           <View className="flex-row items-center justify-between mb-2">
             <Text className="text-slate-700 font-bold text-[11px]">Boost Priority Tip</Text>
-            <Text className="text-amber-600 text-[10px] font-bold">100% goes to the worker</Text>
+            <Text className="text-amber-600 text-[10px] font-bold">100% goes to the helper</Text>
           </View>
 
           {tippingBookingId === item.id ? (

@@ -213,7 +213,7 @@ export default function TicketsScreen() {
       { id: '1', name: 'Service Scheduling & Delay' },
       { id: '2', name: 'Quality of Work Done' },
       { id: '3', name: 'Pricing & Charges Dispute' },
-      { id: '4', name: 'Worker Partner Issue' },
+      { id: '4', name: 'Helper Partner Issue' },
       { id: '5', name: 'General Service Query' },
     ];
   }, [selectedCatId, subcategories]);
@@ -562,7 +562,7 @@ export default function TicketsScreen() {
               <View style={styles.inputWrapper}>
                 <TextInput
                   style={styles.textInput}
-                  placeholder="e.g., Worker delayed by 1 hour / Refund not credited"
+                  placeholder="e.g., Helper delayed by 1 hour / Refund not credited"
                   placeholderTextColor="#94a3b8"
                   value={subject}
                   onChangeText={setSubject}
@@ -580,7 +580,7 @@ export default function TicketsScreen() {
               <View style={[styles.inputWrapper, styles.textAreaWrapper]}>
                 <TextInput
                   style={styles.textArea}
-                  placeholder="Please describe what happened in detail, including order/booking date, worker name, or any reference IDs..."
+                  placeholder="Please describe what happened in detail, including order/booking date, helper name, or any reference IDs..."
                   placeholderTextColor="#94a3b8"
                   value={description}
                   onChangeText={setDescription}
@@ -669,7 +669,7 @@ export default function TicketsScreen() {
                 </Text>
                 <Text style={styles.emptySubtitle}>
                   {statusFilter === 'All'
-                    ? 'You have not raised any support requests yet. If you ever experience any issues with a booking, payment, or worker, feel free to raise a ticket!'
+                    ? 'You have not raised any support requests yet. If you ever experience any issues with a booking, payment, or helper, feel free to raise a ticket!'
                     : `You currently do not have any tickets in "${statusFilter}" state.`}
                 </Text>
                 {statusFilter === 'All' && (

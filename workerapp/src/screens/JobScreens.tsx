@@ -607,7 +607,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
   const handleRaiseIssue = (issue: string) => {
     setIssueModalVisible(false);
-    Linking.openURL(`mailto:support@needs2u.com?subject=Worker Issue with Booking ${selectedJob?.id}: ${issue}&body=Hi Support,%0D%0A%0D%0AI have an issue with my ongoing booking (${selectedJob?.id}).%0D%0A%0D%0AIssue: ${issue}%0D%0ADetails:%0D%0A%0D%0A`);
+    Linking.openURL(`mailto:support@needs2u.com?subject=Helper Issue with Booking ${selectedJob?.id}: ${issue}&body=Hi Support,%0D%0A%0D%0AI have an issue with my ongoing booking (${selectedJob?.id}).%0D%0A%0D%0AIssue: ${issue}%0D%0ADetails:%0D%0A%0D%0A`);
   };
 
 

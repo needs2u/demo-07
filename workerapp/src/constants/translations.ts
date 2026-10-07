@@ -80,7 +80,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     dash_offline_desc: 'Go online to start receiving work',
     dash_location_required_title: 'Location Required',
     dash_location_required_body: 'Needs2U requires location access to find jobs near you.',
-    dash_profile_not_loaded: 'Worker profile not loaded yet.',
+    dash_profile_not_loaded: 'Helper profile not loaded yet.',
     dash_toggle_online_error: 'Error toggling online status: ',
     dash_stat_jobs_done: 'Jobs Done',
     dash_stat_rating: 'Rating',
@@ -106,7 +106,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     profile_tab_my_profile: 'My Profile',
     profile_tab_reviews: 'Ratings & Reviews',
     profile_tab_performance: 'Performance',
-    profile_worker_name_fallback: 'Worker Name',
+    profile_worker_name_fallback: 'Helper Name',
     profile_verified_tag: 'Needs2U Verified Expert Partner',
     profile_phone_fallback: 'Phone Number',
     profile_years_unit: 'Yrs',
@@ -252,7 +252,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     accepted_call_customer: 'Call Customer',
     accepted_chat: 'Chat',
     accepted_start_navigation: 'Start Live Navigation',
-    nav_worker_location_label: 'My Location (Worker)',
+    nav_worker_location_label: 'My Location (Helper)',
     nav_customer_address_label: 'Customer Address',
     nav_acquiring_gps: 'Acquiring GPS Signal...',
     nav_plotting_route: 'Plotting route to customer',
@@ -415,8 +415,8 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   
 
     // Service/category catalog names (ported from customerapp)
-    'daily-workers': 'Daily Workers',
-    'house-workers': 'House Workers',
+    'daily-workers': 'Daily Helpers',
+    'house-workers': 'House Helpers',
     'skilled-professionals': 'Skilled Professionals',
     'delivery-logistics': 'Delivery & Logistics',
     'apartment-community': 'Apartment & Community',

@@ -399,7 +399,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
 
     // Onboarding Screen
     onboarding_1_title: 'Get All Local Services\nIn One App',
-    onboarding_1_desc: 'Book trusted workers, get things done quickly and easily.',
+    onboarding_1_desc: 'Book trusted helpers, get things done quickly and easily.',
     onboarding_2_title: 'Verified & Skilled\nProfessionals',
     onboarding_2_desc: 'Every expert on Needs2U is thoroughly vetted and certified.',
     onboarding_3_title: 'Realtime Live Tracking\n& Fast ETA',
@@ -510,7 +510,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     faq_3_question: 'How does payment work?',
     faq_3_answer: 'Needs2U supports multiple payment modes including credit from your virtual Needs2U Wallet, UPI payments, and cash directly to the helper upon service completion.',
     faq_4_question: 'Are helpers verified?',
-    faq_4_answer: 'Yes, every registered worker undergoes professional skill verification and a comprehensive third-party background and identity check for safety.',
+    faq_4_answer: 'Yes, every registered helper undergoes professional skill verification and a comprehensive third-party background and identity check for safety.',
     raise_ticket: 'Raise a Ticket',
     raise_ticket_desc: "Can't find an answer? Describe your issue below.",
     subject: 'Subject',
@@ -635,7 +635,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     family_members: 'Family Members',
     total_household: 'Total people in the household',
     pets_at_home: 'Pets at Home',
-    find_pet_friendly: 'Helps us find pet-friendly workers',
+    find_pet_friendly: 'Helps us find pet-friendly helpers',
     days: 'Days',
     weeks: 'Weeks',
     months: 'Months',

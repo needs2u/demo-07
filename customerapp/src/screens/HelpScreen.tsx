@@ -21,7 +21,7 @@ const FAQS: FAQ[] = [
   { id: 1, question: 'How do I book a helper on Needs2U?', answer: 'Go to the Dashboard, select a service category and sub-service, choose a helper matching your location and pricing, fill in the date and time details, and click "Confirm Booking".' },
   { id: 2, question: 'Can I reschedule an active booking?', answer: 'Yes! You can reschedule or cancel bookings directly from the Bookings tab prior to the helper departing for your location.' },
   { id: 3, question: 'How does payment work?', answer: 'Needs2U supports multiple payment modes including credit from your virtual Needs2U Wallet, UPI payments, and cash directly to the helper upon service completion.' },
-  { id: 4, question: 'Are helpers verified?', answer: 'Yes, every registered worker undergoes professional skill verification and a comprehensive third-party background and identity check for safety.' }
+  { id: 4, question: 'Are helpers verified?', answer: 'Yes, every registered helper undergoes professional skill verification and a comprehensive third-party background and identity check for safety.' }
 ];
 
 export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation }) => {

@@ -1454,7 +1454,8 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                     const svcColumns = isTablet ? gridColumns : 1;
                     const cardWidth = isTablet ? (screenWidth - spacing.lg * 2 - spacing.md * (svcColumns - 1)) / svcColumns : '100__pct__';
 
-                    const subcatSub = 'Professional • Reliable • Quick Service';
+                    // The sub-service's own description from admin, else its parent's.
+                    const subcatSub = (optRow?.description || subcat?.description || '').trim();
 
                     return (
                       <TouchableOpacity

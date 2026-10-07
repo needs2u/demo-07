@@ -238,7 +238,7 @@ const HERO_CATEGORY_SLIDES: Array<{
     eyebrow: 'On-Demand Daily Manpower',
     headline: 'On-Demand Daily Labor',
     description: 'Verified daily labor for shifting, loading, construction assistance & heavy manual work.',
-    ctaText: 'Hire Daily Workers',
+    ctaText: 'Hire Daily Helpers',
     headlineFontFamily: 'BebasNeue_400Regular',
     headlineColor: '#451a03',
     buttonBgColor: '#78350f',
@@ -644,15 +644,11 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
 
     const isHouseHelper = subcat.categoryId === 'house-workers';
 
-    const subcatSub = subcat.id.includes('electrician')
-      ? 'Installation • Repair • Maintenance'
-      : subcat.id.includes('plumber')
-      ? 'Leakage • Installation • Repair'
-      : subcat.id.includes('carpenter')
-      ? 'Furniture • Repair • Installation'
-      : subcat.id.includes('ac-cooling')
-      ? 'AC Repair • Installation • Servicing'
-      : 'Professional • Reliable • Quick Service';
+    // The line under a service's name is admin's own description of it. It
+    // used to be one of a few taglines built into the app and picked by the
+    // service's id ("Installation • Repair • Maintenance", or a generic
+    // "Professional • Reliable • Quick Service"), which is not in admin.
+    const subcatSub = (subcat.description || '').trim();
 
     // Kept single-column (one card per row) even on tablet — this list's
     // row-style cards (wide image + text) are meant to stay one per row,

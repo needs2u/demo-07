@@ -120,7 +120,7 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
   if (workerObj) {
     worker = {
       id: workerObj.id || workerObj._id,
-      name: workerObj.name || 'Worker',
+      name: workerObj.name || 'Helper',
       avatar: workerObj.avatar || '👨‍🔧',
       rating: workerObj.rating || 5,
       reviewsCount: workerObj.reviews || workerObj.reviewsCount || 0,
@@ -131,7 +131,7 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
       experienceYears: workerObj.experienceYears || 3,
       jobsCompleted: workerObj.jobsCompleted || workerObj.completedJobs || 0,
       memberSince: workerObj.memberSince || '2023',
-      about: workerObj.about || 'Professional worker.',
+      about: workerObj.about || 'Professional helper.',
       profession: workerObj.profession || (workerObj.subcategories?.[0]?.name) || 'Expert',
       skills: workerObj.skills || [],
       phoneNumber: workerObj.phone || workerObj.phoneNumber || '',
@@ -152,7 +152,7 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
       experienceYears: 0,
       jobsCompleted: 0,
       memberSince: '2026',
-      about: 'Searching for worker...',
+      about: 'Searching for helper...',
       profession: serviceName || subcategoryObj?.name || 'Expert',
       skills: [],
       phoneNumber: '',
@@ -929,7 +929,7 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
           experienceYears: item.experienceYears || 3,
           jobsCompleted: item.completedJobs || 0,
           memberSince: item.createdAt ? new Date(item.createdAt).getFullYear().toString() : '2023',
-          about: item.about || 'Professional worker.',
+          about: item.about || 'Professional helper.',
           profession: item.profession || subName,
           skills: item.skills || [],
         };

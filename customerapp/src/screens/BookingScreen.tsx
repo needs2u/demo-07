@@ -1041,7 +1041,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
               <View className="flex-row items-center mb-2">
                 <Text className="text-slate-600 text-s font-bold tracking-wide">{t('Priority Fee') || 'Priority Tip'}</Text>
               </View>
-              <Text className="text-slate-500 text-xs mb-3 font-medium">Add a tip to get faster responses from workers.</Text>
+              <Text className="text-slate-500 text-xs mb-3 font-medium">Add a tip to get faster responses from helpers.</Text>
               
               <View className="flex-row flex-wrap gap-2.5">
                 {[0, 10, 20, 50].map((fee) => (

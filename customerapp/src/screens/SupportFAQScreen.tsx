@@ -27,7 +27,7 @@ const FAQS = [
   },
   {
     id: 4,
-    question: "What if the worker damages my property?",
+    question: "What if the helper damages my property?",
     answer: "We have an insurance policy covering damages up to ₹10,000 caused directly during service execution. Please contact Support immediately via the SOS button or Help tab to file a claim."
   },
   {

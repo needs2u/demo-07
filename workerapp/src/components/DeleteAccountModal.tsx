@@ -57,7 +57,7 @@ export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({
   const handleSubmitRequest = async () => {
     const workerId = worker?._id;
     if (!workerId) {
-      const message = 'Could not find your worker account. Please try again after refreshing your profile.';
+      const message = 'Could not find your helper account. Please try again after refreshing your profile.';
       if (Platform.OS === 'web') alert(message); else Alert.alert('Error', message);
       return;
     }
