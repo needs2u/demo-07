@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { View, Text, ScrollView, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, Alert, Linking } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { resolveImageUrl } from '../../api/client';
 import { b2bApi, B2BQuote, b2bErrorMessage } from './b2bApi';
-import { B, B2BHeader, PrimaryButton, StatusPill, inr, shortDate, ui } from './b2bUi';
+import { B, B2BHeader, PrimaryButton, StatusPill, inr, shortDate, ui, Empty, Loading } from './b2bUi';
 import { FieldLabel } from './B2BSelect';
+import { useFocusEffect } from '@react-navigation/native';
 
 const Line: React.FC<{ label: string; value?: string | null; last?: boolean }> = ({ label, value, last }) =>
   value ? (
@@ -22,15 +23,45 @@ const Line: React.FC<{ label: string; value?: string | null; last?: boolean }> =
 export default function B2BEnquiryDetailScreen({ navigation, route }: any) {
   const mode: 'buyer' | 'owner' = route.params?.mode === 'owner' ? 'owner' : 'buyer';
   const insets = useSafeAreaInsets();
-  const [quote, setQuote] = useState<B2BQuote>(route.params?.quote);
+  const [quote, setQuote] = useState<B2BQuote | undefined>(route.params?.quote);
+  const quoteId: string | undefined = route.params?.quote?.id || route.params?.quoteId;
   const [price, setPrice] = useState(quote?.quotedPrice != null ? String(quote.quotedPrice) : '');
   const [reply, setReply] = useState(quote?.ownerReply || '');
   const [busy, setBusy] = useState<'' | 'reply' | 'confirm' | 'reject'>('');
+  const [missing, setMissing] = useState(false);
+
+  // The page opens with the row it was tapped from (or, from a
+  // notification, with nothing but an id) and then asks the server for the
+  // request as it is now — and again each time the page comes back to the
+  // front, so a change made by the other side is not missed.
+  useFocusEffect(
+    useCallback(() => {
+      if (!quoteId) return;
+      let cancelled = false;
+      b2bApi.quote(quoteId)
+        .then((fresh) => {
+          if (cancelled || !fresh) return;
+          setQuote((current) => {
+            // What the owner is in the middle of typing is not overwritten.
+            if (!current) {
+              setPrice(fresh.quotedPrice != null ? String(fresh.quotedPrice) : '');
+              setReply(fresh.ownerReply || '');
+            }
+            return { ...current, ...fresh };
+          });
+        })
+        .catch((error: any) => {
+          if (!cancelled && error?.response?.status === 404) setMissing(true);
+        });
+      return () => { cancelled = true; };
+    }, [quoteId])
+  );
 
   if (!quote) {
     return (
       <View style={{ flex: 1, backgroundColor: B.bg }}>
         <B2BHeader title="Request" onBack={() => navigation.goBack()} />
+        {missing ? <Empty icon="AlertCircle" title="Request not found" subtitle="It may have been removed." /> : <Loading />}
       </View>
     );
   }
@@ -59,15 +90,17 @@ export default function B2BEnquiryDetailScreen({ navigation, route }: any) {
 
   const setStatus = (status: 'Confirmed' | 'Rejected') => {
     const confirming = status === 'Confirmed';
+    const withdrawing = !confirming && mode === 'buyer' && quote.status === 'Pending';
     Alert.alert(
-      confirming ? 'Confirm this quote?' : 'Decline this request?',
+      confirming ? 'Confirm this quote?' : withdrawing ? 'Withdraw this request?' : 'Decline this request?',
       confirming
         ? 'The business will be told you accepted. This cannot be changed afterwards.'
-        : mode === 'owner' ? 'The buyer will be told you cannot fulfil this request.' : 'The business will be told you declined its quote.',
+        : withdrawing ? 'The business will be told you no longer need this. This cannot be undone.'
+        : mode === 'owner' ? 'The buyer will be told you cannot fulfil this request. This cannot be undone.' : 'The business will be told you declined its quote. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: confirming ? 'Confirm' : 'Decline',
+          text: confirming ? 'Confirm' : withdrawing ? 'Withdraw' : 'Decline',
           style: confirming ? 'default' : 'destructive',
           onPress: async () => {
             setBusy(confirming ? 'confirm' : 'reject');
@@ -107,6 +140,15 @@ export default function B2BEnquiryDetailScreen({ navigation, route }: any) {
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
               {mode === 'buyer' && quote.b2bBusinessId ? (
                 <PrimaryButton label="View business" icon="Building2" variant="outline" style={{ flex: 1, height: 40 }} onPress={() => navigation.navigate('B2BProfile', { id: quote.b2bBusinessId })} />
+              ) : null}
+              {mode === 'owner' && quote.customerId && quote.b2bBusinessId ? (
+                <PrimaryButton
+                  label="Message buyer"
+                  icon="MessageSquare"
+                  variant="outline"
+                  style={{ flex: 1, height: 40 }}
+                  onPress={() => navigation.navigate('B2BChatRoom', { businessId: quote.b2bBusinessId, businessName: quote.business?.name, customerId: quote.customerId, customerName: quote.customer?.name })}
+                />
               ) : null}
               {mode === 'owner' && buyerPhone ? (
                 <PrimaryButton label="Call buyer" icon="Phone" variant="outline" style={{ flex: 1, height: 40 }} onPress={() => Linking.openURL(`tel:${buyerPhone}`).catch(() => undefined)} />
@@ -175,6 +217,10 @@ export default function B2BEnquiryDetailScreen({ navigation, route }: any) {
               <PrimaryButton label="Confirm Quote" icon="Check" onPress={() => setStatus('Confirmed')} loading={busy === 'confirm'} disabled={!!busy} />
               <PrimaryButton label="Decline" variant="outline" onPress={() => setStatus('Rejected')} loading={busy === 'reject'} disabled={!!busy} style={{ marginTop: 10 }} />
             </View>
+          ) : null}
+
+          {mode === 'buyer' && quote.status === 'Pending' ? (
+            <PrimaryButton label="Withdraw Request" variant="outline" onPress={() => setStatus('Rejected')} loading={busy === 'reject'} disabled={!!busy} style={{ marginTop: 8 }} />
           ) : null}
 
           {mode === 'buyer' && quote.status === 'Pending' ? (

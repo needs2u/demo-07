@@ -298,8 +298,36 @@ export function B2BItemsTab() {
 // ---------------------------------------------------------------------------
 
 export function B2BQuotesTab() {
+  const queryClient = useQueryClient();
   const [selected, setSelected] = useState<any | null>(null);
+  const [price, setPrice] = useState("");
+  const [note, setNote] = useState("");
   const { data: quotes = [], isLoading } = useQuery({ queryKey: ["b2b-quotes"], queryFn: api.getB2BQuotes });
+
+  // An admin can answer for a business (for example one with no owner
+  // account, whose requests would otherwise reach nobody) or close a request.
+  const open = (row: any) => {
+    setSelected(row);
+    setPrice(row?.quotedPrice != null ? String(row.quotedPrice) : "");
+    setNote(row?.ownerReply || "");
+  };
+  const done = (updated: any, message: string) => {
+    queryClient.invalidateQueries({ queryKey: ["b2b-quotes"] });
+    setSelected((current: any) => (current ? { ...current, ...updated } : current));
+    toast.success(message);
+  };
+  const onError = (e: any) => toast.error(e?.response?.data?.message || "Something went wrong");
+  const replyMutation = useMutation({
+    mutationFn: () => api.replyToB2BQuote(selected.id, { quotedPrice: price, ownerReply: note }),
+    onSuccess: (updated) => done(updated, "Quote sent to the buyer"),
+    onError,
+  });
+  const declineMutation = useMutation({
+    mutationFn: () => api.setB2BQuoteStatus(selected.id, "Rejected"),
+    onSuccess: (updated) => done(updated, "Request declined"),
+    onError,
+  });
+  const isOpen = selected && (selected.status === "Pending" || selected.status === "Quote Received" || selected.status === "Replied");
 
   const cols: Column<any>[] = [
     { key: "createdAt", label: "Date", render: (r) => date(r.createdAt) },
@@ -322,7 +350,7 @@ export function B2BQuotesTab() {
 
   return (
     <>
-      <DataTable title="Quote Requests" columns={cols} rows={quotes} onRowClick={setSelected} />
+      <DataTable title="Quote Requests" columns={cols} rows={quotes} onRowClick={open} />
       <Dialog open={!!selected} onOpenChange={(open) => !open && setSelected(null)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
@@ -348,7 +376,25 @@ export function B2BQuotesTab() {
               {row("Replied on", selected.repliedAt ? date(selected.repliedAt) : null)}
             </div>
           )}
-          <DialogFooter><Button variant="ghost" onClick={() => setSelected(null)}>Close</Button></DialogFooter>
+          {isOpen && (
+            <div className="border-t pt-3 space-y-3">
+              <div className="text-sm font-semibold">Answer for the business</div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5"><Label>Price (₹)</Label><Input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="e.g. 7500" /></div>
+                <div className="space-y-1.5 col-span-2"><Label>Note to the buyer</Label><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Delivery time, terms, what is included…" /></div>
+              </div>
+              <p className="text-[11px] text-muted-foreground">The buyer is notified. A declined request is closed for good.</p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setSelected(null)}>Close</Button>
+            {isOpen && (
+              <>
+                <Button variant="outline" className="text-destructive" disabled={declineMutation.isPending || replyMutation.isPending} onClick={() => { if (confirm("Decline this request? The buyer will be told, and it cannot be reopened.")) declineMutation.mutate(); }}>Decline request</Button>
+                <Button disabled={(!price.trim() && !note.trim()) || replyMutation.isPending || declineMutation.isPending} onClick={() => replyMutation.mutate()}>{selected?.quotedPrice != null || selected?.ownerReply ? "Update quote" : "Send quote"}</Button>
+              </>
+            )}
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>

@@ -88,14 +88,15 @@ export type RootStackParamList = {
   B2BItems: { type?: 'product' | 'service'; businessId?: string; businessName?: string; category?: string; q?: string; minPrice?: number; maxPrice?: number } | undefined;
   B2BRequestQuote: { businessId: string; businessName?: string; item?: any };
   MyB2B: undefined;
-  B2BEnquiries: { mode?: 'buyer' | 'owner'; status?: string; title?: string } | undefined;
-  B2BEnquiryDetail: { quote: any; mode?: 'buyer' | 'owner' };
+  B2BEnquiries: { mode?: 'buyer' | 'owner'; status?: string; title?: string; businessId?: string } | undefined;
+  // Opened from a list row (`quote`) or from a notification (`quoteId` only).
+  B2BEnquiryDetail: { quote?: any; quoteId?: string; mode?: 'buyer' | 'owner' };
   B2BCollection: { mode: 'saved' | 'recent' | 'myReviews' | 'receivedReviews' };
   B2BManageItems: undefined;
   B2BItemForm: { item?: any; businessId?: string } | undefined;
   MyB2BBusinesses: undefined;
   EditB2BBusiness: { business: any } | undefined;
-  MyB2BQuotes: { mode?: 'buyer' | 'owner'; status?: string; title?: string } | undefined;
+  MyB2BQuotes: { mode?: 'buyer' | 'owner'; status?: string; title?: string; businessId?: string } | undefined;
   MyB2BChats: undefined;
   B2BChatRoom: { businessId: string; businessName?: string; customerId: string; customerName?: string };
   RazorpayCheckout: { amount: number; bookingId: string };

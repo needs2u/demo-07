@@ -50,7 +50,7 @@ export default function B2BDashboardScreen({ navigation }: any) {
     { label: 'Orders', value: String(summary.orders), icon: 'ShoppingBag', bg: '#EDE9FE', fg: '#7C3AED', onPress: () => navigation.navigate('B2BEnquiries', { mode: 'owner', status: 'Confirmed', title: 'Orders' }) },
     { label: 'Products', value: String(summary.products), icon: 'Package', bg: '#FFEDD5', fg: '#EA580C', onPress: () => navigation.navigate('B2BManageItems') },
     { label: 'Reviews', value: summary.rating > 0 ? summary.rating.toFixed(1) : '—', icon: 'Star', bg: '#FEF3C7', fg: '#D97706', onPress: () => navigation.navigate('B2BCollection', { mode: 'receivedReviews' }) },
-    { label: 'Leads', value: String(summary.leads), icon: 'Users', bg: '#DBEAFE', fg: '#1D4ED8', onPress: undefined },
+    { label: 'Profile Views', value: String(summary.leads), icon: 'Eye', bg: '#DBEAFE', fg: '#1D4ED8', onPress: undefined },
   ] : [];
 
   const actions = [

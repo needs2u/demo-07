@@ -687,9 +687,23 @@ export const AppNavigator = () => {
       if (data?.bookingId) {
         navigationRef.current?.navigate('LiveTracking', { bookingId: data.bookingId });
       } else if (data?.type === 'b2b_quote') {
-        // A B2B quote request moved on: open the list it belongs to — the
-        // requests an owner received, or the ones a buyer sent.
-        navigationRef.current?.navigate('B2BEnquiries', { mode: data.audience === 'owner' ? 'owner' : 'buyer' });
+        // A B2B quote request moved on: open that request (or, from an
+        // older server that sends no id, the list it belongs to).
+        const mode = data.audience === 'owner' ? 'owner' : 'buyer';
+        if (data.quoteId) navigationRef.current?.navigate('B2BEnquiryDetail', { quoteId: String(data.quoteId), mode });
+        else navigationRef.current?.navigate('B2BEnquiries', { mode });
+      } else if (data?.type === 'b2b_chat' && data.businessId) {
+        // A chat message: the owner goes to that buyer's thread, the buyer
+        // to the business they were talking to.
+        if (data.audience === 'owner' && data.customerId) {
+          navigationRef.current?.navigate('B2BChatRoom', { businessId: String(data.businessId), businessName: data.businessName, customerId: String(data.customerId), customerName: data.customerName });
+        } else {
+          navigationRef.current?.navigate('B2BProfile', { id: String(data.businessId) });
+        }
+      } else if (data?.type === 'b2b_listing') {
+        navigationRef.current?.navigate('MyB2BBusinesses');
+      } else if (data?.type === 'b2b_review') {
+        navigationRef.current?.navigate('B2BCollection', { mode: 'receivedReviews' });
       } else if (CAMPAIGN_PUSH_ROUTES.includes(data?.route)) {
         // Admin campaign "Tap Action Route"
         navigationRef.current?.navigate(data.route);

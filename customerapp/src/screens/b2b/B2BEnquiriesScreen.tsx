@@ -26,17 +26,20 @@ export default function B2BEnquiriesScreen({ navigation, route }: any) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<string>(route.params?.status || '');
+  // "View Leads" on one listing shows that listing's requests only.
+  const onlyBusinessId: string | undefined = route.params?.businessId;
 
   const load = useCallback(async () => {
     try {
-      setQuotes(mode === 'owner' ? await b2bApi.incomingQuotes() : await b2bApi.myEnquiries());
+      const rows = mode === 'owner' ? await b2bApi.incomingQuotes() : await b2bApi.myEnquiries();
+      setQuotes(onlyBusinessId ? rows.filter((row) => row.b2bBusinessId === onlyBusinessId) : rows);
     } catch (error) {
       console.warn('Failed to load B2B enquiries:', error);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [mode]);
+  }, [mode, onlyBusinessId]);
 
   // Reloaded on return from a request's detail, where its status may have
   // just changed.

@@ -36,6 +36,9 @@ const highlightIcon = (text: string) => {
 
 const digitsOnly = (value: string) => value.replace(/[^0-9]/g, '');
 
+// How often an open chat checks for new messages.
+const CHAT_REFRESH_MS = 6000;
+
 export default function B2BProfileScreen({ navigation, route }: any) {
   // Older callers pass the whole business; newer ones pass just its id.
   const id: string | undefined = route.params?.id ?? route.params?.business?.id;
@@ -57,6 +60,7 @@ export default function B2BProfileScreen({ navigation, route }: any) {
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [chatError, setChatError] = useState(false);
+  const [sendingChat, setSendingChat] = useState(false);
   const chatListRef = useRef<FlatList<any>>(null);
 
   const load = useCallback(async () => {
@@ -88,11 +92,18 @@ export default function B2BProfileScreen({ navigation, route }: any) {
     if (id) b2bApi.recordView(String(id));
   }, [id]);
 
+  // While the chat is open it is reloaded every few seconds, so the
+  // business's reply shows up without closing and reopening it.
   useEffect(() => {
     if (!chatOpen || !id) return;
-    apiClient.get(`/b2b/${id}/chat`)
-      .then((res) => { setChatMessages(res.data); setChatError(false); })
-      .catch(() => setChatError(true));
+    let cancelled = false;
+    const loadChat = () =>
+      apiClient.get(`/b2b/${id}/chat`)
+        .then((res) => { if (!cancelled) { setChatMessages(res.data); setChatError(false); } })
+        .catch(() => { if (!cancelled) setChatError(true); });
+    loadChat();
+    const timer = setInterval(loadChat, CHAT_REFRESH_MS);
+    return () => { cancelled = true; clearInterval(timer); };
   }, [chatOpen, id]);
 
   if (loading) {
@@ -167,13 +178,17 @@ export default function B2BProfileScreen({ navigation, route }: any) {
 
   const sendChat = async () => {
     const text = chatInput.trim();
-    if (!text) return;
+    // A second tap while the first is still on its way sent the message twice.
+    if (!text || sendingChat) return;
+    setSendingChat(true);
     try {
       const res = await apiClient.post(`/b2b/${b.id}/chat`, { text });
-      setChatMessages((rows) => [...rows, res.data]);
+      setChatMessages((rows) => (rows.some((row) => row.id === res.data.id) ? rows : [...rows, res.data]));
       setChatInput('');
     } catch (error) {
       Alert.alert('Message not sent', b2bErrorMessage(error));
+    } finally {
+      setSendingChat(false);
     }
   };
 
@@ -465,7 +480,7 @@ export default function B2BProfileScreen({ navigation, route }: any) {
           />
           <View style={{ flexDirection: 'row', alignItems: 'center', padding: 10, paddingBottom: insets.bottom + 10, backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: B.border }}>
             <TextInput value={chatInput} onChangeText={setChatInput} placeholder="Type a message..." placeholderTextColor={B.faint} style={[ui.input, { flex: 1 }]} />
-            <TouchableOpacity onPress={sendChat} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: B.primary, alignItems: 'center', justifyContent: 'center', marginLeft: 8 }}>
+            <TouchableOpacity onPress={sendChat} disabled={sendingChat} accessibilityLabel="Send message" style={{ opacity: sendingChat ? 0.6 : 1, width: 44, height: 44, borderRadius: 22, backgroundColor: B.primary, alignItems: 'center', justifyContent: 'center', marginLeft: 8 }}>
               <LucideIcon name="Send" size={18} color="#fff" />
             </TouchableOpacity>
           </View>

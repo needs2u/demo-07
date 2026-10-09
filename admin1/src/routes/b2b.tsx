@@ -25,7 +25,10 @@ export const Route = createFileRoute("/b2b")({
 const DEFAULT_BUSINESS = {
   name: "", category: "", location: "", email: "", phone: "", altPhone: "",
   description: "", images: [], brochure: null, isVerified: true,
-  rating: 5, reviews: 0, isSponsored: false,
+  rating: 0, reviews: 0, isSponsored: false,
+  // The customer account (email or phone) the listing belongs to. That
+  // account receives its quote requests. Blank = nobody.
+  ownerAccount: "",
   businessType: "", subCategory: "", whatsapp: "", openingTime: "", closingTime: "",
   tags: [] as string[], highlights: [] as string[], logo: null as string | null, coverImage: null as string | null,
 };
@@ -97,7 +100,8 @@ function B2BBusinesses() {
       if (selectedBusiness) {
         setSelectedBusiness({ ...selectedBusiness, isVerified: variables.isVerified });
       }
-    }
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || e?.response?.data?.error || "Could not change the approval"),
   });
 
   const createMutation = useMutation({
@@ -107,7 +111,8 @@ function B2BBusinesses() {
       setCreateOpen(false);
       setNewBusiness(DEFAULT_BUSINESS);
       toast.success("Business created");
-    }
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || e?.response?.data?.error || "Could not create the business"),
   });
 
   const updateMutation = useMutation({
@@ -117,15 +122,17 @@ function B2BBusinesses() {
       setEditOpen(false);
       setEditingBusiness(null);
       toast.success("Business updated");
-    }
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || e?.response?.data?.error || "Could not save the business"),
   });
 
   const deleteMutation = useMutation({
     mutationFn: api.deleteB2BBusiness,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["b2b"] });
-      toast.success("Business deleted");
-    }
+      toast.success("Business removed");
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || e?.response?.data?.error || "Could not remove the business"),
   });
 
   const handleConfirmVerification = () => {
@@ -203,7 +210,7 @@ function B2BBusinesses() {
             <Edit2 className="h-3.5 w-3.5" />
           </button>
           <button 
-            onClick={() => { if(confirm("Are you sure you want to delete this business?")) deleteMutation.mutate(row.id) }}
+            onClick={() => { if(confirm("Remove this business? Buyers will no longer see it and requests still waiting will be closed. Requests, chats and reviews already made are kept.")) deleteMutation.mutate(row.id) }}
             className="h-7 w-7 rounded hover:bg-destructive/10 inline-flex items-center justify-center text-muted-foreground hover:text-destructive"
             title="Delete"
           >
@@ -218,6 +225,13 @@ function B2BBusinesses() {
     <div className="grid gap-4 py-2 max-h-[60vh] overflow-y-auto px-2">
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-1.5 col-span-2"><Label>Business Name</Label><Input value={state.name} onChange={e => setState({...state, name: e.target.value})} placeholder="e.g. Acme Corp" /></div>
+        <div className="space-y-1.5 col-span-2">
+          <Label>Owner account (email or phone)</Label>
+          <Input value={state.ownerAccount ?? ''} onChange={e => setState({...state, ownerAccount: e.target.value})} placeholder={state.userId ? 'Leave blank to keep the current owner' : 'The customer account that should receive this listing\'s requests'} />
+          <p className="text-[11px] text-muted-foreground">
+            {state.userId ? 'This listing has an owner. Enter another account to hand it over.' : 'This listing has no owner yet, so its quote requests reach nobody.'} Must be the email or phone of an existing customer account.
+          </p>
+        </div>
         <div className="space-y-1.5">
           <Label>Category</Label>
           {(() => {
@@ -464,7 +478,7 @@ function B2BBusinesses() {
               {renderBusinessForm(newBusiness, setNewBusiness)}
               <DialogFooter>
                 <Button variant="ghost" onClick={() => setCreateOpen(false)}>Cancel</Button>
-                <Button onClick={() => createMutation.mutate(newBusiness)} disabled={!newBusiness.name || isUploading}>Create Business</Button>
+                <Button onClick={() => { const { ownerAccount, ...rest } = newBusiness; createMutation.mutate(ownerAccount?.trim() ? { ...rest, ownerAccount: ownerAccount.trim() } : rest); }} disabled={!newBusiness.name?.trim() || !newBusiness.category?.trim() || !newBusiness.location?.trim() || isUploading || createMutation.isPending}>Create Business</Button>
               </DialogFooter>
             </DialogContent>
           </Dialog>
@@ -508,7 +522,7 @@ function B2BBusinesses() {
           {editingBusiness && renderBusinessForm(editingBusiness, setEditingBusiness)}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setEditOpen(false)}>Cancel</Button>
-            <Button onClick={() => updateMutation.mutate({ id: editingBusiness.id, data: editingBusiness })} disabled={!editingBusiness?.name || isUploading}>Save Changes</Button>
+            <Button onClick={() => { const { ownerAccount, ...rest } = editingBusiness; updateMutation.mutate({ id: editingBusiness.id, data: ownerAccount?.trim() ? { ...rest, ownerAccount: ownerAccount.trim() } : rest }); }} disabled={!editingBusiness?.name?.trim() || !editingBusiness?.category?.trim() || !editingBusiness?.location?.trim() || isUploading || updateMutation.isPending}>Save Changes</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

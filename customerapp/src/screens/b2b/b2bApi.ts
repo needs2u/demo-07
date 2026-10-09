@@ -339,6 +339,9 @@ export const b2bApi = {
   mySummary: () =>
     get<{ enquiries: number; quotes: number; orders: number; saved: number; reviews: number; recentEnquiries: B2BQuote[] }>('/b2b/my-summary')
       .catch(emptyIfMissing({ enquiries: 0, quotes: 0, orders: 0, saved: 0, reviews: 0, recentEnquiries: [] as B2BQuote[] })),
+  // One request, fresh from the server. Null when the server is an older
+  // one without this route, so the caller keeps what it already shows.
+  quote: (quoteId: string) => get<B2BQuote>(`/b2b/quotes/${quoteId}`).catch(emptyIfMissing<B2BQuote | null>(null)),
   setQuoteStatus: (quoteId: string, status: 'Confirmed' | 'Rejected') => apiClient.put(`/b2b/quotes/${quoteId}/status`, { status }).then((res) => res.data as B2BQuote),
 
   // Owner

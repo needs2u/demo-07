@@ -76,6 +76,8 @@ model Message {
   b2bBusinessId String?
   b2bBusiness   B2BBusiness? @relation(fields: [b2bBusinessId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
+
+  @@index([b2bBusinessId, userId])
 }
 
 model Category {
@@ -739,6 +741,9 @@ model B2BBusiness {
   // instead of replacing them. Null until the first review is written.
   seedRating   Float?
   seedReviews  Int?
+  // Set when a listing with requests, chats or reviews is removed: it is
+  // hidden everywhere, but that history is kept for both sides.
+  archivedAt   DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   quotes      B2BQuote[]
@@ -746,6 +751,9 @@ model B2BBusiness {
   items       B2BItem[]
   reviewList  B2BReview[]
   savedBy     B2BSavedBusiness[]
+
+  @@index([userId])
+  @@index([isVerified, archivedAt])
 }
 
 // A product or service a business lists. Buyers cannot purchase these in
@@ -840,6 +848,9 @@ model B2BQuote {
   ownerReply      String?
   repliedAt       DateTime?
   updatedAt       DateTime @default(now()) @updatedAt
+
+  @@index([b2bBusinessId])
+  @@index([customerId])
 }
 
 model CallLog {

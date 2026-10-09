@@ -35,8 +35,13 @@ export default function B2BChatRoomScreen({ route, navigation }: any) {
     }
   }, [businessId, customerId]);
 
+  // Loaded on opening and then every few seconds while the thread is open,
+  // so the buyer's next message appears without leaving the screen.
   useEffect(() => {
-    if (businessId && customerId) fetchMessages();
+    if (!businessId || !customerId) return;
+    fetchMessages();
+    const timer = setInterval(fetchMessages, 6000);
+    return () => clearInterval(timer);
   }, [fetchMessages, businessId, customerId]);
 
   const handleSend = async () => {
@@ -45,11 +50,11 @@ export default function B2BChatRoomScreen({ route, navigation }: any) {
     setSending(true);
     try {
       const res = await apiClient.post(`/b2b/${businessId}/chat/${customerId}`, { text });
-      setMessages((prev) => [...prev, res.data]);
+      setMessages((prev) => (prev.some((row) => row.id === res.data.id) ? prev : [...prev, res.data]));
       setInput('');
     } catch (error) {
       console.error('Error sending B2B reply:', error);
-      Alert.alert('Error', 'Failed to send message. Please try again.');
+      Alert.alert('Message not sent', (error as any)?.response?.data?.message || 'Failed to send message. Please try again.');
     } finally {
       setSending(false);
     }

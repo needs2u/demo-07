@@ -4,8 +4,9 @@ import { authenticateToken, adminHasPage, requirePermission, AuthRequest } from 
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 import {
   optionalUser, isOpenNow, loadB2BCategoryTree, categoryMatchNames, businessInCategory,
-  resolveMainCategory, notifyUser, refreshBusinessRating, resolveBusinessType, renameB2BCategoryEverywhere,
+  resolveMainCategory, notifyUser, refreshBusinessRating, resolveBusinessType, renameB2BCategoryEverywhere, isListingLive, ownFileUrl,
 } from '../lib/b2b';
+import { rateLimit } from '../lib/rateLimit';
 
 // The B2B marketplace on top of the listings in routes/b2b.ts: categories,
 // a business's products/services, reviews, saved businesses and the
@@ -50,7 +51,7 @@ router.get('/categories', async (_req: Request, res: Response) => {
   try {
     const [tree, businesses, offCategories, offSubCategories] = await Promise.all([
       loadB2BCategoryTree(),
-      prisma.b2BBusiness.findMany({ where: { isVerified: true }, select: { category: true, subCategory: true } }),
+      prisma.b2BBusiness.findMany({ where: { isVerified: true, archivedAt: null }, select: { category: true, subCategory: true } }),
       prisma.subcategory.findMany({ where: { categoryId: 'b2b', active: false }, select: { id: true, name: true } }),
       prisma.b2BSubCategory.findMany({ select: { name: true, active: true, categoryId: true } }),
     ]);
@@ -180,7 +181,7 @@ router.delete('/subcategories/:subId', auth, adminOnly, async (req: Request, res
 router.get('/items', async (req: Request, res: Response) => {
   try {
     const { q, type, category, businessId, minPrice, maxPrice, sort } = req.query;
-    const where: any = { active: true, business: { isVerified: true } };
+    const where: any = { active: true, business: { isVerified: true, archivedAt: null } };
     if (typeof type === 'string' && ITEM_TYPES.includes(type)) where.type = type;
     if (typeof businessId === 'string' && businessId) where.b2bBusinessId = businessId;
     if (typeof category === 'string' && category && category !== 'All') where.category = { equals: category, mode: 'insensitive' };
@@ -215,7 +216,7 @@ router.get('/items', async (req: Request, res: Response) => {
 // Everything the owner has listed across their businesses, inactive included.
 router.get('/my-items', auth, async (req: AuthRequest, res: Response) => {
   try {
-    const where: any = { business: { userId: req.user?.id } };
+    const where: any = { business: { userId: req.user?.id, archivedAt: null } };
     if (typeof req.query.businessId === 'string' && req.query.businessId) where.b2bBusinessId = req.query.businessId;
     res.json(await prisma.b2BItem.findMany({ where, orderBy: { createdAt: 'desc' }, include: { business: { select: { id: true, name: true } } } }));
   } catch (error: any) {
@@ -234,7 +235,7 @@ const itemDataFromBody = (body: any, partial: boolean) => {
   set('unit', str(body.unit));
   set('moq', num(body.moq));
   set('moqUnit', str(body.moqUnit));
-  set('images', strList(body.images));
+  set('images', strList(body.images).filter((url) => !!ownFileUrl(url)).slice(0, 8));
   set('tag', str(body.tag));
   set('active', body.active !== false);
   return data;
@@ -291,7 +292,7 @@ router.get('/saved', auth, async (req: AuthRequest, res: Response) => {
       orderBy: { createdAt: 'desc' },
       include: { business: true },
     });
-    res.json(rows.map((r) => ({ ...r.business, isSaved: true, isOpenNow: isOpenNow(r.business), savedAt: r.createdAt })));
+    res.json(rows.filter((r) => isListingLive(r.business)).map((r) => ({ ...r.business, userId: undefined, seedRating: undefined, seedReviews: undefined, isSaved: true, isOpenNow: isOpenNow(r.business), savedAt: r.createdAt })));
   } catch (error: any) {
     res.status(500).json({ message: 'Error fetching saved businesses', error: error.message });
   }
@@ -394,7 +395,7 @@ router.get('/owner-summary', auth, async (req: AuthRequest, res: Response) => {
     const days = Math.min(365, Math.max(1, Number(req.query.days) || 30));
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
     const businesses = await prisma.b2BBusiness.findMany({
-      where: { userId: req.user!.id },
+      where: { userId: req.user!.id, archivedAt: null },
       select: { id: true, name: true, logo: true, images: true, businessType: true, rating: true, reviews: true, views: true, isVerified: true },
     });
     const ids = businesses.map((b) => b.id);
@@ -425,6 +426,27 @@ router.get('/owner-summary', auth, async (req: AuthRequest, res: Response) => {
   } catch (error: any) {
     console.error('Error fetching B2B owner summary:', error);
     res.status(500).json({ message: 'Error fetching summary', error: error.message });
+  }
+});
+
+// One request, for the buyer who sent it, the owner it went to, or an admin.
+// The request page opens from a list row and would otherwise never learn
+// that the other side had acted on it.
+router.get('/quotes/:quoteId', auth, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const quote = await prisma.b2BQuote.findUnique({ where: { id: req.params.quoteId as string }, include: quoteInclude });
+    if (!quote) {
+      res.status(404).json({ message: 'Request not found' });
+      return;
+    }
+    const isBuyer = quote.customerId === req.user?.id;
+    if (!isBuyer && !(await canManageBusiness(req, quote.business))) {
+      res.status(403).json({ message: 'Forbidden' });
+      return;
+    }
+    res.json(quote);
+  } catch (error: any) {
+    res.status(500).json({ message: 'Error fetching request', error: error.message });
   }
 });
 
@@ -460,7 +482,7 @@ router.get('/admin/reviews', auth, adminOnly, async (_req: Request, res: Respons
 });
 
 // Owner answers a request with a price and/or a note.
-router.put('/quotes/:quoteId/reply', auth, async (req: AuthRequest, res: Response): Promise<void> => {
+router.put('/quotes/:quoteId/reply', auth, rateLimit('b2b-reply', 60, 60 * 1000), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const quote = await prisma.b2BQuote.findUnique({ where: { id: req.params.quoteId as string }, include: { business: true } });
     if (!quote) {
@@ -473,6 +495,16 @@ router.put('/quotes/:quoteId/reply', auth, async (req: AuthRequest, res: Respons
     }
     if (quote.status === 'Confirmed') {
       res.status(400).json({ message: 'This request is already confirmed by the buyer.' });
+      return;
+    }
+    // Declined is final too. A price sent on a declined request used to
+    // reopen it, and the buyer could then confirm something they had refused.
+    if (quote.status === 'Rejected') {
+      res.status(400).json({ message: 'This request was declined and is closed.' });
+      return;
+    }
+    if (quote.business.archivedAt) {
+      res.status(400).json({ message: 'This business is no longer listed.' });
       return;
     }
     const quotedPrice = num(req.body.quotedPrice);
@@ -523,6 +555,10 @@ router.put('/quotes/:quoteId/status', auth, async (req: AuthRequest, res: Respon
       res.status(400).json({ message: 'This request is already confirmed.' });
       return;
     }
+    if (quote.status === 'Rejected') {
+      res.status(400).json({ message: 'This request was already declined.' });
+      return;
+    }
     if (status === 'Confirmed') {
       if (!isBuyer) {
         res.status(403).json({ message: 'Only the buyer can confirm a quote' });
@@ -565,7 +601,7 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
     const viewer = optionalUser(req);
     const business = await prisma.b2BBusiness.findUnique({ where: { id } });
     const isOwner = !!business?.userId && business.userId === viewer?.id;
-    if (!business || (!business.isVerified && !isOwner && viewer?.role !== 'admin')) {
+    if (!business || business.archivedAt || (!business.isVerified && !isOwner && viewer?.role !== 'admin')) {
       res.status(404).json({ message: 'Business not found' });
       return;
     }
@@ -577,6 +613,10 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
     ]);
     res.json({
       ...business,
+      // Whose account it is stays private; `isOwner` below is all a screen needs.
+      userId: undefined,
+      seedRating: undefined,
+      seedReviews: undefined,
       businessType: resolveBusinessType(business),
       mainCategory: resolveMainCategory(tree, business),
       isOpenNow: isOpenNow(business),
@@ -603,6 +643,10 @@ router.post('/:id/items', auth, async (req: AuthRequest, res: Response): Promise
       res.status(403).json({ message: 'Forbidden: You do not own this business' });
       return;
     }
+    if (business.archivedAt) {
+      res.status(404).json({ message: 'Business not found' });
+      return;
+    }
     const data = itemDataFromBody(req.body, false);
     if (!data.name) {
       res.status(400).json({ message: 'Name is required' });
@@ -618,8 +662,15 @@ router.post('/:id/items', auth, async (req: AuthRequest, res: Response): Promise
   }
 });
 
-router.get('/:id/reviews', async (req: Request, res: Response) => {
+router.get('/:id/reviews', async (req: Request, res: Response): Promise<void> => {
   try {
+    const viewer = optionalUser(req);
+    const listing = await prisma.b2BBusiness.findUnique({ where: { id: req.params.id as string }, select: { isVerified: true, archivedAt: true, userId: true } });
+    const mine = !!listing?.userId && listing.userId === viewer?.id;
+    if (!listing || listing.archivedAt || (!listing.isVerified && !mine && viewer?.role !== 'admin')) {
+      res.status(404).json({ message: 'Business not found' });
+      return;
+    }
     res.json(await prisma.b2BReview.findMany({
       where: { b2bBusinessId: req.params.id as string },
       orderBy: { updatedAt: 'desc' },
@@ -631,7 +682,7 @@ router.get('/:id/reviews', async (req: Request, res: Response) => {
 });
 
 // Posting again replaces the caller's earlier review of the same business.
-router.post('/:id/reviews', auth, async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/reviews', auth, rateLimit('b2b-review', 10, 60 * 1000), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const b2bBusinessId = req.params.id as string;
     const userId = req.user!.id;
@@ -641,7 +692,7 @@ router.post('/:id/reviews', auth, async (req: AuthRequest, res: Response): Promi
       return;
     }
     const business = await prisma.b2BBusiness.findUnique({ where: { id: b2bBusinessId } });
-    if (!business) {
+    if (!business || !isListingLive(business)) {
       res.status(404).json({ message: 'Business not found' });
       return;
     }
@@ -667,6 +718,13 @@ router.post('/:id/reviews', auth, async (req: AuthRequest, res: Response): Promi
       update: { rating, comment },
     });
     await refreshBusinessRating(b2bBusinessId);
+    const reviewer = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
+    await notifyUser(
+      business.userId,
+      `New review for ${business.name}`,
+      `${reviewer?.name || 'A buyer'} gave ${rating} star${rating === 1 ? '' : 's'}${comment ? `: ${comment.slice(0, 100)}` : '.'}`,
+      { type: 'b2b_review', businessId: business.id }
+    );
     res.status(201).json(review);
   } catch (error: any) {
     console.error('Error saving B2B review:', error);
@@ -683,8 +741,8 @@ router.post('/:id/save', auth, async (req: AuthRequest, res: Response): Promise<
     const existing = await prisma.b2BSavedBusiness.findUnique({ where: key });
     const want = typeof req.body?.saved === 'boolean' ? req.body.saved : !existing;
     if (want && !existing) {
-      const business = await prisma.b2BBusiness.findUnique({ where: { id: b2bBusinessId }, select: { id: true } });
-      if (!business) {
+      const business = await prisma.b2BBusiness.findUnique({ where: { id: b2bBusinessId }, select: { id: true, isVerified: true, archivedAt: true } });
+      if (!business || !isListingLive(business)) {
         res.status(404).json({ message: 'Business not found' });
         return;
       }

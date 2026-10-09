@@ -140,3 +140,13 @@ CREATE TABLE IF NOT EXISTS "CouponUsage" (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "CouponUsage_couponId_userId_checkoutId_key" ON "CouponUsage"("couponId", "userId", "checkoutId");
 CREATE INDEX IF NOT EXISTS "CouponUsage_userId_couponId_idx" ON "CouponUsage"("userId", "couponId");
+
+-- B2B: a removed listing that has history is archived, not deleted.
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "archivedAt" TIMESTAMP(3);
+
+-- B2B: indexes for the lookups every screen makes.
+CREATE INDEX IF NOT EXISTS "B2BBusiness_userId_idx" ON "B2BBusiness"("userId");
+CREATE INDEX IF NOT EXISTS "B2BBusiness_isVerified_archivedAt_idx" ON "B2BBusiness"("isVerified", "archivedAt");
+CREATE INDEX IF NOT EXISTS "B2BQuote_b2bBusinessId_idx" ON "B2BQuote"("b2bBusinessId");
+CREATE INDEX IF NOT EXISTS "B2BQuote_customerId_idx" ON "B2BQuote"("customerId");
+CREATE INDEX IF NOT EXISTS "Message_b2bBusinessId_userId_idx" ON "Message"("b2bBusinessId", "userId");

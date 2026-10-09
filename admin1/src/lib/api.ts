@@ -230,6 +230,8 @@ export const api = {
   updateB2BItem: (id: string, data: any) => apiClient.put(`/b2b/items/${id}`, data).then(res => res.data),
   deleteB2BItem: (id: string) => apiClient.delete(`/b2b/items/${id}`).then(res => res.data),
   getB2BQuotes: () => apiClient.get('/b2b/admin/quotes').then(res => res.data),
+  replyToB2BQuote: (id: string, data: { quotedPrice?: string; ownerReply?: string }) => apiClient.put(`/b2b/quotes/${id}/reply`, data).then(res => res.data),
+  setB2BQuoteStatus: (id: string, status: 'Rejected') => apiClient.put(`/b2b/quotes/${id}/status`, { status }).then(res => res.data),
   getB2BReviews: () => apiClient.get('/b2b/admin/reviews').then(res => res.data),
   deleteB2BReview: (id: string) => apiClient.delete(`/b2b/reviews/${id}`).then(res => res.data),
 

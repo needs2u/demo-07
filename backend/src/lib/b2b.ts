@@ -176,3 +176,49 @@ export const refreshBusinessRating = async (b2bBusinessId: string) => {
     },
   });
 };
+
+// A listing buyers may see and contact: approved, and not removed.
+// (A removed listing that has requests, chats or reviews is archived
+// instead of deleted, so that history survives; see DELETE /b2b/:id.)
+export const isListingLive = (business: { isVerified?: boolean | null; archivedAt?: Date | null } | null | undefined): boolean =>
+  !!business && !!business.isVerified && !business.archivedAt;
+
+// Files (photos, logo, brochure, a request's attachment) are uploaded to
+// our own storage and only their address is sent here. An address pointing
+// anywhere else is refused, so a listing or a request cannot carry a link
+// to an arbitrary site dressed up as a file.
+const storageHosts = (): string[] => {
+  const hosts: string[] = [];
+  for (const value of [process.env.SUPABASE_URL, process.env.PUBLIC_BASE_URL, process.env.RAILWAY_PUBLIC_DOMAIN]) {
+    if (!value) continue;
+    try {
+      hosts.push(new URL(value.includes('://') ? value : `https://${value}`).host.toLowerCase());
+    } catch {
+      // Not a usable address; ignore it.
+    }
+  }
+  return hosts;
+};
+
+// Returns the address when it is acceptable, null when it is empty, and
+// undefined when it must be refused.
+export const ownFileUrl = (value: unknown): string | null | undefined => {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'string' || value.length > 1000) return undefined;
+  const text = value.trim();
+  if (!text) return null;
+  // A path on this server ("/uploads/...") is ours by definition.
+  if (text.startsWith('/') && !text.startsWith('//')) return text;
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
+  const hosts = storageHosts();
+  // With no storage address configured there is nothing to compare with,
+  // so only the form of the address is checked.
+  if (hosts.length === 0) return text;
+  return hosts.includes(url.host.toLowerCase()) ? text : undefined;
+};
