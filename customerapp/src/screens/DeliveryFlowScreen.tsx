@@ -585,7 +585,12 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         travelMode: 'DRIVE',
       }),
     })
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        // Says so in the log when Google refuses (for example the Routes API
+        // is not allowed on the Maps key), instead of failing silently.
+        if (!res.ok) console.warn(`Road distance lookup refused by Google (HTTP ${res.status}); using the direct distance.`);
+        return res.ok ? res.json() : null;
+      })
       .then((data) => {
         const meters = Number(data?.routes?.[0]?.distanceMeters);
         // Same rounding and 1 km minimum as the straight-line figure.
@@ -599,7 +604,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
   const straightLineDistanceKm = calculateDistanceKm(pickupLat, pickupLng, dropLat, dropLng);
   const calculatedDistance = roadDistanceKm ?? straightLineDistanceKm;
-  const distanceBasis = roadDistanceKm !== null ? 'by road' : 'straight-line';
 
   // Admin's base fare and per-km rate for a vehicle (Settings > delivery
   // rates). The per-km rate is what the customer is shown while choosing;
@@ -1683,7 +1687,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       </View>
                       <View className="flex-1">
                         <Text className="text-slate-800 font-extrabold text-xs">
-                          Calculated Distance: <Text className="text-[#2CA01C]">{calculatedDistance} km</Text> ({distanceBasis})
+                          Calculated Distance: <Text className="text-[#2CA01C]">{calculatedDistance} km</Text>
                         </Text>
                         <Text className="text-slate-500 text-[10px] font-medium">
                           First {pricingSettings.baseKm} km included in base fare
@@ -2714,7 +2718,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
                     <Text style={reviewCardTitle}>Route</Text>
                     <View style={{ backgroundColor: '#F1F5F9', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 }}>
-                      <Text style={{ color: '#334155', fontSize: 11, fontWeight: '700' }}>{calculatedDistance} km {distanceBasis}</Text>
+                      <Text style={{ color: '#334155', fontSize: 11, fontWeight: '700' }}>{calculatedDistance} km</Text>
                     </View>
                   </View>
                   <View style={{ flexDirection: 'row' }}>
