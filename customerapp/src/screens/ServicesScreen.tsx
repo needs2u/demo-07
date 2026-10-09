@@ -659,7 +659,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
         key={subcat.id}
         onPress={() => handleSubcategoryBook(subcat)}
         style={{ width: cardWidth, minHeight: 136 }}
-        className="bg-white rounded-[24px] border border-slate-100/80 mb-3 flex-row shadow-sm shadow-slate-100/10 overflow-hidden"
+        className="bg-white rounded-[24px] border border-[#083281]/25 mb-3 flex-row shadow-sm shadow-slate-100/10 overflow-hidden"
       >
         <View style={{ width: imageWidth, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
           <ExpoImage
@@ -668,34 +668,6 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
             contentFit="cover"
             recyclingKey={subcat.id}
           />
-          {isHouseHelper && (
-            <View
-              style={{
-                position: 'absolute',
-                top: 8,
-                left: 8,
-                backgroundColor: '#FEF3C7',
-                borderColor: '#F59E0B',
-                borderWidth: 1,
-                borderRadius: 12,
-                paddingHorizontal: 7,
-                paddingVertical: 2.5,
-                flexDirection: 'row',
-                alignItems: 'center',
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: 1 },
-                shadowOpacity: 0.15,
-                shadowRadius: 2,
-                elevation: 3,
-                zIndex: 10,
-              }}
-            >
-              <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
-              <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
-                {t('Instant') || 'Instant'}
-              </Text>
-            </View>
-          )}
         </View>
         <View className="flex-1 justify-between pl-3 pr-4 py-3">
           <View>
@@ -723,13 +695,20 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                 <LucideIcon name="Award" size={11} color="#3B82F6" className="mr-1" />
                 <Text className="text-blue-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Experts</Text>
               </View>
+              {/* Instant: next to Experts, in green (it used to sit on the picture). */}
+              {isHouseHelper && (
+                <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30 ml-1 mb-1">
+                  <LucideIcon name="Zap" size={11} color="#10B981" className="mr-1" />
+                  <Text className="text-emerald-700 font-extrabold" style={{ fontSize: 9 }}>{t('Instant') || 'Instant'}</Text>
+                </View>
+              )}
             </View>
           </View>
 
           <View className="flex-row justify-between items-center mt-1.5 pt-2 border-t border-slate-100/60">
             <View>
               <Text className="text-primary font-semibold tracking-wider mb-0.5" style={{ fontSize: Math.max(8, typography.small - 3) }}>
-                {t('starts_at') || 'Starts'}
+                {t('starts_at') || 'Starts from'}
               </Text>
               <View className="flex-row items-baseline">
                 <Text className="text-primary-600 font-bold leading-5" style={{ fontSize: typography.body + 2 }}>
@@ -961,16 +940,14 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                           {bento.subTitle}
                         </Text>
 
-                        {/* Pill Button with "Book Now" and Arrow — not on B2B,
-                            which is a business directory, not something to book. */}
-                        {category.id !== 'b2b' && (
-                          <View style={{ backgroundColor: bento.iconBg, gap: 4 }} className="flex-row items-center px-3 py-1.5 rounded-full self-start">
-                            <Text style={{ fontSize: 9, fontWeight: '800', color: bento.iconColor }} className="tracking-wider">
-                              Book Now
-                            </Text>
-                            <LucideIcon name="ArrowRight" size={layout.iconSize(12)} color={bento.iconColor} />
-                          </View>
-                        )}
+                        {/* Pill button with an arrow. B2B is a business directory,
+                            not something to book, so its pill says Explore Now. */}
+                        <View style={{ backgroundColor: bento.iconBg, gap: 4 }} className="flex-row items-center px-3 py-1.5 rounded-full self-start">
+                          <Text style={{ fontSize: 9, fontWeight: '800', color: bento.iconColor }} className="tracking-wider">
+                            {category.id === 'b2b' ? 'Explore Now' : 'Book Now'}
+                          </Text>
+                          <LucideIcon name="ArrowRight" size={layout.iconSize(12)} color={bento.iconColor} />
+                        </View>
                       </View>
                     </ScaleButton>
                   );
@@ -1083,7 +1060,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                     key={item.id}
                     onPress={() => handleSubcategoryBook(item)}
                     style={{ width: serviceCardWidth, marginRight: 12 }}
-                    className="bg-white rounded-[24px] border border-slate-400 shadow-sm shadow-slate-200/10 overflow-hidden"
+                    className="bg-white rounded-[24px] border border-[#083281]/25 shadow-sm shadow-slate-200/10 overflow-hidden"
                   >
                         {/* Square image area filled edge to edge, same as the cards on the View All page. */}
                     <ExpoImage source={trendingImg} style={{ width: '100%', height: serviceCardImageHeight, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF' }} contentFit="cover" />
@@ -1168,7 +1145,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                             if (matchedSubcat) handleSubcategoryBook(matchedSubcat);
                           }}
                           style={{ width: serviceCardWidth, marginRight: 12 }}
-                          className="bg-white rounded-[24px] border border-slate-400 shadow-sm shadow-slate-200/10 overflow-hidden"
+                          className="bg-white rounded-[24px] border border-[#083281]/25 shadow-sm shadow-slate-200/10 overflow-hidden"
                         >
                           <ExpoImage
                             source={typeof serviceImg === 'string' || (serviceImg && serviceImg.uri) ? (typeof serviceImg === 'string' ? { uri: serviceImg } : serviceImg) : serviceImg}
@@ -1222,7 +1199,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       key={item.id}
                       onPress={() => handleSubcategoryBook(item)}
                       style={{ width: serviceCardWidth, marginRight: 12 }}
-                      className="bg-white rounded-[24px] border border-slate-400 shadow-sm shadow-slate-200/10 overflow-hidden"
+                      className="bg-white rounded-[24px] border border-[#083281]/25 shadow-sm shadow-slate-200/10 overflow-hidden"
                     >
                           {/* Square image area filled edge to edge, same as the cards on the View All page. */}
                       <ExpoImage source={recommendedImg} style={{ width: '100%', height: serviceCardImageHeight, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF' }} contentFit="cover" />

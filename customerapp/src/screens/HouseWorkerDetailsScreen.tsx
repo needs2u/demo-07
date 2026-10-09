@@ -307,7 +307,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                 activeOpacity={0.8}
                 onPress={() => navigation.push('HouseWorkerDetails', { subcategoryId, selectedOption: opt })}
                 style={{ marginBottom: spacing.md, minHeight: 136 }}
-                className="bg-white rounded-[24px] border border-slate-100/80 flex-row shadow-sm shadow-slate-100/20 overflow-hidden"
+                className="bg-white rounded-[24px] border border-[#083281]/25 flex-row shadow-sm shadow-slate-100/20 overflow-hidden"
               >
                 <View style={{ width: isTablet ? 150 : 120, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
                   <Image
@@ -315,34 +315,6 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                     style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
                     contentFit="cover"
                   />
-                  {isInstantService && (
-                    <View
-                      style={{
-                        position: 'absolute',
-                        top: 8,
-                        left: 8,
-                        backgroundColor: '#FEF3C7',
-                        borderColor: '#F59E0B',
-                        borderWidth: 1,
-                        borderRadius: 12,
-                        paddingHorizontal: 7,
-                        paddingVertical: 2.5,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        shadowColor: '#000',
-                        shadowOffset: { width: 0, height: 1 },
-                        shadowOpacity: 0.15,
-                        shadowRadius: 2,
-                        elevation: 3,
-                        zIndex: 10,
-                      }}
-                    >
-                      <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
-                      <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
-                        {t('Instant') || 'Instant'}
-                      </Text>
-                    </View>
-                  )}
                 </View>
 
                 <View className="flex-1 flex-row items-center pl-2 pr-4 py-3.5">
@@ -373,6 +345,13 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                           <LucideIcon name="Award" size={11} color="#3B82F6" className="mr-1" />
                           <Text className="text-blue-700 font-extrabold text-[9px]">Experts</Text>
                         </View>
+                        {/* Instant: next to Experts, in green (it used to sit on the picture). */}
+                        {isInstantService && (
+                          <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30 ml-1 mb-1">
+                            <LucideIcon name="Zap" size={11} color="#10B981" className="mr-1" />
+                            <Text className="text-emerald-700 font-extrabold" style={{ fontSize: 9 }}>{t('Instant') || 'Instant'}</Text>
+                          </View>
+                        )}
                       </View>
                     </View>
 

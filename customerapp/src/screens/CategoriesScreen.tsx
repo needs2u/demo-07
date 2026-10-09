@@ -24,6 +24,7 @@ import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { TOP_CATEGORIES_DATA } from './HomeScreen';
 import { isCustomCategory } from '../lib/categoryRouting';
+import { b2bApi } from './b2b/b2bApi';
 const SERVICE_IMAGES: Record<string, any> = {
   hourly_bookings: require('../../assets/withnobg/householdhelper.png'),
   bathroom_cleaning: require('../../assets/withnobg/bathcleaning.png'),
@@ -279,6 +280,21 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const [visibleFilter, setVisibleFilter] = useState('all');
   const sectionOffsetsRef = useRef<Record<string, number>>({});
 
+  // Every B2B category, for the B2B section below. A category that matches a
+  // catalog row keeps that row (and so its picture).
+  const [b2bCategoryList, setB2bCategoryList] = useState<{ id: string; name: string; image: string | null }[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    b2bApi.categories()
+      .then((list) => { if (!cancelled) setB2bCategoryList(list.map((c) => ({ id: c.id, name: c.name, image: c.image }))); })
+      .catch(() => { /* The catalog rows are shown instead. */ });
+    return () => { cancelled = true; };
+  }, []);
+  const b2bCategoryCards = b2bCategoryList.map((c) => {
+    const known = subcategories.find((sc: any) => (sc.name || '').trim().toLowerCase() === c.name.trim().toLowerCase() || sc.id === c.id);
+    return known || { id: c.id, name: c.name, imageKey: c.image || undefined, description: '', icon: '' };
+  });
+
   // Previously a separate hardcoded copy of the same ids/order as Home's
   // "Top Services" section (TOP_CATEGORIES_DATA) — kept in sync by hand,
   // so this page could silently drift out of step with what Home actually
@@ -527,8 +543,14 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
 
         {sortedCategories.filter(cat => activeFilter === 'all' || cat.id === activeFilter).map((cat) => {
           const normalizedQuery = searchQuery.trim().toLowerCase();
-          const catSubcats = subcategories
-            .filter(s => s.categoryId === cat.id)
+          // B2B's cards are its own categories (the same list as the B2B
+          // Categories page), not the few catalog rows filed under "b2b":
+          // those were a fixed handful, so categories added since never
+          // showed here.
+          const sectionItems: any[] = isB2BCategory(cat) && b2bCategoryCards.length > 0
+            ? b2bCategoryCards.map((card) => ({ ...card, categoryId: cat.id }))
+            : subcategories.filter(s => s.categoryId === cat.id);
+          const catSubcats = sectionItems
             .filter(s => !normalizedQuery || resolveSubcatName(s).toLowerCase().includes(normalizedQuery))
             .sort((a, b) => resolveSubcatName(a).localeCompare(resolveSubcatName(b)));
 
@@ -589,7 +611,8 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                           borderRadius: 18,
                           overflow: 'hidden',
                           borderWidth: 1,
-                          borderColor: '#94a3b8',
+                          // Same border as the search bar above.
+                          borderColor: 'rgba(8, 50, 129, 0.25)',
                         }}
                       >
                         <View style={{ width: '100%', height: catCardImageHeight, overflow: 'hidden', padding: 0, position: 'relative' }}>

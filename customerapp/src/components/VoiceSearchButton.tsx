@@ -30,6 +30,9 @@ const notify = (message: string, permissionBlocked: boolean) => {
 
 // Mic chip for a search bar: tap to speak, tap again to stop. Tinted when idle;
 // solid red with a pulsing ring while listening.
+// Same blue as the active tab icon (AppNavigator's activeTabColor).
+const MIC_ICON_COLOR = '#1D4ED8';
+
 export const VoiceSearchButton: React.FC<VoiceSearchButtonProps> = ({
   onResult,
   finalOnly = false,
@@ -124,7 +127,9 @@ export const VoiceSearchButton: React.FC<VoiceSearchButtonProps> = ({
           backgroundColor: active ? LISTENING_COLOR : `${color}1F`,
         }}
       >
-        <LucideIcon name="Mic" size={size} color={active ? '#FFFFFF' : color} />
+        {/* The mic itself is always the blue of the selected tab in the
+            bottom bar; `color` only tints the chip behind it. */}
+        <LucideIcon name="Mic" size={size} color={active ? '#FFFFFF' : MIC_ICON_COLOR} />
       </View>
     </TouchableOpacity>
   );
