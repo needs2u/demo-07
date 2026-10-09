@@ -124,33 +124,14 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
 
         {headerContent ? <View style={[styles.header, { paddingTop: 14 + topInset }]}>{headerContent(slide)}</View> : null}
 
-        <View style={[styles.content, { top: (headerContent ? 84 : 24) + topInset }]}>
+        <View style={[styles.content, { top: (headerContent ? 68 : 16) + topInset }]}>
           <Text
             style={[
               styles.title,
               { color: slide.titleColor },
-              // Same custom-font + uppercase treatment as the Services page
-              // hero headlines, applied on top of the existing title text
-              // as-is (not rewording it — uppercase here is purely a
-              // display transform, the underlying `slide.title` string is
-              // untouched).
-              // fontWeight explicitly cleared here — styles.title's '800'
-              // was fighting each custom font file's own baked-in weight
-              // (900/700/400/700 depending on category), which is exactly
-              // what made the thickness not match Services' headlines
-              // (which never set a numeric fontWeight alongside their
-              // custom font, for the same reason).
-              slide.titleFontFamily ? { fontFamily: slide.titleFontFamily, textTransform: 'uppercase', fontWeight: undefined } : null,
-              // The italic cut's letterforms/spacing were kept as-is (see
-              // HomeScreen.tsx's comment on PHOTO_HERO_SLIDES — swapping to
-              // the upright cut of these fonts changed the look, not just
-              // the slant), but the slide was asked to read straight, not
-              // leaning right. This counter-shears the rendered text back
-              // toward vertical instead of switching font files. -10deg is
-              // an estimate for these two families' italic angle — I can't
-              // preview the actual render, so it may need a small nudge
-              // (try -8 to -14) once you see it on device.
-              slide.titleFontFamily?.includes('_Italic') ? { transform: [{ skewX: '-10deg' }] } : null,
+              // Plain text: the app's own font, as typed. The slides used to
+              // set a display font per category, in capitals and (for two of
+              // them) slanted.
             ]}
           >
             {slide.title}
