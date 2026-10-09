@@ -1075,6 +1075,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
   // Animation values
   const fadeAnim = useRef(new Animated.Value(0)).current;
+  // True once the current step has finished fading in.
+  const [stepSettled, setStepSettled] = useState(false);
   const progressAnim = useRef(new Animated.Value(0)).current;
   const [activeBanner, setActiveBanner] = useState<number>(0);
   const [showAllVehicles, setShowAllVehicles] = useState<boolean>(false);
@@ -1083,12 +1085,16 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   useEffect(() => {
     // The preview map is unmounted on every step but the address one.
     if (step !== 2) setPreviewMapReady(false);
+    // The step fades in from fully transparent. A map created inside a
+    // transparent view can stay blank on Android, so the preview map is
+    // only put on screen once the fade has finished.
+    setStepSettled(false);
     fadeAnim.setValue(0);
     Animated.timing(fadeAnim, {
       toValue: 1,
       duration: 350,
       useNativeDriver: true,
-    }).start();
+    }).start(() => setStepSettled(true));
 
     // Animate progress line width
     Animated.timing(progressAnim, {
@@ -2209,6 +2215,11 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
                 {/* Map View Section */}
                 <View className="bg-white border border-slate-100 shadow-sm rounded-[24px] overflow-hidden mb-6 relative" style={{ height: isTablet ? Math.min(260, layout.maxContentWidth * 0.5) : 260 }}>
+                  {!stepSettled ? (
+                    <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' }]}>
+                      <ActivityIndicator color="#2CA01C" />
+                    </View>
+                  ) : (
                   <MapView
                     ref={previewMapRef}
                     onMapReady={() => setPreviewMapReady(true)}
@@ -2256,6 +2267,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       />
                     )}
                   </MapView>
+                  )}
 
                   {/* Overlay Pin Button on Map */}
                   <TouchableOpacity
