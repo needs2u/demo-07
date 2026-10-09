@@ -3,8 +3,8 @@ import { View, Text } from 'react-native';
 
 // How strong a password is, 0 to 4, from what it is made of. One point each
 // for: at least 8 characters; both small and capital letters; a number; a
-// symbol. A password under 6 characters never scores above 1, however
-// varied, because it is too short to be strong.
+// symbol. A password under 6 characters is always 1 (weak), however varied,
+// because it is too short to be strong.
 export const passwordScore = (password: string): number => {
   if (!password) return 0;
   let score = 0;
@@ -12,7 +12,7 @@ export const passwordScore = (password: string): number => {
   if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
   if (/\d/.test(password)) score += 1;
   if (/[^A-Za-z0-9]/.test(password)) score += 1;
-  if (password.length < 6) return Math.min(score, 1);
+  if (password.length < 6) return 1;
   // Something was typed, so at least one bar shows.
   return Math.max(score, 1);
 };
