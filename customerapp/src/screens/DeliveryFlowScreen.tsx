@@ -1251,15 +1251,12 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     if (suggestedVehicle) setSelectedVehicle(suggestedVehicle.id);
   };
 
-  // The fare, line by line, for the review step's price details. The same
-  // sums as getVehiclePrice above, which gives the total.
-  const fareRates = getVehicleRates(selectedVehicle);
-  const fareExtraKm = Math.max(0, calculatedDistance - pricingSettings.baseKm);
+  // The review step's price details: the delivery amount as one figure,
+  // and the shifting helpers on their own line when the booking has them.
+  const helpersCharge = isPackersAndMovers ? numWorkers * 500 : 0;
   const fareLines = [
-    { label: `Base fare (first ${pricingSettings.baseKm} km)`, amount: selectedVehicle ? fareRates.basePrice : 0 },
-    { label: `Distance charge (${fareExtraKm.toFixed(1)} km × ₹${fareRates.perKmRate})`, amount: selectedVehicle ? Number((fareExtraKm * fareRates.perKmRate).toFixed(2)) : 0 },
-    { label: 'Out-of-station charge', amount: deliveryType === 'out-of-station' ? pricingSettings.outStationSurcharge : 0 },
-    { label: `Shifting helpers (${numWorkers} × ₹500)`, amount: isPackersAndMovers ? numWorkers * 500 : 0 },
+    { label: 'Delivery amount', amount: Math.max(0, Number(calculatePrice() || 0) - helpersCharge) },
+    { label: `Shifting helpers (${numWorkers} × ₹500)`, amount: helpersCharge },
   ].filter((line) => Number(line.amount) > 0);
 
   const handleBackStep = () => {
