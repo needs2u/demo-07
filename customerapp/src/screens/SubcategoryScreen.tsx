@@ -17,6 +17,7 @@ import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { BackButton } from '../components/BackButton';
 import { CardRating, hasCardRating } from '../components/CardRating';
+import { packageTierRank } from '../lib/packageTiers';
 
 
 export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = ({ route, navigation }) => {
@@ -120,7 +121,10 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
       const isBFirst = b.id === 'hourly-bookings' || b.id.includes('advisor');
       if (isAFirst && !isBFirst) return -1;
       if (!isAFirst && isBFirst) return 1;
-      return resolvedName(a).toLowerCase().localeCompare(resolvedName(b).toLowerCase());
+      // Packages by tier (Standard, Silver, Gold, Platinum), the rest by name.
+      // The tier is read from the name admin gave, not its translation.
+      return packageTierRank(a.name) - packageTierRank(b.name)
+        || resolvedName(a).toLowerCase().localeCompare(resolvedName(b).toLowerCase());
     });
 
 

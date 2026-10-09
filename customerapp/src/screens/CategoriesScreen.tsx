@@ -26,6 +26,7 @@ import { TOP_CATEGORIES_DATA } from './HomeScreen';
 import { isCustomCategory } from '../lib/categoryRouting';
 import { b2bApi } from './b2b/b2bApi';
 import { CardRating, hasCardRating } from '../components/CardRating';
+import { packageTierRank } from '../lib/packageTiers';
 const SERVICE_IMAGES: Record<string, any> = {
   hourly_bookings: require('../../assets/withnobg/householdhelper.png'),
   bathroom_cleaning: require('../../assets/withnobg/bathcleaning.png'),
@@ -553,7 +554,8 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
             : subcategories.filter(s => s.categoryId === cat.id);
           const catSubcats = sectionItems
             .filter(s => !normalizedQuery || resolveSubcatName(s).toLowerCase().includes(normalizedQuery))
-            .sort((a, b) => resolveSubcatName(a).localeCompare(resolveSubcatName(b)));
+            // Packages by tier (Standard, Silver, Gold, Platinum), the rest by name.
+            .sort((a, b) => packageTierRank(a.name) - packageTierRank(b.name) || resolveSubcatName(a).localeCompare(resolveSubcatName(b)));
 
           if (catSubcats.length === 0) return null;
 
