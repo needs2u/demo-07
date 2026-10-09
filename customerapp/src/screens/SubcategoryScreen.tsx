@@ -299,7 +299,10 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                 className={`bg-white rounded-[24px] border border-[#083281]/25 ${fullImageCard ? 'flex-col' : 'flex-row'} shadow-sm shadow-slate-100/20 overflow-hidden`}
               >
                 {/* Service cover image: down the left side, or across the top for a full-image card */}
-                <View style={fullImageCard
+                <View
+                  accessible={fullImageCard}
+                  accessibilityLabel={fullImageCard ? resolvedName(subcat) : undefined}
+                  style={fullImageCard
                   ? { width: '100%', aspectRatio: 16 / 9, position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }
                   : { width: imageWidth, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
                   <Image
@@ -310,8 +313,9 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                   />
                 </View>
 
-                {/* Right side Details layout */}
-                <View className="flex-1 justify-between pl-3 pr-4 py-3">
+                {/* Right side Details layout. A full-image card (Apartments &
+                    Community) is the picture alone: no name, price or tags. */}
+                <View className="flex-1 justify-between pl-3 pr-4 py-3" style={fullImageCard ? { display: 'none' } : undefined}>
                   <View>
                     {/* Title */}
                     <Text className="text-slate-800 font-extrabold leading-5" style={{ fontSize: typography.headline + 1 }} numberOfLines={1}>
