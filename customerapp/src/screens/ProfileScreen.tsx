@@ -345,14 +345,27 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
 
           {/* Balance Chips */}
           <View className="flex-row justify-between items-center mt-5 pt-4 border-t border-black/10 w-full">
-            <View className="bg-white border border-slate-200 rounded-2xl p-2.5 items-center flex-1 mr-2.5">
+            {/* Tapping a balance opens its page: Wallet, or Rewards. */}
+            <TouchableOpacity
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Open wallet"
+              onPress={() => navigation.navigate('Wallet')}
+              className="bg-white border border-slate-200 rounded-2xl p-2.5 items-center flex-1 mr-2.5"
+            >
               <Text className="text-slate-500 font-bold text-[9px] uppercase tracking-wider">Wallet</Text>
               <Text className="text-slate-900 font-bold text-sm mt-0.5">₹{Number(walletBalance || 0).toFixed(2)}</Text>
-            </View>
-            <View className="bg-white border border-slate-200 rounded-2xl p-2.5 items-center flex-1 mr-2.5">
+            </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Open rewards"
+              onPress={() => navigation.navigate('Rewards')}
+              className="bg-white border border-slate-200 rounded-2xl p-2.5 items-center flex-1 mr-2.5"
+            >
               <Text className="text-slate-500 font-bold text-[9px] uppercase tracking-wider">Rewards</Text>
               <Text className="text-slate-900 font-bold text-sm mt-0.5">{rewardCoins} pts</Text>
-            </View>
+            </TouchableOpacity>
             <View className="bg-white border border-slate-200 rounded-2xl p-2.5 items-center flex-1">
               <Text className="text-slate-500 font-bold text-[9px] uppercase tracking-wider">Tier</Text>
               <Text className="text-slate-900 font-bold text-[12px] mt-0.5">Gold Member</Text>
