@@ -39,6 +39,7 @@ import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import apiClient from '../api/client';
 import { BackButton } from '../components/BackButton';
+import { ProhibitedItemsSlider } from '../components/ProhibitedItemsSlider';
 import { useWalletOffers, pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../lib/walletOffers';
 import { GOOGLE_PLACES_API_KEY, GOOGLE_PLACES_HEADERS } from '../lib/googlePlaces';
 
@@ -131,17 +132,17 @@ const VEHICLES = [
   }
 ];
 
-const RESTRICTED_ITEMS = [
-  'Dry Ice',
-  'Flammables',
-  'Explosives',
-  'Pets & Animals',
-  'Illegal Goods',
-  'Narcotics',
-  'Hazardous Goods',
-  'Currencies & Coins',
-  'Precious Jewellery'
-];
+// The most each vehicle can carry, in kg, smallest vehicle first (the same
+// order as VEHICLES). Used to check the weight entered and to suggest the
+// right vehicle when it is too much for the one chosen.
+const VEHICLE_MAX_KG: Record<string, number> = {
+  bike: 20,
+  auto: 500,
+  'tata-ace': 1000,
+  'bolero-pickup': 3000,
+  'eicher-14ft': 4500,
+  'container-20ft': 7000,
+};
 
 const GOODS_TYPES = [
   { name: 'Building Materials', icon: 'Grid' },
@@ -206,12 +207,14 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
   // Cargo
   const [packages, setPackages] = useState<number>(1);
-  const [weight, setWeight] = useState<number>(90);
+  // Empty until the customer types it: the weight decides the vehicle.
+  const [weight, setWeight] = useState<number>(0);
+  // The customer's tick that nothing prohibited is being sent.
+  const [declaredNoProhibited, setDeclaredNoProhibited] = useState<boolean>(false);
   const [selectedVehicle, setSelectedVehicle] = useState<VehicleType>(null);
   const [goodsType, setGoodsType] = useState<string | null>(null);
   const [customMaterialName, setCustomMaterialName] = useState<string>('');
   const [goodsValue, setGoodsValue] = useState<string>('');
-  const [restrictedExpanded, setRestrictedExpanded] = useState<boolean>(false);
 
   // Shifting / Helpers
   const [isPackersAndMovers, setIsPackersAndMovers] = useState<boolean>(false);
@@ -1177,24 +1180,26 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         return;
       }
 
-      // Payload constraint verification
-      const vehicle = VEHICLES.find(v => v.id === selectedVehicle);
-      if (vehicle) {
-        let maxCap = 20;
-        if (selectedVehicle === 'bike') maxCap = 20;
-        else if (selectedVehicle === 'auto') maxCap = 500;
-        else if (selectedVehicle === 'tata-ace') maxCap = 1000;
-        else if (selectedVehicle === 'bolero-pickup') maxCap = 3000;
-        else if (selectedVehicle === 'eicher-14ft') maxCap = 4500;
-        else if (selectedVehicle === 'container-20ft') maxCap = 7000;
-
-        if (weight > maxCap) {
+      // Too heavy for the vehicle chosen: the form already shows the vehicle
+      // to upgrade to; this stops the booking going further without it.
+      if (isOverweight && selectedVehicleInfo) {
+        if (suggestedVehicle) {
           Alert.alert(
-            'Weight Limit Exceeded',
-            `Cargo weight (${weight} kg) exceeds ${vehicle.name} payload capacity (${vehicle.capacity}).\n\nPlease select a larger transport vehicle.`
+            'Vehicle Too Small',
+            `${weight} kg is more than a ${selectedVehicleInfo.name} can carry (${selectedVehicleInfo.capacity}).\n\nUpgrade to ${suggestedVehicle.name} (${suggestedVehicle.capacity})?`,
+            [
+              { text: 'Not now', style: 'cancel' },
+              { text: `Upgrade to ${suggestedVehicle.name}`, onPress: upgradeToSuggestedVehicle },
+            ]
           );
-          return;
+        } else {
+          Alert.alert('Load Too Heavy', `${weight} kg is more than our largest vehicle can carry (7 Ton). Please split the load into more than one booking.`);
         }
+        return;
+      }
+      if (!declaredNoProhibited) {
+        Alert.alert('Declaration Required', 'Please confirm that your consignment has no illegal or prohibited items.');
+        return;
       }
       setStep(5);
     } else if (step === 5) {
@@ -1215,6 +1220,16 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     : null;
   const walletOfferSaving = walletDiscountFor(walletOffer, walletOfferFare);
   const walletDiscount = paymentMethod === 'wallet' ? walletOfferSaving : 0;
+
+  // The weight entered against the vehicle chosen. When it is too much, the
+  // smallest vehicle that can carry it is suggested.
+  const selectedVehicleInfo = VEHICLES.find(v => v.id === selectedVehicle) || null;
+  const selectedVehicleMaxKg = selectedVehicle ? VEHICLE_MAX_KG[selectedVehicle] : 0;
+  const isOverweight = !!selectedVehicle && weight > selectedVehicleMaxKg;
+  const suggestedVehicle = isOverweight ? VEHICLES.find(v => VEHICLE_MAX_KG[v.id] >= weight) || null : null;
+  const upgradeToSuggestedVehicle = () => {
+    if (suggestedVehicle) setSelectedVehicle(suggestedVehicle.id);
+  };
 
   const handleBackStep = () => {
     if (step > 1) {
@@ -1333,6 +1348,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         dropAddress: dropAddress || undefined,
         dropLat: dropoffCoords.latitude,
         dropLng: dropoffCoords.longitude,
+        notes: 'Customer declared: no illegal or prohibited items in this consignment.',
         paymentMethod: backendPaymentMethod,
         razorpayOrderId: proof?.orderId,
         razorpayPaymentId: proof?.paymentId,
@@ -1673,7 +1689,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 <View className="mb-4" style={{ gap: 6 }}>
                   {displayedVehicles.map((vehicle) => {
                     const isSelected = selectedVehicle === vehicle.id;
-                    const vehicleRates = getVehicleRates(vehicle.id);
                     return (
                       <TouchableOpacity
                         key={vehicle.id}
@@ -1735,19 +1750,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                           </View>
 
                           {/* Right Column: Pricing & Radio Button */}
-                          <View className="items-end justify-between self-stretch py-0.5 pl-1 min-w-[65px]">
-                            <View className="items-end">
-                              {/* The rate, not a total: the fare depends on the
-                                  trip distance, which isn't known yet here. */}
-                              <Text className="text-[#2CA01C] font-black text-[17px] leading-5">
-                                ₹{vehicleRates.perKmRate}
-                                <Text className="text-[11px] font-bold">/km</Text>
-                              </Text>
-                              <Text className="text-slate-400 text-[9px] font-bold mt-0.5 text-right">
-                                Base ₹{vehicleRates.basePrice} · first {pricingSettings.baseKm} km
-                              </Text>
-                            </View>
-
+                          {/* No price here: the fare is worked out from the trip and shown on the summary. */}
+                          <View className="items-end justify-center self-stretch py-0.5 pl-2">
                             {/* Radio Button Custom Selector */}
                             <View
                               className={`w-5 h-5 rounded-full border items-center justify-center mt-2 ${isSelected ? 'border-[#2CA01C] bg-[#2CA01C]' : 'border-slate-300 bg-white'
@@ -1792,7 +1796,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                           <LucideIcon name="Star" size={10} color="#FBBF24" className="mr-0.5" />
                           <Text className="text-slate-600 text-[9px] font-bold">4.9 (120+)</Text>
                         </View>
-                        <Text className="text-[#2CA01C] font-bold text-xs">Starts ₹1450</Text>
                       </View>
                     </View>
                   </View>
@@ -2355,35 +2358,9 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             {/* ================= STEP 4: CARGO DETAILS & RECEIVER ================= */}
             {step === 4 && (
               <View>
-                {/* Restricted disclaimer */}
-                <View className="bg-amber-50 border border-amber-100 rounded-[20px] p-4 mb-5">
-                  <TouchableOpacity
-                    onPress={() => setRestrictedExpanded(!restrictedExpanded)}
-                    className="flex-row items-center justify-between"
-                  >
-                    <View className="flex-row items-center flex-1">
-                      <LucideIcon name="AlertTriangle" size={16} color="#D97706" className="mr-2.5" />
-                      <Text className="text-slate-800 font-bold text-xs">Restricted Materials Warning</Text>
-                    </View>
-                    <LucideIcon name={restrictedExpanded ? 'ChevronUp' : 'ChevronDown'} size={14} color="#64748B" />
-                  </TouchableOpacity>
-
-                  {restrictedExpanded && (
-                    <View className="mt-3 border-t border-amber-200/50 border-dashed pt-3">
-                      <Text className="text-slate-500 text-[10px] leading-4 mb-2">
-                        Do not ship any hazard items, illegal goods, explosives or high values:
-                      </Text>
-                      <View className="flex-row flex-wrap">
-                        {RESTRICTED_ITEMS.map((item, idx) => (
-                          <View key={idx} style={{ width: '50%' }} className="flex-row items-center mb-1.5">
-                            <View className="w-1 h-1 rounded-full bg-slate-400 mr-2" />
-                            <Text className="text-slate-600 text-[9px] font-bold">{item}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    </View>
-                  )}
-                </View>
+                {/* What cannot be sent, as a slider. The declaration for it
+                    is at the end of the goods details below. */}
+                <ProhibitedItemsSlider />
 
                 {/* Receiver Info */}
                 <Text className="text-slate-800 font-bold mb-4" style={{ fontSize: 18, fontWeight: '700' }}>
@@ -2572,6 +2549,39 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     </View>
                   </View>
 
+                  {/* Too heavy for the vehicle chosen: what to upgrade to. */}
+                  {isOverweight && selectedVehicleInfo && (
+                    <View className="bg-red-50 border border-red-200 rounded-2xl p-3.5 mb-4">
+                      <View className="flex-row items-start">
+                        <LucideIcon name="AlertTriangle" size={16} color="#DC2626" className="mr-2.5 mt-0.5" />
+                        <View className="flex-1">
+                          <Text className="text-red-700 font-extrabold text-xs">
+                            Too heavy for {selectedVehicleInfo.name}
+                          </Text>
+                          <Text className="text-red-600 text-[11px] font-semibold mt-1 leading-4">
+                            {suggestedVehicle
+                              ? `${weight} kg is over its limit (${selectedVehicleInfo.capacity}). We suggest ${suggestedVehicle.name}, which carries ${suggestedVehicle.capacity.toLowerCase()}.`
+                              : `${weight} kg is more than our largest vehicle can carry (7 Ton). Please split the load into more than one booking.`}
+                          </Text>
+                        </View>
+                      </View>
+                      {suggestedVehicle && (
+                        <TouchableOpacity
+                          onPress={upgradeToSuggestedVehicle}
+                          accessibilityRole="button"
+                          className="flex-row items-center bg-white border border-red-200 rounded-xl p-2.5 mt-3"
+                        >
+                          <Image source={suggestedVehicle.image} style={{ width: 46, height: 30, marginRight: 10 }} contentFit="contain" />
+                          <View className="flex-1">
+                            <Text className="text-slate-800 font-extrabold text-xs">Upgrade to {suggestedVehicle.name}</Text>
+                            <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{suggestedVehicle.capacity}</Text>
+                          </View>
+                          <LucideIcon name="ArrowUpCircle" size={20} color="#2CA01C" />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  )}
+
                   {/* Valuation */}
                   <View className="mb-4">
                     <Text className="text-slate-700 font-bold text-xs mb-2">DECLARED CARGO VALUE</Text>
@@ -2587,6 +2597,25 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       />
                     </View>
                   </View>
+
+                  {/* Declaration: needed before the booking can go on. */}
+                  <TouchableOpacity
+                    onPress={() => setDeclaredNoProhibited(!declaredNoProhibited)}
+                    activeOpacity={0.8}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: declaredNoProhibited }}
+                    className={`flex-row items-start rounded-2xl p-3.5 border ${declaredNoProhibited ? 'bg-[#eaf5e8] border-[#2CA01C]' : 'bg-slate-50 border-slate-200'}`}
+                  >
+                    <View className={`w-5 h-5 rounded-md border-2 items-center justify-center mr-3 mt-0.5 ${declaredNoProhibited ? 'bg-[#2CA01C] border-[#2CA01C]' : 'bg-white border-slate-300'}`}>
+                      {declaredNoProhibited && <LucideIcon name="Check" size={13} color="#ffffff" />}
+                    </View>
+                    <View className="flex-1">
+                      <Text className="text-slate-800 font-extrabold text-xs">I declare there are no illegal or prohibited items</Text>
+                      <Text className="text-slate-500 text-[10px] font-medium mt-1 leading-4">
+                        My consignment has none of the items shown above, and what I have entered about the goods is true. I am responsible for what I send.
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
                 </View>
 
                 {/* Shifting Helpers (optional counter) */}
@@ -2891,12 +2920,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     </Text>
                   </View>
                 </View>
-                <View className="items-end">
-                  <Text className="text-[#2CA01C] font-extrabold text-sm">
-                    ₹{getVehicleRates(selectedVehicle).perKmRate}/km
-                  </Text>
-                  <Text className="text-slate-400 text-[8px] font-bold uppercase tracking-wider">Rate</Text>
-                </View>
               </View>
             )}
 
@@ -2911,7 +2934,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                   !weight || weight <= 0 ||
                   !packages || packages <= 0 ||
                   !goodsValue || parseFloat(goodsValue) <= 0 ||
-                  !selectedVehicle
+                  !selectedVehicle || !declaredNoProhibited
                 ))
               }
               className={`rounded-2xl py-4 items-center justify-center shadow-lg flex-row ${((step === 1 && !selectedVehicle) ||
@@ -2921,7 +2944,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                   !weight || weight <= 0 ||
                   !packages || packages <= 0 ||
                   !goodsValue || parseFloat(goodsValue) <= 0 ||
-                  !selectedVehicle
+                  !selectedVehicle || !declaredNoProhibited
                 )))
                 ? 'bg-slate-200'
                 : 'bg-[#2CA01C] shadow-emerald-100 active:bg-[#248817]'
