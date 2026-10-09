@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 
 export interface HomeHeroSlide {
@@ -54,6 +54,7 @@ interface HomeHeroSliderProps {
 // index, taking real slide data + a navigation callback as props rather
 // than hardcoding its own.
 export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlidePress, onActiveSlideChange, intervalMs = 1800, headerContent, topInset = 0 }) => {
+  const { width: windowWidth } = useWindowDimensions();
   const [index, setIndex] = useState(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -83,12 +84,16 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
 
   if (slides.length === 0) return null;
 
+  // Tall enough for the picture's shape, and never shorter than the header
+  // row and title need below the status bar.
+  const heroHeight = Math.max(200 + topInset, Math.min(HERO_MAX_HEIGHT, Math.round(windowWidth / HERO_IMAGE_RATIO)));
+
   return (
     <View style={styles.container}>
       <TouchableOpacity
         activeOpacity={0.92}
         onPress={() => slide.catId && onSlidePress?.(slide.catId)}
-        style={[styles.card, { height: HERO_HEIGHT + topInset, backgroundColor: slide.backgroundColor }]}
+        style={[styles.card, { height: heroHeight, backgroundColor: slide.backgroundColor }]}
       >
         {/* No padding at this level — the image is the only thing in this
             layer, so it's guaranteed genuinely edge-to-edge across the
@@ -106,14 +111,14 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
             contentPosition="bottom right"
           />
         ) : (
-          // The whole picture, as it was made: fitted inside the card and
-          // kept to the right, not blown up to fill it (which cut off its
-          // top and bottom). The slide's own colour shows in any space left.
+          // The card is the same shape as the pictures (3:2, see heroHeight), so
+          // the picture fills it edge to edge with nothing cut off and no gap
+          // around it. A picture of another shape is filled and trimmed evenly.
           <Image
             source={slide.image}
             style={StyleSheet.absoluteFill}
-            contentFit="contain"
-            contentPosition="right bottom"
+            contentFit="cover"
+            contentPosition="center"
           />
         )}
 
@@ -157,8 +162,11 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
   );
 };
 
-// The hero's height below the status bar. Was 270.
-const HERO_HEIGHT = 220;
+// The hero pictures are 3:2 (for example 1536 x 1024). The hero is given
+// that same shape, so each picture fits it exactly on any phone width.
+const HERO_IMAGE_RATIO = 3 / 2;
+// On a tablet a 3:2 hero would take over the screen, so it stops here.
+const HERO_MAX_HEIGHT = 340;
 
 const styles = StyleSheet.create({
   // No bottom margin — the search bar sits right at (and slightly
