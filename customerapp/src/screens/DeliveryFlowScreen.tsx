@@ -145,6 +145,17 @@ const VEHICLE_MAX_KG: Record<string, number> = {
   'container-20ft': 7000,
 };
 
+// The white cards on the delivery review step.
+const reviewCard = {
+  backgroundColor: '#ffffff',
+  borderRadius: 20,
+  borderWidth: 1,
+  borderColor: '#E2E8F0',
+  padding: 16,
+  marginBottom: 14,
+} as const;
+const reviewCardTitle = { color: '#0f172a', fontSize: 14.5, fontWeight: '700' } as const;
+
 const GOODS_TYPES = [
   { name: 'Building Materials', icon: 'Grid' },
   { name: 'Documents & Books', icon: 'BookOpen' },
@@ -1077,6 +1088,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   // True once the current step has finished fading in.
   const [stepSettled, setStepSettled] = useState(false);
+  // Review step: the bill is one "Total Bill" row until it is tapped open.
+  const [isReviewBillOpen, setIsReviewBillOpen] = useState(false);
   const progressAnim = useRef(new Animated.Value(0)).current;
   const [activeBanner, setActiveBanner] = useState<number>(0);
   const [showAllVehicles, setShowAllVehicles] = useState<boolean>(false);
@@ -1237,6 +1250,17 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const upgradeToSuggestedVehicle = () => {
     if (suggestedVehicle) setSelectedVehicle(suggestedVehicle.id);
   };
+
+  // The fare, line by line, for the review step's price details. The same
+  // sums as getVehiclePrice above, which gives the total.
+  const fareRates = getVehicleRates(selectedVehicle);
+  const fareExtraKm = Math.max(0, calculatedDistance - pricingSettings.baseKm);
+  const fareLines = [
+    { label: `Base fare (first ${pricingSettings.baseKm} km)`, amount: selectedVehicle ? fareRates.basePrice : 0 },
+    { label: `Distance charge (${fareExtraKm.toFixed(1)} km × ₹${fareRates.perKmRate})`, amount: selectedVehicle ? Number((fareExtraKm * fareRates.perKmRate).toFixed(2)) : 0 },
+    { label: 'Out-of-station charge', amount: deliveryType === 'out-of-station' ? pricingSettings.outStationSurcharge : 0 },
+    { label: `Shifting helpers (${numWorkers} × ₹500)`, amount: isPackersAndMovers ? numWorkers * 500 : 0 },
+  ].filter((line) => Number(line.amount) > 0);
 
   const handleBackStep = () => {
     if (step > 1) {
@@ -1604,9 +1628,9 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             <Text className="text-slate-800 font-extrabold text-lg leading-6" style={{ fontSize: 20 }}>
               {t('delivery-logistics') || 'Delivery & Logistics'}
             </Text>
-            <Text className="text-slate-400 text-[11px] font-semibold mt-0.5" style={{ fontSize: 11 }}>
+            {/* <Text className="text-slate-400 text-[11px] font-semibold mt-0.5" style={{ fontSize: 11 }}>
               Choose the perfect vehicle for your transport
-            </Text>
+            </Text> */}
           </View>
         </View>
         
@@ -2683,129 +2707,126 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             {/* ================= STEP 5: BOOKING REVIEW ================= */}
             {step === 5 && (
               <View>
-                <Text className="text-slate-800 font-bold mb-1" style={{ fontSize: 20, fontWeight: '700' }}>
-                  Review Booking Details
-                </Text>
-                <Text className="text-slate-400 text-xs font-semibold mb-5">
-                  Confirm your routes and logistics billing details
+                <Text style={{ color: '#0f172a', fontSize: 20, fontWeight: '700' }}>Review Booking</Text>
+                <Text style={{ color: '#64748b', fontSize: 12.5, fontWeight: '500', marginTop: 3, marginBottom: 18 }}>
+                  Check the details below before you pay
                 </Text>
 
-                {/* Estimate Amount Container */}
-                <View className="bg-[#2CA01C] rounded-[24px] p-5 mb-5 shadow-sm shadow-emerald-100 relative overflow-hidden">
-                  <Text className="text-emerald-50 text-xs font-bold tracking-wider">TOTAL AMOUNT</Text>
-                  <View className="flex-row items-baseline mt-1">
-                    <Text className="text-white font-bold text-3xl">₹{Number(calculatePrice() || 0).toFixed(2)}</Text>
-                    <Text className="text-emerald-50 text-s font-semibold ml-2">All Inclusive</Text>
+                {/* Route: pickup to drop, with the trip distance */}
+                <View style={reviewCard}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+                    <Text style={reviewCardTitle}>Route</Text>
+                    <View style={{ backgroundColor: '#F1F5F9', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 }}>
+                      <Text style={{ color: '#334155', fontSize: 11, fontWeight: '700' }}>{calculatedDistance} km {distanceBasis}</Text>
+                    </View>
                   </View>
-                  {/* How the total was reached, now that the distance is known */}
-                  <Text className="text-emerald-50 text-[11px] font-semibold mt-1.5">
-                    {calculatedDistance} km trip ({distanceBasis}) · ₹{getVehicleRates(selectedVehicle).basePrice} base (first {pricingSettings.baseKm} km) + ₹{getVehicleRates(selectedVehicle).perKmRate}/km after
-                  </Text>
-                  <View className="h-[1px] bg-white/30 my-3.5" />
-                  <View className="flex-row items-center">
-                    <LucideIcon name="ShieldCheck" size={16} color="#FFFFFF" className="mr-2" />
-                    <Text className="text-white text-xs font-bold">Logistics guarantee and support included</Text>
+                  <View style={{ flexDirection: 'row' }}>
+                    {/* Pickup dot, line, drop dot */}
+                    <View style={{ alignItems: 'center', marginRight: 12, paddingTop: 3 }}>
+                      <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: '#2CA01C', borderWidth: 2.5, borderColor: '#D5EFD0' }} />
+                      <View style={{ flex: 1, width: 2, backgroundColor: '#E2E8F0', marginVertical: 3 }} />
+                      <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: '#EF4444', borderWidth: 2.5, borderColor: '#FBD5D5' }} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '600' }}>Pickup</Text>
+                      <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '600', marginTop: 2, lineHeight: 19 }}>{pickupAddress}</Text>
+                      <View style={{ height: 16 }} />
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '600' }}>Drop</Text>
+                      <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '600', marginTop: 2, lineHeight: 19 }}>{dropAddress}</Text>
+                    </View>
                   </View>
                 </View>
 
-                {/* Info Card List */}
-                <View className="bg-white rounded-[24px] p-5 border border-slate-100 shadow-sm space-y-5 mb-6">
-                  {/* Route */}
-                  <View className="flex-row items-start">
-                    <View className="bg-slate-50 p-2.5 rounded-xl mr-3.5 mt-0.5 border border-slate-100">
-                      <LucideIcon name="Map" size={16} color="#64748B" />
+                {/* Everything else about the booking */}
+                <View style={[reviewCard, { paddingVertical: 5 }]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' }}>
+                    <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                      <LucideIcon name="UserCheck" size={16} color="#475569" />
                     </View>
-                    <View className="flex-1">
-                      <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">DELIVERY ROUTE</Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                        <Text className="text-[#2CA01C] font-bold">From: </Text>{pickupAddress}
-                      </Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                        <Text className="text-red-500 font-bold">To: </Text>{dropAddress}
-                      </Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '600' }}>Receiver</Text>
+                      <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '600', marginTop: 2 }}>{receiverName}</Text>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '500', marginTop: 2 }}>{receiverMobile}</Text>
                     </View>
                   </View>
-
-                  <View className="h-[1px] bg-slate-100/70" />
-
-                  {/* Recipient */}
-                  <View className="flex-row items-start">
-                    <View className="bg-slate-50 p-2.5 rounded-xl mr-3.5 mt-0.5 border border-slate-100">
-                      <LucideIcon name="UserCheck" size={16} color="#64748B" />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' }}>
+                    <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                      <LucideIcon name="Clock" size={16} color="#475569" />
                     </View>
-                    <View className="flex-1">
-                      <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">RECIPIENT CONTACT</Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                        {receiverName} ({receiverMobile})
-                      </Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '600' }}>Pickup time</Text>
+                      <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '600', marginTop: 2 }}>{deliveryDate}</Text>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '500', marginTop: 2 }}>{deliveryTimeSlot}</Text>
                     </View>
                   </View>
-
-                  <View className="h-[1px] bg-slate-100/70" />
-
-                  {/* Schedule time */}
-                  <View className="flex-row items-start">
-                    <View className="bg-slate-50 p-2.5 rounded-xl mr-3.5 mt-0.5 border border-slate-100">
-                      <LucideIcon name="Clock" size={16} color="#64748B" />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' }}>
+                    <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                      <LucideIcon name="Package" size={16} color="#475569" />
                     </View>
-                    <View className="flex-1">
-                      <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">PICKUP SCHEDULE</Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                        {deliveryDate} • {deliveryTimeSlot}
-                      </Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '600' }}>Goods</Text>
+                      <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '600', marginTop: 2 }}>{goodsType === 'Others' ? customMaterialName : goodsType}</Text>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '500', marginTop: 2 }}>{weight} kg · {packages} {packages === 1 ? 'package' : 'packages'} · Declared value ₹{Number(goodsValue || 0).toFixed(2)}</Text>
                     </View>
                   </View>
-
-                  <View className="h-[1px] bg-slate-100/70" />
-
-                  {/* Cargo details */}
-                  <View className="flex-row items-start">
-                    <View className="bg-slate-50 p-2.5 rounded-xl mr-3.5 mt-0.5 border border-slate-100">
-                      <LucideIcon name="Package" size={16} color="#64748B" />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: isPackersAndMovers && numWorkers > 0 ? 1 : 0, borderBottomColor: '#F1F5F9' }}>
+                    <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                      <LucideIcon name="Truck" size={16} color="#475569" />
                     </View>
-                    <View className="flex-1">
-                      <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">CARGO TYPE & DETAILS</Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                        {goodsType === 'Others' ? customMaterialName : goodsType}
-                      </Text>
-                      <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">
-                        {weight} kg • {packages} {packages === 1 ? 'package' : 'packages'} • Declared Value: ₹{Number(goodsValue || 0).toFixed(2)}
-                      </Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '600' }}>Vehicle</Text>
+                      <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '600', marginTop: 2 }}>{getVehicleDisplayName(selectedVehicle)}</Text>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '500', marginTop: 2 }}>{getVehicleCapacity(selectedVehicle)}</Text>
                     </View>
                   </View>
-
-                  <View className="h-[1px] bg-slate-100/70" />
-
-                  {/* Selected Vehicle */}
-                  <View className="flex-row items-start">
-                    <View className="bg-slate-50 p-2.5 rounded-xl mr-3.5 mt-0.5 border border-slate-100">
-                      <LucideIcon name="Truck" size={16} color="#64748B" />
-                    </View>
-                    <View className="flex-1">
-                      <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">SELECTED TRANSPORT MODE</Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                        {getVehicleDisplayName(selectedVehicle)} ({getVehicleCapacity(selectedVehicle)})
-                      </Text>
-                    </View>
-                  </View>
-
-                  {numWorkers > 0 && (
-                    <View className="space-y-3">
-                      <View className="h-[1px] bg-slate-100/70" />
-                      <View className="flex-row items-start">
-                        <View className="bg-slate-50 p-2.5 rounded-xl mr-3.5 mt-0.5 border border-slate-100">
-                          <LucideIcon name="Users" size={16} color="#64748B" />
-                        </View>
-                        <View className="flex-1">
-                          <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">SHIFTING HELPERS</Text>
-                          <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                            {numWorkers} Helpers selected (₹{(numWorkers * 500).toFixed(2)})
-                          </Text>
-                        </View>
+                  {isPackersAndMovers && numWorkers > 0 && (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13 }}>
+                      <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                        <LucideIcon name="Users" size={16} color="#475569" />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '600' }}>Shifting helpers</Text>
+                        <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '600', marginTop: 2 }}>{numWorkers} {numWorkers === 1 ? 'helper' : 'helpers'}</Text>
                       </View>
                     </View>
                   )}
                 </View>
+
+                {/* The bill, below the details, as on a normal booking: one
+                    "Total Bill" row that opens the price details when tapped. */}
+                <TouchableOpacity
+                  onPress={() => setIsReviewBillOpen(!isReviewBillOpen)}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={isReviewBillOpen ? 'Hide price details' : 'Show price details'}
+                  style={[reviewCard, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: isReviewBillOpen ? 0 : 24, borderBottomLeftRadius: isReviewBillOpen ? 0 : 20, borderBottomRightRadius: isReviewBillOpen ? 0 : 20 }]}
+                >
+                  <View>
+                    <Text style={{ color: '#0f172a', fontSize: 14.5, fontWeight: '700' }}>Total Bill</Text>
+                    <Text style={{ color: '#94a3b8', fontSize: 10.5, fontWeight: '600', marginTop: 2 }}>{isReviewBillOpen ? 'Tap to hide price details' : 'Tap to view price details'}</Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Text style={{ color: '#083281', fontSize: 19, fontWeight: '800', marginRight: 6 }}>₹{Number(calculatePrice() || 0).toFixed(2)}</Text>
+                    <LucideIcon name={isReviewBillOpen ? 'ChevronUp' : 'ChevronDown'} size={18} color="#083281" />
+                  </View>
+                </TouchableOpacity>
+
+                {isReviewBillOpen && (
+                  <View style={[reviewCard, { borderTopWidth: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0, paddingTop: 4, marginBottom: 24 }]}>
+                    {fareLines.map((line) => (
+                      <View key={line.label} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6 }}>
+                        <Text style={{ color: '#64748b', fontSize: 12.5, fontWeight: '500', flex: 1, marginRight: 12 }}>{line.label}</Text>
+                        <Text style={{ color: '#334155', fontSize: 12.5, fontWeight: '700' }}>₹{Number(line.amount).toFixed(2)}</Text>
+                      </View>
+                    ))}
+                    <View style={{ height: 1, backgroundColor: '#E2E8F0', marginVertical: 8 }} />
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '800' }}>Total Amount</Text>
+                      <Text style={{ color: '#083281', fontSize: 16, fontWeight: '800' }}>₹{Number(calculatePrice() || 0).toFixed(2)}</Text>
+                    </View>
+                    <Text style={{ color: '#94a3b8', fontSize: 10.5, fontWeight: '500', marginTop: 6 }}>Taxes are included in the fare. Any wallet offer or cash on delivery fee is added on the next step.</Text>
+                  </View>
+                )}
               </View>
             )}
 
