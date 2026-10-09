@@ -161,3 +161,13 @@ ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "deliveryOn" TIMESTAMP(3);
 
 -- Requests confirmed before orders existed start as orders in progress.
 UPDATE "B2BQuote" SET "orderStatus" = 'Processing' WHERE "status" = 'Confirmed' AND "orderStatus" IS NULL;
+
+-- The new tables are closed to the public Supabase key. The backend connects
+-- as the tables' owner, which Row Level Security does not restrict, so the
+-- apps and admin are unaffected; only direct access with the public key is
+-- shut. (This is what "Run and enable RLS" in the SQL editor does.)
+ALTER TABLE "B2BItem" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "B2BReview" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "B2BSavedBusiness" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "B2BSubCategory" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "CouponUsage" ENABLE ROW LEVEL SECURITY;
