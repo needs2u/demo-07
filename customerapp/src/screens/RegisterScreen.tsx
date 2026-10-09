@@ -14,6 +14,10 @@ import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../lib/useResponsive';
 import apiClient from '../api/client';
 import { OtpBoxInput } from '../components/OtpBoxInput';
+import { GoogleIcon } from '../components/GoogleIcon';
+import { PasswordStrength } from '../components/PasswordStrength';
+import { signInWithGoogle } from '../lib/googleAuth';
+import { googleLogin } from '../api/client';
 
 export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ navigation }) => {
   const { width: screenWidth, layout, isTablet } = useResponsive();
@@ -42,15 +46,28 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(false);
 
+  // The code is emailed (email is the only delivery channel the server has),
+  // and the server looks it up again under the lower-cased address — so the
+  // same cleaned-up address is used for sending, verifying and registering.
+  const cleanEmail = email.trim().toLowerCase();
+  const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
+
   const handleSendOTP = async () => {
-    if (!mobileNumber) {
-      setErrors({ mobileNumber: t('mobile_required_otp') });
+    // The code goes to the email address, so that is what has to be present
+    // and valid here. Only the mobile number used to be checked, so tapping
+    // Send OTP with no email failed with a confusing server error.
+    if (!isValidEmail) {
+      setErrors({ email: 'Enter a valid email address — the verification code is sent there.' });
+      return;
+    }
+    if (mobileNumber.length !== 10) {
+      setErrors({ mobileNumber: 'Enter a valid 10-digit mobile number' });
       return;
     }
     setErrors({});
     setIsLoading(true);
     try {
-      await apiClient.post('/auth/send-otp', { phone: mobileNumber, email: email });
+      await apiClient.post('/auth/send-otp', { phone: mobileNumber, email: cleanEmail });
       setOtpSent(true);
       setOtpTimer(60);
       Alert.alert(t('verification_sent'), t('verification_sent_msg'));
@@ -85,7 +102,7 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
       // when requesting the OTP but omitted here, this looks the OTP up
       // under the wrong key and always fails with "Invalid OTP" even when
       // the customer enters the exact code they received.
-      const verifyRes = await apiClient.post('/auth/verify-otp', { phone: mobileNumber, email: email, otp: otpCode });
+      const verifyRes = await apiClient.post('/auth/verify-otp', { phone: mobileNumber, email: cleanEmail, otp: otpCode });
       setOtpVerified(true);
       const exists = !!verifyRes.data?.exists;
       setOtpUserExists(exists);
@@ -103,14 +120,45 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
     }
   };
 
+  // "Sign in with Google" on the sign-up page. Someone who already has an
+  // account is signed straight in. For a new email there is no account yet
+  // (accounts are not created from Google alone), so the name and email from
+  // Google are filled into the form for them to finish.
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const handleGoogle = async () => {
+    setGoogleLoading(true);
+    try {
+      const accessToken = await signInWithGoogle();
+      const response = await googleLogin(accessToken);
+      if (response.token && response.user) {
+        await hydrateSession(response.token, response.user);
+        navigation.reset({ index: 0, routes: [{ name: 'Main', params: { screen: 'HomeTab' } }] });
+        return;
+      }
+      if (response.name) setFullName(response.name);
+      if (response.email) setEmail(response.email);
+      Alert.alert('Almost there', 'We filled in your name and email from Google. Add your mobile number, verify it and choose a password to finish.');
+    } catch (err: any) {
+      if (err?.message !== 'Google Sign-In was cancelled') {
+        Alert.alert('Google Sign-In Failed', err?.response?.data?.message || err?.message || 'Please try again.');
+      }
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
   const handleRegister = async () => {
     const newErrors: Record<string, string> = {};
     if (!fullName) newErrors.fullName = t('name_required');
     if (!email) newErrors.email = t('email_required');
+    else if (!isValidEmail) newErrors.email = 'Enter a valid email address';
     if (!mobileNumber) newErrors.mobileNumber = t('mobile_required');
+    else if (mobileNumber.length !== 10) newErrors.mobileNumber = 'Enter a valid 10-digit mobile number';
     if (!otpCode) newErrors.otpCode = t('otp_required');
     else if (!otpVerified) newErrors.otpCode = 'Please verify your OTP before continuing.';
     if (!password) newErrors.password = t('password_required');
+    // Same minimum the reset-password screen already asks for.
+    else if (password.length < 6) newErrors.password = 'Password must be at least 6 characters';
     if (password !== confirmPassword) newErrors.confirmPassword = t('passwords_dont_match');
 
     if (Object.keys(newErrors).length > 0) {
@@ -124,8 +172,8 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
       // need to re-verify here, just act on what that step already told us.
       if (!otpUserExists) {
         await register({
-          name: fullName,
-          email: email,
+          name: fullName.trim(),
+          email: cleanEmail,
           phone: mobileNumber,
           password: password,
         });
@@ -197,7 +245,7 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
             {/* Full Name */}
             <View>
               <Text className="text-slate-700 font-bold text-sm mb-1.5">{t('full_name')}</Text>
-              <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-3.5 shadow-sm shadow-slate-100">
+              <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-2.5 shadow-sm shadow-slate-100">
                 <LucideIcon name="User" size={18} color="#083281" className="mr-3" />
                 <TextInput
                   placeholder={t('full_name')}
@@ -218,7 +266,7 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
             {/* Email */}
             <View>
               <Text className="text-slate-700 font-bold text-sm mb-1.5">{t('email_address')}</Text>
-              <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-3.5 shadow-sm shadow-slate-100">
+              <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-2.5 shadow-sm shadow-slate-100">
                 <LucideIcon name="Mail" size={18} color="#083281" className="mr-3" />
                 <TextInput
                   placeholder={t('email_address')}
@@ -248,7 +296,7 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
             {/* Mobile Number */}
             <View>
               <Text className="text-slate-700 font-bold text-sm mb-1.5">{t('mobile_number')}</Text>
-              <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-3.5 shadow-sm shadow-slate-100">
+              <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-2.5 shadow-sm shadow-slate-100">
                 <LucideIcon name="Phone" size={18} color="#083281" className="mr-3" />
                 <TextInput
                   placeholder="XXX-XXX-XXXX"
@@ -334,7 +382,7 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
             {/* Create Password */}
             <View>
               <Text className="text-slate-700 font-bold text-sm mb-1.5">{t('create_password')}</Text>
-              <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-3.5 shadow-sm shadow-slate-100">
+              <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-2.5 shadow-sm shadow-slate-100">
                 <LucideIcon name="Lock" size={18} color="#083281" className="mr-3" />
                 <TextInput
                   placeholder="••••••••"
@@ -352,6 +400,7 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
                   <LucideIcon name={showPassword ? "EyeOff" : "Eye"} size={16} color="#94a3b8" />
                 </TouchableOpacity>
               </View>
+              <PasswordStrength password={password} />
               {!!errors.password && (
                 <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.password}</Text>
               )}
@@ -360,7 +409,7 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
             {/* Confirm Password */}
             <View>
               <Text className="text-slate-700 font-bold text-sm mb-1.5">{t('confirm_password')}</Text>
-              <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-3.5 shadow-sm shadow-slate-100">
+              <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-2.5 shadow-sm shadow-slate-100">
                 <LucideIcon name="ShieldCheck" size={18} color="#083281" className="mr-3" />
                 <TextInput
                   placeholder="••••••••"
@@ -389,8 +438,25 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
               disabled={isLoading}
               className={`rounded-2xl py-4 items-center justify-center mt-6 shadow-md shadow-blue-900/10 active:scale-[0.98] ${isLoading ? 'bg-[#083281]/80' : 'bg-[#083281]'}`}
             >
-              <Text className="text-white font-extrabold text-base uppercase tracking-wider">
-                {isLoading ? 'CREATING...' : t('create_account')}
+              <Text className="text-white font-extrabold text-base">
+                {isLoading ? 'Creating...' : t('create_account')}
+              </Text>
+            </TouchableOpacity>
+
+            <View className="flex-row items-center my-4">
+              <View className="flex-grow h-px bg-slate-200/60" />
+              <Text className="text-slate-400 text-[10px] font-extrabold mx-3 uppercase tracking-wider">Or</Text>
+              <View className="flex-grow h-px bg-slate-200/60" />
+            </View>
+
+            <TouchableOpacity
+              onPress={handleGoogle}
+              disabled={isLoading || googleLoading}
+              className="flex-row items-center justify-center border border-slate-200/80 rounded-2xl py-3 bg-white shadow-sm shadow-slate-100 active:scale-[0.98]"
+            >
+              <GoogleIcon size={18} />
+              <Text className="text-slate-600 font-bold text-sm ml-2.5">
+                {googleLoading ? 'Please wait…' : 'Sign in with Google'}
               </Text>
             </TouchableOpacity>
 
