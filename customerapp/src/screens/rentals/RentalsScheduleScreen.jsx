@@ -12,6 +12,7 @@ import { useTranslation } from '../../constants/translations';
 import { resolveFeeAmount } from '../../lib/subServiceCatalog';
 import { BackButton } from '../../components/BackButton';
 import { TaxesAndFees, taxAndFeeLines } from '../../components/TaxesAndFees';
+import { useWalletOffers, pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../../lib/walletOffers';
 
 // 27 slots = 9:00 AM to 10:00 PM in 30-min intervals
 const TIME_SLOTS = Array.from({ length: 27 }, (_, i) => {
@@ -103,6 +104,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('UPI');
+  const walletOffers = useWalletOffers();
 
   if (!property) {
     return (
@@ -143,7 +145,14 @@ export default function ScheduleVisitScreen({ navigation, route }) {
   const convenienceFee = isFree ? 0 : resolveFeeAmount(subcategory.convenienceRate, subcategory.convenienceType, baseAmount);
   const platformFee = isFree ? 0 : resolveFeeAmount(subcategory.platformFee, subcategory.platformFeeType, baseAmount);
   const gstAmount = isFree ? 0 : resolveFeeAmount(subcategory.gstRate, subcategory.gstType, baseAmount + convenienceFee + platformFee);
-  const totalAmount = baseAmount + gstAmount + convenienceFee + platformFee;
+  const visitBill = baseAmount + gstAmount + convenienceFee + platformFee;
+  // The offer admin set for paying by wallet (Settings > Wallet). The server
+  // works the same discount out again for a property visit, so this is what
+  // will actually be charged.
+  const walletOffer = pickWalletOffer(walletOffers, { categoryId: subcategory.categoryId, subcategoryId: subcategory.id || subcategory._id }, visitBill);
+  const walletOfferSaving = walletDiscountFor(walletOffer, visitBill);
+  const walletDiscount = selectedPaymentMethod === 'Wallet' ? walletOfferSaving : 0;
+  const totalAmount = Math.round((visitBill - walletDiscount) * 100) / 100;
 
   const buildVisitBookingData = (paymentMethod, razorpayProof) => {
     const dayVal = selectedDate.getDate();
@@ -514,6 +523,12 @@ export default function ScheduleVisitScreen({ navigation, route }) {
             labelStyle={{ fontSize: 14, fontWeight: '400', color: '#6B7280' }}
             valueStyle={{ fontSize: 14, fontWeight: '500', color: '#111827' }}
           />
+          {walletDiscount > 0 && (
+            <View className="flex-row justify-between mb-3">
+              <Text className="text-sm text-[#2CA01C]">Wallet Offer ({walletOfferLabel(walletOffer)})</Text>
+              <Text className="text-sm font-medium text-[#2CA01C]">-₹{walletDiscount.toFixed(2)}</Text>
+            </View>
+          )}
           <View className="flex-row justify-between pt-3 border-t border-gray-200">
             <Text className="text-sm font-bold text-text-primary">{t('rentalsschedule_total_amount')}</Text>
             <Text className="text-sm font-bold text-primary">₹{totalAmount.toFixed(2)}</Text>
@@ -533,9 +548,40 @@ export default function ScheduleVisitScreen({ navigation, route }) {
             <Text className="text-sm font-bold text-text-primary mb-3">{t('rentalsschedule_payment_method')}</Text>
             <View className="mb-8">
               <TouchableOpacity
-                onPress={() => setSelectedPaymentMethod('UPI')}
+                onPress={() => setSelectedPaymentMethod('Wallet')}
                 activeOpacity={0.7}
                 className={`flex-row items-center justify-between rounded-2xl px-4 py-3.5 mb-3 border ${
+                  selectedPaymentMethod === 'Wallet' ? 'border-primary bg-blue-50/40' : 'border-gray-100 bg-gray-50'
+                }`}
+              >
+                <View className="flex-row items-center">
+                  <Ionicons name="wallet-outline" size={20} color="#083281" />
+                  <View className="ml-3">
+                    <View className="flex-row items-center">
+                      <Text className="text-sm font-semibold text-text-primary">{t('tab_wallet')}</Text>
+                      {walletOffer && (
+                        <View className="bg-emerald-100 px-1.5 py-0.5 rounded ml-2">
+                          <Text className="text-emerald-800 font-bold text-[10px]">{walletOfferLabel(walletOffer)}</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text className={`text-xs font-bold ${walletBalance < totalAmount ? 'text-red-500' : 'text-[#2CA01C]'}`}>
+                      {t('rentalsschedule_balance').replace('{amount}', walletBalance.toFixed(2))}
+                    </Text>
+                    {walletOfferSaving > 0 && (
+                      <Text className="text-xs font-bold text-emerald-700">Save ₹{walletOfferSaving.toFixed(2)} on this visit</Text>
+                    )}
+                  </View>
+                </View>
+                <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'Wallet' ? 'border-primary' : 'border-gray-300'}`}>
+                  {selectedPaymentMethod === 'Wallet' && <View className="w-2.5 h-2.5 rounded-full bg-primary" />}
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setSelectedPaymentMethod('UPI')}
+                activeOpacity={0.7}
+                className={`flex-row items-center justify-between rounded-2xl px-4 py-3.5 border ${
                   selectedPaymentMethod === 'UPI' ? 'border-primary bg-blue-50/40' : 'border-gray-100 bg-gray-50'
                 }`}
               >
@@ -545,27 +591,6 @@ export default function ScheduleVisitScreen({ navigation, route }) {
                 </View>
                 <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'UPI' ? 'border-primary' : 'border-gray-300'}`}>
                   {selectedPaymentMethod === 'UPI' && <View className="w-2.5 h-2.5 rounded-full bg-primary" />}
-                </View>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() => setSelectedPaymentMethod('Wallet')}
-                activeOpacity={0.7}
-                className={`flex-row items-center justify-between rounded-2xl px-4 py-3.5 border ${
-                  selectedPaymentMethod === 'Wallet' ? 'border-primary bg-blue-50/40' : 'border-gray-100 bg-gray-50'
-                }`}
-              >
-                <View className="flex-row items-center">
-                  <Ionicons name="wallet-outline" size={20} color="#083281" />
-                  <View className="ml-3">
-                    <Text className="text-sm font-semibold text-text-primary">{t('tab_wallet')}</Text>
-                    <Text className={`text-xs font-bold ${walletBalance < totalAmount ? 'text-red-500' : 'text-[#2CA01C]'}`}>
-                      {t('rentalsschedule_balance').replace('{amount}', walletBalance.toFixed(2))}
-                    </Text>
-                  </View>
-                </View>
-                <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'Wallet' ? 'border-primary' : 'border-gray-300'}`}>
-                  {selectedPaymentMethod === 'Wallet' && <View className="w-2.5 h-2.5 rounded-full bg-primary" />}
                 </View>
               </TouchableOpacity>
             </View>

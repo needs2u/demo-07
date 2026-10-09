@@ -146,6 +146,7 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
             ['Cash on Delivery Fee', booking.codFee, ''],
             ['Coupon Discount', booking.discountAmount, '-'],
             ['Reward Coins Discount', booking.coinsUsed, '-'],
+            ['Wallet Offer', booking.walletDiscount, '-'],
           ] as [string, number, string][]).filter(([, value]) => Number(value) > 0).map(([label, value, sign]) => (
             <View key={label} className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-3">
               <Text className="text-slate-400 text-xs font-semibold">{label}</Text>

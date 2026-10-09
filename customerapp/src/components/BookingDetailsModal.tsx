@@ -76,6 +76,7 @@ export const BookingDetailsModal: React.FC<Props> = ({ booking, onClose, actions
   const baseShown = Number(booking.baseAmount) > 0 ? 1 : 0;
   const discount = Number(booking.discountAmount) || 0;
   const coins = Number(booking.coinsUsed) || 0;
+  const walletOffer = Number(booking.walletDiscount) || 0;
 
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
@@ -147,6 +148,7 @@ export const BookingDetailsModal: React.FC<Props> = ({ booking, onClose, actions
               <Row label={booking.couponCode ? `Coupon Discount (${booking.couponCode})` : 'Coupon Discount'} value={`-${money(discount)}`} valueClassName="text-[#2CA01C]" />
             ) : null}
             {coins > 0 ? <Row label="Reward Coins Discount" value={`-${money(coins)}`} valueClassName="text-[#d97706]" /> : null}
+            {walletOffer > 0 ? <Row label="Wallet Offer" value={`-${money(walletOffer)}`} valueClassName="text-[#2CA01C]" /> : null}
             <Row label={t('total') || 'Total Amount'} value={money(booking.amount)} valueClassName="text-[#083281]" />
             <Row label="Payment method" value={payment} last />
           </Section>

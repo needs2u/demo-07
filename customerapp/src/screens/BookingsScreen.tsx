@@ -153,6 +153,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         ['Cash on Delivery Fee', booking.codFee, ''],
         ['Coupon Discount', booking.discountAmount, '-'],
         ['Reward Coins Discount', booking.coinsUsed, '-'],
+        ['Wallet Offer', booking.walletDiscount, '-'],
       ] as [string, number, string][]).forEach(([label, value, sign]) => {
         if (booking.baseAmount && Number(value) > 0) {
           rows.push({ label, amount: `${sign}₹${Number(value).toFixed(2)}`, kind: 'minor' });

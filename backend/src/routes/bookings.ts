@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import fetch from 'node-fetch';
 import prisma from '../prismaClient';
 import { claimCouponForBooking, confirmCouponClaim } from '../lib/coupons';
+import { allowedWalletDiscount } from '../lib/walletSettings';
 import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
 import { BOOKING_PAGES } from '../lib/adminPages';
 import { getDistanceFromLatLonInKm } from '../utils/geo';
@@ -240,7 +241,7 @@ const DELIVERY_VEHICLE_RATE_KEYS: Record<string, { baseKey: string; perKmKey: st
 
 const createBooking: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, notes, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, visitationFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, codFee, checkoutId, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
+    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, notes, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, visitationFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, codFee, checkoutId, razorpayOrderId, razorpayPaymentId, razorpaySignature, walletDiscount } = req.body;
 
     // Ensure user exists before connecting
     if (!req.user?.id) {
@@ -367,6 +368,31 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       }
     }
 
+    // Paying by wallet can carry a discount admin set (Settings > Wallet),
+    // for all bookings, one category or one service. The app sends what it
+    // took off; it is honoured only up to what the offer really gives on
+    // this bill, and never for another payment method.
+    let finalWalletDiscount = 0;
+    if (paymentMethod === 'Wallet') {
+      const offerTarget = { categoryId: subcategory?.categoryId, subcategoryId: subcategory?.id };
+      if (propertyId && subcategoryId && subcategory) {
+        // A property visit's total was just worked out here, so its wallet
+        // discount is too.
+        finalWalletDiscount = await allowedWalletDiscount(offerTarget, finalTotalAmount);
+        finalTotalAmount = Math.round((finalTotalAmount - finalWalletDiscount) * 100) / 100;
+      } else {
+        const claimed = Math.max(0, Number(walletDiscount) || 0);
+        if (claimed > 0) {
+          const allowed = await allowedWalletDiscount(offerTarget, (Number(finalTotalAmount) || 0) + claimed);
+          if (claimed > allowed + 0.5) {
+            res.status(400).json({ message: 'The wallet offer has changed. Please check the price and try again.' });
+            return;
+          }
+          finalWalletDiscount = claimed;
+        }
+      }
+    }
+
     const isDeliveryVehicle = !!(subcategory && DELIVERY_VEHICLE_RATE_KEYS[subcategory.name.trim().toLowerCase()]);
 
     // subServicePreference is only ever a display name (no real sub-service
@@ -448,7 +474,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       const expectedTotal = combinedSubServicesFloor != null
         ? combinedSubServicesFloor
         : resolveExpectedTotal(effectivePricing, resolveDiscountedUnitPrice(effectivePricing) * (quantity || 1));
-      const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0);
+      const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0) + finalWalletDiscount;
       const expectedFloor = Math.max(0, expectedTotal - totalDiscounts);
 
       if (finalTotalAmount > 0 && finalTotalAmount < expectedFloor - 5) {
@@ -488,7 +514,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
 
         const extraKm = Math.max(0, distanceKm - baseKmAllowance);
         const distanceCharge = Math.round(extraKm * perKmRate);
-        const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0);
+        const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0) + finalWalletDiscount;
         const expectedBaseFare = Math.max(0, basePrice + distanceCharge - totalDiscounts);
 
         if (finalTotalAmount > 0 && finalTotalAmount < expectedBaseFare - 5) {
@@ -578,7 +604,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       couponCode,
       discountAmount,
       checkoutId,
-      totalAmount: Number(finalTotalAmount) || 0,
+      totalAmount: (Number(finalTotalAmount) || 0) + finalWalletDiscount,
       coinsUsed: Number(coinsUsed) || 0,
       clientBase: Number(baseAmount) || 0,
       categoryId: subcategory?.categoryId,
@@ -607,7 +633,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // nothing here enforced that — a modified client could send any
     // coinsUsed value up to the user's full balance and effectively get
     // bookings far cheaper than intended.
-    if (coinsUsed && coinsUsed > 0 && coinsUsed > finalTotalAmount * 0.1 + 0.5) {
+    if (coinsUsed && coinsUsed > 0 && coinsUsed > (finalTotalAmount + finalWalletDiscount) * 0.1 + 0.5) {
       res.status(400).json({ message: 'Reward coins can only cover up to 10% of the booking total.' });
       return;
     }
@@ -670,6 +696,8 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         dropLng,
         couponCode,
         discountAmount: discountAmount || 0,
+        // Already taken off totalAmount; saved so receipts can list it.
+        walletDiscount: finalWalletDiscount,
         coinsUsed: coinsUsed || 0,
         finalAmount: finalAmount !== undefined ? finalAmount : finalTotalAmount,
         status: 'Pending',

@@ -39,6 +39,7 @@ import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import apiClient from '../api/client';
 import { BackButton } from '../components/BackButton';
+import { useWalletOffers, pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../lib/walletOffers';
 import { GOOGLE_PLACES_API_KEY, GOOGLE_PLACES_HEADERS } from '../lib/googlePlaces';
 
 function calculateDistanceKm(
@@ -237,6 +238,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const [deliveryDate, setDeliveryDate] = useState<string>(`Today (${getDynamicDateInfo(0)})`);
   const [deliveryTimeSlot, setDeliveryTimeSlot] = useState<string>('Immediate (10-15 mins)');
   const [paymentMethod, setPaymentMethod] = useState<string>('wallet');
+  const walletOffers = useWalletOffers();
   // Cash on Delivery carries a handling fee on top of the fare — the same
   // admin setting (COD_FEE, ₹20 unless changed) every other booking uses.
   const codFeeAmount = codFee !== undefined ? codFee : 20;
@@ -1200,6 +1202,20 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     }
   };
 
+  // The offer admin set for paying this delivery by wallet (Settings >
+  // Wallet): shown next to the wallet in the payment list, and taken off
+  // the fare when the wallet is the method chosen.
+  const walletOfferVehicleName = (selectedVehicle && VEHICLES.find(v => v.id === selectedVehicle)?.name) || '';
+  const walletOfferSubcat: any = walletOfferVehicleName
+    ? subcategories.find((sc: any) => (sc.name || '').trim().toLowerCase() === walletOfferVehicleName.toLowerCase())
+    : null;
+  const walletOfferFare = selectedVehicle ? Number(calculatePrice() || 0) : 0;
+  const walletOffer = walletOfferSubcat
+    ? pickWalletOffer(walletOffers, { categoryId: walletOfferSubcat.categoryId, subcategoryId: walletOfferSubcat.id || walletOfferSubcat._id }, walletOfferFare)
+    : null;
+  const walletOfferSaving = walletDiscountFor(walletOffer, walletOfferFare);
+  const walletDiscount = paymentMethod === 'wallet' ? walletOfferSaving : 0;
+
   const handleBackStep = () => {
     if (step > 1) {
       setStep(step - 1);
@@ -1232,10 +1248,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
     // Wallet balance must be checked client-side too: the backend only rejects
     // insufficient balance when paymentMethod is exactly 'Wallet' (see mapping below).
-    if (paymentMethod === 'wallet' && walletBalance < calculatePrice()) {
+    if (paymentMethod === 'wallet' && walletBalance < calculatePrice() - walletDiscount) {
       Alert.alert(
         'Insufficient Wallet Balance',
-        `Your wallet balance (₹${Number(walletBalance || 0).toFixed(2)}) is less than the booking amount (₹${Number(calculatePrice() || 0).toFixed(2)}). Please add funds or choose another payment method.`
+        `Your wallet balance (₹${Number(walletBalance || 0).toFixed(2)}) is less than the booking amount (₹${(Number(calculatePrice() || 0) - walletDiscount).toFixed(2)}). Please add funds or choose another payment method.`
       );
       return;
     }
@@ -1302,7 +1318,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         address: pickupAddress,
         // The COD fee is added on top of the fare, not carved out of it —
         // same as BookingScreen's Cash on Delivery total.
-        totalAmount: totalPrice + codFeeApplied,
+        totalAmount: Math.round((totalPrice + codFeeApplied - walletDiscount) * 100) / 100,
+        walletDiscount,
         baseAmount: totalPrice - gstAmount - convenienceFee - platformFee,
         gstAmount,
         convenienceFee,
@@ -2766,7 +2783,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
                   <View className="space-y-3">
                     {[
-                      { key: 'wallet', title: 'Needs2U Wallet', sub: 'Instant payment deduction', icon: 'Wallet', badge: 'Popular' },
+                      { key: 'wallet', title: 'Needs2U Wallet', sub: walletOfferSaving > 0 ? `Save ₹${walletOfferSaving.toFixed(2)} on this delivery` : 'Instant payment deduction', icon: 'Wallet', badge: walletOffer ? walletOfferLabel(walletOffer) : 'Popular' },
                       { key: 'upi', title: 'UPI / NetBanking', sub: 'Pay securely via UPI apps', icon: 'Smartphone' },
                       { key: 'card', title: 'Credit / Debit Cards', sub: 'Visa, MasterCard, RuPay cards', icon: 'CreditCard' },
                       ...(codEnabled
@@ -2824,9 +2841,15 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         <Text className="text-amber-600 font-bold text-xs">+₹{codFeeApplied.toFixed(2)}</Text>
                       </View>
                     )}
+                    {walletDiscount > 0 && (
+                      <View className="flex-row justify-between items-center mt-2">
+                        <Text className="text-emerald-600 font-semibold text-xs">Wallet Offer ({walletOfferLabel(walletOffer)})</Text>
+                        <Text className="text-emerald-600 font-bold text-xs">-₹{walletDiscount.toFixed(2)}</Text>
+                      </View>
+                    )}
                     <View className="flex-row justify-between items-center mt-3">
                       <Text className="text-slate-800 font-extrabold text-sm">Total</Text>
-                      <Text className="text-[#2CA01C] font-extrabold text-base">₹{(Number(calculatePrice() || 0) + codFeeApplied).toFixed(2)}</Text>
+                      <Text className="text-[#2CA01C] font-extrabold text-base">₹{(Number(calculatePrice() || 0) + codFeeApplied - walletDiscount).toFixed(2)}</Text>
                     </View>
                   </View>
                 </View>

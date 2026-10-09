@@ -20,6 +20,7 @@ import useResponsive from '../lib/useResponsive';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { BackButton } from '../components/BackButton';
 import { TaxesAndFees } from '../components/TaxesAndFees';
+import { useWalletOffers, pickWalletOffer, walletDiscountFor, walletOfferLabel, walletOfferTerms } from '../lib/walletOffers';
 
 const MONTH_NAMES_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -214,6 +215,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     : '8 Hours';
   const [] = useState(initialDuration);
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'Wallet' | 'COD'>('UPI');
+  const walletOffers = useWalletOffers();
 
   const [priorityFee, setPriorityFee] = useState<number>(0);
   const [customFee, setCustomFee] = useState<string>('');
@@ -540,6 +542,23 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const coinsDiscount = useCoins ? maxCoinsToUse : 0;
   finalAmount = Math.max(0, totalBeforeCoins - coinsDiscount);
 
+  // The offer admin set for paying this service by wallet (Settings >
+  // Wallet). It is always shown next to Wallet in the payment list, and
+  // comes off the bill once Wallet is the method chosen. A cash-on-delivery
+  // fee is not part of what it is worked out on.
+  const walletOfferBill = Math.max(0, finalAmount - effectiveCodFee);
+  const walletOffer = pickWalletOffer(
+    walletOffers,
+    {
+      categoryId: worker?.subcategories?.[0]?.categoryId || selectedSubcategory?.categoryId,
+      subcategoryId: worker?.subcategories?.[0]?.id || selectedSubcategory?.id,
+    },
+    walletOfferBill,
+  );
+  const walletOfferSaving = walletDiscountFor(walletOffer, walletOfferBill);
+  const walletDiscount = selectedPaymentMethod === 'Wallet' ? walletOfferSaving : 0;
+  finalAmount = Math.max(0, Math.round((finalAmount - walletDiscount) * 100) / 100);
+
   // Calendar Math Helpers
   const year = currentMonthDate.getFullYear();
   const month = currentMonthDate.getMonth();
@@ -610,6 +629,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       couponCode: appliedCoupon?.code,
       discountAmount: appliedCoupon?.discountAmount,
       coinsUsed: coinsDiscount,
+      walletDiscount: method === 'Wallet' ? walletDiscount : 0,
       baseAmount: baseAmount,
       gstAmount: gstAmount,
       convenienceFee: convenienceFeeAmount,
@@ -1172,6 +1192,13 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                     <Text style={[styles.priceValue, { color: '#d97706' }]}>-₹{coinsDiscount.toFixed(2)}</Text>
                   </View>
                 )}
+
+                {walletDiscount > 0 && (
+                  <View style={styles.priceRow}>
+                    <Text style={[styles.priceLabel, { color: '#059669' }]}>Wallet Offer ({walletOfferLabel(walletOffer)})</Text>
+                    <Text style={[styles.priceValue, { color: '#059669' }]}>-₹{walletDiscount.toFixed(2)}</Text>
+                  </View>
+                )}
                     
                 <View style={styles.priceDivider} />
 
@@ -1561,6 +1588,41 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
             {/* Payment Options */}
             <View className="w-full gap-3 mb-6">
+              {/* Wallet Option: listed first, with the offer admin set for it */}
+              <TouchableOpacity
+                onPress={() => setSelectedPaymentMethod('Wallet')}
+                className={`flex-row items-center justify-between p-4 rounded-2xl border ${
+                  selectedPaymentMethod === 'Wallet' ? 'border-[#083281] bg-blue-50/10' : 'border-slate-200'
+                }`}
+              >
+                <View className="flex-row items-center">
+                  <View className="bg-emerald-50/50 p-2.5 rounded-xl mr-3">
+                    <LucideIcon name="Wallet" size={20} color="#059669" />
+                  </View>
+                  <View>
+                    <View className="flex-row items-center">
+                      <Text className="text-slate-800 font-extrabold text-sm">Wallet Balance</Text>
+                      {walletOffer && (
+                        <View className="bg-emerald-100 px-1.5 py-0.5 rounded ml-2">
+                          <Text className="text-emerald-800 font-bold text-[9px]">{walletOfferLabel(walletOffer)}</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(2)}</Text>
+                    {walletOffer && (
+                      <Text className="text-emerald-700 text-[10px] font-bold mt-0.5">
+                        {walletOfferSaving > 0
+                          ? `Save ₹${walletOfferSaving.toFixed(2)} on this booking`
+                          : `${walletOfferLabel(walletOffer)} ${walletOfferTerms(walletOffer)}`}
+                      </Text>
+                    )}
+                  </View>
+                </View>
+                <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'Wallet' ? 'border-[#083281]' : 'border-slate-300'}`}>
+                  {selectedPaymentMethod === 'Wallet' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
+                </View>
+              </TouchableOpacity>
+
               {/* UPI Option */}
               <TouchableOpacity
                 onPress={() => setSelectedPaymentMethod('UPI')}
@@ -1579,27 +1641,6 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                 </View>
                 <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'UPI' ? 'border-[#083281]' : 'border-slate-300'}`}>
                   {selectedPaymentMethod === 'UPI' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
-                </View>
-              </TouchableOpacity>
-
-              {/* Wallet Option */}
-              <TouchableOpacity
-                onPress={() => setSelectedPaymentMethod('Wallet')}
-                className={`flex-row items-center justify-between p-4 rounded-2xl border ${
-                  selectedPaymentMethod === 'Wallet' ? 'border-[#083281] bg-blue-50/10' : 'border-slate-200'
-                }`}
-              >
-                <View className="flex-row items-center">
-                  <View className="bg-emerald-50/50 p-2.5 rounded-xl mr-3">
-                    <LucideIcon name="Wallet" size={20} color="#059669" />
-                  </View>
-                  <View>
-                    <Text className="text-slate-800 font-extrabold text-sm">Wallet Balance</Text>
-                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(2)}</Text>
-                  </View>
-                </View>
-                <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'Wallet' ? 'border-[#083281]' : 'border-slate-300'}`}>
-                  {selectedPaymentMethod === 'Wallet' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
                 </View>
               </TouchableOpacity>
 

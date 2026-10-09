@@ -3,6 +3,7 @@ import prisma from '../prismaClient';
 import fetch from 'node-fetch';
 import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
+import { getPartnerMinWalletBalance } from '../lib/walletSettings';
 
 const router = express.Router();
 
@@ -183,6 +184,18 @@ async function executeDisbursement(workerId: string, amount: number, payoutMetho
   // workers.ts's status-update route), so it's authoritative here too.
   if (amount > worker.walletBalance) {
     return { ok: false, status: 400, message: `Insufficient balance. Available: ₹${worker.walletBalance.toFixed(2)}` };
+  }
+
+  // Admin can require partners to keep a minimum balance (Settings >
+  // Wallet). A withdrawal may not take the wallet below it.
+  const minBalance = await getPartnerMinWalletBalance();
+  if (minBalance > 0 && amount > worker.walletBalance - minBalance + 0.001) {
+    const withdrawable = Math.max(0, worker.walletBalance - minBalance);
+    return {
+      ok: false,
+      status: 400,
+      message: `A minimum balance of ₹${minBalance.toFixed(2)} must stay in your wallet. You can withdraw up to ₹${withdrawable.toFixed(2)}.`
+    };
   }
 
   // Funds still inside the settlement hold window aren't withdrawable yet —
@@ -389,6 +402,7 @@ const batchDisbursePayouts: RequestHandler = async (req: Request, res: Response)
   try {
     const minPayoutSetting = await prisma.setting.findUnique({ where: { key: 'MIN_PAYOUT_AMOUNT' } });
     const minPayout = Number(minPayoutSetting?.value || 100);
+    const minWalletBalance = await getPartnerMinWalletBalance();
 
     const workers = await prisma.worker.findMany({ where: { walletBalance: { gte: minPayout } } });
     let succeeded = 0;
@@ -399,7 +413,11 @@ const batchDisbursePayouts: RequestHandler = async (req: Request, res: Response)
       // paying out the full walletBalance here would now be rejected by
       // executeDisbursement's own hold check whenever some of it is still
       // within SETTLEMENT_HOLD_HOURS.
-      const eligible = await computeEligibleBalance(w.id, w.walletBalance);
+      // ...and never the minimum balance the partner has to keep.
+      const eligible = Math.min(
+        await computeEligibleBalance(w.id, w.walletBalance),
+        Math.max(0, Math.round((w.walletBalance - minWalletBalance) * 100) / 100)
+      );
       if (eligible < minPayout) {
         failed.push({ workerId: w.id, name: w.name, message: `Eligible balance ₹${eligible.toFixed(2)} is below the ₹${minPayout.toFixed(2)} minimum (rest is within the settlement hold window).` });
         continue;

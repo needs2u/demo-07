@@ -309,6 +309,8 @@ model Booking {
   priorityFee    Float?   @default(0)
   // Cash-on-delivery surcharge included in totalAmount (0 for other methods).
   codFee         Float?   @default(0)
+  // Discount for paying by wallet (admin: Settings > Wallet). Already taken off totalAmount.
+  walletDiscount Float?   @default(0)
   // Entered by the worker on the Complete-Job screen ("Additional Material
   // Charges") — was computed into the invoice shown to the worker but never
   // actually sent to the backend at all, so it never affected the real

@@ -14,6 +14,7 @@ import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 import { verifySupabaseAccessToken } from '../lib/verifySupabaseUser';
 import { purgeWorkerAccount } from '../utils/accountPurge';
 import { logAudit } from '../utils/auditLog';
+import { getPartnerMinWalletBalance } from '../lib/walletSettings';
 
 const router = express.Router();
 
@@ -938,7 +939,8 @@ router.get('/:id/earnings', requireSelfOrAdmin, async (req: AuthRequest, res: Re
       where: { id: (req.params.id as string) },
       select: { walletBalance: true, completedJobs: true, transactions: { orderBy: { createdAt: 'desc' } } }
     });
-    res.json(worker);
+    // The balance admin requires partners to keep (Settings > Wallet).
+    res.json(worker ? { ...worker, minWalletBalance: await getPartnerMinWalletBalance() } : worker);
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }

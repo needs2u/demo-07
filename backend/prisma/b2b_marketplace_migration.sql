@@ -10,6 +10,7 @@
 -- 1. Booking: cash-on-delivery fee, saved on its own so receipts can list it
 -- -----------------------------------------------------------------------------
 ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "codFee" DOUBLE PRECISION DEFAULT 0;
+ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "walletDiscount" DOUBLE PRECISION DEFAULT 0;
 
 -- -----------------------------------------------------------------------------
 -- 2. B2BBusiness: profile fields

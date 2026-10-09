@@ -93,6 +93,8 @@ export interface Booking {
   chargesType?: 'Inclusive' | 'Exclusive';
   priorityFee?: number;
   codFee?: number;
+  // Discount for paying by wallet; already taken off the total.
+  walletDiscount?: number;
   paymentMethod: string;
   status: 'Pending' | 'Assigned' | 'Accepted' | 'Enroute' | 'Arrived' | 'InProgress' | 'Ongoing' | 'PaymentPending' | 'Completed' | 'Cancelled' | 'Expired';
   rating?: number;

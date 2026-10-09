@@ -30,6 +30,7 @@ import { isCouponUsable, newCheckoutId } from '../lib/coupons';
 import { useAllSubServiceRows, resolveEffectivePricing, resolveFeeAmount, normalizeSubServiceName, resolveDiscountedUnitPrice, maxRewardCoins } from '../lib/subServiceCatalog';
 import { BackButton } from '../components/BackButton';
 import { TaxesAndFees, taxAndFeeLines } from '../components/TaxesAndFees';
+import { useWalletOffers, pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../lib/walletOffers';
 
 
 
@@ -270,6 +271,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   // Payment states
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'UPI' | 'Wallet' | 'COD'>('UPI');
+  const walletOffers = useWalletOffers();
   const [isProcessingPayment] = useState(false);
   const [paymentStep] = useState<'init' | 'processing' | 'success'>('init');
   
@@ -403,7 +405,30 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   );
   const maxCoinsToUse = Math.max(0, Math.min(maxRewardCoins(rewardCoins, totalAmount, totalBeforeCoins), Math.floor(perBookingCoinRoom)));
   const coinsUsed = useCoins ? maxCoinsToUse : 0;
-  const grandTotal = Math.max(0, totalBeforeCoins - coinsUsed);
+  // Wallet offers (admin: Settings > Wallet) are set per service or
+  // category, and each service in the cart is its own booking, so the
+  // saving is worked out booking by booking and added up.
+  const walletOfferFor = (subcategoryId: string, bill: number) => {
+    const subcat = subcategories.find((sc: any) => (sc.id || sc._id) === subcategoryId);
+    return pickWalletOffer(walletOffers, { categoryId: subcat?.categoryId, subcategoryId }, bill);
+  };
+  const cartWalletOffers = [...groupTotals.entries()].map(([subcategoryId, g]) => {
+    const share = totalAmount > 0 ? g.base / totalAmount : 0;
+    const bill = Math.max(0, g.gross - discountAmount * share - coinsUsed * share);
+    const offer = walletOfferFor(subcategoryId, bill);
+    return { offer, saving: walletDiscountFor(offer, bill) };
+  }).filter((entry) => entry.offer);
+  const walletOfferSaving = Math.round(cartWalletOffers.reduce((sum, entry) => sum + entry.saving, 0) * 100) / 100;
+  // One offer covering the cart is named ("5% off"); several different ones
+  // are summed up as the amount saved.
+  const distinctWalletOffers = [...new Set(cartWalletOffers.map((entry) => entry.offer!.id))];
+  const walletOfferTag = cartWalletOffers.length === 0
+    ? ''
+    : distinctWalletOffers.length === 1
+      ? walletOfferLabel(cartWalletOffers[0].offer)
+      : `Save ₹${walletOfferSaving.toFixed(2)}`;
+  const walletDiscount = selectedPaymentMethod === 'Wallet' ? walletOfferSaving : 0;
+  const grandTotal = Math.max(0, Math.round((totalBeforeCoins - coinsUsed - walletDiscount) * 100) / 100);
 
   const handleApplyCoupon = async (codeToApply?: string) => {
     const code = codeToApply || couponCode;
@@ -608,7 +633,10 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
         const groupCoinsUsed = Number(((useCoins ? coinsUsed : 0) * groupShare).toFixed(2));
         const groupCodFee = (method === 'COD' && isFirstGroup) ? activeCodFee : 0;
         isFirstGroup = false;
-        const groupTotal = Math.max(0, groupBase + groupGst + groupConvenienceFee + groupPlatformFee + groupInsuranceFee + groupVisitationFee + groupCodFee - groupDiscount - groupCoinsUsed);
+        const groupBill = Math.max(0, groupBase + groupGst + groupConvenienceFee + groupPlatformFee + groupInsuranceFee + groupVisitationFee + groupCodFee - groupDiscount - groupCoinsUsed);
+        // This booking's own wallet offer, on this booking's own bill.
+        const groupWalletDiscount = method === 'Wallet' ? walletDiscountFor(walletOfferFor(resolvedSubcategoryId, groupBill), groupBill) : 0;
+        const groupTotal = Math.max(0, Math.round((groupBill - groupWalletDiscount) * 100) / 100);
 
         // All items in the group share one visit, so one slot/address for
         // the whole booking — selected under this same subcategory key in
@@ -644,6 +672,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           couponCode: appliedCoupon?.code,
           discountAmount: groupDiscount,
           coinsUsed: groupCoinsUsed,
+          walletDiscount: groupWalletDiscount,
           razorpayOrderId: razorpayProof?.orderId,
           razorpayPaymentId: razorpayProof?.paymentId,
           razorpaySignature: razorpayProof?.signature,
@@ -1344,6 +1373,13 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                       </View>
                     )}
 
+                    {walletDiscount > 0 && (
+                      <View className="flex-row justify-between items-center mb-2.5">
+                        <Text className="text-emerald-600 font-semibold text-xs">Wallet Offer</Text>
+                        <Text className="text-emerald-600 font-bold text-xs">-₹{walletDiscount.toFixed(2)}</Text>
+                      </View>
+                    )}
+
                     {isCodSelected && activeCodFee > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
                         <Text className="text-slate-500 font-semibold text-xs">Cash on Delivery Fee</Text>
@@ -1423,6 +1459,37 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
             {/* Payment Options */}
             <View className="w-full gap-3 mb-6">
+              {/* Wallet Option: listed first, with the offer admin set for it */}
+              <TouchableOpacity
+                onPress={() => setSelectedPaymentMethod('Wallet')}
+                className={`flex-row items-center justify-between p-4 rounded-2xl border ${
+                  selectedPaymentMethod === 'Wallet' ? 'border-[#083281] bg-blue-50/10' : 'border-slate-200'
+                }`}
+              >
+                <View className="flex-row items-center">
+                  <View className="bg-emerald-50/50 p-2.5 rounded-xl mr-3">
+                    <LucideIcon name="Wallet" size={20} color="#059669" />
+                  </View>
+                  <View>
+                    <View className="flex-row items-center">
+                      <Text className="text-slate-800 font-extrabold text-sm">Wallet Balance</Text>
+                      {!!walletOfferTag && (
+                        <View className="bg-emerald-100 px-1.5 py-0.5 rounded ml-2">
+                          <Text className="text-emerald-800 font-bold text-[9px]">{walletOfferTag}</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(2)}</Text>
+                    {walletOfferSaving > 0 && (
+                      <Text className="text-emerald-700 text-[10px] font-bold mt-0.5">Save ₹{walletOfferSaving.toFixed(2)} on this order</Text>
+                    )}
+                  </View>
+                </View>
+                <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'Wallet' ? 'border-[#083281]' : 'border-slate-350'}`}>
+                  {selectedPaymentMethod === 'Wallet' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
+                </View>
+              </TouchableOpacity>
+
               {/* UPI Option */}
               <TouchableOpacity
                 onPress={() => setSelectedPaymentMethod('UPI')}
@@ -1441,27 +1508,6 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                 </View>
                 <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'UPI' ? 'border-[#083281]' : 'border-slate-350'}`}>
                   {selectedPaymentMethod === 'UPI' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
-                </View>
-              </TouchableOpacity>
-
-              {/* Wallet Option */}
-              <TouchableOpacity
-                onPress={() => setSelectedPaymentMethod('Wallet')}
-                className={`flex-row items-center justify-between p-4 rounded-2xl border ${
-                  selectedPaymentMethod === 'Wallet' ? 'border-[#083281] bg-blue-50/10' : 'border-slate-200'
-                }`}
-              >
-                <View className="flex-row items-center">
-                  <View className="bg-emerald-50/50 p-2.5 rounded-xl mr-3">
-                    <LucideIcon name="Wallet" size={20} color="#059669" />
-                  </View>
-                  <View>
-                    <Text className="text-slate-800 font-extrabold text-sm">Wallet Balance</Text>
-                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(2)}</Text>
-                  </View>
-                </View>
-                <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'Wallet' ? 'border-[#083281]' : 'border-slate-350'}`}>
-                  {selectedPaymentMethod === 'Wallet' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
                 </View>
               </TouchableOpacity>
 

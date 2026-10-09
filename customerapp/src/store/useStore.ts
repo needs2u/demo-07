@@ -4,6 +4,7 @@ import { Language } from '../constants/translations';
 import apiClient, { setAuthToken, resolveImageUrl } from '../api/client';
 import { loadSubServiceRows, resolveEffectivePricing } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { parseWalletOffers, WalletOffer } from '../lib/walletOffers';
 
 // Android can reclaim this app's whole process while a camera/gallery
 // picker is in the foreground (see AppNavigator.tsx's nav-state-restore
@@ -185,6 +186,7 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
     chargesType: b.chargesType || 'Inclusive',
     priorityFee: b.priorityFee || 0,
     codFee: b.codFee || 0,
+    walletDiscount: b.walletDiscount || 0,
     paymentMethod: b.paymentMethod || 'UPI',
     status: b.status || 'Pending',
     etaMinutes: b.etaMinutes || 12,
@@ -334,6 +336,8 @@ interface AppState {
   // Platform & Payment Settings
   codFee: number;
   codEnabled: boolean;
+  // Discounts for paying by wallet (admin: Settings > Wallet).
+  walletOffers: WalletOffer[];
   loadPlatformSettings: () => Promise<void>;
 }
 
@@ -1347,6 +1351,7 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
   // Platform & Payment Settings
   codFee: 20,
   codEnabled: true,
+  walletOffers: [],
   loadPlatformSettings: async () => {
     try {
       const res = await apiClient.get('/settings');
@@ -1356,6 +1361,7 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
         set({
           codFee: codFeeSetting && !isNaN(Number(codFeeSetting.value)) ? Number(codFeeSetting.value) : 20,
           codEnabled: codEnabledSetting ? codEnabledSetting.value !== 'false' : true,
+          walletOffers: parseWalletOffers(res.data.find((s: any) => s.key === 'WALLET_OFFERS')?.value),
         });
       }
     } catch (e) {
