@@ -556,11 +556,13 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     });
   }, []);
 
-  // Trip distance. The real one is the driving distance by road, asked from
-  // Google's Routes API for the current pickup/drop pair. Until that answers
-  // (or if it can't: no network, or the API isn't enabled on the Maps key)
-  // the straight line between the two points is used instead, which is
-  // always shorter than the road.
+  // Trip distance. The real one is the driving distance by road. It is asked
+  // from our own server (GET /maps/road-distance), which gets it from
+  // Google's Routes API with the server's key (GOOGLE_ROUTES_API_KEY); the
+  // Maps key inside the app is only for drawing maps and is not used here.
+  // Until the answer arrives, or when there is none (no network, an older
+  // server, the key not set up), the direct distance between the two points
+  // is used instead, which is always shorter than the road.
   const [roadDistanceKm, setRoadDistanceKm] = useState<number | null>(null);
   const pickupLat = pickupCoords?.latitude;
   const pickupLng = pickupCoords?.longitude;
@@ -569,34 +571,17 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
   useEffect(() => {
     setRoadDistanceKm(null);
-    if (pickupLat == null || pickupLng == null || dropLat == null || dropLng == null || !GOOGLE_PLACES_API_KEY) return;
+    if (pickupLat == null || pickupLng == null || dropLat == null || dropLng == null) return;
     let cancelled = false;
-    fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
-      method: 'POST',
-      headers: {
-        ...GOOGLE_PLACES_HEADERS,
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY,
-        'X-Goog-FieldMask': 'routes.distanceMeters',
-      },
-      body: JSON.stringify({
-        origin: { location: { latLng: { latitude: pickupLat, longitude: pickupLng } } },
-        destination: { location: { latLng: { latitude: dropLat, longitude: dropLng } } },
-        travelMode: 'DRIVE',
-      }),
-    })
+    apiClient
+      .get('/maps/road-distance', { params: { fromLat: pickupLat, fromLng: pickupLng, toLat: dropLat, toLng: dropLng } })
       .then((res) => {
-        // Says so in the log when Google refuses (for example the Routes API
-        // is not allowed on the Maps key), instead of failing silently.
-        if (!res.ok) console.warn(`Road distance lookup refused by Google (HTTP ${res.status}); using the direct distance.`);
-        return res.ok ? res.json() : null;
+        const km = Number(res.data?.distanceKm);
+        if (cancelled) return;
+        if (km > 0) setRoadDistanceKm(km);
+        else console.warn(`No road distance from the server (${res.data?.reason || 'unknown'}); using the direct distance.`);
       })
-      .then((data) => {
-        const meters = Number(data?.routes?.[0]?.distanceMeters);
-        // Same rounding and 1 km minimum as the straight-line figure.
-        if (!cancelled && meters > 0) setRoadDistanceKm(Math.max(1, Math.round(meters / 100) / 10));
-      })
-      .catch((err) => console.warn('Road distance lookup failed, using straight-line distance:', err));
+      .catch((err) => console.warn('Road distance lookup failed, using the direct distance:', err?.message || err));
     return () => {
       cancelled = true;
     };

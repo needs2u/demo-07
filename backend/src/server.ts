@@ -39,6 +39,7 @@ import payoutRoutes from './routes/payouts';
 import cartRoutes from './routes/cart';
 import translateRoutes from './routes/translate';
 import accountDeletionRoutes from './routes/accountDeletion';
+import mapsRoutes from './routes/maps';
 
 dotenv.config();
 
@@ -123,6 +124,7 @@ app.use('/api/payouts', payoutRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/translate', translateRoutes);
 app.use('/api/account-deletion', accountDeletionRoutes);
+app.use('/api/maps', mapsRoutes);
 
 // Image Upload Configuration
 import multer from 'multer';
