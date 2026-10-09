@@ -220,6 +220,24 @@ export const api = {
   updateB2BBusiness: (id: string, data: any) => apiClient.put(`/b2b/${id}`, data).then(res => res.data),
   deleteB2BBusiness: (id: string) => apiClient.delete(`/b2b/${id}`).then(res => res.data),
 
+  // B2B marketplace: sub-categories, products/services, quote requests, reviews
+  getB2BSubCategories: () => apiClient.get('/b2b/subcategories').then(res => res.data),
+  // Every B2B category as the apps see them, owner-typed ones included (custom: true).
+  getB2BCategories: () => apiClient.get('/b2b/categories').then(res => res.data),
+  mergeB2BCategory: (from: string, to: string) => apiClient.post('/b2b/categories/merge', { from, to }).then(res => res.data),
+  createB2BSubCategory: (data: any) => apiClient.post('/b2b/subcategories', data).then(res => res.data),
+  updateB2BSubCategory: (id: string, data: any) => apiClient.put(`/b2b/subcategories/${id}`, data).then(res => res.data),
+  deleteB2BSubCategory: (id: string) => apiClient.delete(`/b2b/subcategories/${id}`).then(res => res.data),
+  getB2BItems: () => apiClient.get('/b2b/admin/items').then(res => res.data),
+  createB2BItem: (businessId: string, data: any) => apiClient.post(`/b2b/${businessId}/items`, data).then(res => res.data),
+  updateB2BItem: (id: string, data: any) => apiClient.put(`/b2b/items/${id}`, data).then(res => res.data),
+  deleteB2BItem: (id: string) => apiClient.delete(`/b2b/items/${id}`).then(res => res.data),
+  getB2BQuotes: () => apiClient.get('/b2b/admin/quotes').then(res => res.data),
+  replyToB2BQuote: (id: string, data: { quotedPrice?: string; ownerReply?: string }) => apiClient.put(`/b2b/quotes/${id}/reply`, data).then(res => res.data),
+  setB2BQuoteStatus: (id: string, status: 'Rejected') => apiClient.put(`/b2b/quotes/${id}/status`, { status }).then(res => res.data),
+  getB2BReviews: () => apiClient.get('/b2b/admin/reviews').then(res => res.data),
+  deleteB2BReview: (id: string) => apiClient.delete(`/b2b/reviews/${id}`).then(res => res.data),
+
   // Coupons
   getCoupons: () => apiClient.get('/coupons').then(res => res.data),
   createCoupon: (data: any) => apiClient.post('/coupons', data).then(res => res.data),

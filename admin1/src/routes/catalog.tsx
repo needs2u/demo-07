@@ -38,6 +38,12 @@ import { toast } from "sonner";
 import { api, downloadImage } from "@/lib/api";
 import { SERVICE_IMAGES } from "@/lib/serviceImages";
 
+// A card rating as admin typed it: 0.1 to 5, or nothing.
+const ratingOrNull = (v: any): number | null => {
+  const n = Number(v);
+  return v === "" || v === null || v === undefined || !Number.isFinite(n) || n <= 0 ? null : Math.min(5, Math.round(n * 10) / 10);
+};
+
 export const Route = createFileRoute("/catalog")({
   head: () => ({ meta: [{ title: "Catalog — needs2u Admin" }, { name: "description", content: "Categories, services, pricing and availability." }] }),
   component: Catalog,
@@ -63,6 +69,9 @@ type Service = {
   discount?: number;
   discountType?: "percent" | "flat";
   strikeoutPrice?: number | null;
+  // Shown on the service's card in the app: e.g. 4.2 and "10k".
+  displayRating?: number | null;
+  displayReviews?: string | null;
   estimatedTime: string;
   gstRate?: number;
   gstType?: "percent" | "flat";
@@ -223,6 +232,8 @@ function Catalog() {
         discount: s.discount || 0,
         discountType: s.discountType || "percent",
         strikeoutPrice: s.strikeoutPrice ?? null,
+        displayRating: s.displayRating ?? null,
+        displayReviews: s.displayReviews ?? "",
         gstRate: s.gstRate !== undefined ? Number(s.gstRate) : 0,
         gstType: s.gstType || "percent",
         convenienceRate: s.convenienceRate !== undefined ? Number(s.convenienceRate) : 0,
@@ -346,6 +357,11 @@ function Catalog() {
     return Number.isNaN(n) ? null : n;
   };
 
+  // A percent/flat type only means something next to an amount. Saving one
+  // beside a blank (inherited) amount made the apps read the parent's rate
+  // with this sub-service's type — e.g. the parent's 10% as ₹10 flat.
+  const typeOrNull = (amount: any, type: any) => (numOrNull(amount) === null ? null : (type || null));
+
   const numOrZero = (v: any) => {
     if (v === "" || v === undefined || v === null) return 0;
     const n = Number(v);
@@ -363,16 +379,18 @@ function Catalog() {
         imageUrl: editingSubService.imageUrl || null,
         price: numOrNull(editingSubService.price),
         discount: numOrNull(editingSubService.discount),
-        discountType: editingSubService.discountType || null,
+        discountType: typeOrNull(editingSubService.discount, editingSubService.discountType),
         strikeoutPrice: numOrNull(editingSubService.strikeoutPrice),
+        displayRating: ratingOrNull(editingSubService.displayRating),
+        displayReviews: String(editingSubService.displayReviews || "").trim() || null,
         gstRate: numOrNull(editingSubService.gstRate),
-        gstType: editingSubService.gstType || null,
+        gstType: typeOrNull(editingSubService.gstRate, editingSubService.gstType),
         convenienceRate: numOrNull(editingSubService.convenienceRate),
-        convenienceType: editingSubService.convenienceType || null,
+        convenienceType: typeOrNull(editingSubService.convenienceRate, editingSubService.convenienceType),
         insuranceFee: numOrNull(editingSubService.insuranceFee),
-        insuranceType: editingSubService.insuranceType || null,
+        insuranceType: typeOrNull(editingSubService.insuranceFee, editingSubService.insuranceType),
         platformFee: numOrNull(editingSubService.platformFee),
-        platformFeeType: editingSubService.platformFeeType || null,
+        platformFeeType: typeOrNull(editingSubService.platformFee, editingSubService.platformFeeType),
         visitationFee: numOrNull(editingSubService.visitationFee),
         chargesType: editingSubService.chargesType || null,
         estimatedTime: editingSubService.estimatedTime || null,
@@ -490,6 +508,8 @@ function Catalog() {
         discount: numOrZero(editingSrv.discount),
         discountType: editingSrv.discountType || "percent",
         strikeoutPrice: numOrNull(editingSrv.strikeoutPrice),
+        displayRating: ratingOrNull(editingSrv.displayRating),
+        displayReviews: String(editingSrv.displayReviews || "").trim() || null,
         gstRate: numOrZero(editingSrv.gstRate),
         gstType: editingSrv.gstType || "percent",
         convenienceRate: numOrZero(editingSrv.convenienceRate),
@@ -667,13 +687,21 @@ function Catalog() {
   const isDeliveryCategory = activeCategoryTitle.includes('delivery') || activeCategoryId.includes('delivery');
   const isStandardService = !isB2BCategory && !isRentalsCategory && !isDeliveryCategory;
 
+  // Whether a service in this category has the four detail sections
+  // (What's Included, What's Not Included, Why Choose, Trust & Safety).
+  // The customer app shows them on its service detail page, which every
+  // category uses except B2B, Rentals and Delivery (those have their own
+  // screens). This used to be limited to the four original categories by id
+  // or by a word in the title, so a category added later had no boxes to
+  // fill in, and renaming one could make its boxes disappear.
   const isFourCategory = (catId?: string) => {
     if (!catId) return false;
     const idLower = catId.toLowerCase();
     if (FOUR_CATEGORIES.includes(idLower)) return true;
     const cat = categories.find(c => c.id === catId);
     const titleLower = (cat?.title || '').toLowerCase();
-    return titleLower.includes('house') || titleLower.includes('skilled') || titleLower.includes('daily') || titleLower.includes('apartment');
+    const isOtherFlow = ['b2b', 'rental', 'delivery'].some(word => idLower.includes(word) || titleLower.includes(word));
+    return !isOtherFlow;
   };
 
   if (loading) return <AdminShell><div className="flex h-[50vh] items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div></AdminShell>;
@@ -1092,6 +1120,17 @@ function Catalog() {
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5">
+                    <Label>Rating (out of 5)</Label>
+                    <Input type="number" min={0} max={5} step={0.1} value={editingSrv.displayRating ?? ""} onChange={e => setEditingSrv(s => ({ ...s, displayRating: e.target.value as any }))} placeholder="e.g. 4.2" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Reviews</Label>
+                    <Input value={editingSrv.displayReviews ?? ""} onChange={e => setEditingSrv(s => ({ ...s, displayReviews: e.target.value }))} placeholder="e.g. 10k" />
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground -mt-2">Shown on the card in the app as "4.2 (10k reviews)". Leave Rating empty to show no rating.</p>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
                     <Label>GST Tax Rate</Label>
                     <div className="flex gap-2">
                       <Input type="number" className="flex-1" value={editingSrv.gstRate ?? ""} onChange={e => setEditingSrv(s => ({...s, gstRate: e.target.value as any}))} placeholder="e.g. 0" />
@@ -1271,8 +1310,8 @@ function Catalog() {
             {isFourCategory(editingSrv.categoryId) && (
               <div className="space-y-4 border-t border-border pt-4 mt-4">
                 <div className="space-y-1">
-                  <h4 className="font-semibold text-sm text-foreground">Service Details Sections (Preloaded Default Content)</h4>
-                  <p className="text-xs text-muted-foreground">Manage sections shown on the mobile app service detail screen for House Workers, Skilled Professionals, Daily Workers & Apartment & Community.</p>
+                  <h4 className="font-semibold text-sm text-foreground">Service Details Sections</h4>
+                  <p className="text-xs text-muted-foreground">Shown on this service's detail page in the app, exactly as typed here. A section left blank is not shown. Sub-services use these unless they have their own.</p>
                 </div>
                 
                 <div className="space-y-1.5">
@@ -1362,6 +1401,18 @@ function Catalog() {
                       <div className="text-sm font-medium truncate">{ss.name}</div>
                       <div className="text-[11px] text-muted-foreground">{ss.price != null ? `₹${ss.price}` : `Inherits ₹${activeSubServiceParent?.price}`}</div>
                     </div>
+                    {/* The customer app drops any sub-service with active=false, but
+                        nothing here showed or could change that flag. */}
+                    <Switch checked={ss.active !== false} onCheckedChange={(v) => {
+                      if (!activeSubServiceParent) return;
+                      setSubServiceList(list => list.map(x => x.id === ss.id ? { ...x, active: v } : x));
+                      api.updateSubService(activeSubServiceParent.categoryId, activeSubServiceParent.id, ss.id, { active: v })
+                        .then(() => toast.success(v ? "Sub-service activated" : "Sub-service deactivated"))
+                        .catch(() => {
+                          setSubServiceList(list => list.map(x => x.id === ss.id ? { ...x, active: !v } : x));
+                          toast.error("Failed to update sub-service status");
+                        });
+                    }} />
                     <button onClick={() => openEditSubService(ss)} className="rounded border border-input bg-muted/50 px-2 py-1 text-[10px] hover:bg-accent transition-colors"><Pencil className="h-3 w-3" /></button>
                     <button onClick={() => handleDeleteSubService(ss.id)} className="rounded border border-input bg-red-500/10 text-red-500 px-2 py-1 text-[10px] hover:bg-red-500/20 transition-colors"><Trash2 className="h-3 w-3" /></button>
                   </div>
@@ -1425,6 +1476,17 @@ function Catalog() {
               <Label>Strikeout Price (₹)</Label>
               <Input type="number" value={editingSubService.strikeoutPrice ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, strikeoutPrice: e.target.value }))} placeholder="e.g. 999 — the crossed-out price shown in the app; blank = inherit parent" />
             </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label>Rating (out of 5)</Label>
+                <Input type="number" min={0} max={5} step={0.1} value={editingSubService.displayRating ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, displayRating: e.target.value }))} placeholder="e.g. 4.2" />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Reviews</Label>
+                <Input value={editingSubService.displayReviews ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, displayReviews: e.target.value }))} placeholder="e.g. 10k" />
+              </div>
+            </div>
+            <p className="text-[11px] text-muted-foreground -mt-2">Shown on the card in the app as "4.2 (10k reviews)". Leave Rating empty to show no rating.</p>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label>GST Tax Rate</Label>
@@ -1558,8 +1620,8 @@ function Catalog() {
 
             <div className="space-y-4 border-t border-border pt-4 mt-4">
               <div className="space-y-1">
-                <h4 className="font-semibold text-sm text-foreground">Service Details Sections (Preloaded Default Content)</h4>
-                <p className="text-xs text-muted-foreground">Same detail sections shown on the main service — leave blank to show none for this specific sub-service.</p>
+                <h4 className="font-semibold text-sm text-foreground">Service Details Sections</h4>
+                <p className="text-xs text-muted-foreground">Shown on this sub-service's detail page in the app. A section left blank uses the main service's text; if that is blank too, the section is not shown.</p>
               </div>
 
               <div className="space-y-1.5">

@@ -34,10 +34,14 @@ import { loadAddressesFromStorage, AddressItem, formatGeocodedAddress } from '..
 import { resolveFeeAmount } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import { getDeviceLocation } from '../lib/deviceLocation';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import apiClient from '../api/client';
 import { BackButton } from '../components/BackButton';
+import { ProhibitedItemsSlider } from '../components/ProhibitedItemsSlider';
+import { useWalletOffers } from '../lib/useWalletOffers';
+import { pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../lib/walletOffers';
 import { GOOGLE_PLACES_API_KEY, GOOGLE_PLACES_HEADERS } from '../lib/googlePlaces';
 
 function calculateDistanceKm(
@@ -129,17 +133,28 @@ const VEHICLES = [
   }
 ];
 
-const RESTRICTED_ITEMS = [
-  'Dry Ice',
-  'Flammables',
-  'Explosives',
-  'Pets & Animals',
-  'Illegal Goods',
-  'Narcotics',
-  'Hazardous Goods',
-  'Currencies & Coins',
-  'Precious Jewellery'
-];
+// The most each vehicle can carry, in kg, smallest vehicle first (the same
+// order as VEHICLES). Used to check the weight entered and to suggest the
+// right vehicle when it is too much for the one chosen.
+const VEHICLE_MAX_KG: Record<string, number> = {
+  bike: 20,
+  auto: 500,
+  'tata-ace': 1000,
+  'bolero-pickup': 3000,
+  'eicher-14ft': 4500,
+  'container-20ft': 7000,
+};
+
+// The white cards on the delivery review step.
+const reviewCard = {
+  backgroundColor: '#ffffff',
+  borderRadius: 20,
+  borderWidth: 1,
+  borderColor: '#E2E8F0',
+  padding: 16,
+  marginBottom: 14,
+} as const;
+const reviewCardTitle = { color: '#0f172a', fontSize: 14.5, fontWeight: '700' } as const;
 
 const GOODS_TYPES = [
   { name: 'Building Materials', icon: 'Grid' },
@@ -204,12 +219,14 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
   // Cargo
   const [packages, setPackages] = useState<number>(1);
-  const [weight, setWeight] = useState<number>(90);
+  // Empty until the customer types it: the weight decides the vehicle.
+  const [weight, setWeight] = useState<number>(0);
+  // The customer's tick that nothing prohibited is being sent.
+  const [declaredNoProhibited, setDeclaredNoProhibited] = useState<boolean>(false);
   const [selectedVehicle, setSelectedVehicle] = useState<VehicleType>(null);
   const [goodsType, setGoodsType] = useState<string | null>(null);
   const [customMaterialName, setCustomMaterialName] = useState<string>('');
   const [goodsValue, setGoodsValue] = useState<string>('');
-  const [restrictedExpanded, setRestrictedExpanded] = useState<boolean>(false);
 
   // Shifting / Helpers
   const [isPackersAndMovers, setIsPackersAndMovers] = useState<boolean>(false);
@@ -236,6 +253,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const [deliveryDate, setDeliveryDate] = useState<string>(`Today (${getDynamicDateInfo(0)})`);
   const [deliveryTimeSlot, setDeliveryTimeSlot] = useState<string>('Immediate (10-15 mins)');
   const [paymentMethod, setPaymentMethod] = useState<string>('wallet');
+  const walletOffers = useWalletOffers();
   // Cash on Delivery carries a handling fee on top of the fare — the same
   // admin setting (COD_FEE, ₹20 unless changed) every other booking uses.
   const codFeeAmount = codFee !== undefined ? codFee : 20;
@@ -284,9 +302,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
           // A recent cached fix from the OS returns near-instantly; only
           // fall back to a brand new GPS fix (can take several seconds)
           // when there's no cache at all.
-          let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-          if (!loc) loc = await Location.getLastKnownPositionAsync({});
-          if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+          let loc = await getDeviceLocation();
           if (isMounted && loc?.coords) {
             const currentCoords = {
               latitude: loc.coords.latitude,
@@ -402,9 +418,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       // A recent cached fix from the OS returns near-instantly; only fall
       // back to a brand new GPS fix (can take several seconds) when there's
       // no cache at all.
-      let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-      if (!loc) loc = await Location.getLastKnownPositionAsync({});
-      if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      let loc = await getDeviceLocation();
       const coords = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
       setPickupCoords(coords);
 
@@ -542,11 +556,13 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     });
   }, []);
 
-  // Trip distance. The real one is the driving distance by road, asked from
-  // Google's Routes API for the current pickup/drop pair. Until that answers
-  // (or if it can't: no network, or the API isn't enabled on the Maps key)
-  // the straight line between the two points is used instead, which is
-  // always shorter than the road.
+  // Trip distance. The real one is the driving distance by road. It is asked
+  // from our own server (GET /maps/road-distance), which gets it from
+  // Google's Routes API with the server's key (GOOGLE_ROUTES_API_KEY); the
+  // Maps key inside the app is only for drawing maps and is not used here.
+  // Until the answer arrives, or when there is none (no network, an older
+  // server, the key not set up), the direct distance between the two points
+  // is used instead, which is always shorter than the road.
   const [roadDistanceKm, setRoadDistanceKm] = useState<number | null>(null);
   const pickupLat = pickupCoords?.latitude;
   const pickupLng = pickupCoords?.longitude;
@@ -555,29 +571,17 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
   useEffect(() => {
     setRoadDistanceKm(null);
-    if (pickupLat == null || pickupLng == null || dropLat == null || dropLng == null || !GOOGLE_PLACES_API_KEY) return;
+    if (pickupLat == null || pickupLng == null || dropLat == null || dropLng == null) return;
     let cancelled = false;
-    fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
-      method: 'POST',
-      headers: {
-        ...GOOGLE_PLACES_HEADERS,
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': GOOGLE_PLACES_API_KEY,
-        'X-Goog-FieldMask': 'routes.distanceMeters',
-      },
-      body: JSON.stringify({
-        origin: { location: { latLng: { latitude: pickupLat, longitude: pickupLng } } },
-        destination: { location: { latLng: { latitude: dropLat, longitude: dropLng } } },
-        travelMode: 'DRIVE',
-      }),
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        const meters = Number(data?.routes?.[0]?.distanceMeters);
-        // Same rounding and 1 km minimum as the straight-line figure.
-        if (!cancelled && meters > 0) setRoadDistanceKm(Math.max(1, Math.round(meters / 100) / 10));
+    apiClient
+      .get('/maps/road-distance', { params: { fromLat: pickupLat, fromLng: pickupLng, toLat: dropLat, toLng: dropLng } })
+      .then((res) => {
+        const km = Number(res.data?.distanceKm);
+        if (cancelled) return;
+        if (km > 0) setRoadDistanceKm(km);
+        else console.warn(`No road distance from the server (${res.data?.reason || 'unknown'}); using the direct distance.`);
       })
-      .catch((err) => console.warn('Road distance lookup failed, using straight-line distance:', err));
+      .catch((err) => console.warn('Road distance lookup failed, using the direct distance:', err?.message || err));
     return () => {
       cancelled = true;
     };
@@ -585,7 +589,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
   const straightLineDistanceKm = calculateDistanceKm(pickupLat, pickupLng, dropLat, dropLng);
   const calculatedDistance = roadDistanceKm ?? straightLineDistanceKm;
-  const distanceBasis = roadDistanceKm !== null ? 'by road' : 'straight-line';
 
   // Admin's base fare and per-km rate for a vehicle (Settings > delivery
   // rates). The per-km rate is what the customer is shown while choosing;
@@ -1072,6 +1075,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
   // Animation values
   const fadeAnim = useRef(new Animated.Value(0)).current;
+  // True once the current step has finished fading in.
+  const [stepSettled, setStepSettled] = useState(false);
+  // Review step: the bill is one "Total Bill" row until it is tapped open.
+  const [isReviewBillOpen, setIsReviewBillOpen] = useState(false);
   const progressAnim = useRef(new Animated.Value(0)).current;
   const [activeBanner, setActiveBanner] = useState<number>(0);
   const [showAllVehicles, setShowAllVehicles] = useState<boolean>(false);
@@ -1080,12 +1087,16 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   useEffect(() => {
     // The preview map is unmounted on every step but the address one.
     if (step !== 2) setPreviewMapReady(false);
+    // The step fades in from fully transparent. A map created inside a
+    // transparent view can stay blank on Android, so the preview map is
+    // only put on screen once the fade has finished.
+    setStepSettled(false);
     fadeAnim.setValue(0);
     Animated.timing(fadeAnim, {
       toValue: 1,
       duration: 350,
       useNativeDriver: true,
-    }).start();
+    }).start(() => setStepSettled(true));
 
     // Animate progress line width
     Animated.timing(progressAnim, {
@@ -1178,30 +1189,64 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         return;
       }
 
-      // Payload constraint verification
-      const vehicle = VEHICLES.find(v => v.id === selectedVehicle);
-      if (vehicle) {
-        let maxCap = 20;
-        if (selectedVehicle === 'bike') maxCap = 20;
-        else if (selectedVehicle === 'auto') maxCap = 500;
-        else if (selectedVehicle === 'tata-ace') maxCap = 1000;
-        else if (selectedVehicle === 'bolero-pickup') maxCap = 3000;
-        else if (selectedVehicle === 'eicher-14ft') maxCap = 4500;
-        else if (selectedVehicle === 'container-20ft') maxCap = 7000;
-
-        if (weight > maxCap) {
+      // Too heavy for the vehicle chosen: the form already shows the vehicle
+      // to upgrade to; this stops the booking going further without it.
+      if (isOverweight && selectedVehicleInfo) {
+        if (suggestedVehicle) {
           Alert.alert(
-            'Weight Limit Exceeded',
-            `Cargo weight (${weight} kg) exceeds ${vehicle.name} payload capacity (${vehicle.capacity}).\n\nPlease select a larger transport vehicle.`
+            'Vehicle Too Small',
+            `${weight} kg is more than a ${selectedVehicleInfo.name} can carry (${selectedVehicleInfo.capacity}).\n\nUpgrade to ${suggestedVehicle.name} (${suggestedVehicle.capacity})?`,
+            [
+              { text: 'Not now', style: 'cancel' },
+              { text: `Upgrade to ${suggestedVehicle.name}`, onPress: upgradeToSuggestedVehicle },
+            ]
           );
-          return;
+        } else {
+          Alert.alert('Load Too Heavy', `${weight} kg is more than our largest vehicle can carry (7 Ton). Please split the load into more than one booking.`);
         }
+        return;
+      }
+      if (!declaredNoProhibited) {
+        Alert.alert('Declaration Required', 'Please confirm that your consignment has no illegal or prohibited items.');
+        return;
       }
       setStep(5);
     } else if (step === 5) {
       setStep(6);
     }
   };
+
+  // The offer admin set for paying this delivery by wallet (Settings >
+  // Wallet): shown next to the wallet in the payment list, and taken off
+  // the fare when the wallet is the method chosen.
+  const walletOfferVehicleName = (selectedVehicle && VEHICLES.find(v => v.id === selectedVehicle)?.name) || '';
+  const walletOfferSubcat: any = walletOfferVehicleName
+    ? subcategories.find((sc: any) => (sc.name || '').trim().toLowerCase() === walletOfferVehicleName.toLowerCase())
+    : null;
+  const walletOfferFare = selectedVehicle ? Number(calculatePrice() || 0) : 0;
+  const walletOffer = walletOfferSubcat
+    ? pickWalletOffer(walletOffers, { categoryId: walletOfferSubcat.categoryId, subcategoryId: walletOfferSubcat.id || walletOfferSubcat._id }, walletOfferFare)
+    : null;
+  const walletOfferSaving = walletDiscountFor(walletOffer, walletOfferFare);
+  const walletDiscount = paymentMethod === 'wallet' ? walletOfferSaving : 0;
+
+  // The weight entered against the vehicle chosen. When it is too much, the
+  // smallest vehicle that can carry it is suggested.
+  const selectedVehicleInfo = VEHICLES.find(v => v.id === selectedVehicle) || null;
+  const selectedVehicleMaxKg = selectedVehicle ? VEHICLE_MAX_KG[selectedVehicle] : 0;
+  const isOverweight = !!selectedVehicle && weight > selectedVehicleMaxKg;
+  const suggestedVehicle = isOverweight ? VEHICLES.find(v => VEHICLE_MAX_KG[v.id] >= weight) || null : null;
+  const upgradeToSuggestedVehicle = () => {
+    if (suggestedVehicle) setSelectedVehicle(suggestedVehicle.id);
+  };
+
+  // The review step's price details: the delivery amount as one figure,
+  // and the shifting helpers on their own line when the booking has them.
+  const helpersCharge = isPackersAndMovers ? numWorkers * 500 : 0;
+  const fareLines = [
+    { label: 'Delivery amount', amount: Math.max(0, Number(calculatePrice() || 0) - helpersCharge) },
+    { label: `Shifting helpers (${numWorkers} × ₹500)`, amount: helpersCharge },
+  ].filter((line) => Number(line.amount) > 0);
 
   const handleBackStep = () => {
     if (step > 1) {
@@ -1235,10 +1280,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
     // Wallet balance must be checked client-side too: the backend only rejects
     // insufficient balance when paymentMethod is exactly 'Wallet' (see mapping below).
-    if (paymentMethod === 'wallet' && walletBalance < calculatePrice()) {
+    if (paymentMethod === 'wallet' && walletBalance < calculatePrice() - walletDiscount) {
       Alert.alert(
         'Insufficient Wallet Balance',
-        `Your wallet balance (₹${Number(walletBalance || 0).toFixed(2)}) is less than the booking amount (₹${Number(calculatePrice() || 0).toFixed(2)}). Please add funds or choose another payment method.`
+        `Your wallet balance (₹${Number(walletBalance || 0).toFixed(2)}) is less than the booking amount (₹${(Number(calculatePrice() || 0) - walletDiscount).toFixed(2)}). Please add funds or choose another payment method.`
       );
       return;
     }
@@ -1305,7 +1350,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         address: pickupAddress,
         // The COD fee is added on top of the fare, not carved out of it —
         // same as BookingScreen's Cash on Delivery total.
-        totalAmount: totalPrice + codFeeApplied,
+        totalAmount: Math.round((totalPrice + codFeeApplied - walletDiscount) * 100) / 100,
+        walletDiscount,
         baseAmount: totalPrice - gstAmount - convenienceFee - platformFee,
         gstAmount,
         convenienceFee,
@@ -1313,11 +1359,13 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         insuranceFee: 0,
         chargesType: 'Inclusive',
         priorityFee: 0,
+        codFee: codFeeApplied,
         lat: resolvedPickupCoords.latitude,
         lng: resolvedPickupCoords.longitude,
         dropAddress: dropAddress || undefined,
         dropLat: dropoffCoords.latitude,
         dropLng: dropoffCoords.longitude,
+        notes: 'Customer declared: no illegal or prohibited items in this consignment.',
         paymentMethod: backendPaymentMethod,
         razorpayOrderId: proof?.orderId,
         razorpayPaymentId: proof?.paymentId,
@@ -1566,9 +1614,9 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             <Text className="text-slate-800 font-extrabold text-lg leading-6" style={{ fontSize: 20 }}>
               {t('delivery-logistics') || 'Delivery & Logistics'}
             </Text>
-            <Text className="text-slate-400 text-[11px] font-semibold mt-0.5" style={{ fontSize: 11 }}>
+            {/* <Text className="text-slate-400 text-[11px] font-semibold mt-0.5" style={{ fontSize: 11 }}>
               Choose the perfect vehicle for your transport
-            </Text>
+            </Text> */}
           </View>
         </View>
         
@@ -1624,7 +1672,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       </View>
                       <View className="flex-1">
                         <Text className="text-slate-800 font-extrabold text-xs">
-                          Calculated Distance: <Text className="text-[#2CA01C]">{calculatedDistance} km</Text> ({distanceBasis})
+                          Calculated Distance: <Text className="text-[#2CA01C]">{calculatedDistance} km</Text>
                         </Text>
                         <Text className="text-slate-500 text-[10px] font-medium">
                           First {pricingSettings.baseKm} km included in base fare
@@ -1658,7 +1706,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                 <View className="mb-4" style={{ gap: 6 }}>
                   {displayedVehicles.map((vehicle) => {
                     const isSelected = selectedVehicle === vehicle.id;
-                    const vehicleRates = getVehicleRates(vehicle.id);
                     return (
                       <TouchableOpacity
                         key={vehicle.id}
@@ -1720,19 +1767,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                           </View>
 
                           {/* Right Column: Pricing & Radio Button */}
-                          <View className="items-end justify-between self-stretch py-0.5 pl-1 min-w-[65px]">
-                            <View className="items-end">
-                              {/* The rate, not a total: the fare depends on the
-                                  trip distance, which isn't known yet here. */}
-                              <Text className="text-[#2CA01C] font-black text-[17px] leading-5">
-                                ₹{vehicleRates.perKmRate}
-                                <Text className="text-[11px] font-bold">/km</Text>
-                              </Text>
-                              <Text className="text-slate-400 text-[9px] font-bold mt-0.5 text-right">
-                                Base ₹{vehicleRates.basePrice} · first {pricingSettings.baseKm} km
-                              </Text>
-                            </View>
-
+                          {/* No price here: the fare is worked out from the trip and shown on the summary. */}
+                          <View className="items-end justify-center self-stretch py-0.5 pl-2">
                             {/* Radio Button Custom Selector */}
                             <View
                               className={`w-5 h-5 rounded-full border items-center justify-center mt-2 ${isSelected ? 'border-[#2CA01C] bg-[#2CA01C]' : 'border-slate-300 bg-white'
@@ -1777,7 +1813,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                           <LucideIcon name="Star" size={10} color="#FBBF24" className="mr-0.5" />
                           <Text className="text-slate-600 text-[9px] font-bold">4.9 (120+)</Text>
                         </View>
-                        <Text className="text-[#2CA01C] font-bold text-xs">Starts ₹1450</Text>
                       </View>
                     </View>
                   </View>
@@ -2190,6 +2225,11 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
                 {/* Map View Section */}
                 <View className="bg-white border border-slate-100 shadow-sm rounded-[24px] overflow-hidden mb-6 relative" style={{ height: isTablet ? Math.min(260, layout.maxContentWidth * 0.5) : 260 }}>
+                  {!stepSettled ? (
+                    <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' }]}>
+                      <ActivityIndicator color="#2CA01C" />
+                    </View>
+                  ) : (
                   <MapView
                     ref={previewMapRef}
                     onMapReady={() => setPreviewMapReady(true)}
@@ -2237,6 +2277,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       />
                     )}
                   </MapView>
+                  )}
 
                   {/* Overlay Pin Button on Map */}
                   <TouchableOpacity
@@ -2340,35 +2381,9 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             {/* ================= STEP 4: CARGO DETAILS & RECEIVER ================= */}
             {step === 4 && (
               <View>
-                {/* Restricted disclaimer */}
-                <View className="bg-amber-50 border border-amber-100 rounded-[20px] p-4 mb-5">
-                  <TouchableOpacity
-                    onPress={() => setRestrictedExpanded(!restrictedExpanded)}
-                    className="flex-row items-center justify-between"
-                  >
-                    <View className="flex-row items-center flex-1">
-                      <LucideIcon name="AlertTriangle" size={16} color="#D97706" className="mr-2.5" />
-                      <Text className="text-slate-800 font-bold text-xs">Restricted Materials Warning</Text>
-                    </View>
-                    <LucideIcon name={restrictedExpanded ? 'ChevronUp' : 'ChevronDown'} size={14} color="#64748B" />
-                  </TouchableOpacity>
-
-                  {restrictedExpanded && (
-                    <View className="mt-3 border-t border-amber-200/50 border-dashed pt-3">
-                      <Text className="text-slate-500 text-[10px] leading-4 mb-2">
-                        Do not ship any hazard items, illegal goods, explosives or high values:
-                      </Text>
-                      <View className="flex-row flex-wrap">
-                        {RESTRICTED_ITEMS.map((item, idx) => (
-                          <View key={idx} style={{ width: '50%' }} className="flex-row items-center mb-1.5">
-                            <View className="w-1 h-1 rounded-full bg-slate-400 mr-2" />
-                            <Text className="text-slate-600 text-[9px] font-bold">{item}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    </View>
-                  )}
-                </View>
+                {/* What cannot be sent, as a slider. The declaration for it
+                    is at the end of the goods details below. */}
+                <ProhibitedItemsSlider />
 
                 {/* Receiver Info */}
                 <Text className="text-slate-800 font-bold mb-4" style={{ fontSize: 18, fontWeight: '700' }}>
@@ -2557,6 +2572,39 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     </View>
                   </View>
 
+                  {/* Too heavy for the vehicle chosen: what to upgrade to. */}
+                  {isOverweight && selectedVehicleInfo && (
+                    <View className="bg-red-50 border border-red-200 rounded-2xl p-3.5 mb-4">
+                      <View className="flex-row items-start">
+                        <LucideIcon name="AlertTriangle" size={16} color="#DC2626" className="mr-2.5 mt-0.5" />
+                        <View className="flex-1">
+                          <Text className="text-red-700 font-extrabold text-xs">
+                            Too heavy for {selectedVehicleInfo.name}
+                          </Text>
+                          <Text className="text-red-600 text-[11px] font-semibold mt-1 leading-4">
+                            {suggestedVehicle
+                              ? `${weight} kg is over its limit (${selectedVehicleInfo.capacity}). We suggest ${suggestedVehicle.name}, which carries ${suggestedVehicle.capacity.toLowerCase()}.`
+                              : `${weight} kg is more than our largest vehicle can carry (7 Ton). Please split the load into more than one booking.`}
+                          </Text>
+                        </View>
+                      </View>
+                      {suggestedVehicle && (
+                        <TouchableOpacity
+                          onPress={upgradeToSuggestedVehicle}
+                          accessibilityRole="button"
+                          className="flex-row items-center bg-white border border-red-200 rounded-xl p-2.5 mt-3"
+                        >
+                          <Image source={suggestedVehicle.image} style={{ width: 46, height: 30, marginRight: 10 }} contentFit="contain" />
+                          <View className="flex-1">
+                            <Text className="text-slate-800 font-extrabold text-xs">Upgrade to {suggestedVehicle.name}</Text>
+                            <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{suggestedVehicle.capacity}</Text>
+                          </View>
+                          <LucideIcon name="ArrowUpCircle" size={20} color="#2CA01C" />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  )}
+
                   {/* Valuation */}
                   <View className="mb-4">
                     <Text className="text-slate-700 font-bold text-xs mb-2">DECLARED CARGO VALUE</Text>
@@ -2572,6 +2620,25 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       />
                     </View>
                   </View>
+
+                  {/* Declaration: needed before the booking can go on. */}
+                  <TouchableOpacity
+                    onPress={() => setDeclaredNoProhibited(!declaredNoProhibited)}
+                    activeOpacity={0.8}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: declaredNoProhibited }}
+                    className={`flex-row items-start rounded-2xl p-3.5 border ${declaredNoProhibited ? 'bg-[#eaf5e8] border-[#2CA01C]' : 'bg-slate-50 border-slate-200'}`}
+                  >
+                    <View className={`w-5 h-5 rounded-md border-2 items-center justify-center mr-3 mt-0.5 ${declaredNoProhibited ? 'bg-[#2CA01C] border-[#2CA01C]' : 'bg-white border-slate-300'}`}>
+                      {declaredNoProhibited && <LucideIcon name="Check" size={13} color="#ffffff" />}
+                    </View>
+                    <View className="flex-1">
+                      <Text className="text-slate-800 font-extrabold text-xs">I declare there are no illegal or prohibited items</Text>
+                      <Text className="text-slate-500 text-[10px] font-medium mt-1 leading-4">
+                        My consignment has none of the items shown above, and what I have entered about the goods is true. I am responsible for what I send.
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
                 </View>
 
                 {/* Shifting Helpers (optional counter) */}
@@ -2626,129 +2693,126 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             {/* ================= STEP 5: BOOKING REVIEW ================= */}
             {step === 5 && (
               <View>
-                <Text className="text-slate-800 font-bold mb-1" style={{ fontSize: 20, fontWeight: '700' }}>
-                  Review Booking Details
-                </Text>
-                <Text className="text-slate-400 text-xs font-semibold mb-5">
-                  Confirm your routes and logistics billing details
+                <Text style={{ color: '#0f172a', fontSize: 20, fontWeight: '700' }}>Review Booking</Text>
+                <Text style={{ color: '#64748b', fontSize: 12.5, fontWeight: '500', marginTop: 3, marginBottom: 18 }}>
+                  Check the details below before you pay
                 </Text>
 
-                {/* Estimate Amount Container */}
-                <View className="bg-[#2CA01C] rounded-[24px] p-5 mb-5 shadow-sm shadow-emerald-100 relative overflow-hidden">
-                  <Text className="text-emerald-50 text-xs font-bold tracking-wider">TOTAL AMOUNT</Text>
-                  <View className="flex-row items-baseline mt-1">
-                    <Text className="text-white font-bold text-3xl">₹{Number(calculatePrice() || 0).toFixed(2)}</Text>
-                    <Text className="text-emerald-50 text-s font-semibold ml-2">All Inclusive</Text>
+                {/* Route: pickup to drop, with the trip distance */}
+                <View style={reviewCard}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+                    <Text style={reviewCardTitle}>Route</Text>
+                    <View style={{ backgroundColor: '#F1F5F9', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 }}>
+                      <Text style={{ color: '#334155', fontSize: 11, fontWeight: '700' }}>{calculatedDistance} km</Text>
+                    </View>
                   </View>
-                  {/* How the total was reached, now that the distance is known */}
-                  <Text className="text-emerald-50 text-[11px] font-semibold mt-1.5">
-                    {calculatedDistance} km trip ({distanceBasis}) · ₹{getVehicleRates(selectedVehicle).basePrice} base (first {pricingSettings.baseKm} km) + ₹{getVehicleRates(selectedVehicle).perKmRate}/km after
-                  </Text>
-                  <View className="h-[1px] bg-white/30 my-3.5" />
-                  <View className="flex-row items-center">
-                    <LucideIcon name="ShieldCheck" size={16} color="#FFFFFF" className="mr-2" />
-                    <Text className="text-white text-xs font-bold">Logistics guarantee and support included</Text>
+                  <View style={{ flexDirection: 'row' }}>
+                    {/* Pickup dot, line, drop dot */}
+                    <View style={{ alignItems: 'center', marginRight: 12, paddingTop: 3 }}>
+                      <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: '#2CA01C', borderWidth: 2.5, borderColor: '#D5EFD0' }} />
+                      <View style={{ flex: 1, width: 2, backgroundColor: '#E2E8F0', marginVertical: 3 }} />
+                      <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: '#EF4444', borderWidth: 2.5, borderColor: '#FBD5D5' }} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '600' }}>Pickup</Text>
+                      <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '600', marginTop: 2, lineHeight: 19 }}>{pickupAddress}</Text>
+                      <View style={{ height: 16 }} />
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '600' }}>Drop</Text>
+                      <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '600', marginTop: 2, lineHeight: 19 }}>{dropAddress}</Text>
+                    </View>
                   </View>
                 </View>
 
-                {/* Info Card List */}
-                <View className="bg-white rounded-[24px] p-5 border border-slate-100 shadow-sm space-y-5 mb-6">
-                  {/* Route */}
-                  <View className="flex-row items-start">
-                    <View className="bg-slate-50 p-2.5 rounded-xl mr-3.5 mt-0.5 border border-slate-100">
-                      <LucideIcon name="Map" size={16} color="#64748B" />
+                {/* Everything else about the booking */}
+                <View style={[reviewCard, { paddingVertical: 5 }]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' }}>
+                    <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                      <LucideIcon name="UserCheck" size={16} color="#475569" />
                     </View>
-                    <View className="flex-1">
-                      <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">DELIVERY ROUTE</Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                        <Text className="text-[#2CA01C] font-bold">From: </Text>{pickupAddress}
-                      </Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                        <Text className="text-red-500 font-bold">To: </Text>{dropAddress}
-                      </Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '600' }}>Receiver</Text>
+                      <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '600', marginTop: 2 }}>{receiverName}</Text>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '500', marginTop: 2 }}>{receiverMobile}</Text>
                     </View>
                   </View>
-
-                  <View className="h-[1px] bg-slate-100/70" />
-
-                  {/* Recipient */}
-                  <View className="flex-row items-start">
-                    <View className="bg-slate-50 p-2.5 rounded-xl mr-3.5 mt-0.5 border border-slate-100">
-                      <LucideIcon name="UserCheck" size={16} color="#64748B" />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' }}>
+                    <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                      <LucideIcon name="Clock" size={16} color="#475569" />
                     </View>
-                    <View className="flex-1">
-                      <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">RECIPIENT CONTACT</Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                        {receiverName} ({receiverMobile})
-                      </Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '600' }}>Pickup time</Text>
+                      <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '600', marginTop: 2 }}>{deliveryDate}</Text>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '500', marginTop: 2 }}>{deliveryTimeSlot}</Text>
                     </View>
                   </View>
-
-                  <View className="h-[1px] bg-slate-100/70" />
-
-                  {/* Schedule time */}
-                  <View className="flex-row items-start">
-                    <View className="bg-slate-50 p-2.5 rounded-xl mr-3.5 mt-0.5 border border-slate-100">
-                      <LucideIcon name="Clock" size={16} color="#64748B" />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' }}>
+                    <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                      <LucideIcon name="Package" size={16} color="#475569" />
                     </View>
-                    <View className="flex-1">
-                      <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">PICKUP SCHEDULE</Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                        {deliveryDate} • {deliveryTimeSlot}
-                      </Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '600' }}>Goods</Text>
+                      <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '600', marginTop: 2 }}>{goodsType === 'Others' ? customMaterialName : goodsType}</Text>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '500', marginTop: 2 }}>{weight} kg · {packages} {packages === 1 ? 'package' : 'packages'} · Declared value ₹{Number(goodsValue || 0).toFixed(2)}</Text>
                     </View>
                   </View>
-
-                  <View className="h-[1px] bg-slate-100/70" />
-
-                  {/* Cargo details */}
-                  <View className="flex-row items-start">
-                    <View className="bg-slate-50 p-2.5 rounded-xl mr-3.5 mt-0.5 border border-slate-100">
-                      <LucideIcon name="Package" size={16} color="#64748B" />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: isPackersAndMovers && numWorkers > 0 ? 1 : 0, borderBottomColor: '#F1F5F9' }}>
+                    <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                      <LucideIcon name="Truck" size={16} color="#475569" />
                     </View>
-                    <View className="flex-1">
-                      <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">CARGO TYPE & DETAILS</Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                        {goodsType === 'Others' ? customMaterialName : goodsType}
-                      </Text>
-                      <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">
-                        {weight} kg • {packages} {packages === 1 ? 'package' : 'packages'} • Declared Value: ₹{Number(goodsValue || 0).toFixed(2)}
-                      </Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '600' }}>Vehicle</Text>
+                      <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '600', marginTop: 2 }}>{getVehicleDisplayName(selectedVehicle)}</Text>
+                      <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '500', marginTop: 2 }}>{getVehicleCapacity(selectedVehicle)}</Text>
                     </View>
                   </View>
-
-                  <View className="h-[1px] bg-slate-100/70" />
-
-                  {/* Selected Vehicle */}
-                  <View className="flex-row items-start">
-                    <View className="bg-slate-50 p-2.5 rounded-xl mr-3.5 mt-0.5 border border-slate-100">
-                      <LucideIcon name="Truck" size={16} color="#64748B" />
-                    </View>
-                    <View className="flex-1">
-                      <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">SELECTED TRANSPORT MODE</Text>
-                      <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                        {getVehicleDisplayName(selectedVehicle)} ({getVehicleCapacity(selectedVehicle)})
-                      </Text>
-                    </View>
-                  </View>
-
-                  {numWorkers > 0 && (
-                    <View className="space-y-3">
-                      <View className="h-[1px] bg-slate-100/70" />
-                      <View className="flex-row items-start">
-                        <View className="bg-slate-50 p-2.5 rounded-xl mr-3.5 mt-0.5 border border-slate-100">
-                          <LucideIcon name="Users" size={16} color="#64748B" />
-                        </View>
-                        <View className="flex-1">
-                          <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wide">SHIFTING HELPERS</Text>
-                          <Text className="text-slate-800 font-extrabold text-xs mt-1">
-                            {numWorkers} Helpers selected (₹{(numWorkers * 500).toFixed(2)})
-                          </Text>
-                        </View>
+                  {isPackersAndMovers && numWorkers > 0 && (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13 }}>
+                      <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                        <LucideIcon name="Users" size={16} color="#475569" />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: '#94a3b8', fontSize: 11, fontWeight: '600' }}>Shifting helpers</Text>
+                        <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '600', marginTop: 2 }}>{numWorkers} {numWorkers === 1 ? 'helper' : 'helpers'}</Text>
                       </View>
                     </View>
                   )}
                 </View>
+
+                {/* The bill, below the details, as on a normal booking: one
+                    "Total Bill" row that opens the price details when tapped. */}
+                <TouchableOpacity
+                  onPress={() => setIsReviewBillOpen(!isReviewBillOpen)}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={isReviewBillOpen ? 'Hide price details' : 'Show price details'}
+                  style={[reviewCard, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: isReviewBillOpen ? 0 : 24, borderBottomLeftRadius: isReviewBillOpen ? 0 : 20, borderBottomRightRadius: isReviewBillOpen ? 0 : 20 }]}
+                >
+                  <View>
+                    <Text style={{ color: '#0f172a', fontSize: 14.5, fontWeight: '700' }}>Total Bill</Text>
+                    <Text style={{ color: '#94a3b8', fontSize: 10.5, fontWeight: '600', marginTop: 2 }}>{isReviewBillOpen ? 'Tap to hide price details' : 'Tap to view price details'}</Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Text style={{ color: '#083281', fontSize: 19, fontWeight: '800', marginRight: 6 }}>₹{Number(calculatePrice() || 0).toFixed(2)}</Text>
+                    <LucideIcon name={isReviewBillOpen ? 'ChevronUp' : 'ChevronDown'} size={18} color="#083281" />
+                  </View>
+                </TouchableOpacity>
+
+                {isReviewBillOpen && (
+                  <View style={[reviewCard, { borderTopWidth: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0, paddingTop: 4, marginBottom: 24 }]}>
+                    {fareLines.map((line) => (
+                      <View key={line.label} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6 }}>
+                        <Text style={{ color: '#64748b', fontSize: 12.5, fontWeight: '500', flex: 1, marginRight: 12 }}>{line.label}</Text>
+                        <Text style={{ color: '#334155', fontSize: 12.5, fontWeight: '700' }}>₹{Number(line.amount).toFixed(2)}</Text>
+                      </View>
+                    ))}
+                    <View style={{ height: 1, backgroundColor: '#E2E8F0', marginVertical: 8 }} />
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={{ color: '#0f172a', fontSize: 13.5, fontWeight: '800' }}>Total Amount</Text>
+                      <Text style={{ color: '#083281', fontSize: 16, fontWeight: '800' }}>₹{Number(calculatePrice() || 0).toFixed(2)}</Text>
+                    </View>
+                    <Text style={{ color: '#94a3b8', fontSize: 10.5, fontWeight: '500', marginTop: 6 }}>Taxes are included in the fare. Any wallet offer or cash on delivery fee is added on the next step.</Text>
+                  </View>
+                )}
               </View>
             )}
 
@@ -2768,7 +2832,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
                   <View className="space-y-3">
                     {[
-                      { key: 'wallet', title: 'Needs2U Wallet', sub: 'Instant payment deduction', icon: 'Wallet', badge: 'Popular' },
+                      { key: 'wallet', title: 'Needs2U Wallet', sub: walletOfferSaving > 0 ? `Save ₹${walletOfferSaving.toFixed(2)} on this delivery` : 'Instant payment deduction', icon: 'Wallet', badge: walletOffer ? walletOfferLabel(walletOffer) : 'Popular' },
                       { key: 'upi', title: 'UPI / NetBanking', sub: 'Pay securely via UPI apps', icon: 'Smartphone' },
                       { key: 'card', title: 'Credit / Debit Cards', sub: 'Visa, MasterCard, RuPay cards', icon: 'CreditCard' },
                       ...(codEnabled
@@ -2826,9 +2890,15 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         <Text className="text-amber-600 font-bold text-xs">+₹{codFeeApplied.toFixed(2)}</Text>
                       </View>
                     )}
+                    {walletDiscount > 0 && (
+                      <View className="flex-row justify-between items-center mt-2">
+                        <Text className="text-emerald-600 font-semibold text-xs">Wallet Offer ({walletOfferLabel(walletOffer)})</Text>
+                        <Text className="text-emerald-600 font-bold text-xs">-₹{walletDiscount.toFixed(2)}</Text>
+                      </View>
+                    )}
                     <View className="flex-row justify-between items-center mt-3">
                       <Text className="text-slate-800 font-extrabold text-sm">Total</Text>
-                      <Text className="text-[#2CA01C] font-extrabold text-base">₹{(Number(calculatePrice() || 0) + codFeeApplied).toFixed(2)}</Text>
+                      <Text className="text-[#2CA01C] font-extrabold text-base">₹{(Number(calculatePrice() || 0) + codFeeApplied - walletDiscount).toFixed(2)}</Text>
                     </View>
                   </View>
                 </View>
@@ -2870,12 +2940,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     </Text>
                   </View>
                 </View>
-                <View className="items-end">
-                  <Text className="text-[#2CA01C] font-extrabold text-sm">
-                    ₹{getVehicleRates(selectedVehicle).perKmRate}/km
-                  </Text>
-                  <Text className="text-slate-400 text-[8px] font-bold uppercase tracking-wider">Rate</Text>
-                </View>
               </View>
             )}
 
@@ -2890,7 +2954,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                   !weight || weight <= 0 ||
                   !packages || packages <= 0 ||
                   !goodsValue || parseFloat(goodsValue) <= 0 ||
-                  !selectedVehicle
+                  !selectedVehicle || !declaredNoProhibited
                 ))
               }
               className={`rounded-2xl py-4 items-center justify-center shadow-lg flex-row ${((step === 1 && !selectedVehicle) ||
@@ -2900,15 +2964,15 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                   !weight || weight <= 0 ||
                   !packages || packages <= 0 ||
                   !goodsValue || parseFloat(goodsValue) <= 0 ||
-                  !selectedVehicle
+                  !selectedVehicle || !declaredNoProhibited
                 )))
                 ? 'bg-slate-200'
                 : 'bg-[#2CA01C] shadow-emerald-100 active:bg-[#248817]'
                 }`}
             >
-              <Text className="text-white font-extrabold text-sm uppercase tracking-wider mr-2">
+              <Text className="text-white font-extrabold text-sm mr-2">
                 {step === 6
-                  ? (paymentMethod === 'cod' ? 'Confirm Booking (Cash on Delivery)' : 'Pay & Confirm Booking')
+                  ? 'Pay Now'
                   : step === 5
                     ? 'Proceed to Payment'
                     : 'Continue'}
@@ -3040,7 +3104,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                   mapPickerTarget === 'dropoff' ? 'bg-[#EF4444]' : 'bg-[#2CA01C]'
                 }`}
               >
-                <Text className="text-white font-extrabold text-sm uppercase tracking-wider">
+                <Text className="text-white font-extrabold text-sm">
                   Confirm {mapPickerTarget === 'dropoff' ? 'Dropoff' : 'Pickup'} Location
                 </Text>
               </TouchableOpacity>

@@ -102,8 +102,11 @@ export const getResponsiveLayout = (width: number, height: number, fontScale: nu
 
   // Typography Scaling Helper with Dynamic Type support
   const getFontSize = (baseSize: number): number => {
-    const scaledSize = moderateScaleSize(baseSize, width, 0.4);
-    return Math.round(scaledSize * fontScale);
+    // Sized for the screen width only. The phone's "Font size" setting is
+    // applied by <Text> itself; multiplying by fontScale here as well applied
+    // it twice (1.3x became 1.69x), which is what overflowed cards on phones
+    // set to a larger font.
+    return Math.round(moderateScaleSize(baseSize, width, 0.4));
   };
 
   // Get modal/sheet responsive width and height

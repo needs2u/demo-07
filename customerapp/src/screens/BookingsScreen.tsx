@@ -133,18 +133,32 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
           }
         : null;
 
+      // Every charge that makes up the total is listed, so the rows add up to
+      // it. This used to show the whole total as "Service Cost (Includes
+      // Taxes & Fees)" for Inclusive services and then list taxes again, and
+      // its "Taxes and Fees" left out the platform fee.
       const rows: PrintRow[] = [
         {
-          label: `Service Cost (${booking.chargesType === 'Exclusive' ? 'Base Price' : 'Includes Taxes & Fees'})`,
-          amount: `₹${Number((booking.chargesType === 'Exclusive' ? (booking.baseAmount || booking.amount) : booking.amount) || 0).toFixed(2)}`,
+          label: 'Service Cost (Base Price)',
+          amount: `₹${Number(booking.baseAmount || booking.amount || 0).toFixed(2)}`,
         },
       ];
-      if ((booking.insuranceFee || 0) > 0) {
-        rows.push({ label: 'Insurance Fee', amount: `₹${Number(booking.insuranceFee || 0).toFixed(2)}`, kind: 'minor' });
-      }
-      if (((booking.gstAmount || 0) + (booking.convenienceFee || 0)) > 0) {
-        rows.push({ label: 'Taxes and Fees', amount: `₹${Number((booking.gstAmount || 0) + (booking.convenienceFee || 0)).toFixed(2)}`, kind: 'minor' });
-      }
+      ([
+        ['GST (Govt tax)', booking.gstAmount, ''],
+        ['Convenience Fee', booking.convenienceFee, ''],
+        ['Platform Fee', booking.platformFee, ''],
+        ['Insurance Fee', booking.insuranceFee, ''],
+        ['Visitation Charges', booking.visitationFee, ''],
+        ['Priority Tip', booking.priorityFee, ''],
+        ['Cash on Delivery Fee', booking.codFee, ''],
+        ['Coupon Discount', booking.discountAmount, '-'],
+        ['Reward Coins Discount', booking.coinsUsed, '-'],
+        ['Wallet Offer', booking.walletDiscount, '-'],
+      ] as [string, number, string][]).forEach(([label, value, sign]) => {
+        if (booking.baseAmount && Number(value) > 0) {
+          rows.push({ label, amount: `${sign}₹${Number(value).toFixed(2)}`, kind: 'minor' });
+        }
+      });
 
       const bookingRef = String(booking.id).slice(-6).toUpperCase();
       const htmlContent = renderPrintDocument({
@@ -385,7 +399,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         <View className="mt-4 pt-4 border-t border-slate-100">
           <View className="flex-row items-center justify-between mb-2">
             <Text className="text-slate-700 font-bold text-[11px]">Boost Priority Tip</Text>
-            <Text className="text-amber-600 text-[10px] font-bold">100% goes to the worker</Text>
+            <Text className="text-amber-600 text-[10px] font-bold">100% goes to the helper</Text>
           </View>
 
           {tippingBookingId === item.id ? (

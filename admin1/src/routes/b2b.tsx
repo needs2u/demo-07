@@ -14,6 +14,9 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { B2BSubCategoriesTab, B2BItemsTab, B2BQuotesTab, B2BReviewsTab } from "@/components/admin/B2BMarketplaceTabs";
 
 export const Route = createFileRoute("/b2b")({
   head: () => ({ meta: [{ title: "B2B Businesses — needs2u Admin" }, { name: "description", content: "Manage and verify B2B businesses." }] }),
@@ -23,8 +26,18 @@ export const Route = createFileRoute("/b2b")({
 const DEFAULT_BUSINESS = {
   name: "", category: "", location: "", email: "", phone: "", altPhone: "",
   description: "", images: [], brochure: null, isVerified: true,
-  rating: 5, reviews: 0, isSponsored: false
+  rating: 0, reviews: 0, isSponsored: false,
+  // The customer account (email or phone) the listing belongs to. That
+  // account receives its quote requests. Blank = nobody.
+  ownerAccount: "",
+  businessType: "", subCategory: "", whatsapp: "", openingTime: "", closingTime: "",
+  tags: [] as string[], highlights: [] as string[], logo: null as string | null, coverImage: null as string | null,
 };
+
+const BUSINESS_TYPES = ["Manufacturer", "Supplier", "Wholesaler", "Retailer", "Service Provider"];
+
+// "a, b, c" <-> ["a", "b", "c"] for the tags / highlights inputs.
+const toList = (text: string) => text.split(",").map((t) => t.trim()).filter(Boolean);
 
 function B2BBusinesses() {
   const queryClient = useQueryClient();
@@ -38,6 +51,19 @@ function B2BBusinesses() {
   const [newBusiness, setNewBusiness] = useState(DEFAULT_BUSINESS);
   const [isUploading, setIsUploading] = useState(false);
 
+  // Setting B2B_REAPPROVE_ON_EDIT: should an owner's change to the name or
+  // category of an approved business need approval again?
+  const { data: settings = [] } = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
+  const reapprove = (Array.isArray(settings) ? settings : []).find((s: any) => s.key === "B2B_REAPPROVE_ON_EDIT")?.value === "true";
+  const reapproveMutation = useMutation({
+    mutationFn: (on: boolean) => api.updateSettings([{ key: "B2B_REAPPROVE_ON_EDIT", value: on ? "true" : "false", description: "Owner edits to an approved B2B listing's name or category need approval again" }]),
+    onSuccess: (_, on) => {
+      queryClient.invalidateQueries({ queryKey: ["settings"] });
+      toast.success(on ? "Renamed businesses will wait for approval" : "Renames no longer need approval");
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || e?.response?.data?.error || "Could not change the setting"),
+  });
+
   const { data: businesses = [], isLoading } = useQuery({
     queryKey: ["b2b"],
     queryFn: api.getB2BBusinesses
@@ -46,6 +72,10 @@ function B2BBusinesses() {
   const { data: b2bSubcategories = [] } = useQuery({
     queryKey: ["subcategories", "b2b"],
     queryFn: () => api.getSubcategories("b2b"),
+    // Categories are added and renamed on the Catalog page, which does not
+    // share this cache; without this a new one could be missing here for
+    // up to 30 seconds.
+    staleTime: 0,
   });
 
   // Category field was free text with no list at all — an admin creating a
@@ -55,6 +85,20 @@ function B2BBusinesses() {
   // customer app's own dropdown now uses: the admin-managed b2b
   // subcategories plus any custom category already in use on a real
   // business, deduped and alphabetized.
+  const { data: b2bSubCategoryRows = [] } = useQuery({
+    queryKey: ["b2b-subcategories"],
+    queryFn: api.getB2BSubCategories,
+  });
+
+  // Sub-categories offered for whichever category the form currently has.
+  const subCategoryOptions = (categoryName: string): string[] => {
+    const parent = b2bSubcategories.find((s: any) => s.name === categoryName);
+    if (!parent) return [];
+    return b2bSubCategoryRows
+      .filter((s: any) => s.categoryId === (parent.id || parent._id) && s.active !== false)
+      .map((s: any) => s.name);
+  };
+
   const categoryOptions = (() => {
     const names = new Set<string>(b2bSubcategories.map((s: any) => s.name));
     businesses.forEach((b: any) => { if (b.category) names.add(b.category); });
@@ -70,7 +114,8 @@ function B2BBusinesses() {
       if (selectedBusiness) {
         setSelectedBusiness({ ...selectedBusiness, isVerified: variables.isVerified });
       }
-    }
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || e?.response?.data?.error || "Could not change the approval"),
   });
 
   const createMutation = useMutation({
@@ -80,7 +125,8 @@ function B2BBusinesses() {
       setCreateOpen(false);
       setNewBusiness(DEFAULT_BUSINESS);
       toast.success("Business created");
-    }
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || e?.response?.data?.error || "Could not create the business"),
   });
 
   const updateMutation = useMutation({
@@ -90,15 +136,17 @@ function B2BBusinesses() {
       setEditOpen(false);
       setEditingBusiness(null);
       toast.success("Business updated");
-    }
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || e?.response?.data?.error || "Could not save the business"),
   });
 
   const deleteMutation = useMutation({
     mutationFn: api.deleteB2BBusiness,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["b2b"] });
-      toast.success("Business deleted");
-    }
+      toast.success("Business removed");
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || e?.response?.data?.error || "Could not remove the business"),
   });
 
   const handleConfirmVerification = () => {
@@ -176,7 +224,7 @@ function B2BBusinesses() {
             <Edit2 className="h-3.5 w-3.5" />
           </button>
           <button 
-            onClick={() => { if(confirm("Are you sure you want to delete this business?")) deleteMutation.mutate(row.id) }}
+            onClick={() => { if(confirm("Remove this business? Buyers will no longer see it and requests still waiting will be closed. Requests, chats and reviews already made are kept.")) deleteMutation.mutate(row.id) }}
             className="h-7 w-7 rounded hover:bg-destructive/10 inline-flex items-center justify-center text-muted-foreground hover:text-destructive"
             title="Delete"
           >
@@ -191,6 +239,13 @@ function B2BBusinesses() {
     <div className="grid gap-4 py-2 max-h-[60vh] overflow-y-auto px-2">
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-1.5 col-span-2"><Label>Business Name</Label><Input value={state.name} onChange={e => setState({...state, name: e.target.value})} placeholder="e.g. Acme Corp" /></div>
+        <div className="space-y-1.5 col-span-2">
+          <Label>Owner account (email or phone)</Label>
+          <Input value={state.ownerAccount ?? ''} onChange={e => setState({...state, ownerAccount: e.target.value})} placeholder={state.userId ? 'Leave blank to keep the current owner' : 'The customer account that should receive this listing\'s requests'} />
+          <p className="text-[11px] text-muted-foreground">
+            {state.userId ? 'This listing has an owner. Enter another account to hand it over.' : 'This listing has no owner yet, so its quote requests reach nobody.'} Must be the email or phone of an existing customer account.
+          </p>
+        </div>
         <div className="space-y-1.5">
           <Label>Category</Label>
           {(() => {
@@ -236,6 +291,81 @@ function B2BBusinesses() {
         <div className="space-y-1.5"><Label>Email</Label><Input type="email" value={state.email} onChange={e => setState({...state, email: e.target.value})} placeholder="contact@company.com" /></div>
         <div className="space-y-1.5"><Label>Phone</Label><Input value={state.phone || ''} onChange={e => setState({...state, phone: e.target.value})} placeholder="+91 9876543210" /></div>
         <div className="space-y-1.5"><Label>Alternative Phone</Label><Input value={state.altPhone || ''} onChange={e => setState({...state, altPhone: e.target.value})} placeholder="alternative phone" /></div>
+        <div className="space-y-1.5"><Label>WhatsApp Number</Label><Input value={state.whatsapp || ''} onChange={e => setState({...state, whatsapp: e.target.value})} placeholder="919876543210" /></div>
+        <div className="space-y-1.5">
+          <Label>Sub-category</Label>
+          <select
+            className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+            value={state.subCategory || ""}
+            onChange={e => setState({...state, subCategory: e.target.value})}
+          >
+            <option value="">None</option>
+            {subCategoryOptions(state.category).map(name => <option key={name} value={name}>{name}</option>)}
+            {/* Keep a value that is no longer in the list visible instead of silently dropping it. */}
+            {state.subCategory && !subCategoryOptions(state.category).includes(state.subCategory) && (
+              <option value={state.subCategory}>{state.subCategory}</option>
+            )}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label>Business Type</Label>
+          <select
+            className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+            value={state.businessType || ""}
+            onChange={e => setState({...state, businessType: e.target.value})}
+          >
+            <option value="">Not set</option>
+            {BUSINESS_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+          </select>
+        </div>
+        <div className="space-y-1.5"><Label>Opens At</Label><Input type="time" value={state.openingTime || ''} onChange={e => setState({...state, openingTime: e.target.value})} /></div>
+        <div className="space-y-1.5"><Label>Closes At</Label><Input type="time" value={state.closingTime || ''} onChange={e => setState({...state, closingTime: e.target.value})} /></div>
+        <div className="space-y-1.5 col-span-2">
+          <Label>Tags (comma separated)</Label>
+          <Input
+            value={state.__tagsText ?? (state.tags || []).join(", ")}
+            onChange={e => setState({...state, __tagsText: e.target.value, tags: toList(e.target.value)})}
+            placeholder="Wholesale, Bulk Orders, Custom Solutions"
+          />
+        </div>
+        <div className="space-y-1.5 col-span-2">
+          <Label>Key Highlights (comma separated)</Label>
+          <Input
+            value={state.__highlightsText ?? (state.highlights || []).join(", ")}
+            onChange={e => setState({...state, __highlightsText: e.target.value, highlights: toList(e.target.value)})}
+            placeholder="Verified Business, On-Time Delivery, 24/7 Support"
+          />
+        </div>
+        {([["logo", "Logo"], ["coverImage", "Cover Photo"]] as const).map(([field, label]) => (
+          <div key={field} className="space-y-1.5">
+            <Label>{label}</Label>
+            <Input
+              type="file"
+              accept="image/*"
+              disabled={isUploading}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                setIsUploading(true);
+                try {
+                  const res = await api.uploadImage(file);
+                  setState({...state, [field]: res.url});
+                } catch (error) {
+                  toast.error(`Failed to upload ${label.toLowerCase()}`);
+                } finally {
+                  setIsUploading(false);
+                  e.target.value = '';
+                }
+              }}
+            />
+            {state[field] && (
+              <div className="flex items-center gap-2 mt-1">
+                <img src={resolveImageUrl(state[field])} alt={label} className="w-12 h-12 object-cover rounded border" />
+                <button type="button" className="text-destructive text-sm" onClick={() => setState({...state, [field]: null})}>Remove</button>
+              </div>
+            )}
+          </div>
+        ))}
         <div className="space-y-1.5">
           <Label>Sponsored</Label>
           <select className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm" value={state.isSponsored ? "true" : "false"} onChange={e => setState({...state, isSponsored: e.target.value === "true"})}>
@@ -353,6 +483,11 @@ function B2BBusinesses() {
         title="B2B Businesses" 
         description="Verify and manage B2B businesses listed on the platform." 
         actions={
+          <div className="flex items-center gap-4">
+          <label className="flex items-center gap-2 text-xs text-muted-foreground" title="When on, an owner who changes the name or category of an approved business sends it back for your approval. When off, the change is only recorded in the audit log.">
+            <Switch checked={reapprove} onCheckedChange={(v) => reapproveMutation.mutate(v)} disabled={reapproveMutation.isPending} />
+            Re-approve after owner renames
+          </label>
           <Dialog open={createOpen} onOpenChange={setCreateOpen}>
             <DialogTrigger asChild>
               <Button size="sm"><Plus className="h-4 w-4 mr-1.5" />New Business</Button>
@@ -362,10 +497,11 @@ function B2BBusinesses() {
               {renderBusinessForm(newBusiness, setNewBusiness)}
               <DialogFooter>
                 <Button variant="ghost" onClick={() => setCreateOpen(false)}>Cancel</Button>
-                <Button onClick={() => createMutation.mutate(newBusiness)} disabled={!newBusiness.name || isUploading}>Create Business</Button>
+                <Button onClick={() => { const { ownerAccount, ...rest } = newBusiness; createMutation.mutate(ownerAccount?.trim() ? { ...rest, ownerAccount: ownerAccount.trim() } : rest); }} disabled={!newBusiness.name?.trim() || !newBusiness.category?.trim() || !newBusiness.location?.trim() || isUploading || createMutation.isPending}>Create Business</Button>
               </DialogFooter>
             </DialogContent>
           </Dialog>
+          </div>
         }
       />
       
@@ -377,11 +513,26 @@ function B2BBusinesses() {
           <KpiCard label="Sponsored" value={businesses.filter((c:any) => c.isSponsored).length.toString()} delta="" trend="up" />
         </div>
         
-        {isLoading ? (
-          <div className="flex justify-center p-12 text-sm text-muted-foreground">Loading businesses...</div>
-        ) : (
-          <DataTable title="All Businesses" columns={cols} rows={businesses} />
-        )}
+        <Tabs defaultValue="businesses">
+          <TabsList>
+            <TabsTrigger value="businesses">Businesses</TabsTrigger>
+            <TabsTrigger value="subcategories">Sub-categories</TabsTrigger>
+            <TabsTrigger value="items">Products & Services</TabsTrigger>
+            <TabsTrigger value="quotes">Quote Requests</TabsTrigger>
+            <TabsTrigger value="reviews">Reviews</TabsTrigger>
+          </TabsList>
+          <TabsContent value="businesses" className="mt-4">
+            {isLoading ? (
+              <div className="flex justify-center p-12 text-sm text-muted-foreground">Loading businesses...</div>
+            ) : (
+              <DataTable title="All Businesses" columns={cols} rows={businesses} />
+            )}
+          </TabsContent>
+          <TabsContent value="subcategories" className="mt-4"><B2BSubCategoriesTab /></TabsContent>
+          <TabsContent value="items" className="mt-4"><B2BItemsTab /></TabsContent>
+          <TabsContent value="quotes" className="mt-4"><B2BQuotesTab /></TabsContent>
+          <TabsContent value="reviews" className="mt-4"><B2BReviewsTab /></TabsContent>
+        </Tabs>
       </div>
 
       {/* Edit Business Modal */}
@@ -391,7 +542,7 @@ function B2BBusinesses() {
           {editingBusiness && renderBusinessForm(editingBusiness, setEditingBusiness)}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setEditOpen(false)}>Cancel</Button>
-            <Button onClick={() => updateMutation.mutate({ id: editingBusiness.id, data: editingBusiness })} disabled={!editingBusiness?.name || isUploading}>Save Changes</Button>
+            <Button onClick={() => { const { ownerAccount, ...rest } = editingBusiness; updateMutation.mutate({ id: editingBusiness.id, data: ownerAccount?.trim() ? { ...rest, ownerAccount: ownerAccount.trim() } : rest }); }} disabled={!editingBusiness?.name?.trim() || !editingBusiness?.category?.trim() || !editingBusiness?.location?.trim() || isUploading || updateMutation.isPending}>Save Changes</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

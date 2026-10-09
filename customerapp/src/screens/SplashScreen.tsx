@@ -92,7 +92,7 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
           onPress={() => setModalVisible(true)}
           className="flex-row items-center bg-slate-100/85 px-3 py-1.5 rounded-full border border-slate-200/50"
         >
-          <Text className="text-slate-600 font-extrabold text-[10px] uppercase">
+          <Text className="text-slate-600 font-extrabold text-[10px]">
             {language}
           </Text>
         </TouchableOpacity>

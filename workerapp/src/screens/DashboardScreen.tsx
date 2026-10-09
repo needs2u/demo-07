@@ -36,7 +36,7 @@ import {
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-import { updateWorkerAvailability, resolveImageUrl, getNetWorkerPayout } from '../lib/api';
+import { updateWorkerAvailability, resolveImageUrl, getNetWorkerPayout, getDeliveryPlans } from '../lib/api';
 import * as Location from 'expo-location';
 import { useResponsive } from '../lib/useResponsive';
 import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
@@ -70,6 +70,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     if (worker?._id) {
       refreshWorker();
     }
+  }, [worker?._id]);
+
+  // A delivery recharge plan changes what a delivery job pays (0 commission),
+  // so it is loaded before the job amounts below are worked out.
+  const [, setDeliveryPlanLoaded] = useState(false);
+  useEffect(() => {
+    if (!worker?._id) return;
+    getDeliveryPlans(worker._id).then(() => setDeliveryPlanLoaded(true)).catch(() => {});
   }, [worker?._id]);
 
   useEffect(() => {

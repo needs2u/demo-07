@@ -302,7 +302,7 @@ export const OfflineToggle: React.FC<OfflineToggleProps> = ({ isOnline, onToggle
         styles.toggleText,
         isOnline ? styles.toggleTextOnlineColor : styles.toggleTextOfflineColor
       ]}>
-        {isOnline ? 'ONLINE' : 'OFFLINE'}
+        {isOnline ? 'Online' : 'Offline'}
       </Text>
     </TouchableOpacity>
   );

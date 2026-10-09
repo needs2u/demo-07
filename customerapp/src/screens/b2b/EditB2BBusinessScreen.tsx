@@ -9,7 +9,11 @@ import { LucideIcon } from '../../components/LucideIcon';
 import { useNavigation } from '@react-navigation/native';
 import { pickImages } from '../../lib/imagePicker';
 import * as DocumentPicker from 'expo-document-picker';
+import { B2BProfileFields, B2BProfileExtra, profileExtraFrom, profileExtraPayload } from './B2BProfileFields';
+import { B2BItemDrafts, B2BItemDraft, saveItemDrafts } from './B2BItemDrafts';
+import { b2bApi } from './b2bApi';
 import * as Location from 'expo-location';
+import { getDeviceLocation } from '../../lib/deviceLocation';
 import apiClient, { uploadImage, resolveImageUrl } from '../../api/client';
 import { globalStyles, colors } from './b2bStyles';
 import { useStore } from '../../store/useStore';
@@ -51,7 +55,18 @@ export default function EditB2BBusinessScreen({ route }: any) {
   // Same relaxation as the "Add Business" form — see B2BHomeScreen.tsx.
   
   const b2bSubcategories = subcategories.filter(s => s.categoryId === 'b2b');
-  const activeB2bSubcats = b2bSubcategories.length > 0 ? b2bSubcategories : fallbackB2bSubcategories;
+  // Fetched fresh each time the form opens, so a category admin added a
+  // moment ago is offered here. The copy loaded at app start (above) only
+  // fills in until this arrives, or if it fails.
+  const [freshCategories, setFreshCategories] = useState<{ id: string; name: string; icon: string }[]>([]);
+  useEffect(() => {
+    b2bApi.categories()
+      .then((rows) => setFreshCategories(rows.map((c) => ({ id: c.id, name: c.name, icon: c.icon }))))
+      .catch(() => {});
+  }, []);
+  const activeB2bSubcats = freshCategories.length > 0
+    ? freshCategories
+    : b2bSubcategories.length > 0 ? b2bSubcategories : fallbackB2bSubcategories;
 
   // Same "custom categories already in use" list B2BHomeScreen's dropdown
   // uses — this screen previously only offered the static/admin-managed
@@ -106,9 +121,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
         }
         return;
       }
-      let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-      if (!loc) loc = await Location.getLastKnownPositionAsync({});
-      if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      let loc = await getDeviceLocation();
       const geocode = await Location.reverseGeocodeAsync({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
       if (geocode && geocode.length > 0) {
         const fullAddress = formatGeocodedAddress(geocode[0]);
@@ -138,6 +151,8 @@ export default function EditB2BBusinessScreen({ route }: any) {
   const [phone, setPhone] = useState(formatPhone(business?.phone || ''));
   const [altPhone, setAltPhone] = useState(formatPhone(business?.altPhone || ''));
   const [description, setDescription] = useState(business?.description || '');
+  const [extra, setExtra] = useState<B2BProfileExtra>(() => profileExtraFrom(business));
+  const [itemDrafts, setItemDrafts] = useState<B2BItemDraft[]>([]);
   
   // Image & Brochure states
   const [images, setImages] = useState<string[]>(business?.images || []);
@@ -206,8 +221,22 @@ export default function EditB2BBusinessScreen({ route }: any) {
   const handleUpdate = async () => {
     const categoryToSend = selectedDropdownCategory === 'Other' ? customCategoryText.trim() : selectedDropdownCategory;
 
-    if (!name || !categoryToSend || !location) {
-      Alert.alert('Error', 'Please fill all required fields');
+    // Each problem is named, instead of one "fill all required fields" for
+    // everything. Spaces alone no longer count as filled in.
+    const problem =
+      !name.trim() ? 'Please enter the business name.'
+      : !categoryToSend ? 'Please choose a category.'
+      : !location.trim() ? 'Please enter the location.'
+      : email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? 'Please enter a valid email address.'
+      // A number is optional, but a partly typed one cannot be called.
+      : phone && phone.length !== 10 ? 'Mobile number must be 10 digits.'
+      : altPhone && altPhone.length !== 10 ? 'Alternative number must be 10 digits.'
+      : extra.whatsapp && extra.whatsapp.replace(/[^0-9]/g, '').length < 10 ? 'WhatsApp number must be at least 10 digits.'
+      // Opening hours only mean something as a pair.
+      : !!extra.openingTime !== !!extra.closingTime ? 'Please set both the opening and the closing time, or neither.'
+      : null;
+    if (problem) {
+      Alert.alert('Check the form', problem);
       return;
     }
     
@@ -230,42 +259,59 @@ export default function EditB2BBusinessScreen({ route }: any) {
         uploadedBrochure = await uploadImage(brochure);
       }
 
+      const profileFields = await profileExtraPayload(extra);
+
       if (isEditing) {
-        await apiClient.put(`/b2b/${business.id}`, {
-          name,
+        const saved = await b2bApi.updateBusiness(business.id, {
+          ...profileFields,
+          name: name.trim(),
           category: categoryToSend,
-          location,
+          location: location.trim(),
           lat,
           lng,
-          email,
+          email: email.trim(),
           phone,
           altPhone: altPhone || null,
-          description,
+          description: description.trim(),
           images: uploadedImages,
           brochure: uploadedBrochure
         });
         
-        Alert.alert('Success', 'Business updated successfully', [
+        // When admin requires it, a new name or category sends the listing
+        // back for approval; the owner is told rather than left wondering
+        // why it disappeared.
+        Alert.alert('Success', saved?.sentBackForApproval ? 'Your changes are saved. Because the name or category changed, your business will be live again once our team has checked it.' : 'Business updated successfully', [
           { text: 'OK', onPress: () => navigation.goBack() }
         ]);
       } else {
-        await apiClient.post('/b2b', {
-          name,
+        const created = await b2bApi.createBusiness({
+          ...profileFields,
+          name: name.trim(),
           category: categoryToSend,
-          location,
+          location: location.trim(),
           lat,
           lng,
-          email,
+          email: email.trim(),
           phone,
           altPhone: altPhone || null,
-          description,
+          description: description.trim(),
           images: uploadedImages,
           brochure: uploadedBrochure
         });
         
-        Alert.alert('Success', 'Your business has been submitted successfully! It will be live once verified by our team.', [
-          { text: 'OK', onPress: () => navigation.goBack() }
-        ]);
+        // The products and services entered on this form belong to the
+        // business that was just created.
+        const notSaved = itemDrafts.length > 0 && created?.id
+          ? await saveItemDrafts(created.id, itemDrafts)
+          : [];
+        const submitted = 'Your business has been submitted successfully! It will be live once verified by our team.';
+        Alert.alert(
+          'Success',
+          notSaved.length > 0
+            ? `${submitted}\n\nThese could not be saved and can be added again from your dashboard: ${notSaved.join(', ')}.`
+            : submitted,
+          [{ text: 'OK', onPress: () => navigation.goBack() }]
+        );
       }
     } catch (error: any) {
       console.error('Update failed', error);
@@ -365,11 +411,16 @@ export default function EditB2BBusinessScreen({ route }: any) {
               </Text>
             </TouchableOpacity>
           </View>
+          {/* Two lines tall: a full address (especially one filled in by "Use
+              Current Location") does not fit on one and used to scroll out
+              of sight sideways. */}
           <TextInput
-            style={globalStyles.input}
-            placeholder="e.g. Mumbai, MH"
+            style={[globalStyles.input, { minHeight: 64, textAlignVertical: 'top' }]}
+            placeholder="e.g. Shop 12, MG Road, Kukatpally, Hyderabad"
             value={location}
             onChangeText={(v) => { setLocation(v); setLat(null); setLng(null); }}
+            multiline
+            numberOfLines={2}
           />
 
           <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Email</Text>
@@ -409,6 +460,29 @@ export default function EditB2BBusinessScreen({ route }: any) {
             value={description}
             onChangeText={setDescription}
           />
+
+          {/* Marketplace profile: logo, cover, type, hours, tags, highlights */}
+          <B2BProfileFields
+            categoryName={selectedDropdownCategory === 'Other' ? customCategoryText.trim() : selectedDropdownCategory}
+            value={extra}
+            onChange={setExtra}
+          />
+
+          {/* Products and services: entered here for a new business; an
+              existing one manages them on its own screen. */}
+          {isEditing ? (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => navigation.navigate('B2BManageItems')}
+              style={{ flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 14, marginTop: 20, backgroundColor: '#fff' }}
+            >
+              <LucideIcon name="Package" size={20} color="#1D4ED8" />
+              <Text style={{ flex: 1, marginLeft: 12, color: colors.textMain, fontWeight: '700', fontSize: 14 }}>Manage products & services</Text>
+              <LucideIcon name="ChevronRight" size={18} color={colors.textMuted} />
+            </TouchableOpacity>
+          ) : (
+            <B2BItemDrafts value={itemDrafts} onChange={setItemDrafts} />
+          )}
 
           {/* Business Photos */}
           <Text style={styles.label}>Business Photos</Text>

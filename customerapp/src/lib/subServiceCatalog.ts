@@ -16,6 +16,9 @@ export interface SubServiceRow {
   imageUrl: string | null;
   // null = inherit the parent Subcategory's estimatedTime.
   estimatedTime: string | null;
+  // The rating and review count admin entered for this sub-service's card.
+  displayRating: number | null;
+  displayReviews: string | null;
   sortOrder: number;
   // Pricing/fee overrides — null/undefined on any of these means "inherit
   // the parent Subcategory's value", same convention the backend schema
@@ -52,23 +55,53 @@ export interface SubServiceRow {
 // of them getting it wrong or forgetting a field.
 export function resolveEffectivePricing(subService: SubServiceRow | undefined, parent: any): any {
   if (!subService) return parent;
+  // An amount and its percent/flat type inherit together. They used to
+  // inherit separately, so a sub-service with a blank rate but its own saved
+  // type (admin's form always saved one) took the parent's "10" and read it
+  // as ₹10 flat instead of 10% — undercharging, and failing the server's
+  // price check when two such items shared a cart. Keep in step with
+  // backend/src/routes/bookings.ts.
+  const pair = (amount: number | null | undefined, type: string | null | undefined, parentAmount: any, parentType: any) =>
+    amount == null ? [parentAmount, parentType] : [amount, type ?? parentType];
+  const [discount, discountType] = pair(subService.discount, subService.discountType, parent?.discount, parent?.discountType);
+  const [gstRate, gstType] = pair(subService.gstRate, subService.gstType, parent?.gstRate, parent?.gstType);
+  const [convenienceRate, convenienceType] = pair(subService.convenienceRate, subService.convenienceType, parent?.convenienceRate, parent?.convenienceType);
+  const [insuranceFee, insuranceType] = pair(subService.insuranceFee, subService.insuranceType, parent?.insuranceFee, parent?.insuranceType);
+  const [platformFee, platformFeeType] = pair(subService.platformFee, subService.platformFeeType, parent?.platformFee, parent?.platformFeeType);
   return {
     ...parent,
     price: subService.price ?? parent?.price,
-    discount: subService.discount ?? parent?.discount,
-    discountType: subService.discountType ?? parent?.discountType,
+    discount,
+    discountType,
     strikeoutPrice: subService.strikeoutPrice ?? parent?.strikeoutPrice,
-    gstRate: subService.gstRate ?? parent?.gstRate,
-    gstType: subService.gstType ?? parent?.gstType,
-    convenienceRate: subService.convenienceRate ?? parent?.convenienceRate,
-    convenienceType: subService.convenienceType ?? parent?.convenienceType,
-    insuranceFee: subService.insuranceFee ?? parent?.insuranceFee,
-    insuranceType: subService.insuranceType ?? parent?.insuranceType,
-    platformFee: subService.platformFee ?? parent?.platformFee,
-    platformFeeType: subService.platformFeeType ?? parent?.platformFeeType,
+    gstRate,
+    gstType,
+    convenienceRate,
+    convenienceType,
+    insuranceFee,
+    insuranceType,
+    platformFee,
+    platformFeeType,
     visitationFee: subService.visitationFee ?? parent?.visitationFee,
     chargesType: subService.chargesType ?? parent?.chargesType,
   };
+}
+
+// What one unit actually costs: the configured price less the service's own
+// discount. BookingScreen and CartScreen both charge this, and the backend's
+// price check expects it.
+export function resolveDiscountedUnitPrice(pricing: any, fallbackPrice: number): number {
+  const price = pricing?.price || fallbackPrice;
+  const discount = pricing?.discount
+    ? (pricing.discountType === 'flat' ? pricing.discount : (price * pricing.discount) / 100)
+    : 0;
+  return Math.max(0, price - discount);
+}
+
+// Reward coins may cover at most 10% of what is finally charged — the rule
+// the backend enforces. `totalBeforeCoins` is the bill after any coupon.
+export function maxRewardCoins(balance: number | null | undefined, baseAmount: number, totalBeforeCoins: number): number {
+  return Math.max(0, Math.min(balance || 0, Math.floor(baseAmount * 0.1), Math.floor(totalBeforeCoins / 11)));
 }
 
 // Apartment & Community is now a fully normal, admin-managed category with
@@ -82,6 +115,10 @@ export function getEffectiveSubServiceCategoryId(id: string | undefined): string
 }
 
 let cache: SubServiceRow[] | null = null;
+// Whether the most recent fetch failed. An empty list then means "could not
+// load", not "this service has no sub-services" — callers must not treat
+// the two alike.
+let lastLoadFailed = false;
 let inFlight: Promise<SubServiceRow[]> | null = null;
 
 const fetchAll = (): Promise<SubServiceRow[]> => {
@@ -99,6 +136,8 @@ const fetchAll = (): Promise<SubServiceRow[]> => {
         description: s.description || null,
         imageUrl: s.imageUrl || null,
         estimatedTime: s.estimatedTime || null,
+        displayRating: s.displayRating ?? null,
+        displayReviews: s.displayReviews ?? null,
         sortOrder: s.sortOrder ?? 0,
         price: s.price ?? null,
         discount: s.discount ?? null,
@@ -122,10 +161,12 @@ const fetchAll = (): Promise<SubServiceRow[]> => {
         isRecommended: !!s.isRecommended,
       }));
       cache = rows;
+      lastLoadFailed = false;
       return rows;
     })
     .catch((err) => {
       console.warn('Failed to fetch sub-service catalog:', err);
+      lastLoadFailed = true;
       return [];
     })
     .finally(() => {
@@ -153,6 +194,9 @@ export interface SubServiceOptions {
   // Standard/Express delivery speed picker) for anything not covered by
   // the admin-managed catalog, instead of showing an empty grid.
   hasData: boolean;
+  // The catalog could not be fetched, so `hasData: false` says nothing
+  // about whether this service really has sub-services.
+  loadFailed: boolean;
 }
 
 export const normalizeSubServiceName = (name: string | null | undefined): string =>
@@ -205,6 +249,7 @@ export function useAllSubServiceRows(): { rows: SubServiceRow[]; loading: boolea
 export function useSubServiceOptions(subcategoryId: string | undefined): SubServiceOptions {
   const [rows, setRows] = useState<SubServiceRow[] | null>(cache);
   const [loading, setLoading] = useState(!cache);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // Refetches every time this screen gains focus rather than once per app
   // session — the module-level cache above previously meant an admin
@@ -219,6 +264,7 @@ export function useSubServiceOptions(subcategoryId: string | undefined): SubServ
       fetchAll().then((all) => {
         if (!cancelled) {
           setRows(all);
+          setLoadFailed(lastLoadFailed);
           setLoading(false);
         }
       });
@@ -229,7 +275,7 @@ export function useSubServiceOptions(subcategoryId: string | undefined): SubServ
   );
 
   if (!subcategoryId || !rows) {
-    return { options: [], imagesByName: {}, rowsByName: {}, loading, hasData: false };
+    return { options: [], imagesByName: {}, rowsByName: {}, loading, hasData: false, loadFailed };
   }
 
   const matched = rows
@@ -249,5 +295,6 @@ export function useSubServiceOptions(subcategoryId: string | undefined): SubServ
     rowsByName,
     loading,
     hasData: matched.length > 0,
+    loadFailed,
   };
 }

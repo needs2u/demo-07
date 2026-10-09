@@ -332,7 +332,11 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       try {
         let loc;
         try {
-          loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low });
+          // GPS-grade: this is the position the customer watches on the live
+          // tracking map during the job. It was read at "Low" accuracy, which
+          // is only good to within a few kilometres, so the partner appeared
+          // in the wrong place.
+          loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
         } catch (e) {
           loc = await Location.getLastKnownPositionAsync({});
         }
@@ -607,7 +611,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
   const handleRaiseIssue = (issue: string) => {
     setIssueModalVisible(false);
-    Linking.openURL(`mailto:support@needs2u.com?subject=Worker Issue with Booking ${selectedJob?.id}: ${issue}&body=Hi Support,%0D%0A%0D%0AI have an issue with my ongoing booking (${selectedJob?.id}).%0D%0A%0D%0AIssue: ${issue}%0D%0ADetails:%0D%0A%0D%0A`);
+    Linking.openURL(`mailto:support@needs2u.com?subject=Helper Issue with Booking ${selectedJob?.id}: ${issue}&body=Hi Support,%0D%0A%0D%0AI have an issue with my ongoing booking (${selectedJob?.id}).%0D%0A%0D%0AIssue: ${issue}%0D%0ADetails:%0D%0A%0D%0A`);
   };
 
 
@@ -1453,8 +1457,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               const convenienceAmount = toFiniteNumber(bookingObj.convenienceFee, 0);
               const insuranceAmount = toFiniteNumber(bookingObj.insuranceFee, 0);
               const platformFeeAmount = toFiniteNumber(bookingObj.platformFee, 0);
-              const gstRate = toFiniteNumber(bookingObj.subcategory?.gstRate, 0);
-              const convenienceRate = toFiniteNumber(bookingObj.subcategory?.convenienceRate, 0);
 
               return (
                 <>
@@ -1462,10 +1464,11 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     <Text style={styles.invoiceLabel}>{t('invoice_total_payment')}</Text>
                     <Text style={styles.invoiceVal}>₹{grossAmt.toFixed(2)}</Text>
                   </View>
-                  {gstAmount > 0 && (
+                  {/* Convenience fee and GST are shown as one combined line. */}
+                  {convenienceAmount + gstAmount > 0 && (
                     <View style={styles.invoiceRow}>
-                      <Text style={styles.invoiceLabel}>GST ({gstRate}%)</Text>
-                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{gstAmount.toFixed(2)}</Text>
+                      <Text style={styles.invoiceLabel}>Convenience Fee & GST</Text>
+                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{(convenienceAmount + gstAmount).toFixed(2)}</Text>
                     </View>
                   )}
 
@@ -1473,13 +1476,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     <View style={styles.invoiceRow}>
                       <Text style={styles.invoiceLabel}>Platform Fee</Text>
                       <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{platformFeeAmount.toFixed(2)}</Text>
-                    </View>
-                  )}
-
-                  {convenienceAmount > 0 && (
-                    <View style={styles.invoiceRow}>
-                      <Text style={styles.invoiceLabel}>Convenience Fee ({convenienceRate}%)</Text>
-                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{convenienceAmount.toFixed(2)}</Text>
                     </View>
                   )}
 

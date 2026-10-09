@@ -11,10 +11,13 @@ import { StatusBar } from 'expo-status-bar';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useTranslation } from '../constants/translations';
 import { resolveThumbnailUrl } from '../api/client';
-import { useDynamicTexts } from '../lib/useDynamicTranslation';
+import { useDynamicText, useDynamicTexts } from '../lib/useDynamicTranslation';
+import { isCustomCategory } from '../lib/categoryRouting';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { BackButton } from '../components/BackButton';
+import { CardRating, hasCardRating } from '../components/CardRating';
+import { packageTierRank } from '../lib/packageTiers';
 
 
 export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = ({ route, navigation }) => {
@@ -33,7 +36,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
       updateCartQuantity: state.updateCartQuantity,
     }))
   );
-  const { t } = useTranslation();
+  const { t, tName } = useTranslation();
   const { width: screenWidth, spacing, typography, isTablet } = useResponsive();
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -77,20 +80,28 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
   // to the backend's on-demand translation (useDynamicTexts) instead of
   // silently staying in English.
   const untranslatedSubcatNames = subcategories
-    .filter((s) => s.categoryId === categoryId && t(s.id) === s.id)
+    .filter((s) => s.categoryId === categoryId && tName(s.id, s.name) === null)
     .map((s) => s.name);
   const dynamicTranslatedNames = useDynamicTexts(untranslatedSubcatNames);
   const dynamicNameMap: Record<string, string> = {};
   untranslatedSubcatNames.forEach((name, i) => { dynamicNameMap[name] = dynamicTranslatedNames[i]; });
 
+  // Same rule for the header: admin's category title, not the built-in one.
+  const curatedCategoryTitle = tName(currentCategory?.id, currentCategory?.title);
+  const dynamicCategoryTitle = useDynamicText(curatedCategoryTitle ? null : currentCategory?.title);
+  const categoryTitle = curatedCategoryTitle || dynamicCategoryTitle || currentCategory?.title || t('subcategories');
+
   const resolvedName = (s: Subcategory) => {
-    const translated = t(s.id);
-    if (translated !== s.id) return translated;
+    const translated = tName(s.id, s.name);
+    if (translated) return translated;
     return dynamicNameMap[s.name] || s.name;
   };
+  // Which services are listed is decided by the "Active" switch in admin
+  // alone — 'appliance-repair' and 'roadside-helper' used to be dropped here
+  // by id, which hid two live admin services (the latter since renamed to
+  // "Borewell Motor Installation") with no way to bring them back.
   const filteredSubcategories = subcategories
     .filter((s) => s.categoryId === categoryId)
-    .filter((s) => s.id !== 'appliance-repair' && s.id !== 'roadside-helper')
     .filter((s) => {
       const name = resolvedName(s).toLowerCase();
       const sub = s.id.includes('electrician')
@@ -110,7 +121,10 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
       const isBFirst = b.id === 'hourly-bookings' || b.id.includes('advisor');
       if (isAFirst && !isBFirst) return -1;
       if (!isAFirst && isBFirst) return 1;
-      return resolvedName(a).toLowerCase().localeCompare(resolvedName(b).toLowerCase());
+      // Packages by tier (Standard, Silver, Gold, Platinum), the rest by name.
+      // The tier is read from the name admin gave, not its translation.
+      return packageTierRank(a.name) - packageTierRank(b.name)
+        || resolvedName(a).toLowerCase().localeCompare(resolvedName(b).toLowerCase());
     });
 
 
@@ -125,7 +139,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
           <View className="flex-row items-center flex-1">
             <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
             <Text className="text-slate-800 font-extrabold text-lg">
-              {t(currentCategory?.id || '') || currentCategory?.title || t('subcategories')}
+              {categoryTitle}
             </Text>
           </View>
 
@@ -196,8 +210,6 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
             const finalImage = getServiceImage(subcat);
 
             const metadata = {
-              rating: '4.8',
-              reviews: '1.2K',
               duration: subcat.estimatedTime || '1 - 2 Hours',
               price: `₹${subcat.price || 299}`,
               image: finalImage,
@@ -236,31 +248,11 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
               ? { text: 'Most Booked', bg: 'bg-primary-50', textClass: 'text-indigo-700' }
               : { text: 'Top Rated', bg: 'bg-amber-50', textClass: 'text-amber-700' };
 
-             const subcatSub = subcat.id.includes('electrician')
-               ? 'Installation • Repair • Maintenance'
-               : subcat.id.includes('plumber') || subcat.id === 'apt-plumbing'
-               ? 'Leakage • Installation • Repair'
-               : subcat.id.includes('carpenter')
-               ? 'Furniture • Repair • Installation'
-               : subcat.id.includes('ac-cooling') || subcat.id === 'apt-ac'
-               ? 'AC Repair • Installation • Servicing'
-               : subcat.id === 'apt-maid' || subcat.id === 'maid'
-               ? 'Regular Cleaning • Dusting • Wiping'
-               : subcat.id === 'apt-housekeeping'
-               ? 'Common Area Cleaning • Deep Scrubbing'
-               : subcat.id === 'apt-security'
-               ? 'Gate Entry Control • Patrol • Visitor Logs'
-               : subcat.id === 'apt-pest-control'
-               ? 'Anti-Termite • Mosquito Spray • Sanitization'
-               : subcat.id === 'apt-laundry'
-               ? 'Wash & Fold • Steam Press • Doorstep Delivery'
-               : subcat.id === 'apt-car-wash'
-               ? 'Exterior Foam Wash • Vacuum • Polish'
-               : subcat.id === 'apt-care'
-               ? 'Newborn Care • Elder Assistance'
-               : subcat.id === 'apt-lift'
-               ? 'Elevator Inspection • Safety Check'
-               : 'Professional • Reliable • Quick Service';
+             // The line under a service's name is admin's own description of it. It
+             // used to be one of a few taglines built into the app and picked by the
+             // service's id ("Installation • Repair • Maintenance", or a generic
+             // "Professional • Reliable • Quick Service"), which is not in admin.
+             const subcatSub = (subcat.description || '').trim();
  
              const subcatIcon = subcat.id.includes('electrician')
                ? { name: 'Zap', color: '#ea580c', bg: '#FFFBEB' }
@@ -274,7 +266,8 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
  
              const isDirectToDetails = categoryId === 'house-workers' || 
                                       categoryId === 'daily-workers' ||
-                                      (categoryId === 'apartment-community' && 
+                                      isCustomCategory(categoryId) ||
+                                      (categoryId === 'apartment-community' &&
                                        !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcat.id));
              const isHouseHelper = categoryId === 'house-workers' || subcat.categoryId === 'house-workers';
              const CardContainer = TouchableOpacity;
@@ -297,54 +290,36 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
             // one per row, not reflow into a multi-column grid.
             const cardWidth = '100%';
             const imageWidth = isTablet ? 140 : (screenWidth < 360 ? 110 : 125);
+            // Apartments & Community: the picture is shown whole across the
+            // top of the card, with the details under it, instead of a narrow
+            // strip down the side that cut most of it off.
+            const fullImageCard = categoryId === 'apartment-community';
 
             return (
               <CardContainer
                 key={subcat.id}
                 {...containerProps}
                 style={{ width: cardWidth === '100%' ? '100%' : (cardWidth as any), marginBottom: spacing.md, minHeight: 136 }}
-                className="bg-white rounded-[24px] border border-slate-100/80 flex-row shadow-sm shadow-slate-100/20 overflow-hidden"
+                className={`bg-white rounded-[24px] border border-[#083281]/25 ${fullImageCard ? 'flex-col' : 'flex-row'} shadow-sm shadow-slate-100/20 overflow-hidden`}
               >
-                {/* Left side Service Cover Image */}
-                <View style={{ width: imageWidth, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
+                {/* Service cover image: down the left side, or across the top for a full-image card */}
+                <View
+                  accessible={fullImageCard}
+                  accessibilityLabel={fullImageCard ? resolvedName(subcat) : undefined}
+                  style={fullImageCard
+                  ? { width: '100%', aspectRatio: 16 / 9, position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }
+                  : { width: imageWidth, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
                   <Image
                     source={finalImage}
                     style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
                     contentFit="cover"
                     cachePolicy="memory-disk"
                   />
-                  {isHouseHelper && (
-                    <View
-                      style={{
-                        position: 'absolute',
-                        top: 8,
-                        left: 8,
-                        backgroundColor: '#FEF3C7',
-                        borderColor: '#F59E0B',
-                        borderWidth: 1,
-                        borderRadius: 12,
-                        paddingHorizontal: 7,
-                        paddingVertical: 2.5,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        shadowColor: '#000',
-                        shadowOffset: { width: 0, height: 1 },
-                        shadowOpacity: 0.15,
-                        shadowRadius: 2,
-                        elevation: 3,
-                        zIndex: 10,
-                      }}
-                    >
-                      <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
-                      <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
-                        {t('Instant') || 'Instant'}
-                      </Text>
-                    </View>
-                  )}
                 </View>
 
-                {/* Right side Details layout */}
-                <View className="flex-1 justify-between pl-3 pr-4 py-3">
+                {/* Right side Details layout. A full-image card (Apartments &
+                    Community) is the picture alone: no name, price or tags. */}
+                <View className="flex-1 justify-between pl-3 pr-4 py-3" style={fullImageCard ? { display: 'none' } : undefined}>
                   <View>
                     {/* Title */}
                     <Text className="text-slate-800 font-extrabold leading-5" style={{ fontSize: typography.headline + 1 }} numberOfLines={1}>
@@ -358,12 +333,12 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
 
                     {/* Rating & Duration Row */}
                     <View className="flex-row items-center mt-2 space-x-3.5">
-                      <View className="flex-row items-center">
-                        <LucideIcon name="Star" size={12} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
-                        <Text className="text-slate-800 font-extrabold" style={{ fontSize: typography.small + 1 }}>
-                          {metadata.rating} <Text className="text-slate-400 font-semibold" style={{ fontSize: typography.small }}>({metadata.reviews})</Text>
-                        </Text>
-                      </View>
+                      {/* Admin's rating for this service, when one is set. */}
+                      {hasCardRating(subcat.displayRating) && (
+                        <View style={{ marginRight: 10 }}>
+                          <CardRating rating={subcat.displayRating} reviews={subcat.displayReviews} size={typography.small + 1} />
+                        </View>
+                      )}
                       <View className="flex-row items-center">
                         <LucideIcon name="Clock" size={12} color="#94a3b8" className="mr-0.5" />
                         <Text className="text-slate-500 font-bold" style={{ fontSize: typography.small + 1 }}>{metadata.duration}</Text>
@@ -380,6 +355,13 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                         <LucideIcon name="Award" size={11} color="#3B82F6" className="mr-1" />
                         <Text className="text-blue-700 font-extrabold" style={{ fontSize: Math.max(9, typography.small - 2) }}>Experts</Text>
                       </View>
+                      {/* Instant: next to Experts, in green (it used to sit on the picture). */}
+                      {isHouseHelper && (
+                        <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30 ml-1 mb-1">
+                          <LucideIcon name="Zap" size={11} color="#10B981" className="mr-1" />
+                          <Text className="text-emerald-700 font-extrabold" style={{ fontSize: 9 }}>{t('Instant') || 'Instant'}</Text>
+                        </View>
+                      )}
                     </View>
                   </View>
 
@@ -387,7 +369,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                   <View className="flex-row justify-between items-center mt-1.5 pt-2 border-t border-slate-100/60">
                     <View>
                       <Text className="text-primary font-semibold tracking-wider mb-0.5" style={{ fontSize: Math.max(8, typography.small - 3) }}>
-                        {t('starts_at') || 'Starts'}
+                        {t('starts_at') || 'Starts from'}
                       </Text>
                       <View className="flex-row items-baseline">
                         <Text className="text-primary-600 font-bold leading-5" style={{ fontSize: typography.body + 2 }}>
@@ -432,7 +414,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
               navigation.navigate('Main', { screen: 'HelpTab' });
             }}
           >
-            <Text className="text-white font-extrabold text-xs uppercase tracking-wider">{t('get_help')}</Text>
+            <Text className="text-white font-extrabold text-xs">{t('get_help')}</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

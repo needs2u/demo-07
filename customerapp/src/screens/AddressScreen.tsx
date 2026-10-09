@@ -12,6 +12,7 @@ import { useTranslation } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
 import MapView, { PROVIDER_DEFAULT } from 'react-native-maps';
 import * as Location from 'expo-location';
+import { getDeviceLocation } from '../lib/deviceLocation';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
@@ -178,30 +179,10 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
       setIsReverseGeocoding(true);
       setCurrentView('map');
 
-      // Same fast-path HomeScreen's location grant already uses: a recent
-      // cached fix from the OS returns near-instantly, so only fall back to
-      // requesting a brand new GPS fix (slower) when no cache exists at
-      // all — previously this always requested a fresh fix, which is why
-      // it felt much slower here than on Home for the same action.
-      let loc: Location.LocationObject | null = null;
-      try {
-        loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-        if (!loc) loc = await Location.getLastKnownPositionAsync({});
-      } catch (cacheErr) {
-        console.warn('Could not read cached position:', cacheErr);
-      }
-      if (!loc) {
-        // getCurrentPositionAsync can hang indefinitely with no location fix
-        // available (location services off, poor signal, some simulators) —
-        // without this, the user was left staring at "Geocoding
-        // location..." forever with no explanation.
-        loc = await Promise.race([
-          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('GPS location timed out')), 15000)
-          ),
-        ]);
-      }
+      // A recent accurate fix if the phone has one, otherwise a new GPS
+      // reading (see lib/deviceLocation.ts). It gives up after a few
+      // seconds rather than hanging when no fix is available.
+      const loc = await getDeviceLocation();
       const newRegion = {
         latitude: loc.coords.latitude,
         longitude: loc.coords.longitude,
@@ -503,7 +484,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                 onPress={handleGPSLocate}
                 className="bg-white rounded-full py-3 px-5 items-center justify-between flex-row mt-5 shadow-sm active:scale-[0.98] w-48"
               >
-                <Text className="text-[#059669] text-xs font-bold uppercase tracking-wider">Enable Location</Text>
+                <Text className="text-[#059669] text-xs font-bold">Enable Location</Text>
                 <LucideIcon name="ArrowRight" size={12} color="#059669" />
               </TouchableOpacity>
             </LinearGradient>
@@ -556,7 +537,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                           <Text className="text-[#0F172A] font-extrabold text-sm">{item.title}</Text>
                           {item.isDefault && (
                             <View className="bg-[#2CA01C]/70 border border-[#2CA01C]/50 rounded-md px-1.5 py-0.5 ml-2">
-                              <Text className="text-[#047857] text-[8px] font-bold uppercase">Default</Text>
+                              <Text className="text-[#047857] text-[8px] font-bold">Default</Text>
                             </View>
                           )}
                         </View>
@@ -912,14 +893,14 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                   }}
                   className="bg-white border border-slate-200 rounded-full py-3.5 items-center justify-center flex-1 mr-3 active:scale-95 shadow-sm"
                 >
-                  <Text className="text-slate-500 font-bold text-sm uppercase tracking-wider">Cancel</Text>
+                  <Text className="text-slate-500 font-bold text-sm">Cancel</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   onPress={handleSaveAddress}
                   className="bg-[#2CA01C] rounded-full py-3.5 items-center justify-center flex-row shadow-md shadow-emerald-100/40 active:scale-95 flex-1"
                 >
-                  <Text className="text-white font-bold text-sm uppercase tracking-wider">Save</Text>
+                  <Text className="text-white font-bold text-sm">Save</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -965,7 +946,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
               className="bg-white self-center px-4 py-2 rounded-full shadow-sm flex-row items-center border border-[#2CA01C]"
             >
               <View className="w-2.5 h-2.5 rounded-full bg-[#2CA01C] mr-2" />
-              <Text className="text-[#2CA01C] font-bold text-xxs uppercase tracking-wider">Use Current Location</Text>
+              <Text className="text-[#2CA01C] font-bold text-xxs">Use Current Location</Text>
             </TouchableOpacity>
           </View>
 
@@ -1039,7 +1020,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                 className="bg-[#2CA01C] flex-1 rounded-full py-3.5 items-center justify-center flex-row shadow-md active:scale-95"
                 style={isReverseGeocoding ? { opacity: 0.6 } : undefined}
               >
-                <Text className="text-white font-bold text-xs uppercase tracking-wider mr-1.5">Confirm Location</Text>
+                <Text className="text-white font-bold text-xs mr-1.5">Confirm Location</Text>
                 <View className="bg-white/20 p-1.5 rounded-full">
                   <LucideIcon name="ArrowRight" size={10} color="#ffffff" />
                 </View>

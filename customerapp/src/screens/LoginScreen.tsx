@@ -459,12 +459,12 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
               disabled={isLoading}
               className={`rounded-2xl py-4 items-center justify-center mt-6 shadow-md shadow-blue-900/10 active:scale-[0.98] ${isLoading ? 'bg-[#083281]/80' : 'bg-[#083281]'}`}
             >
-              <Text className="text-white font-extrabold text-base uppercase tracking-wider">
+              <Text className="text-white font-extrabold text-base">
                 {isLoading
-                  ? 'PLEASE WAIT...'
+                  ? 'Please wait...'
                   : (loginMode === 'otp' && wantsResetPassword
-                      ? 'RESET PASSWORD & LOG IN'
-                      : (loginMode === 'otp' ? 'LOG IN WITH OTP' : t('log_in'))
+                      ? 'Reset Password & Log In'
+                      : (loginMode === 'otp' ? 'Log In with OTP' : t('log_in'))
                     )
                 }
               </Text>

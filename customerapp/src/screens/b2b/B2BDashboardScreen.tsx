@@ -1,250 +1,163 @@
-import { useState, useEffect } from 'react';
-import { View, Text, ScrollView, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useCallback, useState } from 'react';
+import { View, Text, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
+import { Image } from 'expo-image';
+import { useFocusEffect } from '@react-navigation/native';
 import { LucideIcon } from '../../components/LucideIcon';
-import { colors, globalStyles } from './b2bStyles';
-import apiClient from '../../api/client';
+import { resolveThumbnailUrl } from '../../api/client';
 import { useBottomTabBarClearance } from '../../lib/tabBarShared';
-import { useResponsive } from '../../lib/useResponsive';
-import { BackButton } from '../../components/BackButton';
+import { b2bApi } from './b2bApi';
+import { B, B2BHeader, SectionHeader, Loading, Empty, PrimaryButton, ui } from './b2bUi';
+import { B2BSelect } from './B2BSelect';
+import { B2BEnquiryRow } from './B2BEnquiryRow';
 
+type Summary = Awaited<ReturnType<typeof b2bApi.ownerSummary>>;
+
+const RANGES: { label: string; days: number }[] = [
+  { label: 'Last 7 Days', days: 7 },
+  { label: 'Last 30 Days', days: 30 },
+  { label: 'Last 90 Days', days: 90 },
+  { label: 'Last 12 Months', days: 365 },
+];
+
+// The business owner's home — the "Profile" tab of the B2B bottom bar.
 export default function B2BDashboardScreen({ navigation }: any) {
-  // This screen is a Tab.Screen, so the redesigned flush bottom bar sits
-  // over its content — the ScrollView had no contentContainerStyle at all.
   const tabBarClearance = useBottomTabBarClearance();
-  const { isTablet, layout } = useResponsive();
-  const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
-  const [stats, setStats] = useState({ totalViews: 0, newLeads: 0, ownerName: 'Loading...', recentLeads: [] as any[] });
+  const [days, setDays] = useState(30);
+  const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
-  // A failed fetch previously left ownerName stuck at its initial
-  // "Loading..." value forever, with nothing else on screen indicating the
-  // load had actually failed.
-  const [loadError, setLoadError] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    fetchStats();
-    // Every other B2B screen (My Businesses, My Quotes) already refetches
-    // on focus — this one only fetched once on mount, so Profile Views/New
-    // Leads went stale after visiting those screens (e.g. replying to a
-    // quote) and coming back here.
-    const unsubscribe = navigation.addListener('focus', fetchStats);
-    return unsubscribe;
-  }, [navigation]);
-
-  const fetchStats = async () => {
+  const load = useCallback(async () => {
     try {
-      const res = await apiClient.get('/b2b/dashboard-stats');
-      setStats(res.data);
-      setLoadError(false);
+      setSummary(await b2bApi.ownerSummary(days));
     } catch (error) {
-      console.error('Error fetching dashboard stats', error);
-      setStats((prev) => ({ ...prev, ownerName: 'Owner Panel' }));
-      setLoadError(true);
+      console.warn('Failed to load B2B dashboard:', error);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, [days]);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const businesses = summary?.businesses || [];
+  const first = businesses[0];
+  const logo = first?.logo ? resolveThumbnailUrl(first.logo, 120) : null;
+
+  const stats = summary ? [
+    { label: 'Enquiries', value: String(summary.enquiries), icon: 'ClipboardList', bg: '#DBEAFE', fg: '#1D4ED8', onPress: () => navigation.navigate('B2BEnquiries', { mode: 'owner', title: 'Enquiries' }) },
+    { label: 'New Quotes', value: String(summary.newQuotes), icon: 'FileText', bg: '#DCFCE7', fg: '#16A34A', onPress: () => navigation.navigate('B2BEnquiries', { mode: 'owner', status: 'Pending', title: 'Awaiting Your Quote' }) },
+    { label: 'Orders', value: String(summary.orders), icon: 'ShoppingBag', bg: '#EDE9FE', fg: '#7C3AED', onPress: () => navigation.navigate('B2BEnquiries', { mode: 'owner', status: 'Confirmed', title: 'Orders' }) },
+    { label: 'Products', value: String(summary.products), icon: 'Package', bg: '#FFEDD5', fg: '#EA580C', onPress: () => navigation.navigate('B2BManageItems') },
+    { label: 'Reviews', value: summary.rating > 0 ? summary.rating.toFixed(1) : '—', icon: 'Star', bg: '#FEF3C7', fg: '#D97706', onPress: () => navigation.navigate('B2BCollection', { mode: 'receivedReviews' }) },
+    { label: 'Profile Views', value: String(summary.leads), icon: 'Eye', bg: '#DBEAFE', fg: '#1D4ED8', onPress: undefined },
+  ] : [];
+
+  const actions = [
+    { label: 'Add Product/\nService', icon: 'Plus', onPress: () => navigation.navigate('B2BItemForm') },
+    { label: 'Manage Products', icon: 'Package', onPress: () => navigation.navigate('B2BManageItems') },
+    { label: 'View Enquiries', icon: 'ClipboardList', onPress: () => navigation.navigate('B2BEnquiries', { mode: 'owner', title: 'Enquiries' }) },
+    { label: 'Manage Orders', icon: 'ShoppingBag', onPress: () => navigation.navigate('B2BEnquiries', { mode: 'owner', status: 'Confirmed', title: 'Orders' }) },
+    { label: 'Update Profile', icon: 'Pencil', onPress: () => navigation.navigate('MyB2BBusinesses') },
+    { label: 'View Reviews', icon: 'Star', onPress: () => navigation.navigate('B2BCollection', { mode: 'receivedReviews' }) },
+    { label: 'Chats', icon: 'MessageSquare', onPress: () => navigation.navigate('MyB2BChats') },
+    { label: 'Add Business', icon: 'Store', onPress: () => navigation.navigate('EditB2BBusiness') },
+  ];
+
   return (
-    <SafeAreaView style={globalStyles.container}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: tabBarClearance }}>
-        <View style={[styles.header, centerOnTablet]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <BackButton onPress={() => navigation.goBack()} />
-            <View>
-              <Text style={globalStyles.heading1}>Owner Panel</Text>
-              <Text style={globalStyles.textMuted}>{stats.ownerName}</Text>
-            </View>
-          </View>
-        </View>
-
-        {loadError && (
-          <TouchableOpacity
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginBottom: 15, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA' }}
-            onPress={fetchStats}
-          >
-            <LucideIcon name="AlertTriangle" size={18} color={colors.danger} />
-            <Text style={{ color: colors.danger, fontSize: 13, fontWeight: '600', flex: 1 }}>Couldn't load your dashboard. Tap to retry.</Text>
-          </TouchableOpacity>
-        )}
-
-        <View style={[styles.statsContainer, centerOnTablet]}>
-          <View style={styles.statCard}>
-            <View style={[styles.iconWrapper, { backgroundColor: colors.primaryLight }]}>
-              <LucideIcon name="Users" size={24} color={colors.primary} />
-            </View>
-            <Text style={styles.statValue}>
-              {loading ? <ActivityIndicator size="small" color={colors.primary} /> : stats.totalViews}
-            </Text>
-            <Text style={styles.statLabel}>Profile Views</Text>
-          </View>
-          
-          <View style={styles.statCard}>
-            <View style={[styles.iconWrapper, { backgroundColor: 'rgba(16, 185, 129, 0.1)' }]}>
-              <LucideIcon name="MessageSquare" size={24} color={colors.success} />
-            </View>
-            <Text style={styles.statValue}>
-              {loading ? <ActivityIndicator size="small" color={colors.success} /> : stats.newLeads}
-            </Text>
-            <Text style={styles.statLabel}>New Leads</Text>
-          </View>
-        </View>
-
-        <View style={[styles.section, centerOnTablet]}>
-          <Text style={[globalStyles.heading2, { marginBottom: 20 }]}>B2B Management</Text>
-          
-          <TouchableOpacity 
-            style={styles.manageCard}
-            onPress={() => navigation.navigate('MyB2BBusinesses')}
-          >
-            <View style={[styles.iconWrapper, { backgroundColor: 'rgba(37, 99, 235, 0.1)' }]}>
-              <LucideIcon name="Briefcase" size={24} color="#083281" />
-            </View>
-            <View style={{ flex: 1, marginLeft: 15 }}>
-              <Text style={styles.manageTitle}>My Businesses</Text>
-              <Text style={styles.manageDesc}>Edit and manage your active business listings</Text>
-            </View>
-            <LucideIcon name="ChevronRight" size={20} color={colors.textLight} />
-          </TouchableOpacity>
-
-          <TouchableOpacity 
-            style={styles.manageCard}
-            onPress={() => navigation.navigate('MyB2BQuotes')}
-          >
-            <View style={[styles.iconWrapper, { backgroundColor: 'rgba(16, 185, 129, 0.1)' }]}>
-              <LucideIcon name="MessageSquare" size={24} color="#2CA01C" />
-            </View>
-            <View style={{ flex: 1, marginLeft: 15 }}>
-              <Text style={styles.manageTitle}>Quotes & Leads</Text>
-              <Text style={styles.manageDesc}>View and respond to incoming customer inquiries</Text>
-            </View>
-            <LucideIcon name="ChevronRight" size={20} color={colors.textLight} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.manageCard}
-            onPress={() => navigation.navigate('MyB2BChats')}
-          >
-            <View style={[styles.iconWrapper, { backgroundColor: 'rgba(37, 99, 235, 0.1)' }]}>
-              <LucideIcon name="MessageCircle" size={24} color="#083281" />
-            </View>
-            <View style={{ flex: 1, marginLeft: 15 }}>
-              <Text style={styles.manageTitle}>Chats</Text>
-              <Text style={styles.manageDesc}>Reply to customers messaging your business directly</Text>
-            </View>
-            <LucideIcon name="ChevronRight" size={20} color={colors.textLight} />
-          </TouchableOpacity>
-        </View>
-
-        {/* Was fetched by dashboard-stats and discarded — never rendered
-            anywhere on this screen. */}
-        {stats.recentLeads.length > 0 && (
-          <View style={[styles.section, centerOnTablet]}>
-            <Text style={[globalStyles.heading2, { marginBottom: 20 }]}>Recent Leads</Text>
-            {stats.recentLeads.map((lead: any) => (
-              <TouchableOpacity
-                key={lead.id}
-                style={styles.manageCard}
-                onPress={() => navigation.navigate('MyB2BQuotes')}
-              >
-                <View style={[styles.iconWrapper, { backgroundColor: 'rgba(16, 185, 129, 0.1)' }]}>
-                  <LucideIcon name="User" size={24} color={colors.success} />
+    <View style={{ flex: 1, backgroundColor: B.bg }}>
+      <B2BHeader title="Business Dashboard" onBack={() => navigation.navigate('B2BMain')} />
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ padding: 16, paddingBottom: tabBarClearance }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={B.primary} />}
+      >
+        {loading ? (
+          <Loading />
+        ) : businesses.length === 0 ? (
+          <Empty
+            icon="Store"
+            title="You have not listed a business yet"
+            subtitle="List your business to receive quote requests from buyers."
+            action={<PrimaryButton label="List your business" onPress={() => navigation.navigate('EditB2BBusiness')} />}
+          />
+        ) : (
+          <>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
+              <TouchableOpacity activeOpacity={0.85} onPress={() => navigation.navigate('MyB2BBusinesses')} style={{ flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0 }}>
+                <View style={ui.logo}>
+                  {logo ? (
+                    <Image source={{ uri: logo }} style={{ width: 46, height: 46, borderRadius: 10 }} contentFit="cover" />
+                  ) : (
+                    <LucideIcon name="Building2" size={22} color={B.primary} />
+                  )}
                 </View>
-                <View style={{ flex: 1, marginLeft: 15 }}>
-                  <Text style={styles.manageTitle}>{lead.name}</Text>
-                  <Text style={styles.manageDesc} numberOfLines={1}>{lead.req}</Text>
-                  <Text style={[styles.manageDesc, { marginTop: 2, color: colors.textLight }]}>
-                    {lead.businessName} · {lead.date}
+                <View style={{ flex: 1, minWidth: 0, marginLeft: 10 }}>
+                  <Text style={{ color: B.text, fontWeight: '800', fontSize: 15 }} numberOfLines={1}>{first?.name}</Text>
+                  <Text style={{ color: B.muted, fontSize: 12, marginTop: 1 }} numberOfLines={1}>
+                    {businesses.length > 1 ? `and ${businesses.length - 1} more ${businesses.length === 2 ? 'business' : 'businesses'}` : first?.businessType || (first?.isVerified ? 'Verified listing' : 'Pending review')}
                   </Text>
                 </View>
-                <Text style={styles.trendText}>{lead.status}</Text>
               </TouchableOpacity>
-            ))}
-          </View>
+              <B2BSelect
+                value={RANGES.find((r) => r.days === days)?.label || ''}
+                options={RANGES.map((r) => r.label)}
+                title="Show activity for"
+                style={{ width: 140, height: 38, marginLeft: 8 }}
+                onChange={(label) => setDays(RANGES.find((r) => r.label === label)?.days || 30)}
+              />
+            </View>
+
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -5 }}>
+              {stats.map((stat) => (
+                <View key={stat.label} style={{ width: '33.333%', padding: 5 }}>
+                  <TouchableOpacity disabled={!stat.onPress} activeOpacity={0.85} onPress={stat.onPress} style={{ backgroundColor: stat.bg, borderRadius: 14, padding: 12 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <LucideIcon name={stat.icon} size={14} color={stat.fg} />
+                      <Text style={{ color: B.text, fontWeight: '600', fontSize: 11.5, marginLeft: 5, flexShrink: 1 }} numberOfLines={1}>{stat.label}</Text>
+                    </View>
+                    <Text style={{ color: B.text, fontWeight: '800', fontSize: 22, marginTop: 8 }}>{stat.value}</Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
+            {/* Products, Reviews and Leads are running totals; the other
+                three count the selected period. */}
+            <Text style={{ color: B.faint, fontSize: 11.5, marginTop: 6 }}>
+              Enquiries, new quotes and orders are for the selected period. Leads are profile views.
+            </Text>
+
+            <View style={{ marginTop: 20 }}>
+              <SectionHeader title="Quick Actions" />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -5 }}>
+                {actions.map((action) => (
+                  <View key={action.label} style={{ width: '33.333%', padding: 5 }}>
+                    <TouchableOpacity activeOpacity={0.85} onPress={action.onPress} style={{ backgroundColor: '#fff', borderRadius: 14, borderWidth: 1, borderColor: B.border, paddingVertical: 14, alignItems: 'center', minHeight: 86, justifyContent: 'center' }}>
+                      <LucideIcon name={action.icon} size={20} color={B.primary} />
+                      <Text style={{ color: B.text, fontWeight: '600', fontSize: 11.5, textAlign: 'center', marginTop: 7, paddingHorizontal: 4 }}>{action.label}</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </View>
+            </View>
+
+            <View style={{ marginTop: 20 }}>
+              <SectionHeader
+                title="Recent Enquiries"
+                actionLabel={summary && summary.recentEnquiries.length > 0 ? 'View All' : undefined}
+                onAction={() => navigation.navigate('B2BEnquiries', { mode: 'owner', title: 'Enquiries' })}
+              />
+              {!summary || summary.recentEnquiries.length === 0 ? (
+                <Empty icon="ClipboardList" title="No enquiries yet" subtitle="Quote requests from buyers will appear here." />
+              ) : (
+                summary.recentEnquiries.map((quote) => (
+                  <B2BEnquiryRow key={quote.id} quote={quote} mode="owner" onPress={() => navigation.navigate('B2BEnquiryDetail', { quote, mode: 'owner' })} />
+                ))
+              )}
+            </View>
+          </>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  header: {
-    padding: 20,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  backBtn: {
-    padding: 5,
-  },
-  statsContainer: {
-    flexDirection: 'row',
-    paddingHorizontal: 20,
-    gap: 15,
-    marginBottom: 30,
-  },
-  statCard: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    padding: 20,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  iconWrapper: {
-    width: 50,
-    height: 50,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-  statValue: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: colors.textMain,
-    marginBottom: 4,
-  },
-  statLabel: {
-    fontSize: 14,
-    color: colors.textMuted,
-    marginBottom: 12,
-  },
-  trendText: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    color: colors.primary,
-    backgroundColor: colors.primaryLight,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    alignSelf: 'flex-start' as const,
-  },
-  section: {
-    paddingHorizontal: 20,
-  },
-  manageCard: {
-    backgroundColor: colors.surface,
-    padding: 20,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-    marginBottom: 15,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  manageTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: colors.textMain,
-    marginBottom: 4,
-  },
-  manageDesc: {
-    fontSize: 13,
-    color: colors.textMuted,
-  },
-});

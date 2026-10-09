@@ -20,6 +20,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { getWorkerEarnings, getWorkerBankInfo, getNetWorkerPayout, requestWorkerWithdrawal, addWorkerWalletFunds, getRazorpayKeyId, BASE_URL } from '../lib/api';
 import { useResponsive } from '../lib/useResponsive';
+import { DeliveryPlans } from '../components/DeliveryPlans';
 
 interface EarningsScreenProps {
   onNavigateTo: (screen: string) => void;
@@ -83,6 +84,11 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
   // the real balance had loaded), so partners saw a wrong figure.
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   const [balanceLoadFailed, setBalanceLoadFailed] = useState(false);
+  // The balance admin requires partners to keep in the wallet (0 = none).
+  // The server refuses a withdrawal that would go below it; this is so the
+  // screen can say so first.
+  const [minWalletBalance, setMinWalletBalance] = useState(0);
+  const withdrawableBalance = walletBalance === null ? null : Math.max(0, Math.round((walletBalance - minWalletBalance) * 100) / 100);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [bankInfo, setBankInfo] = useState<any>(null);
 
@@ -93,6 +99,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           setWalletBalance(Number(data.walletBalance) || 0);
           setBalanceLoadFailed(false);
         }
+        setMinWalletBalance(Math.max(0, Number(data?.minWalletBalance) || 0));
         setTransactions(data?.transactions || []);
       }).catch(err => {
         console.log('Error fetching earnings:', err);
@@ -108,8 +115,11 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
   }, [worker?._id]);
 
   const [refreshing, setRefreshing] = useState(false);
+  // Reloads the delivery plans along with the rest of the screen.
+  const [plansRefreshKey, setPlansRefreshKey] = useState(0);
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
+    setPlansRefreshKey((key) => key + 1);
     await refreshWorker();
     if (worker?._id) {
       try {
@@ -118,6 +128,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           setWalletBalance(Number(data.walletBalance) || 0);
           setBalanceLoadFailed(false);
         }
+        setMinWalletBalance(Math.max(0, Number(data?.minWalletBalance) || 0));
         setTransactions(data?.transactions || []);
 
         const bData = await getWorkerBankInfo(worker._id);
@@ -208,6 +219,10 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
     }
     if (amt > walletBalance) {
       alert(`${t('wallet_insufficient_balance_prefix')}${walletBalance.toFixed(2)}.`);
+      return;
+    }
+    if (minWalletBalance > 0 && amt > (withdrawableBalance ?? 0)) {
+      alert(`A minimum balance of ₹${minWalletBalance.toFixed(2)} must stay in your wallet. You can withdraw up to ₹${(withdrawableBalance ?? 0).toFixed(2)}.`);
       return;
     }
     if (payoutMethod === 'bank' && !bankInfo?.accountNumber) {
@@ -519,6 +534,11 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
               <>
                 <Text style={styles.walletBalanceVal}>₹{walletBalance.toFixed(2)}</Text>
                 <Text style={styles.walletBalanceSub}>{t('wallet_ready_transfer')}</Text>
+                {minWalletBalance > 0 && (
+                  <Text style={styles.walletBalanceSub}>
+                    Minimum balance to keep: ₹{minWalletBalance.toFixed(2)} · You can withdraw: ₹{(withdrawableBalance ?? 0).toFixed(2)}
+                  </Text>
+                )}
               </>
             ) : balanceLoadFailed ? (
               <>
@@ -554,6 +574,20 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 </Text>
               </TouchableOpacity>
             </View>
+          </View>
+
+          {/* Recharge plans for delivery partners: 0 commission while one runs. */}
+          <View style={{ marginTop: 14 }}>
+            <DeliveryPlans
+              workerId={worker?._id}
+              walletBalance={walletBalance}
+              refreshKey={plansRefreshKey}
+              onPurchased={(balance) => {
+                setWalletBalance(balance);
+                onRefresh();
+              }}
+              onAddMoney={() => setAddMoneyModalVisible(true)}
+            />
           </View>
 
           {/* ── Add Money Action Card ── */}
@@ -669,11 +703,11 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 </TouchableOpacity>
               ))}
               <TouchableOpacity
-                style={[styles.quickChip, walletBalance !== null && withdrawAmount === walletBalance.toFixed(2) && styles.quickChipActive]}
-                onPress={() => { if (walletBalance !== null) setWithdrawAmount(walletBalance.toFixed(2)); }}
-                disabled={walletBalance === null}
+                style={[styles.quickChip, withdrawableBalance !== null && withdrawAmount === withdrawableBalance.toFixed(2) && styles.quickChipActive]}
+                onPress={() => { if (withdrawableBalance !== null) setWithdrawAmount(withdrawableBalance.toFixed(2)); }}
+                disabled={withdrawableBalance === null}
               >
-                <Text style={[styles.quickChipText, walletBalance !== null && withdrawAmount === walletBalance.toFixed(2) && styles.quickChipTextActive]}>{t('wallet_max_chip')}</Text>
+                <Text style={[styles.quickChipText, withdrawableBalance !== null && withdrawAmount === withdrawableBalance.toFixed(2) && styles.quickChipTextActive]}>{t('wallet_max_chip')}</Text>
               </TouchableOpacity>
             </View>
 

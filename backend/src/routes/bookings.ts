@@ -2,6 +2,8 @@ import express, { Response, RequestHandler } from 'express';
 import crypto from 'crypto';
 import fetch from 'node-fetch';
 import prisma from '../prismaClient';
+import { claimCouponForBooking, confirmCouponClaim } from '../lib/coupons';
+import { allowedWalletDiscount } from '../lib/walletSettings';
 import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
 import { BOOKING_PAGES } from '../lib/adminPages';
 import { getDistanceFromLatLonInKm } from '../utils/geo';
@@ -81,7 +83,8 @@ const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): P
       _id: b.id,
       worker: b.worker ? sanitizeWorker(b.worker) : null,
       workerId: b.worker ? { ...sanitizeWorker(b.worker), _id: b.worker.id } : null,
-      subcategoryId: b.subcategory ? { ...b.subcategory, _id: b.subcategory.id } : null,
+      subcategory: withoutSubServices(b.subcategory),
+      subcategoryId: b.subcategory ? { ...withoutSubServices(b.subcategory), _id: b.subcategory.id } : null,
       resolvedServiceRequestType: resolveStoredServiceRequestType(b.subcategory, b.subServicePreference),
       serviceName: b.property ? `Property Visit - ${b.property.title}` : (b.subcategory?.name || 'General Service'),
       customerId: b.user ? { name: b.user.name, phone: b.user.phone, _id: b.user.id } : null,
@@ -128,7 +131,8 @@ const getAllBookings: RequestHandler = async (req: AuthRequest, res: Response): 
       _id: b.id,
       worker: b.worker ? sanitizeWorker(b.worker) : null,
       workerId: b.worker ? { ...sanitizeWorker(b.worker), _id: b.worker.id } : null,
-      subcategoryId: b.subcategory ? { ...b.subcategory, _id: b.subcategory.id } : null,
+      subcategory: withoutSubServices(b.subcategory),
+      subcategoryId: b.subcategory ? { ...withoutSubServices(b.subcategory), _id: b.subcategory.id } : null,
       resolvedServiceRequestType: resolveStoredServiceRequestType(b.subcategory, b.subServicePreference),
       serviceName: b.property ? `Property Visit - ${b.property.title}` : (b.subcategory?.name || 'General Service'),
       customerId: b.user ? { name: b.user.name, _id: b.user.id } : null,
@@ -146,6 +150,17 @@ const getAllBookings: RequestHandler = async (req: AuthRequest, res: Response): 
 // platformFeeType, insuranceType all follow this same convention) — shared
 // by both the property-visit and regular-booking server-side recalculation
 // below so the two don't drift out of sync with each other.
+// The sub-service rows are loaded with each booking only to work out its
+// serviceRequestType above; no client reads them from a booking. Sending
+// them made every booking carry its service's whole sub-service list (long
+// text arrays included), twice — a booking history's response grew into
+// megabytes that the apps then had to hold in memory.
+const withoutSubServices = <T extends { subServices?: unknown } | null | undefined>(subcategory: T) => {
+  if (!subcategory) return subcategory;
+  const { subServices: _subServices, ...rest } = subcategory as any;
+  return rest;
+};
+
 const resolveFeeAmount = (rate: number | null | undefined, type: string | null | undefined, base: number): number => {
   const r = rate || 0;
   return type === 'flat' ? r : base * (r / 100);
@@ -159,22 +174,55 @@ const resolveFeeAmount = (rate: number | null | undefined, type: string | null |
 // wins; this is the server-side half of that same fix.
 const resolveEffectivePricing = (subService: any, parent: any): any => {
   if (!subService) return parent;
+  // An amount and its percent/flat type inherit together — a sub-service
+  // with a blank rate but its own saved type used to take the parent's "10"
+  // and read it as ₹10 flat instead of 10%. Keep in step with the customer
+  // app's subServiceCatalog.ts.
+  const pair = (amount: any, type: any, parentAmount: any, parentType: any) =>
+    amount == null ? [parentAmount, parentType] : [amount, type ?? parentType];
+  const [discount, discountType] = pair(subService.discount, subService.discountType, parent?.discount, parent?.discountType);
+  const [gstRate, gstType] = pair(subService.gstRate, subService.gstType, parent?.gstRate, parent?.gstType);
+  const [convenienceRate, convenienceType] = pair(subService.convenienceRate, subService.convenienceType, parent?.convenienceRate, parent?.convenienceType);
+  const [insuranceFee, insuranceType] = pair(subService.insuranceFee, subService.insuranceType, parent?.insuranceFee, parent?.insuranceType);
+  const [platformFee, platformFeeType] = pair(subService.platformFee, subService.platformFeeType, parent?.platformFee, parent?.platformFeeType);
   return {
     ...parent,
     price: subService.price ?? parent?.price,
-    discount: subService.discount ?? parent?.discount,
-    discountType: subService.discountType ?? parent?.discountType,
-    gstRate: subService.gstRate ?? parent?.gstRate,
-    gstType: subService.gstType ?? parent?.gstType,
-    convenienceRate: subService.convenienceRate ?? parent?.convenienceRate,
-    convenienceType: subService.convenienceType ?? parent?.convenienceType,
-    insuranceFee: subService.insuranceFee ?? parent?.insuranceFee,
-    insuranceType: subService.insuranceType ?? parent?.insuranceType,
-    platformFee: subService.platformFee ?? parent?.platformFee,
-    platformFeeType: subService.platformFeeType ?? parent?.platformFeeType,
+    discount,
+    discountType,
+    gstRate,
+    gstType,
+    convenienceRate,
+    convenienceType,
+    insuranceFee,
+    insuranceType,
+    platformFee,
+    platformFeeType,
     visitationFee: subService.visitationFee ?? parent?.visitationFee,
     chargesType: subService.chargesType ?? parent?.chargesType,
   };
+};
+
+// The unit price the apps actually charge: configured price less the
+// service's own discount (not a coupon — that arrives as discountAmount).
+const resolveDiscountedUnitPrice = (pricing: any): number => {
+  const price = pricing?.price || 0;
+  const discount = pricing?.discount
+    ? (pricing.discountType === 'flat' ? pricing.discount : (price * pricing.discount) / 100)
+    : 0;
+  return Math.max(0, price - discount);
+};
+
+// The least a booking of `base` rupees can cost at these rates, before any
+// coupon/coins — the same formula BookingScreen and CartScreen charge with.
+const resolveExpectedTotal = (pricing: any, base: number): number => {
+  const convenience = resolveFeeAmount(pricing.convenienceRate, pricing.convenienceType, base);
+  const platform = resolveFeeAmount(pricing.platformFee, pricing.platformFeeType, base);
+  const insurance = resolveFeeAmount(pricing.insuranceFee, pricing.insuranceType, base);
+  const visitation = Number(pricing.visitationFee || 0);
+  // GST is charged on (base + every fee), not on the raw base alone.
+  const gst = resolveFeeAmount(pricing.gstRate, pricing.gstType, base + convenience + platform + insurance + visitation);
+  return base + convenience + platform + insurance + visitation + gst;
 };
 
 // Delivery/Logistics vehicle types price from distance + admin-configured
@@ -193,7 +241,7 @@ const DELIVERY_VEHICLE_RATE_KEYS: Record<string, { baseKey: string; perKmKey: st
 
 const createBooking: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, notes, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, visitationFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
+    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, notes, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, visitationFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, codFee, checkoutId, razorpayOrderId, razorpayPaymentId, razorpaySignature, walletDiscount } = req.body;
 
     // Ensure user exists before connecting
     if (!req.user?.id) {
@@ -320,6 +368,31 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       }
     }
 
+    // Paying by wallet can carry a discount admin set (Settings > Wallet),
+    // for all bookings, one category or one service. The app sends what it
+    // took off; it is honoured only up to what the offer really gives on
+    // this bill, and never for another payment method.
+    let finalWalletDiscount = 0;
+    if (paymentMethod === 'Wallet') {
+      const offerTarget = { categoryId: subcategory?.categoryId, subcategoryId: subcategory?.id };
+      if (propertyId && subcategoryId && subcategory) {
+        // A property visit's total was just worked out here, so its wallet
+        // discount is too.
+        finalWalletDiscount = await allowedWalletDiscount(offerTarget, finalTotalAmount);
+        finalTotalAmount = Math.round((finalTotalAmount - finalWalletDiscount) * 100) / 100;
+      } else {
+        const claimed = Math.max(0, Number(walletDiscount) || 0);
+        if (claimed > 0) {
+          const allowed = await allowedWalletDiscount(offerTarget, (Number(finalTotalAmount) || 0) + claimed);
+          if (claimed > allowed + 0.5) {
+            res.status(400).json({ message: 'The wallet offer has changed. Please check the price and try again.' });
+            return;
+          }
+          finalWalletDiscount = claimed;
+        }
+      }
+    }
+
     const isDeliveryVehicle = !!(subcategory && DELIVERY_VEHICLE_RATE_KEYS[subcategory.name.trim().toLowerCase()]);
 
     // subServicePreference is only ever a display name (no real sub-service
@@ -347,13 +420,27 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // honest floor for the bundle instead.
     let combinedSubServicesFloor: number | null = null;
     if (subcategory && subServicePreference) {
-      const prefNames = String(subServicePreference).split(',').map((s) => s.trim()).filter(Boolean);
+      // The whole text is tried as one sub-service name first: several real
+      // names contain a comma themselves ("Tap, Mixer Repair"), and splitting
+      // those would look for two sub-services that do not exist.
+      const wholeName = String(subServicePreference).trim();
+      const wholeMatch = wholeName.includes(',')
+        ? await prisma.subService.findFirst({ where: { subcategoryId: subcategory.id, name: { equals: wholeName, mode: 'insensitive' } } })
+        : null;
+      const prefNames = wholeMatch ? [wholeName] : wholeName.split(',').map((s) => s.trim()).filter(Boolean);
       if (prefNames.length > 1) {
         const matches = await prisma.subService.findMany({
           where: { subcategoryId: subcategory.id, name: { in: prefNames, mode: 'insensitive' } }
         });
         if (matches.length > 0) {
-          combinedSubServicesFloor = matches.reduce((sum, s) => sum + (s.price || 0), 0);
+          // Each item is priced and fee'd on its own, exactly as CartScreen
+          // bills it — not the items' summed price run through the parent's
+          // rates, which disagreed with the cart whenever a sub-service had
+          // fees of its own and could reject a correctly priced bundle.
+          combinedSubServicesFloor = matches.reduce((sum, s) => {
+            const itemPricing = resolveEffectivePricing(s, subcategory);
+            return sum + resolveExpectedTotal(itemPricing, resolveDiscountedUnitPrice(itemPricing));
+          }, 0);
         }
         matchedSubServicesForRouting = matches;
       } else if (prefNames.length === 1) {
@@ -381,18 +468,14 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       // sub-service repeated N times", which doesn't apply to a bundle of
       // DIFFERENT items; combinedSubServicesFloor already reflects the sum
       // of what was actually requested.
-      const expectedBase = combinedSubServicesFloor != null ? combinedSubServicesFloor : (effectivePricing.price || 0) * (quantity || 1);
-      // GST floor now computed on (base + convenience + platform fee), not
-      // on the raw base alone — see the identical fix/reasoning in the
-      // property-visit block above. Order matters here: convenience/platform
-      // must be computed first so GST's base can include them.
-      const expectedConvenience = resolveFeeAmount(effectivePricing.convenienceRate, effectivePricing.convenienceType, expectedBase);
-      const expectedPlatformFee = resolveFeeAmount(effectivePricing.platformFee, effectivePricing.platformFeeType, expectedBase);
-      const expectedInsuranceFee = resolveFeeAmount(effectivePricing.insuranceFee, effectivePricing.insuranceType, expectedBase);
-      const expectedVisitationFee = Number(effectivePricing.visitationFee || 0);
-      const expectedGst = resolveFeeAmount(effectivePricing.gstRate, effectivePricing.gstType, expectedBase + expectedConvenience + expectedPlatformFee + expectedInsuranceFee + expectedVisitationFee);
-      const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0);
-      const expectedFloor = Math.max(0, expectedBase + expectedGst + expectedConvenience + expectedPlatformFee + expectedInsuranceFee + expectedVisitationFee - totalDiscounts);
+      // The service's own discount is part of the expected price: the apps
+      // charge the discounted unit price, so a floor built on the full price
+      // rejected every discounted booking.
+      const expectedTotal = combinedSubServicesFloor != null
+        ? combinedSubServicesFloor
+        : resolveExpectedTotal(effectivePricing, resolveDiscountedUnitPrice(effectivePricing) * (quantity || 1));
+      const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0) + finalWalletDiscount;
+      const expectedFloor = Math.max(0, expectedTotal - totalDiscounts);
 
       if (finalTotalAmount > 0 && finalTotalAmount < expectedFloor - 5) {
         res.status(400).json({ message: 'The submitted price does not match this service\'s configured rate. Please try booking again.' });
@@ -431,7 +514,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
 
         const extraKm = Math.max(0, distanceKm - baseKmAllowance);
         const distanceCharge = Math.round(extraKm * perKmRate);
-        const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0);
+        const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0) + finalWalletDiscount;
         const expectedBaseFare = Math.max(0, basePrice + distanceCharge - totalDiscounts);
 
         if (finalTotalAmount > 0 && finalTotalAmount < expectedBaseFare - 5) {
@@ -513,6 +596,25 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       upiPaymentVerified = true;
     }
 
+    // A coupon discount is honoured only for a real, usable coupon, within
+    // what that coupon gives, and within the user's allowed number of uses.
+    // The amount used to be taken from the request as sent.
+    const couponResult = await claimCouponForBooking({
+      userId: user.id,
+      couponCode,
+      discountAmount,
+      checkoutId,
+      totalAmount: (Number(finalTotalAmount) || 0) + finalWalletDiscount,
+      coinsUsed: Number(coinsUsed) || 0,
+      clientBase: Number(baseAmount) || 0,
+      categoryId: subcategory?.categoryId,
+      subcategoryId: subcategory?.id,
+    });
+    if ('error' in couponResult) {
+      res.status(400).json({ message: couponResult.error });
+      return;
+    }
+
     // Wallet balance check up front — the actual decrement now happens
     // inside the same transaction as the booking create below (was two
     // separate awaits: decrement, then create. If create() threw for ANY
@@ -531,7 +633,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // nothing here enforced that — a modified client could send any
     // coinsUsed value up to the user's full balance and effectively get
     // bookings far cheaper than intended.
-    if (coinsUsed && coinsUsed > 0 && coinsUsed > finalTotalAmount * 0.1 + 0.5) {
+    if (coinsUsed && coinsUsed > 0 && coinsUsed > (finalTotalAmount + finalWalletDiscount) * 0.1 + 0.5) {
       res.status(400).json({ message: 'Reward coins can only cover up to 10% of the booking total.' });
       return;
     }
@@ -583,6 +685,8 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         chargesType: chargesType || 'Inclusive',
         paymentMethod: paymentMethod || 'UPI',
         priorityFee: priorityFee || 0,
+        // Part of totalAmount, saved on its own so receipts can list it.
+        codFee: String(paymentMethod || '').toUpperCase() === 'COD' ? Math.max(0, Number(codFee) || 0) : 0,
         quantity: quantity || 1,
         subServicePreference,
         lat,
@@ -592,6 +696,8 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         dropLng,
         couponCode,
         discountAmount: discountAmount || 0,
+        // Already taken off totalAmount; saved so receipts can list it.
+        walletDiscount: finalWalletDiscount,
         coinsUsed: coinsUsed || 0,
         finalAmount: finalAmount !== undefined ? finalAmount : finalTotalAmount,
         status: 'Pending',
@@ -611,6 +717,8 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         }
       });
     });
+    // Only now does the coupon count as used: the booking exists.
+    await confirmCouponClaim(couponResult.claim);
     res.status(201).json({
       ...booking,
       _id: booking.id,

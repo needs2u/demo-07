@@ -75,13 +75,26 @@ export type RootStackParamList = {
 
   // B2B Screens
   B2BMain: undefined;
-  B2BSearch: { category?: string; query?: string } | undefined;
-  N2UCategories: { categoryId?: string; categoryName?: string } | undefined;
-  N2UProduct: { product: any } | undefined;
-  B2BProfile: { id: number; business?: any } | undefined;
+  B2BSearch: { category?: string; query?: string; fresh?: number } | undefined;
+  B2BProfile: { id: number | string; business?: any } | undefined;
+  B2BCategories: undefined;
+  B2BCategory: { name: string };
+  B2BBusinessList: {
+    title?: string; q?: string; category?: string; subCategory?: string; businessType?: string;
+    minRating?: number; location?: string; openNow?: boolean; sort?: 'relevance' | 'rating' | 'newest' | 'distance';
+  } | undefined;
+  B2BItems: { type?: 'product' | 'service'; businessId?: string; businessName?: string; category?: string; q?: string; minPrice?: number; maxPrice?: number } | undefined;
+  B2BRequestQuote: { businessId: string; businessName?: string; item?: any };
+  MyB2B: undefined;
+  B2BEnquiries: { mode?: 'buyer' | 'owner'; status?: string; title?: string; businessId?: string } | undefined;
+  // Opened from a list row (`quote`) or from a notification (`quoteId` only).
+  B2BEnquiryDetail: { quote?: any; quoteId?: string; mode?: 'buyer' | 'owner' };
+  B2BCollection: { mode: 'saved' | 'recent' | 'myReviews' | 'receivedReviews' };
+  B2BManageItems: undefined;
+  B2BItemForm: { item?: any; businessId?: string } | undefined;
   MyB2BBusinesses: undefined;
   EditB2BBusiness: { business: any } | undefined;
-  MyB2BQuotes: undefined;
+  MyB2BQuotes: { mode?: 'buyer' | 'owner'; status?: string; title?: string; businessId?: string } | undefined;
   MyB2BChats: undefined;
   B2BChatRoom: { businessId: string; businessName?: string; customerId: string; customerName?: string };
   RazorpayCheckout: { amount: number; bookingId: string };
@@ -89,14 +102,15 @@ export type RootStackParamList = {
 
 export type MainTabParamList = {
   HomeTab: undefined;
-  N2UTab: undefined;
   HelpTab: undefined;
   ServicesTab: undefined;
   ProfileTab: undefined;
   RentalsHome: { activeCategory?: string } | undefined;
   B2BMain: undefined;
-  B2BSearch: { category?: string; query?: string } | undefined;
+  B2BSearch: { category?: string; query?: string; fresh?: number } | undefined;
   B2BDashboard: undefined;
+  B2BCategories: undefined;
+  MyB2B: undefined;
 };
 
 export type RootStackScreenProps<T extends keyof RootStackParamList> = 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet, Alert } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +15,7 @@ import { useSubServiceOptions, getEffectiveSubServiceCategoryId, resolveEffectiv
 import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicText, useDynamicTexts } from '../lib/useDynamicTranslation';
 import { BackButton } from '../components/BackButton';
+import { CardRating, hasCardRating } from '../components/CardRating';
 
 export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorkerDetails'>> = ({ route, navigation }) => {
   const { subcategoryId, selectedOption: preselectedOption } = route.params;
@@ -26,15 +27,22 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   // below is what actually lets the customer choose one.
   const [selectedOption] = useState<string | undefined>(preselectedOption);
   const [subServiceSearch, setSubServiceSearch] = useState('');
-  const { subcategories, setSelectedSubcategory, cart, addToCart } = useStore(
+  const { subcategories, setSelectedSubcategory, cart, addToCart, loadAllSubcategories } = useStore(
     useShallow((state) => ({
       subcategories: state.subcategories,
       setSelectedSubcategory: state.setSelectedSubcategory,
       cart: state.cart,
       addToCart: state.addToCart,
+      loadAllSubcategories: state.loadAllSubcategories,
     }))
   );
-  const { t } = useTranslation();
+
+  // The service itself is fetched again each time this page is opened, so
+  // what admin just saved for it (description, price, the four detail
+  // sections) is what shows. Sub-services already refetch on focus; the
+  // parent service used to be whatever an earlier screen had loaded.
+  useEffect(() => navigation.addListener('focus', () => { loadAllSubcategories(); }), [navigation, loadAllSubcategories]);
+  const { t, tName } = useTranslation();
   // Was destructuring only `spacing` even though useResponsive() was already
   // called — isTablet/layout were computed and simply never used, so none
   // of this screen's cards adapted to a tablet width at all.
@@ -46,8 +54,8 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   // other screen that shows it. This screen also serves Skilled Professionals
   // and the other categories, where it used to show the badge regardless.
   const isInstantService = subcat?.categoryId === 'house-workers';
-  const staticTranslatedName = subcat ? t(subcat.id) : '';
-  const nameNeedsDynamicTranslation = !!subcat && staticTranslatedName === subcat.id;
+  const staticTranslatedName = subcat ? tName(subcat.id, subcat.name) : null;
+  const nameNeedsDynamicTranslation = !!subcat && !staticTranslatedName;
   // subcat.name/whatsIncluded/etc. are admin-entered — a manually-curated
   // static translation exists for a fixed set of known ids, but anything
   // the admin adds/renames/edits has no such entry. For that content, fall
@@ -114,8 +122,6 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
 
   const metadata = {
 
-    rating: '4.9',
-    reviews: '20K+',
     duration: selectedOptionRow?.estimatedTime || subcat?.estimatedTime || '2 Hours',
     price: `₹${effectivePricing?.price || 499}`
   };
@@ -133,184 +139,17 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   const originalPrice = (effectivePricing?.strikeoutPrice && effectivePricing.strikeoutPrice > currentPrice) ? effectivePricing.strikeoutPrice : basePrice;
   const hasDiscount = originalPrice > currentPrice;
 
-  // Inclusions depending on the subservice type
-  const getInclusions = () => {
-    if (adminInclusions) {
-      return translatedInclusions.map((item) => ({ label: item, icon: 'Check' }));
-    }
-    const cleaningInclusions = [
-      { label: 'Kitchen\nCleaning', icon: 'ChefHat' },
-      { label: 'Bathroom\nCleaning', icon: 'Trash2' },
-      { label: 'Dusting\n& Wiping', icon: 'Sparkles' },
-      { label: 'Floor\nMopping', icon: 'Brush' },
-      { label: 'Trash\nRemoval', icon: 'Trash' }
-    ];
-
-    const babyCareInclusions = [
-      { label: 'Baby\nFeeding', icon: 'Baby' },
-      { label: 'Diaper\nChanging', icon: 'ShieldAlert' },
-      { label: 'Story\nReading', icon: 'BookOpen' },
-      { label: 'Naptime\nMonitoring', icon: 'Moon' },
-      { label: 'Stroller\nWalking', icon: 'Compass' }
-    ];
-
-    const elderCareInclusions = [
-      { label: 'Mobility\nSupport', icon: 'UserCheck' },
-      { label: 'Medication\nReminders', icon: 'Bell' },
-      { label: 'Friendly\nCompanionship', icon: 'Heart' },
-      { label: 'Healthy\nMeal Prep', icon: 'ChefHat' },
-      { label: 'Vitals\nMonitoring', icon: 'Activity' }
-    ];
-
-    const generalInclusions = [
-      { label: 'General\nWiping', icon: 'Sparkles' },
-      { label: 'Organizer\nSupport', icon: 'Grid' },
-      { label: 'Laundry\nFolding', icon: 'Shirt' },
-      { label: 'Errand\nAssistance', icon: 'Compass' },
-      { label: 'Trash\nClearing', icon: 'Trash2' }
-    ];
-
-    const electricianInclusions = [
-      { label: 'Wiring\nChecks', icon: 'Zap' },
-      { label: 'Installation\nSupport', icon: 'Settings' },
-      { label: 'Short Circuit\nFix', icon: 'ShieldAlert' },
-      { label: 'Switchboard\nRepair', icon: 'Grid' },
-      { label: 'Appliance\nConnect', icon: 'Tv' }
-    ];
-
-    const plumberInclusions = [
-      { label: 'Leakage\nDetection', icon: 'Droplet' },
-      { label: 'Pipe\nReplacement', icon: 'Wrench' },
-      { label: 'Tap & Mixer\nFix', icon: 'Settings' },
-      { label: 'Drainage\nClearing', icon: 'Trash2' },
-      { label: 'Filter\nMounting', icon: 'Filter' }
-    ];
-
-    const carpenterInclusions = [
-      { label: 'Furniture\nAssembly', icon: 'Hammer' },
-      { label: 'Hinges &\nLocks Repair', icon: 'Lock' },
-      { label: 'Wood\nCutting', icon: 'Scissors' },
-      { label: 'Drilling &\nMounting', icon: 'LayoutGrid' },
-      { label: 'Door &\nDrawer Align', icon: 'Columns' }
-    ];
-
-    const acInclusions = [
-      { label: 'Filter\nCleaning', icon: 'Wind' },
-      { label: 'Gas\nRefilling', icon: 'Thermometer' },
-      { label: 'Cooling\nDiagnostics', icon: 'Activity' },
-      { label: 'Water Leak\nFix', icon: 'Droplets' },
-      { label: 'Condenser\nWash', icon: 'Sparkles' }
-    ];
-
-    if (subcategoryId.includes('cleaning') || subcategoryId.includes('mopping') || subcategoryId.includes('wipe')) {
-      return cleaningInclusions;
-    } else if (subcategoryId.includes('baby') || subcategoryId.includes('child')) {
-      return babyCareInclusions;
-    } else if (subcategoryId.includes('adult') || subcategoryId.includes('elder')) {
-      return elderCareInclusions;
-    } else if (subcategoryId.includes('electrician')) {
-      return electricianInclusions;
-    } else if (subcategoryId.includes('plumber')) {
-      return plumberInclusions;
-    } else if (subcategoryId.includes('carpenter')) {
-      return carpenterInclusions;
-    } else if (subcategoryId.includes('ac-cooling') || subcategoryId.includes('appliance')) {
-      return acInclusions;
-    } else {
-      return generalInclusions;
-    }
-  };
-
-  // Exclusions depending on the subservice type
-  const getExclusions = () => {
-    if (adminExclusions) {
-      return translatedExclusions.map((item) => ({ label: item }));
-    }
-    const cleaningExclusions = [
-      { label: 'Deep stain removal' },
-      { label: 'Heavy furniture moving' },
-      { label: 'Ceiling scaling & repair' },
-      { label: 'Outer window pane wash' },
-      { label: 'Construction waste removal' }
-    ];
-
-    const babyCareExclusions = [
-      { label: 'Cooking family meals' },
-      { label: 'Heavy household cleaning' },
-      { label: 'School homework tutoring' },
-      { label: 'Administering medical injections' },
-      { label: 'Overnight newborn watch' }
-    ];
-
-    const elderCareExclusions = [
-      { label: 'Intravenous (IV) medication' },
-      { label: 'Heavy gardening & yardwork' },
-      { label: 'Specialist physical therapy' },
-      { label: 'Personal vehicle transport' },
-      { label: 'CA / Asset management BPO' }
-    ];
-
-    const generalExclusions = [
-      { label: 'Specialized appliance repair' },
-      { label: 'High-value grocery shopping' },
-      { label: 'Heavy construction labor' },
-      { label: 'Professional pet grooming' },
-      { label: 'Chemical industrial cleaning' }
-    ];
-
-    const electricianExclusions = [
-      { label: 'Utility meter replacement' },
-      { label: 'Major heavy cable trenching' },
-      { label: 'Rewiring entire building' },
-      { label: 'Government line repair' },
-      { label: 'Chandelier high mounting' }
-    ];
-
-    const plumberExclusions = [
-      { label: 'Main municipal line fix' },
-      { label: 'Borewell drilling/digging' },
-      { label: 'Excavator heavy machinery' },
-      { label: 'Water tank construction' },
-      { label: 'Water quality chemical testing' }
-    ];
-
-    const carpenterExclusions = [
-      { label: 'Lumber logs sourcing' },
-      { label: 'Polishing entire furniture set' },
-      { label: 'Major structural wood beams' },
-      { label: 'Tree felling/cutting' },
-      { label: 'High-end design wood carving' }
-    ];
-
-    const acExclusions = [
-      { label: 'AC unit scrap disposal' },
-      { label: 'Masonry/concrete drilling' },
-      { label: 'Compressor copper coil rewinding' },
-      { label: 'Stabilizer internal motherboard fix' },
-      { label: 'Multi-split VRV complex piping' }
-    ];
-
-    if (subcategoryId.includes('cleaning') || subcategoryId.includes('mopping') || subcategoryId.includes('wipe')) {
-      return cleaningExclusions;
-    } else if (subcategoryId.includes('baby') || subcategoryId.includes('child')) {
-      return babyCareExclusions;
-    } else if (subcategoryId.includes('adult') || subcategoryId.includes('elder')) {
-      return elderCareExclusions;
-    } else if (subcategoryId.includes('electrician')) {
-      return electricianExclusions;
-    } else if (subcategoryId.includes('plumber')) {
-      return plumberExclusions;
-    } else if (subcategoryId.includes('carpenter')) {
-      return carpenterExclusions;
-    } else if (subcategoryId.includes('ac-cooling') || subcategoryId.includes('appliance')) {
-      return acExclusions;
-    } else {
-      return generalExclusions;
-    }
-  };
-
-  const inclusions = getInclusions();
-  const exclusions = getExclusions();
+  // The four detail sections show exactly what admin entered for this
+  // sub-service (or, failing that, its parent service) and nothing else. A
+  // section admin left empty is not shown. They used to fall back to lists
+  // built into the app — cleaning, baby care, plumbing and so on, picked by
+  // the service's id — so customers were shown inclusions, exclusions and
+  // promises that appear nowhere in admin and that nobody had approved for
+  // that service.
+  const inclusions = adminInclusions ? translatedInclusions.map((item) => ({ label: item })) : [];
+  const exclusions = adminExclusions ? translatedExclusions.map((item) => ({ label: item })) : [];
+  const whyChooseItems = adminWhyChoose ? translatedWhyChoose : [];
+  const trustSafetyItems = adminTrustSafety ? translatedTrustSafety : [];
 
   const handleBookNow = () => {
     try {
@@ -469,7 +308,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                 activeOpacity={0.8}
                 onPress={() => navigation.push('HouseWorkerDetails', { subcategoryId, selectedOption: opt })}
                 style={{ marginBottom: spacing.md, minHeight: 136 }}
-                className="bg-white rounded-[24px] border border-slate-100/80 flex-row shadow-sm shadow-slate-100/20 overflow-hidden"
+                className="bg-white rounded-[24px] border border-[#083281]/25 flex-row shadow-sm shadow-slate-100/20 overflow-hidden"
               >
                 <View style={{ width: isTablet ? 150 : 120, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
                   <Image
@@ -477,34 +316,6 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                     style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
                     contentFit="cover"
                   />
-                  {isInstantService && (
-                    <View
-                      style={{
-                        position: 'absolute',
-                        top: 8,
-                        left: 8,
-                        backgroundColor: '#FEF3C7',
-                        borderColor: '#F59E0B',
-                        borderWidth: 1,
-                        borderRadius: 12,
-                        paddingHorizontal: 7,
-                        paddingVertical: 2.5,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        shadowColor: '#000',
-                        shadowOffset: { width: 0, height: 1 },
-                        shadowOpacity: 0.15,
-                        shadowRadius: 2,
-                        elevation: 3,
-                        zIndex: 10,
-                      }}
-                    >
-                      <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
-                      <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
-                        {t('Instant') || 'Instant'}
-                      </Text>
-                    </View>
-                  )}
                 </View>
 
                 <View className="flex-1 flex-row items-center pl-2 pr-4 py-3.5">
@@ -514,16 +325,16 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                         {opt}
                       </Text>
                       <Text className="text-slate-400 font-semibold text-[10px] mt-0.5" numberOfLines={1}>
-                        {optRow?.description || 'Professional • Reliable • Quick Service'}
+                        {optRow?.description || subcat?.description || ''}
                       </Text>
 
                       <View className="flex-row items-center mt-2 space-x-3">
-                        <View className="flex-row items-center">
-                          <LucideIcon name="Star" size={10} color="#F59E0B" className="mr-0.5 fill-amber-400" />
-                          <Text className="text-slate-800 font-extrabold text-[10px]">
-                            {metadata.rating} <Text className="text-slate-400 font-semibold">({metadata.reviews})</Text>
-                          </Text>
-                        </View>
+                        {/* Admin's rating for this sub-service, when one is set. */}
+                        {hasCardRating(optRow?.displayRating) && (
+                          <View style={{ marginRight: 10 }}>
+                            <CardRating rating={optRow?.displayRating} reviews={optRow?.displayReviews} size={10} />
+                          </View>
+                        )}
                         <View className="flex-row items-center">
                           <LucideIcon name="Clock" size={10} color="#94a3b8" className="mr-0.5" />
                           <Text className="text-slate-500 font-bold text-[10px]">
@@ -541,6 +352,13 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                           <LucideIcon name="Award" size={11} color="#3B82F6" className="mr-1" />
                           <Text className="text-blue-700 font-extrabold text-[9px]">Experts</Text>
                         </View>
+                        {/* Instant: next to Experts, in green (it used to sit on the picture). */}
+                        {isInstantService && (
+                          <View className="bg-emerald-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-emerald-100/30 ml-1 mb-1">
+                            <LucideIcon name="Zap" size={11} color="#10B981" className="mr-1" />
+                            <Text className="text-emerald-700 font-extrabold" style={{ fontSize: 9 }}>{t('Instant') || 'Instant'}</Text>
+                          </View>
+                        )}
                       </View>
                     </View>
 
@@ -587,34 +405,6 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
             style={styles.bannerImage}
             contentFit="cover"
           />
-          {isInstantService && (
-            <View
-              style={{
-                position: 'absolute',
-                top: 14,
-                right: 14,
-                backgroundColor: '#FEF3C7',
-                borderColor: '#F59E0B',
-                borderWidth: 1,
-                borderRadius: 14,
-                paddingHorizontal: 10,
-                paddingVertical: 5,
-                flexDirection: 'row',
-                alignItems: 'center',
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.2,
-                shadowRadius: 3,
-                elevation: 4,
-                zIndex: 10,
-              }}
-            >
-              <LucideIcon name="Zap" size={12} color="#D97706" fill="#F59E0B" style={{ marginRight: 4 }} />
-              <Text style={{ fontSize: 11, color: '#B45309', fontWeight: '900', letterSpacing: 0.5 }}>
-                {t('Instant') || 'Instant'}
-              </Text>
-            </View>
-          )}
         </View>
 
         {/* Main Service Header Detail */}
@@ -624,12 +414,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
           </Text>
 
           <View className="flex-row items-center mt-3 space-x-3 flex-wrap">
-            <View className="flex-row items-center bg-amber-50 px-2 py-0.5 rounded-lg border border-amber-100/40">
-              <LucideIcon name="Star" size={13} color="#F59E0B" fill="#F59E0B" className="mr-1" />
-              <Text className="text-slate-800 font-bold text-sm">{metadata.rating}</Text>
-            </View>
-            <Text className="text-slate-500 font-semibold text-sm">({metadata.reviews} Reviews)</Text>
-            <View className="flex-row items-center space-x-1 ml-1">
+            <View className="flex-row items-center space-x-1">
               <LucideIcon name="Clock" size={14} color="#64748b" />
               <Text className="text-slate-600 font-extrabold text-sm">{metadata.duration}</Text>
             </View>
@@ -638,9 +423,9 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
           {/* Trust Badges */}
           <View className="flex-row items-center flex-wrap gap-2 mt-5">
             {isInstantService && (
-              <View className="flex-row items-center px-2 py-1 bg-amber-50 rounded-full border border-amber-200/80">
-                <LucideIcon name="Zap" size={11} color="#D97706" fill="#F59E0B" className="mr-1" />
-                <Text className="text-amber-800 font-extrabold text-[9px]">{t('Instant') || 'Instant'}</Text>
+              <View className="flex-row items-center px-2 py-1 bg-emerald-50 rounded-full border border-emerald-200/80">
+                <LucideIcon name="Zap" size={11} color="#10B981" className="mr-1" />
+                <Text className="text-emerald-700 font-extrabold text-[9px]">{t('Instant') || 'Instant'}</Text>
               </View>
             )}
             <View className="flex-row items-center px-2 py-1 bg-slate-50 rounded-full border border-slate-100">
@@ -659,6 +444,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
         </View>
 
         {/* What's Included List View */}
+        {inclusions.length > 0 && (
         <View className="mt-6 px-6">
           <Text className="text-slate-800 font-bold text-lg mb-3">What's Included</Text>
           <View className="space-y-3.5 px-0.5">
@@ -674,8 +460,10 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
             ))}
           </View>
         </View>
+        )}
 
         {/* What's Not Included List View */}
+        {exclusions.length > 0 && (
         <View className="mt-7 px-6">
           <Text className="text-slate-800 font-bold text-lg mb-3">What's Not Included</Text>
           <View className="space-y-3.5 px-0.5">
@@ -691,19 +479,12 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
             ))}
           </View>
         </View>
+        )}
 
         {/* Why Choose Section */}
         {(() => {
           const defaultWhyChooseIcons = ['Users', 'Sparkles', 'ShieldCheck', 'Clock'];
-          const whyChooseItems = adminWhyChoose
-            ? translatedWhyChoose
-            : [
-                'Trained & Verified Professionals',
-                'Safe & Eco-Friendly Cleaning Products',
-                '100% Satisfaction Guarantee',
-                'On-time Arrival & Prompt Servicing'
-              ];
-
+          if (whyChooseItems.length === 0) return null;
           return (
             <View className="mt-8 px-6">
               <Text className="text-slate-800 font-bold text-lg mb-4">Why Choose Needs2U?</Text>
@@ -724,15 +505,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
         {/* Trust & Safety Segment */}
         {(() => {
           const defaultTrustIcons = ['ShieldCheck', 'ShieldAlert', 'Lock', 'ThumbsUp'];
-          const trustSafetyItems = adminTrustSafety
-            ? translatedTrustSafety
-            : [
-                'Background Verified Workers',
-                'Damage Protection Assured',
-                'Secure & encrypted Payments',
-                'Satisfaction Guarantee'
-              ];
-
+          if (trustSafetyItems.length === 0) return null;
           return (
             <View className="mt-8 px-6">
               <Text className="text-slate-800 font-bold text-lg mb-4">Trust & Safety</Text>

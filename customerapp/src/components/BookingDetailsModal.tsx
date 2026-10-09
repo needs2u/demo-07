@@ -3,6 +3,7 @@ import { Modal, View, Text, ScrollView, TouchableOpacity } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LucideIcon } from './LucideIcon';
+import { TaxesAndFees, taxAndFeeLines } from './TaxesAndFees';
 import { useTranslation } from '../constants/translations';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { resolveThumbnailUrl } from '../api/client';
@@ -64,18 +65,18 @@ export const BookingDetailsModal: React.FC<Props> = ({ booking, onClose, actions
   // Same lines, labels and order as the price breakdown shown while booking
   // (BookingScreen.tsx). Only charges that were actually applied are listed.
   const charges: [string, string][] = ([
-    [t('base_rate') || 'Base Rate', booking.baseAmount, ''],
-    ['Platform Fee', booking.platformFee, ''],
-    ['Convenience Fee', booking.convenienceFee, ''],
-    ['GST', booking.gstAmount, ''],
-    ['Insurance Fee', booking.insuranceFee, ''],
+    [t('base_rate') || 'Item Total', booking.baseAmount, ''],
     [t('visitation_charges') || 'Visitation Charges', booking.visitationFee, '+'],
     [t('Priority Fee') || 'Priority Tip', booking.priorityFee, '+'],
+    ['Cash on Delivery Fee', booking.codFee, '+'],
   ] as [string, number, string][])
     .filter(([, amount]) => Number(amount) > 0)
     .map(([label, amount, sign]) => [label, `${sign}${money(amount)}`]);
+  // The base rate comes first, then taxes and fees, then the other charges.
+  const baseShown = Number(booking.baseAmount) > 0 ? 1 : 0;
   const discount = Number(booking.discountAmount) || 0;
   const coins = Number(booking.coinsUsed) || 0;
+  const walletOffer = Number(booking.walletDiscount) || 0;
 
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
@@ -131,13 +132,23 @@ export const BookingDetailsModal: React.FC<Props> = ({ booking, onClose, actions
           </Section>
 
           <Section title="Payment">
-            {charges.map(([label, amount]) => (
+            {charges.slice(0, baseShown).map(([label, amount]) => (
+              <Row key={label} label={label} value={amount} />
+            ))}
+            <TaxesAndFees
+              lines={taxAndFeeLines({ gst: booking.gstAmount, convenience: booking.convenienceFee, platform: booking.platformFee, insurance: booking.insuranceFee })}
+              style={{ paddingTop: 10, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: 'rgba(226,232,240,0.6)' }}
+              labelStyle={{ fontSize: 11 }}
+              valueStyle={{ fontSize: 11, color: '#1e293b' }}
+            />
+            {charges.slice(baseShown).map(([label, amount]) => (
               <Row key={label} label={label} value={amount} />
             ))}
             {discount > 0 ? (
               <Row label={booking.couponCode ? `Coupon Discount (${booking.couponCode})` : 'Coupon Discount'} value={`-${money(discount)}`} valueClassName="text-[#2CA01C]" />
             ) : null}
             {coins > 0 ? <Row label="Reward Coins Discount" value={`-${money(coins)}`} valueClassName="text-[#d97706]" /> : null}
+            {walletOffer > 0 ? <Row label="Wallet Offer" value={`-${money(walletOffer)}`} valueClassName="text-[#2CA01C]" /> : null}
             <Row label={t('total') || 'Total Amount'} value={money(booking.amount)} valueClassName="text-[#083281]" />
             <Row label="Payment method" value={payment} last />
           </Section>

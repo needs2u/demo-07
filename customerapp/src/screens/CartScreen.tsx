@@ -26,8 +26,12 @@ import { StatusBar } from 'expo-status-bar';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
 import { resolveThumbnailUrl } from '../api/client';
-import { useAllSubServiceRows, resolveEffectivePricing, resolveFeeAmount, normalizeSubServiceName } from '../lib/subServiceCatalog';
+import { isCouponUsable, newCheckoutId } from '../lib/coupons';
+import { useAllSubServiceRows, resolveEffectivePricing, resolveFeeAmount, normalizeSubServiceName, resolveDiscountedUnitPrice, maxRewardCoins } from '../lib/subServiceCatalog';
 import { BackButton } from '../components/BackButton';
+import { TaxesAndFees, taxAndFeeLines } from '../components/TaxesAndFees';
+import { useWalletOffers } from '../lib/useWalletOffers';
+import { pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../lib/walletOffers';
 
 
 
@@ -101,11 +105,14 @@ const getNext7Days = () => {
 // Premium Animated Card Component
 interface CardProps {
   item: any;
+  unitPrice: number;
+  // The "was" price to strike through; null when there is nothing to show.
+  originalPrice: number | null;
   onRemove: () => void;
   onUpdateQty: (qty: number) => void;
 }
 
-const CartItemCard: React.FC<CardProps> = ({ item, onRemove, onUpdateQty }) => {
+const CartItemCard: React.FC<CardProps> = ({ item, unitPrice, originalPrice, onRemove, onUpdateQty }) => {
   // Admin-uploaded photo takes priority over the bundled local illustrations,
   // matching every other screen that shows this subcategory's image.
   const fallbackImage = (item.imageKey && item.imageKey.startsWith('http'))
@@ -115,82 +122,84 @@ const CartItemCard: React.FC<CardProps> = ({ item, onRemove, onUpdateQty }) => {
     || SERVICE_IMAGES[item.id.replace(/-/g, '_')]
     || require('../../assets/n2pics/help.png');
 
-  const metadata = { image: fallbackImage };
+  const quantity = item.quantity || 1;
+  const percentOff = originalPrice ? Math.round(((originalPrice - unitPrice) / originalPrice) * 100) : 0;
 
   return (
     <View
       style={{
         shadowColor: '#64748B',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.04,
-        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.05,
+        shadowRadius: 10,
         elevation: 2,
       }}
-      className="bg-white rounded-[20px] border border-slate-100/90 p-3.5 mb-3.5 flex-row"
+      className="bg-white rounded-2xl border border-slate-100 p-3 mb-3 flex-row"
     >
-      {/* Left side: Image, Name, and Price */}
-      <View className="flex-1 justify-between pr-2">
-        <View className="flex-row items-center">
-          {/* Rounded Service Image (72-90px) */}
-          <View 
-            style={{ width: 68, height: 68, borderRadius: 16, borderWidth: 1.5, borderColor: '#e2b37a', overflow: 'hidden' }}
-            className="bg-slate-50 items-center justify-center shadow-inner"
+      <Image
+        source={fallbackImage}
+        style={{ width: 72, height: 72, borderRadius: 14, backgroundColor: '#F1F5F9' }}
+        contentFit="cover"
+        recyclingKey={item.id}
+      />
+
+      {/* Name on top, price and quantity on one line beneath it. The name
+          wraps inside its own column (flex-1 + minWidth 0) so a long title
+          can no longer run under the delete button or the stepper. */}
+      <View style={{ flex: 1, minWidth: 0, marginLeft: 12, justifyContent: 'space-between' }}>
+        <View className="flex-row items-start">
+          <Text
+            className="text-slate-800 font-bold text-[14px] leading-5"
+            style={{ flex: 1, minWidth: 0, marginRight: 8 }}
+            numberOfLines={2}
           >
-            <Image
-              source={metadata.image}
-              style={{ width: 66, height: 66, borderRadius: 15 }}
-              contentFit="cover"
-              recyclingKey={item.id}
-            />
+            {item.name}
+          </Text>
+          <TouchableOpacity onPress={onRemove} hitSlop={10} className="p-1 active:scale-95">
+            <LucideIcon name="Trash2" size={16} color="#F43F5E" />
+          </TouchableOpacity>
+        </View>
+
+        <View className="flex-row items-end justify-between mt-2">
+          <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
+            <View className="flex-row items-baseline flex-wrap">
+              <Text className="text-slate-900 font-extrabold text-[17px]">
+                ₹{Number(unitPrice).toFixed(2)}
+              </Text>
+              {originalPrice ? (
+                <Text className="text-slate-400 font-medium text-xs line-through ml-1.5">
+                  ₹{Number(originalPrice).toFixed(2)}
+                </Text>
+              ) : null}
+            </View>
+            {percentOff > 0 ? (
+              <Text className="text-[#2CA01C] font-bold text-[11px] mt-0.5">{percentOff}% off</Text>
+            ) : null}
           </View>
 
-          {/* Details Layout */}
-          <View className="flex-1 ml-4.5 justify-center">
-            <Text className="text-slate-800 font-extrabold text-[14.5px] leading-5">
-              {item.name}
+          {/* Quantity stepper — plain, no tinted panel behind the number. */}
+          <View className="flex-row items-center">
+            <TouchableOpacity
+              onPress={() => onUpdateQty(quantity - 1)}
+              hitSlop={6}
+              className="w-7 h-7 rounded-full border border-slate-300 items-center justify-center active:scale-90"
+            >
+              <LucideIcon name="Minus" size={13} color="#334155" />
+            </TouchableOpacity>
+
+            <Text className="text-slate-800 font-extrabold text-sm text-center" style={{ minWidth: 28 }}>
+              {quantity}
             </Text>
+
+            <TouchableOpacity
+              onPress={() => onUpdateQty(quantity + 1)}
+              hitSlop={6}
+              className="w-7 h-7 rounded-full border border-[#083281] items-center justify-center active:scale-90"
+            >
+              <LucideIcon name="Plus" size={13} color="#083281" />
+            </TouchableOpacity>
           </View>
         </View>
-
-        {/* Price on left side (no starting at text) */}
-        <View className="mt-4 pl-1">
-          <Text className="text-amber-700 font-bold text-[22px]">
-            ₹{Number(item.price || 299).toFixed(2)}
-          </Text>
-        </View>
-      </View>
-
-      {/* Right side: Delete icon, Quantity selector underneath it, Book Now button */}
-      <View className="items-end justify-between pl-2" style={{ minWidth: 120 }}>
-        {/* Red Trash Delete Button */}
-        <TouchableOpacity 
-          onPress={onRemove}
-          className="bg-rose-50 border border-rose-100 p-2 rounded-xl active:scale-95 shadow-sm"
-        >
-          <LucideIcon name="Trash2" size={14} color="#F43F5E" />
-        </TouchableOpacity>
-
-        {/* Quantity selector (placed below delete button) */}
-        <View className="flex-row items-center bg-slate-50 border border-slate-200/60 rounded-[14px] p-0.5 shadow-sm my-2">
-          <TouchableOpacity
-            onPress={() => onUpdateQty((item.quantity || 1) - 1)}
-            className="bg-white p-1.5 rounded-lg border border-slate-150 shadow-sm active:scale-90"
-          >
-            <LucideIcon name="Minus" size={10} color="#64748B" />
-          </TouchableOpacity>
-          
-          <Text className="text-slate-800 font-extrabold text-xs text-center mx-2.5 min-w-[14px]">
-            {item.quantity || 1}
-          </Text>
-          
-          <TouchableOpacity
-            onPress={() => onUpdateQty((item.quantity || 1) + 1)}
-            className="bg-white p-1.5 rounded-lg border border-slate-150 shadow-sm active:scale-90"
-          >
-            <LucideIcon name="Plus" size={10} color="#64748B" />
-          </TouchableOpacity>
-        </View>
-
       </View>
     </View>
   );
@@ -262,7 +271,10 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
   // Payment states
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  // The bill is one "Total Bill" row until it is tapped open.
+  const [isBillOpen, setIsBillOpen] = useState(false);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'UPI' | 'Wallet' | 'COD'>('UPI');
+  const walletOffers = useWalletOffers();
   const [isProcessingPayment] = useState(false);
   const [paymentStep] = useState<'init' | 'processing' | 'success'>('init');
   
@@ -289,10 +301,6 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   const { rows: allSubServiceRows } = useAllSubServiceRows();
 
   const totalItems = cart.reduce((acc, item) => acc + (item.quantity || 1), 0);
-  const totalAmount = cart.reduce((acc, item) => {
-    const priceNum = item.price || 299;
-    return acc + priceNum * (item.quantity || 1);
-  }, 0);
 
   // Cart items resolving to the same subcategory become one combined
   // booking at checkout (see executeFinalBooking) — so they share one
@@ -333,7 +341,22 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       : undefined;
     const pricing = resolveEffectivePricing(matchedSubService, resolvedSubcat);
 
-    const itemBase = (item.price || 299) * (item.quantity || 1);
+    // The price is read live from the catalog, less the service's own
+    // discount — the same unit price BookingScreen charges. It used to be
+    // the undiscounted price saved on the cart row when the item was added,
+    // so an admin price change (or any discount) made the cart disagree with
+    // "Book Now" and could fail the server's price check. The saved price is
+    // only a fallback for an item whose service can no longer be resolved.
+    const unitPrice = resolvedSubcat
+      ? resolveDiscountedUnitPrice(pricing, item.price || 299)
+      : (item.price || 299);
+    const itemBase = unitPrice * (item.quantity || 1);
+    // Strikethrough "was" price, same rule as the service cards: admin's
+    // strikeout price when it is above what is charged, otherwise the
+    // pre-discount price.
+    const listPrice = resolvedSubcat ? (pricing?.price || item.price || 299) : unitPrice;
+    const strikePrice = pricing?.strikeoutPrice && pricing.strikeoutPrice > unitPrice ? pricing.strikeoutPrice : listPrice;
+    const originalPrice = strikePrice > unitPrice ? strikePrice : null;
     // GST is charged on (base + convenience + insurance + platform fee), not
     // on the raw base alone — matches BookingScreen.tsx's "Exclusive" branch
     // (the one reference implementation that already had this right) and
@@ -347,10 +370,11 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     const gst = resolveFeeAmount(pricing?.gstRate ?? 18, pricing?.gstType ?? 'percent', itemBase + convenience + platform + insurance + visitation);
     const chargesType = pricing?.chargesType ?? 'Inclusive';
 
-    return { resolvedSubcategoryId, resolvedSubcat, optionName, itemBase, gst, convenience, platform, insurance, visitation, chargesType };
+    return { resolvedSubcategoryId, resolvedSubcat, optionName, unitPrice, originalPrice, itemBase, gst, convenience, platform, insurance, visitation, chargesType };
   };
 
   const itemPricings = cart.map(resolveItemPricing);
+  const totalAmount = itemPricings.reduce((sum, p) => sum + p.itemBase, 0);
   const gstAmount = Number(itemPricings.reduce((sum, p) => sum + p.gst, 0).toFixed(2));
   const convenienceFeeTotal = Number(itemPricings.reduce((sum, p) => sum + p.convenience, 0).toFixed(2));
   const platformFee = Number(itemPricings.reduce((sum, p) => sum + p.platform, 0).toFixed(2));
@@ -361,12 +385,53 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   const discountAmount = appliedCoupon?.discountAmount || 0;
 
   // Dynamic coins usage
-  const maxCoinsToUse = Math.min(rewardCoins || 0, Math.floor(totalAmount * 0.1)); // Example limit: 10% of total
-  const coinsUsed = useCoins ? maxCoinsToUse : 0;
-
   const isCodSelected = selectedPaymentMethod === 'COD';
   const activeCodFee = isCodSelected ? (codFee !== undefined ? codFee : 20) : 0;
-  const grandTotal = Math.max(0, totalAmount + gstAmount + platformFee + convenienceFeeTotal + insuranceFeeTotal + visitationFeeTotal + activeCodFee - discountAmount - coinsUsed);
+  const totalBeforeCoins = Math.max(0, totalAmount + gstAmount + platformFee + convenienceFeeTotal + insuranceFeeTotal + visitationFeeTotal + activeCodFee - discountAmount);
+  // Each service in the cart becomes its own booking, and the server applies
+  // the 10% coin limit to every booking separately. Coins and the coupon are
+  // split between them by price share, so the limit is taken from the
+  // booking with the least room — otherwise that one would be refused at
+  // checkout.
+  const groupTotals = new Map<string, { base: number; gross: number }>();
+  itemPricings.forEach((p) => {
+    const group = groupTotals.get(p.resolvedSubcategoryId) || { base: 0, gross: 0 };
+    group.base += p.itemBase;
+    group.gross += p.itemBase + p.gst + p.convenience + p.platform + p.insurance + (p.visitation || 0);
+    groupTotals.set(p.resolvedSubcategoryId, group);
+  });
+  const perBookingCoinRoom = Math.min(
+    ...[...groupTotals.values()].filter((g) => g.base > 0 && totalAmount > 0).map((g) => {
+      const share = g.base / totalAmount;
+      return (g.gross - discountAmount * share) / 11 / share;
+    })
+  );
+  const maxCoinsToUse = Math.max(0, Math.min(maxRewardCoins(rewardCoins, totalAmount, totalBeforeCoins), Math.floor(perBookingCoinRoom)));
+  const coinsUsed = useCoins ? maxCoinsToUse : 0;
+  // Wallet offers (admin: Settings > Wallet) are set per service or
+  // category, and each service in the cart is its own booking, so the
+  // saving is worked out booking by booking and added up.
+  const walletOfferFor = (subcategoryId: string, bill: number) => {
+    const subcat = subcategories.find((sc: any) => (sc.id || sc._id) === subcategoryId);
+    return pickWalletOffer(walletOffers, { categoryId: subcat?.categoryId, subcategoryId }, bill);
+  };
+  const cartWalletOffers = [...groupTotals.entries()].map(([subcategoryId, g]) => {
+    const share = totalAmount > 0 ? g.base / totalAmount : 0;
+    const bill = Math.max(0, g.gross - discountAmount * share - coinsUsed * share);
+    const offer = walletOfferFor(subcategoryId, bill);
+    return { offer, saving: walletDiscountFor(offer, bill) };
+  }).filter((entry) => entry.offer);
+  const walletOfferSaving = Math.round(cartWalletOffers.reduce((sum, entry) => sum + entry.saving, 0) * 100) / 100;
+  // One offer covering the cart is named ("5% off"); several different ones
+  // are summed up as the amount saved.
+  const distinctWalletOffers = [...new Set(cartWalletOffers.map((entry) => entry.offer!.id))];
+  const walletOfferTag = cartWalletOffers.length === 0
+    ? ''
+    : distinctWalletOffers.length === 1
+      ? walletOfferLabel(cartWalletOffers[0].offer)
+      : `Save ₹${walletOfferSaving.toFixed(2)}`;
+  const walletDiscount = selectedPaymentMethod === 'Wallet' ? walletOfferSaving : 0;
+  const grandTotal = Math.max(0, Math.round((totalBeforeCoins - coinsUsed - walletDiscount) * 100) / 100);
 
   const handleApplyCoupon = async (codeToApply?: string) => {
     const code = codeToApply || couponCode;
@@ -374,9 +439,13 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     setIsApplyingCoupon(true);
     setCouponError('');
     try {
-      // We pass the totalAmount and optionally the first categoryId/subcategoryId if required
-      const categoryId = cart[0]?.categoryId;
-      const subcategoryId = cart[0]?.id;
+      // A coupon limited to a category or service is checked against the
+      // first item. The service id is the real one, not the cart's own item
+      // key (e.g. "<service>-<option>"), which never matched a coupon's
+      // service list.
+      const first = itemPricings[0];
+      const categoryId = first?.resolvedSubcat?.categoryId || cart[0]?.categoryId;
+      const subcategoryId = first?.resolvedSubcategoryId || cart[0]?.id;
       const res = await validateCoupon(code, totalAmount, categoryId, subcategoryId);
       setAppliedCoupon({ ...res, code: code });
       setCouponCode(code);
@@ -387,6 +456,15 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       setIsApplyingCoupon(false);
     }
   };
+
+  // What a coupon gives depends on the order (a percentage, a minimum
+  // order value), so an applied one is checked again whenever the items or
+  // quantities change — it used to keep the amount from when it was tapped.
+  const appliedCode: string | undefined = appliedCoupon?.code;
+  useEffect(() => {
+    if (appliedCode) handleApplyCoupon(appliedCode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [totalAmount]);
 
   const handleRemoveCoupon = () => {
     setCouponCode('');
@@ -489,6 +567,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     // succeeded. Now each group is tried independently, and only what
     // actually failed stays in the cart.
     let firstBookingId: string | null = null;
+    const checkoutId = newCheckoutId();
     const succeededItemIds: string[] = [];
     const failedGroupNames: string[] = [];
     try {
@@ -557,7 +636,10 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
         const groupCoinsUsed = Number(((useCoins ? coinsUsed : 0) * groupShare).toFixed(2));
         const groupCodFee = (method === 'COD' && isFirstGroup) ? activeCodFee : 0;
         isFirstGroup = false;
-        const groupTotal = Math.max(0, groupBase + groupGst + groupConvenienceFee + groupPlatformFee + groupInsuranceFee + groupVisitationFee + groupCodFee - groupDiscount - groupCoinsUsed);
+        const groupBill = Math.max(0, groupBase + groupGst + groupConvenienceFee + groupPlatformFee + groupInsuranceFee + groupVisitationFee + groupCodFee - groupDiscount - groupCoinsUsed);
+        // This booking's own wallet offer, on this booking's own bill.
+        const groupWalletDiscount = method === 'Wallet' ? walletDiscountFor(walletOfferFor(resolvedSubcategoryId, groupBill), groupBill) : 0;
+        const groupTotal = Math.max(0, Math.round((groupBill - groupWalletDiscount) * 100) / 100);
 
         // All items in the group share one visit, so one slot/address for
         // the whole booking — selected under this same subcategory key in
@@ -587,10 +669,13 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           visitationFee: groupVisitationFee,
           chargesType: groupChargesType,
           priorityFee: 0,
+          codFee: groupCodFee,
+          checkoutId,
           quantity: groupQuantity,
           couponCode: appliedCoupon?.code,
           discountAmount: groupDiscount,
           coinsUsed: groupCoinsUsed,
+          walletDiscount: groupWalletDiscount,
           razorpayOrderId: razorpayProof?.orderId,
           razorpayPaymentId: razorpayProof?.paymentId,
           razorpaySignature: razorpayProof?.signature,
@@ -743,10 +828,12 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       >
         {cart.length > 0 ? (
           <View className="mb-6">
-            {cart.map((item) => (
+            {cart.map((item, idx) => (
                 <CartItemCard
                   key={item.id}
                   item={item}
+                  unitPrice={itemPricings[idx].unitPrice}
+                  originalPrice={itemPricings[idx].originalPrice}
                   onRemove={() => removeFromCart(item.id)}
                   onUpdateQty={(qty) => updateCartQuantity(item.id, qty)}
                 />
@@ -766,7 +853,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
               onPress={() => navigation.navigate('Main', { screen: 'ServicesTab' })}
               className="mt-8 bg-[#083281] px-8 py-3.5 rounded-full active:scale-95 shadow-lg shadow-[#083281]/25"
             >
-              <Text className="text-white text-xs font-bold uppercase tracking-wider">Browse Services</Text>
+              <Text className="text-white text-xs font-bold">Browse Services</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -804,7 +891,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           >
             {/* Overlay a simulated purple gradient side */}
             <View className="absolute inset-0 bg-purple-600 opacity-20 rounded-[18px]" style={{ right: '50%' }} />
-            <Text className="text-white font-extrabold text-[16px] uppercase tracking-wider">Continue</Text>
+            <Text className="text-white font-extrabold text-[16px]">Continue</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -1078,7 +1165,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                               Slot: {selectedSlots[getSlotKey(item)]?.date}, {selectedSlots[getSlotKey(item)]?.time}
                             </Text>
                           </View>
-                          <Text className="text-slate-800 font-bold text-sm">₹{((item.price || 299) * (item.quantity || 1)).toFixed(2)}</Text>
+                          <Text className="text-slate-800 font-bold text-sm">₹{itemPricings[idx].itemBase.toFixed(2)}</Text>
                         </View>
                         {idx < cart.length - 1 && <View className="h-[1px] bg-slate-100/60" />}
                       </View>
@@ -1150,7 +1237,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                     </View>
 
                     {/* Available Coupons Slider */}
-                    {coupons.filter(c => c.isActive).length > 0 && !appliedCoupon && (
+                    {coupons.filter(isCouponUsable).length > 0 && !appliedCoupon && (
                       <View className="mb-6">
                         <View className="flex-row items-center justify-between mb-3">
                           <Text className="text-slate-800 font-bold text-sm">Available Coupons</Text>
@@ -1159,7 +1246,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                           </TouchableOpacity>
                         </View>
                         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: 20 }}>
-                          {coupons.filter(c => c.isActive).map((coupon, index) => {
+                          {coupons.filter(isCouponUsable).map((coupon, index) => {
                             const title = coupon.discountType === 'percentage' ? `Flat ${coupon.discountValue}% OFF` : `₹${coupon.discountValue} Cashback`;
                             const subtitle = coupon.minOrderValue ? `On orders above ₹${coupon.minOrderValue}` : 'Valid on selected services';
 
@@ -1249,42 +1336,43 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                       </View>
                     )}
 
-                    <Text className="text-slate-800 font-extrabold text-[15px] mb-3">Bill Details</Text>
+                    {/* One "Total Bill" row; tapping it opens the price details. */}
+                    <TouchableOpacity
+                      onPress={() => setIsBillOpen(!isBillOpen)}
+                      activeOpacity={0.8}
+                      accessibilityRole="button"
+                      accessibilityLabel={isBillOpen ? 'Hide price details' : 'Show price details'}
+                      className="flex-row items-center justify-between"
+                    >
+                      <View>
+                        <Text className="text-slate-800 font-extrabold text-[15px]">Total Bill</Text>
+                        <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">{isBillOpen ? 'Tap to hide price details' : 'Tap to view price details'}</Text>
+                      </View>
+                      <View className="flex-row items-center">
+                        <Text className="text-[#083281] font-bold text-lg mr-1.5">₹{Number(grandTotal || 0).toFixed(2)}</Text>
+                        <LucideIcon name={isBillOpen ? 'ChevronUp' : 'ChevronDown'} size={18} color="#083281" />
+                      </View>
+                    </TouchableOpacity>
+
+                    {isBillOpen && (
+                    <View className="mt-4">
                     
                     <View className="flex-row justify-between items-center mb-2.5">
                       <Text className="text-slate-500 font-semibold text-xs">Item Total</Text>
                       <Text className="text-slate-700 font-bold text-xs">₹{Number(totalAmount || 0).toFixed(2)}</Text>
                     </View>
 
-                    {/* One line per charge admin configured, each shown only
-                        when charged — same as BookingScreen's breakdown. */}
-                    {Number(platformFee || 0) > 0 && (
-                      <View className="flex-row justify-between items-center mb-2.5">
-                        <Text className="text-slate-500 font-semibold text-xs">Platform Fee</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{Number(platformFee || 0).toFixed(2)}</Text>
-                      </View>
-                    )}
-
-                    {Number(convenienceFeeTotal || 0) > 0 && (
-                      <View className="flex-row justify-between items-center mb-2.5">
-                        <Text className="text-slate-500 font-semibold text-xs">Convenience Fee</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{Number(convenienceFeeTotal || 0).toFixed(2)}</Text>
-                      </View>
-                    )}
-
-                    {Number(gstAmount || 0) > 0 && (
-                      <View className="flex-row justify-between items-center mb-2.5">
-                        <Text className="text-slate-500 font-semibold text-xs">GST</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{Number(gstAmount || 0).toFixed(2)}</Text>
-                      </View>
-                    )}
-
-                    {insuranceFeeTotal > 0 && (
-                      <View className="flex-row justify-between items-center mb-2.5">
-                        <Text className="text-slate-500 font-semibold text-xs">Insurance Fee</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{Number(insuranceFeeTotal || 0).toFixed(2)}</Text>
-                      </View>
-                    )}
+                    {/* GST and fees as one line, with a link under it that
+                        lists each of them - same as BookingScreen's bill. */}
+                    <TaxesAndFees
+                      lines={taxAndFeeLines({
+                        gst: Number(gstAmount || 0),
+                        convenience: Number(convenienceFeeTotal || 0),
+                        platform: Number(platformFee || 0),
+                        insurance: Number(insuranceFeeTotal || 0),
+                      })}
+                      style={{ marginBottom: 8 }}
+                    />
 
                     {visitationFeeTotal > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
@@ -1307,6 +1395,13 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                       </View>
                     )}
 
+                    {walletDiscount > 0 && (
+                      <View className="flex-row justify-between items-center mb-2.5">
+                        <Text className="text-emerald-600 font-semibold text-xs">Wallet Offer</Text>
+                        <Text className="text-emerald-600 font-bold text-xs">-₹{walletDiscount.toFixed(2)}</Text>
+                      </View>
+                    )}
+
                     {isCodSelected && activeCodFee > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
                         <Text className="text-slate-500 font-semibold text-xs">Cash on Delivery Fee</Text>
@@ -1322,6 +1417,8 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                         ₹{Number(grandTotal || 0).toFixed(2)}
                       </Text>
                     </View>
+                    </View>
+                    )}
                   </View>
                 </View>
               )}
@@ -1343,7 +1440,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                   {allSlotsSelected && (
                     <View className="absolute inset-0 bg-purple-600 opacity-20 rounded-[18px]" style={{ right: '50%' }} />
                   )}
-                  <Text className="text-white font-extrabold text-[16px] uppercase tracking-wider">
+                  <Text className="text-white font-extrabold text-[16px]">
                     Continue →
                   </Text>
                 </TouchableOpacity>
@@ -1363,7 +1460,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                   ) : (
                     <View className="absolute inset-0 bg-purple-600 opacity-20 rounded-[18px]" style={{ right: '50%' }} />
                   )}
-                  <Text className="text-white font-extrabold text-[16px] uppercase tracking-wider">
+                  <Text className="text-white font-extrabold text-[16px]">
                     {isPlaceOrderLoading ? 'Placing Order...' : 'Place Order'}
                   </Text>
                 </TouchableOpacity>
@@ -1386,6 +1483,37 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
             {/* Payment Options */}
             <View className="w-full gap-3 mb-6">
+              {/* Wallet Option: listed first, with the offer admin set for it */}
+              <TouchableOpacity
+                onPress={() => setSelectedPaymentMethod('Wallet')}
+                className={`flex-row items-center justify-between p-4 rounded-2xl border ${
+                  selectedPaymentMethod === 'Wallet' ? 'border-[#083281] bg-blue-50/10' : 'border-slate-200'
+                }`}
+              >
+                <View className="flex-row items-center">
+                  <View className="bg-emerald-50/50 p-2.5 rounded-xl mr-3">
+                    <LucideIcon name="Wallet" size={20} color="#059669" />
+                  </View>
+                  <View>
+                    <View className="flex-row items-center">
+                      <Text className="text-slate-800 font-extrabold text-sm">Wallet Balance</Text>
+                      {!!walletOfferTag && (
+                        <View className="bg-emerald-100 px-1.5 py-0.5 rounded ml-2">
+                          <Text className="text-emerald-800 font-bold text-[9px]">{walletOfferTag}</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(2)}</Text>
+                    {walletOfferSaving > 0 && (
+                      <Text className="text-emerald-700 text-[10px] font-bold mt-0.5">Save ₹{walletOfferSaving.toFixed(2)} on this order</Text>
+                    )}
+                  </View>
+                </View>
+                <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'Wallet' ? 'border-[#083281]' : 'border-slate-350'}`}>
+                  {selectedPaymentMethod === 'Wallet' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
+                </View>
+              </TouchableOpacity>
+
               {/* UPI Option */}
               <TouchableOpacity
                 onPress={() => setSelectedPaymentMethod('UPI')}
@@ -1404,27 +1532,6 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                 </View>
                 <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'UPI' ? 'border-[#083281]' : 'border-slate-350'}`}>
                   {selectedPaymentMethod === 'UPI' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
-                </View>
-              </TouchableOpacity>
-
-              {/* Wallet Option */}
-              <TouchableOpacity
-                onPress={() => setSelectedPaymentMethod('Wallet')}
-                className={`flex-row items-center justify-between p-4 rounded-2xl border ${
-                  selectedPaymentMethod === 'Wallet' ? 'border-[#083281] bg-blue-50/10' : 'border-slate-200'
-                }`}
-              >
-                <View className="flex-row items-center">
-                  <View className="bg-emerald-50/50 p-2.5 rounded-xl mr-3">
-                    <LucideIcon name="Wallet" size={20} color="#059669" />
-                  </View>
-                  <View>
-                    <Text className="text-slate-800 font-extrabold text-sm">Wallet Balance</Text>
-                    <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Available: ₹{Number(walletBalance || 0).toFixed(2)}</Text>
-                  </View>
-                </View>
-                <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'Wallet' ? 'border-[#083281]' : 'border-slate-350'}`}>
-                  {selectedPaymentMethod === 'Wallet' && <View className="w-2.5 h-2.5 rounded-full bg-[#083281]" />}
                 </View>
               </TouchableOpacity>
 
@@ -1471,7 +1578,8 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                 onPress={handleProceedPayment}
               >
                 <Text className="text-white font-extrabold text-sm">
-                  {selectedPaymentMethod === 'COD' ? 'Confirm Booking (Cash on Delivery)' : 'Pay & Book'}
+                  {/* The same label whichever payment method is selected. */}
+                  Pay Now
                 </Text>
               </TouchableOpacity>
 

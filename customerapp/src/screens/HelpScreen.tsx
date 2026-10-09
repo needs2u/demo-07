@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MainTabScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useTranslation } from '../constants/translations';
 import apiClient from '../api/client';
 import { useStore } from '../store/useStore';
@@ -21,7 +22,7 @@ const FAQS: FAQ[] = [
   { id: 1, question: 'How do I book a helper on Needs2U?', answer: 'Go to the Dashboard, select a service category and sub-service, choose a helper matching your location and pricing, fill in the date and time details, and click "Confirm Booking".' },
   { id: 2, question: 'Can I reschedule an active booking?', answer: 'Yes! You can reschedule or cancel bookings directly from the Bookings tab prior to the helper departing for your location.' },
   { id: 3, question: 'How does payment work?', answer: 'Needs2U supports multiple payment modes including credit from your virtual Needs2U Wallet, UPI payments, and cash directly to the helper upon service completion.' },
-  { id: 4, question: 'Are helpers verified?', answer: 'Yes, every registered worker undergoes professional skill verification and a comprehensive third-party background and identity check for safety.' }
+  { id: 4, question: 'Are helpers verified?', answer: 'Yes, every registered helper undergoes professional skill verification and a comprehensive third-party background and identity check for safety.' }
 ];
 
 export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation }) => {
@@ -73,101 +74,125 @@ export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation
 
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1" style={{ backgroundColor: HELP.pageBg }}>
       <StatusBar style="dark" />
-      
+
       {/* Header */}
-      <View className="bg-white px-5 py-4 border-b border-slate-100" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
-        <Text className="text-slate-800 font-extrabold text-lg">{t('help_support')}</Text>
+      <View style={[{ backgroundColor: '#ffffff', paddingHorizontal: 22, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: '#EEF0F4' }, isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : null]}>
+        <Text style={{ color: HELP.text, fontSize: 20, fontWeight: '500' }}>{t('help_support')}</Text>
       </View>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        className="flex-1 px-5 pt-4"
+        className="flex-1"
         style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}
-        contentContainerStyle={{ paddingBottom: bottomTabBarClearance }}
+        contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 20, paddingBottom: bottomTabBarClearance }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#063970" />}
       >
-        {/* Support CTA Cards */}
-        <View className="flex-row space-x-3 mb-6">
-          {/* Chat Card — card itself now takes the icon's former background
-              color; the icon has no separate pill behind it anymore. */}
+        {/* Support cards: Live Chat (blue) and Call Us (green) */}
+        <View style={{ flexDirection: 'row', marginBottom: 26 }}>
           <TouchableOpacity
-            className="bg-primary-50 border border-slate-100 p-4 rounded-3xl items-center flex-1 shadow-sm active:bg-primary-100"
+            activeOpacity={0.85}
+            accessibilityRole="button"
             onPress={() => navigation.navigate('LiveChat')}
+            style={{ flex: 1, marginRight: 7, borderRadius: 24, borderWidth: 1.5, borderColor: HELP.blueBorder, overflow: 'hidden' }}
           >
-            <View className="bg-white p-3 rounded-full mb-3">
-              <LucideIcon name="MessageSquare" size={24} color="#063970" />
-            </View>
-            <Text className="text-slate-800 font-extrabold text-sm text-center">{t('live_chat')}</Text>
-            <Text className="text-slate-400 text-xxs font-semibold mt-0.5 text-center">{t('live_chat_desc')}</Text>
+            <LinearGradient colors={HELP.blueFill} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.supportCard}>
+              <View style={styles.supportIcon}>
+                <LucideIcon name="MessageSquare" size={24} color={HELP.blue} />
+              </View>
+              <Text style={styles.supportTitle}>{t('live_chat')}</Text>
+              <View style={[styles.supportPill, { borderColor: HELP.blueBorder }]}>
+                <Text style={[styles.supportPillText, { color: HELP.blue }]} numberOfLines={1}>{t('live_chat_desc')}</Text>
+              </View>
+            </LinearGradient>
           </TouchableOpacity>
 
-          {/* Call Card — same treatment. */}
           <TouchableOpacity
-            className="border border-slate-100 p-4 rounded-3xl items-center flex-1 shadow-sm"
-            style={{ backgroundColor: '#eaf5e8' }}
+            activeOpacity={0.85}
+            accessibilityRole="button"
             onPress={() => navigation.navigate('CallSupport')}
+            style={{ flex: 1, marginLeft: 7, borderRadius: 24, borderWidth: 1.5, borderColor: HELP.greenBorder, overflow: 'hidden' }}
           >
-            <View className="bg-white p-3 rounded-full mb-3">
-              <LucideIcon name="PhoneCall" size={24} color="#2CA01C" />
-            </View>
-            <Text className="text-slate-800 font-extrabold text-sm text-center">{t('call_us')}</Text>
-            <Text className="text-slate-400 text-xxs font-semibold mt-0.5 text-center">{t('call_us_desc')}</Text>
+            <LinearGradient colors={HELP.greenFill} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.supportCard}>
+              <View style={styles.supportIcon}>
+                <LucideIcon name="PhoneCall" size={24} color={HELP.green} />
+              </View>
+              <Text style={styles.supportTitle}>{t('call_us')}</Text>
+              <View style={[styles.supportPill, { borderColor: HELP.greenBorder }]}>
+                <Text style={[styles.supportPillText, { color: HELP.green }]} numberOfLines={1}>{t('call_us_desc')}</Text>
+              </View>
+            </LinearGradient>
           </TouchableOpacity>
         </View>
 
-        {/* FAQs Section */}
-        <View className="mb-6">
-          <Text className="text-slate-800 font-extrabold text-base mb-3.5">{t('faqs_title')}</Text>
-          
-          <View className="space-y-2">
-            {FAQS.map((faq) => {
-              const isExpanded = expandedFaq === faq.id;
-              const question = t(`faq_${faq.id}_question`) || faq.question;
-              const answer = t(`faq_${faq.id}_answer`) || faq.answer;
-              return (
-                <View 
-                  key={faq.id}
-                  className="bg-white border border-slate-100 rounded-2xl overflow-hidden shadow-sm"
-                >
-                  <TouchableOpacity
-                    className="flex-row items-center justify-between p-4"
-                    onPress={() => toggleFaq(faq.id)}
-                  >
-                    <Text className="text-slate-800 font-extrabold text-sm flex-1 mr-4">
-                      {question}
-                    </Text>
-                    <LucideIcon 
-                      name={isExpanded ? 'ChevronUp' : 'ChevronDown'} 
-                      size={16} 
-                      color="#475569" 
-                    />
-                  </TouchableOpacity>
-                  
-                  {isExpanded && (
-                    <View className="px-4 pb-4 border-t border-slate-50 pt-3">
-                      <Text className="text-slate-500 font-medium text-xs leading-5">
-                        {answer}
-                      </Text>
-                    </View>
-                  )}
+        {/* FAQs */}
+        <Text style={{ color: HELP.text, fontSize: 17, fontWeight: '500', marginBottom: 10, marginLeft: 2 }}>{t('faqs_title')}</Text>
+
+        {FAQS.map((faq) => {
+          const isExpanded = expandedFaq === faq.id;
+          const question = t(`faq_${faq.id}_question`) || faq.question;
+          const answer = t(`faq_${faq.id}_answer`) || faq.answer;
+          return (
+            <View key={faq.id} style={styles.faqCard}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: isExpanded }}
+                onPress={() => toggleFaq(faq.id)}
+                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 16, paddingHorizontal: 18 }}
+              >
+                <Text style={{ color: HELP.text, fontSize: 15, fontWeight: '400', flex: 1, marginRight: 12 }}>{question}</Text>
+                <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: HELP.chevronBg, alignItems: 'center', justifyContent: 'center' }}>
+                  <LucideIcon name={isExpanded ? 'ChevronUp' : 'ChevronDown'} size={18} color="#475569" />
                 </View>
-              );
-            })}
-          </View>
-        </View>
+              </TouchableOpacity>
 
-
+              {isExpanded && (
+                <View style={{ paddingHorizontal: 18, paddingBottom: 16, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#F1F3F7' }}>
+                  <Text style={{ color: '#64748B', fontSize: 13, fontWeight: '400', lineHeight: 20 }}>{answer}</Text>
+                </View>
+              )}
+            </View>
+          );
+        })}
       </ScrollView>
     </SafeAreaView>
   );
 };
 
+// The Help screen's own palette.
+const HELP = {
+  pageBg: '#F4F6FA',
+  text: '#111827',
+  blue: '#1D4ED8',
+  blueBorder: '#BFD4FB',
+  blueFill: ['#EFF5FF', '#DCE8FD'] as [string, string],
+  green: '#15803D',
+  greenBorder: '#BDF0CF',
+  greenFill: ['#EFFDF4', '#DCFCE7'] as [string, string],
+  chevronBg: '#EEF1F6',
+};
+
 const styles = StyleSheet.create({
-  submitBtn: {
-    backgroundColor: '#063970',
-  }
+  supportCard: { alignItems: 'center', paddingTop: 28, paddingBottom: 26, paddingHorizontal: 10 },
+  supportIcon: { width: 58, height: 58, borderRadius: 29, backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  supportTitle: { color: '#111827', fontSize: 16, fontWeight: '500', textAlign: 'center' },
+  supportPill: { marginTop: 8, borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3, backgroundColor: 'rgba(255,255,255,0.45)', maxWidth: '100%' },
+  supportPillText: { fontSize: 11, fontWeight: '500' },
+  faqCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E6E9EF',
+    marginBottom: 12,
+    overflow: 'hidden',
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    elevation: 1,
+  },
 });
 
 export default HelpScreen;

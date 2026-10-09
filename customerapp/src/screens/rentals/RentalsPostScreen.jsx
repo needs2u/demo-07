@@ -5,6 +5,7 @@ import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import { getDeviceLocation } from '../../lib/deviceLocation';
 
 import { Ionicons } from '@expo/vector-icons';
 import FilterChip from './components/FilterChip';
@@ -134,9 +135,7 @@ export default function PostPropertyScreen({ navigation }) {
       // A recent cached fix from the OS returns near-instantly; only fall
       // back to a brand new GPS fix (can take several seconds) when there's
       // no cache at all.
-      let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-      if (!loc) loc = await Location.getLastKnownPositionAsync({});
-      if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      let loc = await getDeviceLocation();
       const geocode = await Location.reverseGeocodeAsync({
         latitude: loc.coords.latitude,
         longitude: loc.coords.longitude,

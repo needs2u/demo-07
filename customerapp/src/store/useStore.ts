@@ -4,6 +4,7 @@ import { Language } from '../constants/translations';
 import apiClient, { setAuthToken, resolveImageUrl } from '../api/client';
 import { loadSubServiceRows, resolveEffectivePricing } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { parseWalletOffers, WalletOffer } from '../lib/walletOffers';
 
 // Android can reclaim this app's whole process while a camera/gallery
 // picker is in the foreground (see AppNavigator.tsx's nav-state-restore
@@ -26,6 +27,26 @@ const queuedCacheWrite = (key: string, value: string): Promise<void> => {
   const result = cacheWriteQueue.then(() => AsyncStorage.setItem(key, value));
   cacheWriteQueue = result.catch(() => {});
   return result;
+};
+
+// Android reads a stored value back through a ~2 MB window; a bookings list
+// saved larger than that could never be read again ("Row too big to fit
+// into CursorWindow") and the app warned about it on every launch. The
+// copy kept for offline start-up is therefore trimmed: embedded images and
+// other very long text are dropped, and older bookings are left out until
+// it fits. The full list still comes from the server each time.
+const BOOKINGS_CACHE_MAX_CHARS = 700000;
+const BOOKINGS_CACHE_MAX_TEXT = 4000;
+const bookingsCacheJson = (bookings: any[]): string => {
+  const slim = (key: string, value: any) =>
+    typeof value === 'string' && (value.length > BOOKINGS_CACHE_MAX_TEXT || value.startsWith('data:')) ? undefined : value;
+  let keep = Math.min(bookings.length, 60);
+  let json = JSON.stringify(bookings.slice(0, keep), slim);
+  while (json.length > BOOKINGS_CACHE_MAX_CHARS && keep > 1) {
+    keep = Math.floor(keep / 2);
+    json = JSON.stringify(bookings.slice(0, keep), slim);
+  }
+  return json.length > BOOKINGS_CACHE_MAX_CHARS ? '[]' : json;
 };
 
 // Real haversine distance between the customer and a worker, used instead of
@@ -120,7 +141,7 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
   if (workerObj) {
     worker = {
       id: workerObj.id || workerObj._id,
-      name: workerObj.name || 'Worker',
+      name: workerObj.name || 'Helper',
       avatar: workerObj.avatar || '👨‍🔧',
       rating: workerObj.rating || 5,
       reviewsCount: workerObj.reviews || workerObj.reviewsCount || 0,
@@ -131,7 +152,7 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
       experienceYears: workerObj.experienceYears || 3,
       jobsCompleted: workerObj.jobsCompleted || workerObj.completedJobs || 0,
       memberSince: workerObj.memberSince || '2023',
-      about: workerObj.about || 'Professional worker.',
+      about: workerObj.about || 'Professional helper.',
       profession: workerObj.profession || (workerObj.subcategories?.[0]?.name) || 'Expert',
       skills: workerObj.skills || [],
       phoneNumber: workerObj.phone || workerObj.phoneNumber || '',
@@ -152,7 +173,7 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
       experienceYears: 0,
       jobsCompleted: 0,
       memberSince: '2026',
-      about: 'Searching for worker...',
+      about: 'Searching for helper...',
       profession: serviceName || subcategoryObj?.name || 'Expert',
       skills: [],
       phoneNumber: '',
@@ -184,6 +205,8 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
     coinsUsed: b.coinsUsed || 0,
     chargesType: b.chargesType || 'Inclusive',
     priorityFee: b.priorityFee || 0,
+    codFee: b.codFee || 0,
+    walletDiscount: b.walletDiscount || 0,
     paymentMethod: b.paymentMethod || 'UPI',
     status: b.status || 'Pending',
     etaMinutes: b.etaMinutes || 12,
@@ -333,6 +356,8 @@ interface AppState {
   // Platform & Payment Settings
   codFee: number;
   codEnabled: boolean;
+  // Discounts for paying by wallet (admin: Settings > Wallet).
+  walletOffers: WalletOffer[];
   loadPlatformSettings: () => Promise<void>;
 }
 
@@ -378,6 +403,9 @@ const flaggedSubServiceCards = async (flag: 'isTrending' | 'isRecommended', load
         id: `${parent.id}::${row.id}`,
         name: row.name,
         estimatedTime: row.estimatedTime || parent.estimatedTime,
+        // Its own rating, not the parent service's.
+        displayRating: row.displayRating ?? null,
+        displayReviews: row.displayReviews ?? null,
         imageKey: image || parent.imageKey,
         images: image ? [image] : parent.images,
         subcategoryId: parent.id,
@@ -928,7 +956,7 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
           experienceYears: item.experienceYears || 3,
           jobsCompleted: item.completedJobs || 0,
           memberSince: item.createdAt ? new Date(item.createdAt).getFullYear().toString() : '2023',
-          about: item.about || 'Professional worker.',
+          about: item.about || 'Professional helper.',
           profession: item.profession || subName,
           skills: item.skills || [],
         };
@@ -960,6 +988,9 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
         }
       } catch (cacheErr) {
         console.warn('Failed to read cached bookings:', cacheErr);
+        // A copy too big to read is no use; clear it so this does not
+        // happen again on every launch. The server load below replaces it.
+        AsyncStorage.removeItem('cached_bookings').catch(() => {});
       }
     }
     set({ isLoading: true });
@@ -968,7 +999,7 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
       const data = Array.isArray(res.data) ? res.data : [];
       const mapped = data.map(mapBookingBackendToFrontend);
       set({ bookings: mapped, isLoading: false });
-      queuedCacheWrite('cached_bookings', JSON.stringify(mapped)).catch((cacheErr) => {
+      queuedCacheWrite('cached_bookings', bookingsCacheJson(mapped)).catch((cacheErr) => {
         console.warn('Failed to cache bookings:', cacheErr);
       });
     } catch (err: any) {
@@ -1346,6 +1377,7 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
   // Platform & Payment Settings
   codFee: 20,
   codEnabled: true,
+  walletOffers: [],
   loadPlatformSettings: async () => {
     try {
       const res = await apiClient.get('/settings');
@@ -1355,6 +1387,7 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
         set({
           codFee: codFeeSetting && !isNaN(Number(codFeeSetting.value)) ? Number(codFeeSetting.value) : 20,
           codEnabled: codEnabledSetting ? codEnabledSetting.value !== 'false' : true,
+          walletOffers: parseWalletOffers(res.data.find((s: any) => s.key === 'WALLET_OFFERS')?.value),
         });
       }
     } catch (e) {

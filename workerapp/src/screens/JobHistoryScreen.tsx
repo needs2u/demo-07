@@ -85,8 +85,7 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
 
       const rows: PrintRow[] = [
         { label: 'Base Rate (Amount Collected from Customer)', amount: `₹${Number(total || 0).toFixed(2)}` },
-        { label: `GST (${gstRate}%)`, amount: `- ₹${gstAmount}`, kind: 'deduction' },
-        { label: `Convenience Fee (${convenienceRate}%)`, amount: `- ₹${convenienceAmount}`, kind: 'deduction' },
+        { label: 'Convenience Fee & GST', amount: `- ₹${(Number(convenienceAmount) + Number(gstAmount)).toFixed(2)}`, kind: 'deduction' },
       ];
       if (Number(platformFeeAmount) > 0) {
         rows.push({ label: 'Platform Fee', amount: `- ₹${platformFeeAmount}`, kind: 'deduction' });

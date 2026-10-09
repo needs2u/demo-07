@@ -43,6 +43,8 @@ model User {
   ownerChats     PropertyChat[] @relation("OwnerChats")
   b2bBusinesses  B2BBusiness[]
   b2bQuotes      B2BQuote[]
+  b2bReviews     B2BReview[]
+  b2bSaved       B2BSavedBusiness[]
   milestones     UserMilestone[]
   cartItems      CartItem[]
   favorites      Favorite[]
@@ -74,6 +76,8 @@ model Message {
   b2bBusinessId String?
   b2bBusiness   B2BBusiness? @relation(fields: [b2bBusinessId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
+
+  @@index([b2bBusinessId, userId])
 }
 
 model Category {
@@ -111,6 +115,10 @@ model Subcategory {
   // they want shown crossed out, with no math involved. Only used for
   // display when set and greater than the real price.
   strikeoutPrice Float?
+  // The rating and review count shown on the card in the app, as admin
+  // typed them (e.g. 4.2 and "10k"). Not worked out from customer reviews.
+  displayRating  Float?
+  displayReviews String?
   gstRate       Float?   @default(18)
   gstType       String?  @default("percent") // percent or flat — mirrors insuranceType below
   convenienceRate Float? @default(10)
@@ -159,6 +167,10 @@ model SubService {
   discount      Float?
   discountType  String?  // percent or flat
   strikeoutPrice Float?  // see Subcategory.strikeoutPrice — same inherit-if-null behavior
+  // The rating and review count shown on the card in the app, as admin
+  // typed them (e.g. 4.2 and "10k"). Not worked out from customer reviews.
+  displayRating  Float?
+  displayReviews String?
   gstRate       Float?
   gstType       String?  // percent or flat
   convenienceRate Float?
@@ -196,6 +208,10 @@ model Worker {
   passwordHash   String?
   phone          String        @unique
   walletBalance  Float         @default(0)
+  // Delivery & Logistics recharge plan (admin: Settings > Delivery Plans).
+  // While it runs, delivery jobs are paid out with no commission taken.
+  deliveryPlanName      String?
+  deliveryPlanExpiresAt DateTime?
   isVerified     Boolean       @default(false)
   onlineStatus   Boolean       @default(false)
   rating         Float         @default(0)
@@ -305,6 +321,12 @@ model Booking {
   coinsUsed      Float?   @default(0)
   finalAmount    Float?
   priorityFee    Float?   @default(0)
+  // Cash-on-delivery surcharge included in totalAmount (0 for other methods).
+  codFee         Float?   @default(0)
+  // Discount for paying by wallet (admin: Settings > Wallet). Already taken off totalAmount.
+  walletDiscount Float?   @default(0)
+  // Completed by a partner on a delivery recharge plan: the whole fare was paid out.
+  zeroCommission Boolean? @default(false)
   // Entered by the worker on the Complete-Job screen ("Additional Material
   // Charges") — was computed into the invoice shown to the worker but never
   // actually sent to the backend at all, so it never affected the real
@@ -370,6 +392,9 @@ model Notification {
   message   String
   type      String   @default("system") // system, booking, promo
   isRead    Boolean  @default(false)
+  // What the notification is about ({ type, quoteId, businessId, ... }), so
+  // tapping it in the app can open that thing. Null on older rows.
+  data      Json?
   userId    String?
   user      User?    @relation(fields: [userId], references: [id])
   workerId  String?
@@ -694,10 +719,109 @@ model B2BBusiness {
   views       Int      @default(0)
   isSponsored Boolean  @default(false)
   isVerified  Boolean  @default(false)
+  // --- B2B marketplace profile fields (all optional; older listings simply
+  // have none of them) ---
+  logo         String?
+  coverImage   String?
+  // Manufacturer | Supplier | Wholesaler | Retailer | Service Provider
+  businessType String?
+  // Name of a B2BSubCategory under `category` (e.g. "Clinic" under
+  // "Healthcare"). Older listings put this kind of value in `category`
+  // itself, so category search matches either field.
+  subCategory  String?
+  whatsapp     String?
+  // "HH:mm" 24h. Both null = hours not given (never shown as open/closed).
+  openingTime  String?
+  closingTime  String?
+  // 0 (Sun) – 6 (Sat). Empty = open every day.
+  workingDays  Int[]    @default([])
+  // Short chips under a listing card, e.g. "Wholesale", "Bulk Orders".
+  tags         String[] @default([])
+  // "Key Highlights" grid on the profile, e.g. "On-Time Delivery".
+  highlights   String[] @default([])
+  // The rating / review count a listing carried before buyers could review
+  // (entered by admin). Kept so the first real review adds to those figures
+  // instead of replacing them. Null until the first review is written.
+  seedRating   Float?
+  seedReviews  Int?
+  // Set when a listing with requests, chats or reviews is removed: it is
+  // hidden everywhere, but that history is kept for both sides.
+  archivedAt   DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   quotes      B2BQuote[]
   messages    Message[]
+  items       B2BItem[]
+  reviewList  B2BReview[]
+  savedBy     B2BSavedBusiness[]
+
+  @@index([userId])
+  @@index([isVerified, archivedAt])
+}
+
+// A product or service a business lists. Buyers cannot purchase these in
+// the app; the "+" on an item opens a quote request to the owner.
+model B2BItem {
+  id            String   @id @default(uuid())
+  b2bBusinessId String
+  business      B2BBusiness @relation(fields: [b2bBusinessId], references: [id], onDelete: Cascade)
+  type          String   @default("product") // product | service
+  name          String
+  description   String?
+  // B2B category name, for the cross-business Products/Services browse chips.
+  category      String?
+  price         Float?
+  unit          String?  // piece, meter, unit, service, package, …
+  moq           Float?   // minimum order quantity (products)
+  moqUnit       String?
+  images        String[] @default([])
+  tag           String?  // e.g. "Available Today", "Flexible Scheduling"
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+
+  @@index([b2bBusinessId])
+}
+
+model B2BReview {
+  id            String   @id @default(uuid())
+  b2bBusinessId String
+  business      B2BBusiness @relation(fields: [b2bBusinessId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rating        Int
+  comment       String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+
+  // One review per buyer per business; posting again edits it.
+  @@unique([b2bBusinessId, userId])
+}
+
+model B2BSavedBusiness {
+  id            String   @id @default(uuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  b2bBusinessId String
+  business      B2BBusiness @relation(fields: [b2bBusinessId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  @@unique([userId, b2bBusinessId])
+}
+
+// Second level under a B2B category (the Subcategory rows whose categoryId
+// is 'b2b'), e.g. "Hospitals", "Clinics" under "Healthcare".
+model B2BSubCategory {
+  id         String   @id @default(uuid())
+  categoryId String   // Subcategory.id of the parent B2B category
+  name       String
+  icon       String?
+  sortOrder  Int      @default(0)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@index([categoryId])
 }
 
 model B2BQuote {
@@ -707,8 +831,38 @@ model B2BQuote {
   customerId      String
   customer        User     @relation(fields: [customerId], references: [id], onDelete: Cascade)
   message         String
-  status          String   @default("Pending") // Pending, Replied
+  // Pending -> Quote Received (owner replied with a price) -> Confirmed
+  // (buyer accepted; this is what "My Orders" lists) or Rejected.
+  // "Replied" is the older app's name for an answered request.
+  status          String   @default("Pending")
   createdAt       DateTime @default(now())
+  // --- Structured request (all optional so the older free-text form still
+  // works) ---
+  requestType     String?  // Product | Service | Bulk Requirement
+  itemId          String?
+  itemName        String?
+  quantity        Float?
+  unit            String?
+  deliveryDate    String?
+  budgetRange     String?
+  attachment      String?
+  // --- Owner's reply ---
+  quotedPrice     Float?
+  ownerReply      String?
+  repliedAt       DateTime?
+  // --- The order, once the buyer has confirmed the quote ---
+  // Null until confirmed, then Processing -> Dispatched -> Completed, or
+  // Cancelled. The agreed price and quantity are quotedPrice / quantity
+  // above, which cannot change after confirmation.
+  orderStatus     String?
+  orderUpdatedAt  DateTime?
+  // The delivery date as a real date (deliveryDate above keeps the text the
+  // buyer saw). Null on requests sent before this existed.
+  deliveryOn      DateTime?
+  updatedAt       DateTime @default(now()) @updatedAt
+
+  @@index([b2bBusinessId])
+  @@index([customerId])
 }
 
 model CallLog {
@@ -738,6 +892,22 @@ model Coupon {
   applicableSubcategories String[] // Array of Subcategory IDs
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
+}
+
+// One row per checkout a user spent a coupon on. A cart checkout can create
+// several bookings; they share one checkoutId and count as a single use.
+model CouponUsage {
+  id            String   @id @default(uuid())
+  couponId      String
+  userId        String
+  checkoutId    String
+  // Total discount given across this checkout's bookings. 0 until a booking
+  // is actually created, so an attempt that failed does not use the coupon up.
+  discountGiven Float    @default(0)
+  createdAt     DateTime @default(now())
+
+  @@unique([couponId, userId, checkoutId])
+  @@index([userId, couponId])
 }
 
 model Setting {

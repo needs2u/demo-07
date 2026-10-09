@@ -16,8 +16,10 @@ import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import {
   Building2, CreditCard, Flag, ShieldCheck, Webhook, FileText, Save, RefreshCw,
-  Copy, Plus, Trash2, KeyRound, Truck,
+  Copy, Plus, Trash2, KeyRound, Truck, Wallet,
 } from "lucide-react";
+import { WalletSettings } from "@/components/admin/WalletSettings";
+import { DeliveryPlansSettings } from "@/components/admin/DeliveryPlansSettings";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({ meta: [{ title: "Settings — needs2u Admin" }, { name: "description", content: "Platform configuration, feature flags, audit." }] }),
@@ -225,6 +227,8 @@ function SettingsPage() {
             <TabsTrigger value="platform"><Building2 className="h-3.5 w-3.5 mr-1.5" />Platform</TabsTrigger>
             <TabsTrigger value="delivery"><Truck className="h-3.5 w-3.5 mr-1.5" />Delivery Pricing</TabsTrigger>
             <TabsTrigger value="payments"><CreditCard className="h-3.5 w-3.5 mr-1.5" />Payments</TabsTrigger>
+            <TabsTrigger value="wallet"><Wallet className="h-3.5 w-3.5 mr-1.5" />Wallet</TabsTrigger>
+            <TabsTrigger value="delivery-plans"><Truck className="h-3.5 w-3.5 mr-1.5" />Delivery Plans</TabsTrigger>
             <TabsTrigger value="flags"><Flag className="h-3.5 w-3.5 mr-1.5" />Feature Flags</TabsTrigger>
             <TabsTrigger value="security"><ShieldCheck className="h-3.5 w-3.5 mr-1.5" />Security</TabsTrigger>
             <TabsTrigger value="webhooks"><Webhook className="h-3.5 w-3.5 mr-1.5" />API & Webhooks</TabsTrigger>
@@ -404,6 +408,16 @@ function SettingsPage() {
                 </Button>
               </div>
             </SectionCard>
+          </TabsContent>
+
+          {/* WALLET: partner minimum balance and wallet payment offers */}
+          <TabsContent value="wallet">
+            <WalletSettings />
+          </TabsContent>
+
+          {/* DELIVERY PLANS: recharge plans for delivery partners */}
+          <TabsContent value="delivery-plans">
+            <DeliveryPlansSettings />
           </TabsContent>
 
           {/* PAYMENTS */}

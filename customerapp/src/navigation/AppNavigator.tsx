@@ -34,8 +34,6 @@ import OnboardingScreen from '../screens/OnboardingScreen';
 import HomeScreen from '../screens/HomeScreen';
 import BookingsScreen from '../screens/BookingsScreen';
 import RazorpayCheckoutScreen from '../screens/RazorpayCheckoutScreen';
-import N2UCategoriesScreen from '../screens/N2UCategoriesScreen';
-import N2UProductScreen from '../screens/N2UProductScreen';
 import HelpScreen from '../screens/HelpScreen';
 import WalletScreen from '../screens/WalletScreen';
 import RewardsScreen from '../screens/RewardsScreen';
@@ -88,9 +86,20 @@ import B2BDashboardScreen from '../screens/b2b/B2BDashboardScreen';
 import B2BProfileScreen from '../screens/b2b/B2BProfileScreen';
 import MyB2BBusinessesScreen from '../screens/b2b/MyB2BBusinessesScreen';
 import EditB2BBusinessScreen from '../screens/b2b/EditB2BBusinessScreen';
-import MyB2BQuotesScreen from '../screens/b2b/MyB2BQuotesScreen';
 import MyB2BChatsScreen from '../screens/b2b/MyB2BChatsScreen';
 import B2BChatRoomScreen from '../screens/b2b/B2BChatRoomScreen';
+import B2BCategoriesScreen from '../screens/b2b/B2BCategoriesScreen';
+import B2BCategoryScreen from '../screens/b2b/B2BCategoryScreen';
+import B2BBusinessListScreen from '../screens/b2b/B2BBusinessListScreen';
+import B2BItemsScreen from '../screens/b2b/B2BItemsScreen';
+import B2BRequestQuoteScreen from '../screens/b2b/B2BRequestQuoteScreen';
+import MyB2BScreen from '../screens/b2b/MyB2BScreen';
+import B2BEnquiriesScreen from '../screens/b2b/B2BEnquiriesScreen';
+import B2BEnquiryDetailScreen from '../screens/b2b/B2BEnquiryDetailScreen';
+import B2BCollectionScreen from '../screens/b2b/B2BCollectionScreen';
+import B2BManageItemsScreen from '../screens/b2b/B2BManageItemsScreen';
+import B2BItemFormScreen from '../screens/b2b/B2BItemFormScreen';
+import { B2BTabBar, B2B_TAB_ROUTES } from '../screens/b2b/B2BTabBar';
 
 Notifications?.setNotificationHandler({
   handleNotification: async () => ({
@@ -201,7 +210,6 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
 
   const getIconNameForRoute = (routeName: string) => {
     if (routeName === 'HomeTab') return 'Home';
-    if (routeName === 'N2UTab') return 'Package';
     if (routeName === 'HelpTab') return 'MessageSquare';
     if (routeName === 'ServicesTab') return 'LayoutGrid';
     if (routeName === 'ProfileTab') return 'User';
@@ -316,6 +324,23 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
       ]
     };
   });
+
+  // Inside the B2B section the bar shows B2B's own tabs (Home, Categories,
+  // My B2B, Profile) in place of the main ones. Same position, height and
+  // hide-on-scroll behaviour, so screens need no different bottom padding.
+  if (B2B_TAB_ROUTES.includes(activeRouteName)) {
+    return (
+      <Reanimated.View style={[styles.container, { left: 0, right: 0, bottom: 0, height: totalBarHeight, zIndex: 100 }, animatedStyle]}>
+        <B2BTabBar
+          activeRoute={activeRouteName}
+          onNavigate={(routeName) => navigation.navigate(routeName)}
+          tabHeight={tabHeight}
+          bottomInset={safeBottomInset}
+          isTablet={isTablet}
+        />
+      </Reanimated.View>
+    );
+  }
 
   return (
     <Reanimated.View style={[styles.container, {
@@ -518,13 +543,6 @@ const MainTabNavigator = () => {
         component={ServicesScreen}
         options={{ tabBarLabel: 'Services' }}
       />
-      {/* N2U tab disabled — replaced by the Help tab below. Kept commented, not deleted.
-      <Tab.Screen
-        name="N2UTab"
-        component={N2UHomeScreen}
-        options={{ tabBarLabel: 'N2U' }}
-      />
-      */}
       <Tab.Screen
         name="HelpTab"
         component={HelpScreen}
@@ -554,6 +572,16 @@ const MainTabNavigator = () => {
         name="B2BDashboard"
         component={B2BDashboardScreen}
         options={{ tabBarLabel: 'B2B Dashboard' }}
+      />
+      <Tab.Screen
+        name="B2BCategories"
+        component={B2BCategoriesScreen}
+        options={{ tabBarLabel: 'B2B Categories' }}
+      />
+      <Tab.Screen
+        name="MyB2B"
+        component={MyB2BScreen}
+        options={{ tabBarLabel: 'My B2B' }}
       />
     </Tab.Navigator>
   );
@@ -648,6 +676,24 @@ export const AppNavigator = () => {
       const data = response.notification.request.content.data as any;
       if (data?.bookingId) {
         navigationRef.current?.navigate('LiveTracking', { bookingId: data.bookingId });
+      } else if (data?.type === 'b2b_quote') {
+        // A B2B quote request moved on: open that request (or, from an
+        // older server that sends no id, the list it belongs to).
+        const mode = data.audience === 'owner' ? 'owner' : 'buyer';
+        if (data.quoteId) navigationRef.current?.navigate('B2BEnquiryDetail', { quoteId: String(data.quoteId), mode });
+        else navigationRef.current?.navigate('B2BEnquiries', { mode });
+      } else if (data?.type === 'b2b_chat' && data.businessId) {
+        // A chat message: the owner goes to that buyer's thread, the buyer
+        // to the business they were talking to.
+        if (data.audience === 'owner' && data.customerId) {
+          navigationRef.current?.navigate('B2BChatRoom', { businessId: String(data.businessId), businessName: data.businessName, customerId: String(data.customerId), customerName: data.customerName });
+        } else {
+          navigationRef.current?.navigate('B2BProfile', { id: String(data.businessId) });
+        }
+      } else if (data?.type === 'b2b_listing') {
+        navigationRef.current?.navigate('MyB2BBusinesses');
+      } else if (data?.type === 'b2b_review') {
+        navigationRef.current?.navigate('B2BCollection', { mode: 'receivedReviews' });
       } else if (CAMPAIGN_PUSH_ROUTES.includes(data?.route)) {
         // Admin campaign "Tap Action Route"
         navigationRef.current?.navigate(data.route);
@@ -690,8 +736,6 @@ export const AppNavigator = () => {
 
         {/* Core Sub Pages */}
         <Stack.Screen name="Categories" component={CategoriesScreen} />
-        <Stack.Screen name="N2UCategories" component={N2UCategoriesScreen} />
-        <Stack.Screen name="N2UProduct" component={N2UProductScreen} />
         <Stack.Screen name="Subcategory" component={SubcategoryScreen} />
         <Stack.Screen name="DeliveryFlow" component={DeliveryFlowScreen} />
         <Stack.Screen name="WorkerList" component={WorkerListScreen} />
@@ -744,9 +788,19 @@ export const AppNavigator = () => {
         <Stack.Screen name="B2BProfile" component={B2BProfileScreen} options={{ headerShown: false }} />
         <Stack.Screen name="MyB2BBusinesses" component={MyB2BBusinessesScreen} options={{ headerShown: false }} />
         <Stack.Screen name="EditB2BBusiness" component={EditB2BBusinessScreen} options={{ headerShown: false }} />
-        <Stack.Screen name="MyB2BQuotes" component={MyB2BQuotesScreen} options={{ headerShown: false }} />
+        {/* Requests an owner received: now the shared enquiries list, in owner mode. */}
+        <Stack.Screen name="MyB2BQuotes" component={B2BEnquiriesScreen} initialParams={{ mode: 'owner', title: 'Enquiries' }} options={{ headerShown: false }} />
         <Stack.Screen name="MyB2BChats" component={MyB2BChatsScreen} options={{ headerShown: false }} />
         <Stack.Screen name="B2BChatRoom" component={B2BChatRoomScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="B2BCategory" component={B2BCategoryScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="B2BBusinessList" component={B2BBusinessListScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="B2BItems" component={B2BItemsScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="B2BRequestQuote" component={B2BRequestQuoteScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="B2BEnquiries" component={B2BEnquiriesScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="B2BEnquiryDetail" component={B2BEnquiryDetailScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="B2BCollection" component={B2BCollectionScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="B2BManageItems" component={B2BManageItemsScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="B2BItemForm" component={B2BItemFormScreen} options={{ headerShown: false }} />
       </Stack.Navigator>
     </NavigationContainer>
     </>

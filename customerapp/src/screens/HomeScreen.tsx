@@ -9,12 +9,15 @@ import { LucideIcon } from '../components/LucideIcon';
 import { ExploreOurWorkSection } from '../components/ExploreOurWorkSection';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
-import { TRANSLATIONS } from '../constants/translations';
+import { TRANSLATIONS, useTranslation } from '../constants/translations';
+import { isCustomCategory } from '../lib/categoryRouting';
+import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { resolveThumbnailUrl } from '../api/client';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import * as Location from 'expo-location';
+import { getDeviceLocation } from '../lib/deviceLocation';
 import { useResponsive } from '../lib/useResponsive';
 import { useBottomTabBarClearance } from '../lib/tabBarShared';
 import ReanimatedAnimated from 'react-native-reanimated';
@@ -25,6 +28,7 @@ import { HomeHeroSlider } from '../components/HomeHeroSlider';
 import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
 import { saveOrUpdateAddress, formatGeocodedAddress } from '../utils/addressManager';
 import { useAllSubServiceRows } from '../lib/subServiceCatalog';
+import { ServiceMiniCard } from '../components/ServiceMiniCard';
 
 // Utility to fix localhost image URLs for physical devices
 
@@ -381,6 +385,28 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
   const [langModalVisible, setLangModalVisible] = useState(false);
   const t = TRANSLATIONS[language] || TRANSLATIONS.en;
+  const { tName } = useTranslation();
+
+  // "Top Services" follows admin's catalog: a built-in tile is shown only
+  // while its category is still active there, it carries admin's title, and
+  // any category admin has added gets a tile of its own. This used to render
+  // the fixed list as-is, so a switched-off category stayed on Home and a
+  // new one never appeared. Until the first load there is nothing to go on,
+  // so the built-in list is shown.
+  const topCategoryTiles = useMemo(() => {
+    if (categories.length === 0) {
+      return TOP_CATEGORIES_DATA.map((c) => ({ id: c.id, title: c.title, bgColor: c.bgColor, image: c.image as any }));
+    }
+    const builtIn = TOP_CATEGORIES_DATA.flatMap((c) => {
+      const live = categories.find((l: any) => l.id === c.id);
+      return live ? [{ id: c.id, title: live.title || c.title, bgColor: c.bgColor, image: c.image as any }] : [];
+    });
+    const custom = categories
+      .filter((c: any) => isCustomCategory(c.id))
+      .map((c: any) => ({ id: c.id as string, title: c.title as string, bgColor: '#F1F5F9', image: require('../../assets/n2pics/help.png') as any }));
+    return [...builtIn, ...custom];
+  }, [categories]);
+  const dynamicTileTitles = useDynamicTexts(topCategoryTiles.map((c) => c.title));
 
   const translatedSlides = useMemo(() => {
     return HELP_SLIDES.map((slide, index) => {
@@ -465,9 +491,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
         // — same fast-path already used by the explicit "Enable Location"
         // button (handleGPSGrant below), which this automatic background
         // fetch never had.
-        let loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-        if (!loc) loc = await Location.getLastKnownPositionAsync({});
-        if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        let loc = await getDeviceLocation();
         const coords = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
         setUserCoordinates(coords);
         const geocode = await Location.reverseGeocodeAsync(coords);
@@ -667,7 +691,8 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     } else if (
       item.categoryId === 'house-workers' ||
       item.categoryId === 'daily-workers' ||
-      (item.categoryId === 'apartment-community' && 
+      isCustomCategory(item.categoryId) ||
+      (item.categoryId === 'apartment-community' &&
        !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(item.subcatId))
     ) {
       navigation.navigate('HouseWorkerDetails', {
@@ -715,9 +740,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
       let loc: any = null;
       try {
-        loc = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-        if (!loc) loc = await Location.getLastKnownPositionAsync({});
-        if (!loc) loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        loc = await getDeviceLocation();
       } catch (posErr) {
         console.warn('Could not read current position directly:', posErr);
       }
@@ -860,6 +883,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     } else if (
       subcat.categoryId === 'house-workers' ||
       subcat.categoryId === 'daily-workers' ||
+      isCustomCategory(subcat.categoryId) ||
       (subcat.categoryId === 'apartment-community' &&
        !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcat.id))
     ) {
@@ -896,7 +920,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
   // Same as the Services page's Trending/Recommended cards and the View All
   // page's cards: a square image area the (square) service photo fills.
-  const homeCardWidth = isTablet ? 220 : 180;
+  const homeCardWidth = isTablet ? 190 : 150;
   const homeCardImageHeight = homeCardWidth;
 
   const getTrendingImage = (subcat: any, width = 300, height = width, fit: 'cover' | 'contain' = 'contain') => {
@@ -1069,7 +1093,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
             </View>
 
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
-              {TOP_CATEGORIES_DATA.map((cat) => {
+              {topCategoryTiles.map((cat, tileIndex) => {
                 // Admin-uploaded category photo (set in the admin panel)
                 // takes priority over the bundled illustration — same
                 // priority order the Services page's own Top Services
@@ -1122,7 +1146,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                       transition={200}
                     />
                     <Text style={{ fontSize: 10, height: 30, backgroundColor: cat.bgColor }} className="text-slate-900 font-extrabold text-center leading-3 mt-1 px-1" numberOfLines={2}>
-                      {language === 'en' ? cat.title : (t[cat.id] || cat.title)}
+                      {tName(cat.id, cat.title) || dynamicTileTitles[tileIndex] || cat.title}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -1184,157 +1208,61 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
             <Text style={{ fontSize: typography.title2 }} className="text-slate-900 font-extrabold mb-4 px-1">Recommended For You</Text>
             <AutoScrollRow horizontal showsHorizontalScrollIndicator={false} className="-mx-5 px-5">
               {recommendedForYou.map((item: any) => (
-                <TouchableOpacity
+                <ServiceMiniCard
                   key={item.id}
-                  activeOpacity={0.9}
-                  className="bg-white overflow-hidden border border-slate-400 shadow-md shadow-slate-200/20 mr-4 active:scale-[0.98]"
-                  style={{ width: homeCardWidth, borderRadius: layout.borderRadius(24) }}
+                  image={getTrendingImage(item, homeCardWidth, homeCardImageHeight)}
+                  name={item.name}
+                  price={item.price}
+                  estimatedTime={item.estimatedTime}
+                  discount={item.discount}
+                  discountType={item.discountType}
+                  rating={item.displayRating}
+                  reviews={item.displayReviews}
+                  instant={item.categoryId === 'house-workers'}
+                  instantLabel={t.Instant || 'Instant'}
+                  width={homeCardWidth}
                   onPress={() => handleTrendingPress(item)}
-                >
-                  {/* Top Image with Floating Rating */}
-                  <View className="relative w-full overflow-hidden bg-slate-100" style={{ height: homeCardImageHeight, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}>
-                    <Image
-                      source={getTrendingImage(item, homeCardWidth, homeCardImageHeight, 'cover')}
-                      style={{ width: '100%', height: '100%' }}
-                      // Square box + "cover": the square service photo fills it uncropped.
-                      contentFit="cover"
-                    />
-
-                    {item.categoryId === 'house-workers' && (
-                      <View
-                        style={{
-                          position: 'absolute',
-                          top: 8,
-                          left: 8,
-                          backgroundColor: '#FEF3C7',
-                          borderColor: '#F59E0B',
-                          borderWidth: 1,
-                          borderRadius: 12,
-                          paddingHorizontal: 7,
-                          paddingVertical: 2.5,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          shadowColor: '#000',
-                          shadowOffset: { width: 0, height: 1 },
-                          shadowOpacity: 0.15,
-                          shadowRadius: 2,
-                          elevation: 3,
-                          zIndex: 10,
-                        }}
-                      >
-                        <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
-                        <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
-                          {t.Instant || 'Instant'}
-                        </Text>
-                      </View>
-                    )}
-
-                    {/* Rating Badge (Top Right) */}
-                    <View className="absolute top-2.5 right-2.5 bg-white/95 px-2 py-0.5 rounded-full flex-row items-center border border-slate-100 shadow-sm">
-                      <LucideIcon name="Star" size={layout.iconSize(10)} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
-                      <Text style={{ fontSize: typography.small }} className="text-slate-800 font-extrabold">4.8</Text>
-                    </View>
-                  </View>
-
-                  {/* Content Box with inner padding */}
-                  <View style={{ padding: spacing.md }}>
-                    <Text style={{ fontSize: typography.headline }} className="text-slate-800 font-extrabold mb-2" numberOfLines={1}>
-                      {item.name}
-                    </Text>
-
-                    <View className="flex-row justify-between items-center mt-1">
-                      <Text style={{ fontSize: typography.headline }} className="text-slate-900 font-bold">
-                        ₹{Number(item.price || 0).toFixed(2)}
-                      </Text>
-                      <View style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.xs }} className="bg-indigo-50 rounded-full border border-indigo-100/30">
-                        <Text style={{ fontSize: typography.caption }} className="text-indigo-600 font-bold uppercase tracking-wider">Book</Text>
-                      </View>
-                    </View>
-                  </View>
-                </TouchableOpacity>
+                />
               ))}
             </AutoScrollRow>
           </View>
           )}
 
-          {/* 7. Explore Our Work — autoplaying, muted video cards */}
-          <ExploreOurWorkSection />
+          {/* 7. Explore Our Work: silent video cards. Tapping one opens the
+              service it names, through the same routing as every other
+              service tile here. The name is matched exactly, in the video's
+              own category first; the Services tab when admin has no such
+              service (renamed or removed). */}
+          <ExploreOurWorkSection
+            onOpen={({ service, categoryId }) => {
+              const wanted = service.trim().toLowerCase();
+              const named = subcategories.filter((sc: any) => (sc.name || '').trim().toLowerCase() === wanted);
+              const match = named.find((sc: any) => sc.categoryId === categoryId) || named[0];
+              if (match) handleTrendingPress(match);
+              else navigation.navigate('ServicesTab');
+            }}
+          />
 
           {/* 8. Trending Services Cards — same card style as the Services page's Trending Services section */}
           <View className="mb-6">
             <Text style={{ fontSize: typography.title2 }} className="text-slate-800 font-extrabold mb-4 px-1">Trending Services</Text>
             <AutoScrollRow horizontal showsHorizontalScrollIndicator={false} className="-mx-5 px-5">
               {trendingServices.map((item: any) => (
-                <TouchableOpacity
+                <ServiceMiniCard
                   key={item.id}
-                  activeOpacity={0.9}
-                  className="bg-white border border-slate-400 shadow-sm shadow-slate-200/10 overflow-hidden mr-3 active:scale-[0.98]"
-                  style={{ width: homeCardWidth, borderRadius: layout.borderRadius(24) }}
+                  image={getTrendingImage(item, homeCardWidth, homeCardImageHeight)}
+                  name={item.name}
+                  price={item.price}
+                  estimatedTime={item.estimatedTime}
+                  discount={item.discount}
+                  discountType={item.discountType}
+                  rating={item.displayRating}
+                  reviews={item.displayReviews}
+                  instant={item.categoryId === 'house-workers'}
+                  instantLabel={t.Instant || 'Instant'}
+                  width={homeCardWidth}
                   onPress={() => handleTrendingPress(item)}
-                >
-                  <View className="bg-slate-100">
-                    <Image
-                      source={getTrendingImage(item, homeCardWidth, homeCardImageHeight, 'cover')}
-                      style={{ width: '100%', height: homeCardImageHeight, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}
-                      // Square box + "cover": the square service photo fills it uncropped.
-                      contentFit="cover"
-                    />
-                    {item.categoryId === 'house-workers' && (
-                      <View
-                        style={{
-                          position: 'absolute',
-                          top: 8,
-                          left: 8,
-                          backgroundColor: '#FEF3C7',
-                          borderColor: '#F59E0B',
-                          borderWidth: 1,
-                          borderRadius: 12,
-                          paddingHorizontal: 7,
-                          paddingVertical: 2.5,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          shadowColor: '#000',
-                          shadowOffset: { width: 0, height: 1 },
-                          shadowOpacity: 0.15,
-                          shadowRadius: 2,
-                          elevation: 3,
-                          zIndex: 10,
-                        }}
-                      >
-                        <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
-                        <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
-                          {t.Instant || 'Instant'}
-                        </Text>
-                      </View>
-                    )}
-                    {!!item.discount && (
-                      <View className="absolute top-3 right-3 bg-red-500 px-2 py-1 rounded">
-                        <Text style={{ fontSize: typography.small + 1 }} className="text-white font-bold">
-                          {item.discountType === 'flat' ? `₹${item.discount} OFF` : `${item.discount}% OFF`}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-
-                  <View style={{ paddingTop: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.md }}>
-                    <Text style={{ fontSize: typography.headline }} className="text-slate-800 font-extrabold" numberOfLines={1}>
-                      {item.name}
-                    </Text>
-
-                    <View className="flex-row items-center mt-1.5">
-                      <LucideIcon name="Star" size={layout.iconSize(11)} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
-                      <Text style={{ fontSize: typography.subheadline }} className="text-slate-800 font-bold">4.8</Text>
-                      <Text style={{ fontSize: typography.small }} className="text-slate-400 font-semibold ml-1">({item.estimatedTime || '1 hr'})</Text>
-                    </View>
-
-                    <View className="flex-row items-center justify-between mt-2.5 pt-2 border-t border-slate-50">
-                      <Text style={{ fontSize: typography.headline }} className="text-[#10B981] font-bold">₹{Number(item.price || 0).toFixed(2)}</Text>
-                      <View className="bg-[#10B981] p-2 rounded-lg">
-                        <LucideIcon name="ArrowRight" size={layout.iconSize(11)} color="#ffffff" />
-                      </View>
-                    </View>
-                  </View>
-                </TouchableOpacity>
+                />
               ))}
             </AutoScrollRow>
           </View>
@@ -1378,7 +1306,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     }}
                     className="rounded-full self-start active:scale-95 shadow-sm mt-3.5"
                   >
-                    <Text style={{ fontSize: isTablet ? typography.subheadline : 13 }} className="text-white font-bold uppercase">
+                    <Text style={{ fontSize: isTablet ? typography.subheadline : 13 }} className="text-white font-bold">
                       {translatedSlides[currentHelpSlideIndex].btnText}
                     </Text>
                   </TouchableOpacity>
@@ -1477,7 +1405,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
               </View>
             ) : (
               <>
-                <Text className="text-slate-400 font-bold text-[10px] uppercase tracking-widest px-4 pt-3 pb-1.5">
+                <Text className="text-slate-400 font-bold text-[10px] px-4 pt-3 pb-1.5">
                   {filteredItems.length} {filteredItems.length === 1 ? 'result' : 'results'}
                 </Text>
                 <FlatList
@@ -1572,7 +1500,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     <View className="mr-2">
                       <LucideIcon name="Navigation" size={15} color="#ffffff" />
                     </View>
-                    <Text className="text-white text-xs font-bold uppercase tracking-wider">Enable Location</Text>
+                    <Text className="text-white text-xs font-bold">Enable Location</Text>
                   </View>
                   <Text className="text-emerald-100 text-[10px] font-bold mt-1">
                     Allow location access to automatically detect your address and provide faster, more accurate service.
@@ -1583,21 +1511,21 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                   onPress={handleGPSGrant}
                   className="bg-white px-5 py-2.5 rounded-xl active:scale-95 shadow-sm"
                 >
-                  <Text className="text-emerald-600 text-xs font-bold uppercase">Enable</Text>
+                  <Text className="text-emerald-600 text-xs font-bold">Enable</Text>
                 </TouchableOpacity>
               </LinearGradient>
 
               {/* Delivery Address Section Header */}
               <View className="px-6 pt-6 pb-3 flex-row items-center justify-between">
                 <View>
-                  <Text className="text-slate-800 text-sm font-bold uppercase tracking-wider">Delivery Address</Text>
+                  <Text className="text-slate-800 text-sm font-bold">Delivery Address</Text>
                   <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Choose where you want our professional to arrive.</Text>
                 </View>
                 <TouchableOpacity onPress={() => {
                   setAddressModalVisible(false);
                   navigation.navigate('Address');
                 }} className="active:opacity-75">
-                  <Text className="text-emerald-600 text-xs font-bold uppercase">View All →</Text>
+                  <Text className="text-emerald-600 text-xs font-bold">View All →</Text>
                 </TouchableOpacity>
               </View>
 
@@ -1691,7 +1619,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                         <Text className="text-slate-400 font-semibold text-[10px] mt-0.5">Enter your complete delivery address</Text>
                       </View>
                       <TouchableOpacity onPress={() => setShowManualForm(false)}>
-                        <Text className="text-slate-400 text-xs font-extrabold uppercase">Cancel</Text>
+                        <Text className="text-slate-400 text-xs font-extrabold">Cancel</Text>
                       </TouchableOpacity>
                     </View>
 
@@ -1723,7 +1651,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                       onPress={handleSaveManualAddress}
                       className="bg-[#10B981] rounded-2xl py-3.5 items-center justify-center shadow-md shadow-emerald-100 active:bg-emerald-600"
                     >
-                      <Text className="text-white text-xs font-extrabold uppercase tracking-wider">Save & Continue</Text>
+                      <Text className="text-white text-xs font-extrabold">Save & Continue</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -1745,10 +1673,10 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
         <View style={styles.modalBackdrop}>
           <View style={styles.modalContent}>
             <View className="items-center mb-4">
-              <Text className="text-base font-bold text-slate-800 text-center uppercase tracking-wider">
+              <Text className="text-base font-bold text-slate-800 text-center">
                 {t.select_language}
               </Text>
-              <Text className="text-[10px] text-slate-400 font-bold text-center mt-1 uppercase">
+              <Text className="text-[10px] text-slate-400 font-bold text-center mt-1">
                 {t.choose_language}
               </Text>
             </View>
@@ -1788,7 +1716,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                         <Text className={`font-extrabold text-sm ${isSelected ? 'text-indigo-655' : 'text-slate-800'}`}>
                           {lang.label}
                         </Text>
-                        <Text className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mt-0.5">
+                        <Text className="text-[9px] font-bold text-slate-400 mt-0.5">
                           {lang.subLabel}
                         </Text>
                       </View>

@@ -10,6 +10,7 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
+import { TaxesAndFees, taxAndFeeLines } from '../components/TaxesAndFees';
 
 export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompleted'>> = ({ route, navigation }) => {
   const { isTablet, layout } = useResponsive();
@@ -125,23 +126,33 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
           </View>
 
           <View className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-1">
-            <Text className="text-slate-400 text-xs font-semibold">Service Cost ({booking.chargesType === 'Exclusive' ? 'Base Price' : 'Includes Taxes'})</Text>
-            <Text className="text-slate-500 font-semibold text-xs">₹{Number((booking.chargesType === 'Exclusive' ? (booking.baseAmount || booking.amount) : booking.amount) || 0).toFixed(2)}</Text>
+            <Text className="text-slate-400 text-xs font-semibold">Service Cost (Base Price)</Text>
+            <Text className="text-slate-500 font-semibold text-xs">₹{Number(booking.baseAmount || booking.amount || 0).toFixed(2)}</Text>
           </View>
 
-          {(booking.insuranceFee || 0) > 0 && (
-            <View className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-3">
-              <Text className="text-slate-400 text-xs font-semibold">Insurance Fee</Text>
-              <Text className="text-slate-500 font-semibold text-xs">₹{Number(booking.insuranceFee || 0).toFixed(2)}</Text>
-            </View>
-          )}
-
-          {((booking.gstAmount || 0) + (booking.convenienceFee || 0)) > 0 ? (
-            <View className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-3">
-              <Text className="text-slate-400 text-xs font-semibold">Taxes and Fees</Text>
-              <Text className="text-slate-500 font-semibold text-xs">₹{Number((booking.gstAmount || 0) + (booking.convenienceFee || 0)).toFixed(2)}</Text>
-            </View>
+          {/* Every charge behind the amount paid, so the lines add up to it:
+              GST and fees as one line that opens into its breakup, then the rest. */}
+          {booking.baseAmount ? (
+            <TaxesAndFees
+              lines={taxAndFeeLines({ gst: booking.gstAmount, convenience: booking.convenienceFee, platform: booking.platformFee, insurance: booking.insuranceFee })}
+              style={{ marginTop: 12, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: '#f8fafc' }}
+              labelStyle={{ color: '#94a3b8' }}
+              valueStyle={{ fontWeight: '600', color: '#64748b' }}
+            />
           ) : null}
+          {booking.baseAmount ? ([
+            ['Visitation Charges', booking.visitationFee, ''],
+            ['Priority Tip', booking.priorityFee, ''],
+            ['Cash on Delivery Fee', booking.codFee, ''],
+            ['Coupon Discount', booking.discountAmount, '-'],
+            ['Reward Coins Discount', booking.coinsUsed, '-'],
+            ['Wallet Offer', booking.walletDiscount, '-'],
+          ] as [string, number, string][]).filter(([, value]) => Number(value) > 0).map(([label, value, sign]) => (
+            <View key={label} className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-3">
+              <Text className="text-slate-400 text-xs font-semibold">{label}</Text>
+              <Text className="text-slate-500 font-semibold text-xs">{sign}₹{Number(value).toFixed(2)}</Text>
+            </View>
+          )) : null}
         </View>
 
         {/* Interactive Feedback Review Form */}

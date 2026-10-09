@@ -17,6 +17,7 @@ import { useNavigation } from '@react-navigation/native';
 import apiClient, { resolveImageUrl } from '../../api/client';
 import { useResponsive } from '../../lib/useResponsive';
 import { BackButton } from '../../components/BackButton';
+import { b2bApi } from './b2bApi';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -33,8 +34,8 @@ export default function MyB2BBusinessesScreen() {
   const fetchMyBusinesses = useCallback(async () => {
     try {
       setLoadError(false);
-      const response = await apiClient.get('/b2b/my-businesses');
-      setBusinesses(Array.isArray(response.data) ? response.data : []);
+      const rows = await b2bApi.myBusinesses();
+      setBusinesses(Array.isArray(rows) ? rows : []);
     } catch (error) {
       console.error('Error fetching my businesses', error);
       setLoadError(true);
@@ -71,7 +72,7 @@ export default function MyB2BBusinessesScreen() {
   const handleDelete = (business: any) => {
     Alert.alert(
       'Delete Listing',
-      `Are you sure you want to permanently delete "${business.name}"? This action cannot be undone.`,
+      `Remove "${business.name}"? Buyers will no longer see it, and requests still waiting will be closed. Requests, chats and reviews already made are kept for your records and theirs. This cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -79,9 +80,9 @@ export default function MyB2BBusinessesScreen() {
           style: 'destructive',
           onPress: async () => {
             try {
-              await apiClient.delete(`/b2b/${business.id}`);
+              await b2bApi.removeBusiness(business.id);
               setBusinesses((prev) => prev.filter((b) => b.id !== business.id));
-              Alert.alert('Deleted', 'Business listing has been removed.');
+              Alert.alert('Removed', 'Your business listing has been removed.');
             } catch (err: any) {
               console.error('Failed to delete business', err);
               Alert.alert('Error', err.response?.data?.message || 'Failed to delete listing. Please try again.');
@@ -389,7 +390,7 @@ export default function MyB2BBusinessesScreen() {
 
                       <TouchableOpacity
                         style={styles.leadsButton}
-                        onPress={() => navigation.navigate('MyB2BQuotes')}
+                        onPress={() => navigation.navigate('MyB2BQuotes', { mode: 'owner', businessId: item.id, title: `Requests · ${item.name}` })}
                         activeOpacity={0.8}
                       >
                         <LucideIcon name="MessageSquare" size={14} color="#ffffff" />

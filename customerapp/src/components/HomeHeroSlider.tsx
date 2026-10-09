@@ -88,7 +88,7 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
       <TouchableOpacity
         activeOpacity={0.92}
         onPress={() => slide.catId && onSlidePress?.(slide.catId)}
-        style={[styles.card, { height: 270 + topInset, backgroundColor: slide.backgroundColor }]}
+        style={[styles.card, { height: HERO_HEIGHT + topInset, backgroundColor: slide.backgroundColor }]}
       >
         {/* No padding at this level — the image is the only thing in this
             layer, so it's guaranteed genuinely edge-to-edge across the
@@ -106,11 +106,14 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
             contentPosition="bottom right"
           />
         ) : (
+          // The whole picture, as it was made: fitted inside the card and
+          // kept to the right, not blown up to fill it (which cut off its
+          // top and bottom). The slide's own colour shows in any space left.
           <Image
             source={slide.image}
             style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            contentPosition="right center"
+            contentFit="contain"
+            contentPosition="right bottom"
           />
         )}
 
@@ -147,14 +150,15 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
           >
             {slide.title}
           </Text>
-          <Text style={[styles.subtitle, { color: slide.subtitleColor || '#475569' }]} numberOfLines={2}>
-            {slide.subtitle}
-          </Text>
+          {/* The title only: the line that used to sit under it is not shown. */}
         </View>
       </TouchableOpacity>
     </View>
   );
 };
+
+// The hero's height below the status bar. Was 270.
+const HERO_HEIGHT = 220;
 
 const styles = StyleSheet.create({
   // No bottom margin — the search bar sits right at (and slightly
@@ -177,7 +181,6 @@ const styles = StyleSheet.create({
   // sitting above it on the same photo.
   content: { position: 'absolute', left: 20, right: '42%' },
   title: { fontSize: 21, fontWeight: '800', lineHeight: 26 },
-  subtitle: { fontSize: 12.5, fontWeight: '600', marginTop: 6, lineHeight: 17 },
 });
 
 export default HomeHeroSlider;

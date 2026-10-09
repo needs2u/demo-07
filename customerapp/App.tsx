@@ -73,13 +73,20 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 const OriginalText = ReactNative.Text;
 const OriginalTextInput = ReactNative.TextInput;
 
+// Text also follows the phone's "Font size" setting, but only up to this
+// much larger than designed. Screens here are built from fixed-height cards,
+// rows and buttons; at the largest system sizes (1.3x to 2x) their labels
+// outgrew those boxes and were cut off or pushed off-screen. A screen that
+// needs different behaviour can still pass its own maxFontSizeMultiplier.
+const MAX_FONT_SCALE = 1.15;
+
 const PatchedText = React.forwardRef<any, any>((props, ref) => (
-  <OriginalText ref={ref} {...props} style={[{ fontFamily: 'Inter_400Regular' }, props.style]} />
+  <OriginalText ref={ref} maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} style={[{ fontFamily: 'Inter_400Regular' }, props.style]} />
 ));
 PatchedText.displayName = 'Text';
 
 const PatchedTextInput = React.forwardRef<any, any>((props, ref) => (
-  <OriginalTextInput ref={ref} {...props} style={[{ fontFamily: 'Inter_400Regular' }, props.style]} />
+  <OriginalTextInput ref={ref} maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} style={[{ fontFamily: 'Inter_400Regular' }, props.style]} />
 ));
 PatchedTextInput.displayName = 'TextInput';
 

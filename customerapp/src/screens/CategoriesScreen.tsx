@@ -23,6 +23,10 @@ import { BackButton } from '../components/BackButton';
 import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { TOP_CATEGORIES_DATA } from './HomeScreen';
+import { isCustomCategory } from '../lib/categoryRouting';
+import { b2bApi } from './b2b/b2bApi';
+import { CardRating, hasCardRating } from '../components/CardRating';
+import { packageTierRank } from '../lib/packageTiers';
 const SERVICE_IMAGES: Record<string, any> = {
   hourly_bookings: require('../../assets/withnobg/householdhelper.png'),
   bathroom_cleaning: require('../../assets/withnobg/bathcleaning.png'),
@@ -266,7 +270,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     }))
   );
 
-  const { t, language } = useTranslation();
+  const { t, tName } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
   const filterScrollViewRef = useRef<ScrollView>(null);
@@ -278,6 +282,21 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const [visibleFilter, setVisibleFilter] = useState('all');
   const sectionOffsetsRef = useRef<Record<string, number>>({});
 
+  // Every B2B category, for the B2B section below. A category that matches a
+  // catalog row keeps that row (and so its picture).
+  const [b2bCategoryList, setB2bCategoryList] = useState<{ id: string; name: string; image: string | null }[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    b2bApi.categories()
+      .then((list) => { if (!cancelled) setB2bCategoryList(list.map((c) => ({ id: c.id, name: c.name, image: c.image }))); })
+      .catch(() => { /* The catalog rows are shown instead. */ });
+    return () => { cancelled = true; };
+  }, []);
+  const b2bCategoryCards = b2bCategoryList.map((c) => {
+    const known = subcategories.find((sc: any) => (sc.name || '').trim().toLowerCase() === c.name.trim().toLowerCase() || sc.id === c.id);
+    return known || { id: c.id, name: c.name, imageKey: c.image || undefined, description: '', icon: '' };
+  });
+
   // Previously a separate hardcoded copy of the same ids/order as Home's
   // "Top Services" section (TOP_CATEGORIES_DATA) — kept in sync by hand,
   // so this page could silently drift out of step with what Home actually
@@ -288,7 +307,9 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     // Only the main categories. The b2b-textiles / b2b-toys / … rows are B2B's
     // own product groups, not app categories; they are reached from inside the
     // B2B section and must not appear as chips or sections here.
-    .filter(cat => categoryOrder.includes(cat.id))
+    // Categories admin has added beyond the built-in ones are listed too,
+    // after them.
+    .filter(cat => categoryOrder.includes(cat.id) || isCustomCategory(cat.id))
     .sort((a, b) => {
       const idxA = isB2BCategory(a) ? categoryOrder.indexOf('b2b') : categoryOrder.indexOf(a.id);
       const idxB = isB2BCategory(b) ? categoryOrder.indexOf('b2b') : categoryOrder.indexOf(b.id);
@@ -304,10 +325,10 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   // such entry. For those, fall back to the backend's on-demand translation
   // (useDynamicTexts) instead of silently staying in English.
   const untranslatedCategoryTitles = sortedCategories
-    .filter((c) => t(c.id) === c.id)
+    .filter((c) => tName(c.id, c.title) === null)
     .map((c) => c.title);
   const untranslatedSubcatNames = subcategories
-    .filter((s: any) => t(s.id) === s.id)
+    .filter((s: any) => tName(s.id, s.name) === null)
     .map((s: any) => s.name);
   const dynamicSourceTexts = [...untranslatedCategoryTitles, ...untranslatedSubcatNames];
   const dynamicTranslated = useDynamicTexts(dynamicSourceTexts);
@@ -315,16 +336,10 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   dynamicSourceTexts.forEach((text, i) => { dynamicMap[text] = dynamicTranslated[i]; });
 
   const resolveCategoryTitle = (cat: any) => {
-    if (language === 'en') return cat.title;
-    const trans = t(cat.id);
-    if (trans !== cat.id) return trans;
-    return dynamicMap[cat.title] || cat.title;
+    return tName(cat.id, cat.title) || dynamicMap[cat.title] || cat.title;
   };
   const resolveSubcatName = (subcat: any) => {
-    if (language === 'en') return subcat.name;
-    const trans = t(subcat.id);
-    if (trans !== subcat.id) return trans;
-    return dynamicMap[subcat.name] || subcat.name;
+    return tName(subcat.id, subcat.name) || dynamicMap[subcat.name] || subcat.name;
   };
 
   const filterOptions = [
@@ -407,7 +422,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     }
 
     if (isB2BItem(subcat, categories.find(c => c.id === subcat.categoryId))) {
-      navigation.navigate('B2BSearch', { category: subcat.name });
+      navigation.navigate('B2BCategory', { name: subcat.name });
       return;
     }
 
@@ -417,7 +432,8 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     if (
       subcat.categoryId === 'house-workers' || 
       subcat.categoryId === 'daily-workers' ||
-      isApartmentWorker
+      isApartmentWorker ||
+      isCustomCategory(subcat.categoryId)
     ) {
       navigation.navigate('HouseWorkerDetails', { subcategoryId: subcat.id });
       return;
@@ -519,7 +535,6 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
         scrollEventThrottle={16}
       >
         {searchQuery.trim().length > 0 && !subcategories.some(s =>
-          s.id !== 'roadside-helper' && s.id !== 'appliance-repair' &&
           resolveSubcatName(s).toLowerCase().includes(searchQuery.trim().toLowerCase())
         ) && (
           <View className="items-center py-16 px-6">
@@ -530,10 +545,17 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
 
         {sortedCategories.filter(cat => activeFilter === 'all' || cat.id === activeFilter).map((cat) => {
           const normalizedQuery = searchQuery.trim().toLowerCase();
-          const catSubcats = subcategories
-            .filter(s => s.categoryId === cat.id && s.id !== 'roadside-helper' && s.id !== 'appliance-repair')
+          // B2B's cards are its own categories (the same list as the B2B
+          // Categories page), not the few catalog rows filed under "b2b":
+          // those were a fixed handful, so categories added since never
+          // showed here.
+          const sectionItems: any[] = isB2BCategory(cat) && b2bCategoryCards.length > 0
+            ? b2bCategoryCards.map((card) => ({ ...card, categoryId: cat.id }))
+            : subcategories.filter(s => s.categoryId === cat.id);
+          const catSubcats = sectionItems
             .filter(s => !normalizedQuery || resolveSubcatName(s).toLowerCase().includes(normalizedQuery))
-            .sort((a, b) => resolveSubcatName(a).localeCompare(resolveSubcatName(b)));
+            // Packages by tier (Standard, Silver, Gold, Platinum), the rest by name.
+            .sort((a, b) => packageTierRank(a.name) - packageTierRank(b.name) || resolveSubcatName(a).localeCompare(resolveSubcatName(b)));
 
           if (catSubcats.length === 0) return null;
 
@@ -544,11 +566,14 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
               onLayout={(e) => { sectionOffsetsRef.current[cat.id] = e.nativeEvent.layout.y; }}
             >
               <View className="flex-row justify-between items-center mb-5 px-5">
-                <Text className="text-slate-900 text-lg font-bold capitalize flex-1 pr-4">
+                {/* The category's title exactly as Home shows it (admin's wording).
+                    It used to be force-capitalised here, so "House services" on
+                    Home read "House Services" on this page. */}
+                <Text className="text-slate-900 text-lg font-bold flex-1 pr-4">
                   {resolveCategoryTitle(cat)}
                 </Text>
                 <TouchableOpacity onPress={() => handleCategoryNavigation(cat)}>
-                  <Text style={{ color: exploreTextColor }} className="text-[11px] font-bold uppercase tracking-wider">
+                  <Text style={{ color: exploreTextColor }} className="text-[11px] font-bold">
                     Explore
                   </Text>
                 </TouchableOpacity>
@@ -568,6 +593,10 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                   const cardCurrentPrice = Math.max(0, cardBasePrice - cardDiscountAmount);
                   const isHouseHelper = subcat.categoryId === 'house-workers' || cat.id === 'house-workers';
                   const isB2B = isB2BCategory(cat) || isB2BItem(subcat, cat);
+                  // Rental types (PG, flat, villa...) are not something with a
+                  // price or a duration: the figure shown was the catalog's
+                  // default, not a rent. Like B2B, the card is just the name.
+                  const hidePricing = isB2B || cat.id === 'rentals';
 
                   return (
                     <TouchableOpacity
@@ -581,66 +610,59 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                         className="mb-2 bg-white items-center justify-start"
                         style={{
                           width: catCardWidth,
-                          height: isB2B ? Math.round(catCardWidth * (148 / 104)) : catCardHeight,
+                          height: hidePricing ? Math.round(catCardWidth * (148 / 104)) : catCardHeight,
                           borderRadius: 18,
                           overflow: 'hidden',
                           borderWidth: 1,
-                          borderColor: '#94a3b8',
+                          // Same border as the search bar above.
+                          borderColor: 'rgba(8, 50, 129, 0.25)',
                         }}
                       >
                         <View style={{ width: '100%', height: catCardImageHeight, overflow: 'hidden', padding: 0, position: 'relative' }}>
                           <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%' }} contentFit="cover" />
-                          {isHouseHelper && (
-                            <View
-                              style={{
-                                position: 'absolute',
-                                top: 4,
-                                left: 4,
-                                backgroundColor: '#FEF3C7',
-                                borderColor: '#F59E0B',
-                                borderWidth: 0.8,
-                                borderRadius: 8,
-                                paddingHorizontal: 4,
-                                paddingVertical: 1.5,
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                zIndex: 10,
-                                elevation: 2,
-                              }}
-                            >
-                              <LucideIcon name="Zap" size={8} color="#D97706" fill="#F59E0B" style={{ marginRight: 2 }} />
-                              <Text style={{ fontSize: 7.5, color: '#B45309', fontWeight: '900' }}>
-                                {t('Instant') || 'Instant'}
-                              </Text>
-                            </View>
-                          )}
                         </View>
                         {/* Text block laid out like the Trending Services cards
                             (name, rating with time, price with arrow), scaled
                             down to fit this narrower card. */}
-                        <View className={`flex-1 ${isB2B ? 'justify-center' : 'justify-start'} px-2 pt-1.5 pb-1.5 w-full`}>
+                        <View className={`flex-1 ${hidePricing ? 'justify-center' : 'justify-start'} px-2 pt-1.5 pb-1.5 w-full`}>
                           <View>
                             <Text
                               style={{ fontSize: 11, lineHeight: 13.5 }}
-                              className={`text-slate-800 font-extrabold ${isB2B ? 'text-center' : ''}`}
+                              className={`text-slate-800 font-extrabold ${hidePricing ? 'text-center' : ''}`}
                               numberOfLines={2}
                               ellipsizeMode="tail"
                             >
                               {nameResolved}
                             </Text>
 
-                            {!isB2B && (
+                            {/* Duration only. A "4.8" star used to sit here: a
+                                figure written into the app, the same on
+                                every card. */}
+                            {/* Instant: a small green tag under the name, not on the picture. */}
+                            {isHouseHelper && (
+                              <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', backgroundColor: '#ecfdf5', borderRadius: 5, paddingHorizontal: 4, paddingVertical: 1.5, marginTop: 3 }}>
+                                <LucideIcon name="Zap" size={8} color="#10B981" />
+                                <Text style={{ fontSize: 7.5, color: '#047857', fontWeight: '800', marginLeft: 2 }}>{t('Instant') || 'Instant'}</Text>
+                              </View>
+                            )}
+
+                            {/* Admin's rating for this service, when one is set. */}
+                            {!hidePricing && hasCardRating(subcat.displayRating) && (
+                              <View style={{ marginTop: 3 }}>
+                                <CardRating rating={subcat.displayRating} reviews={subcat.displayReviews} size={9} compact />
+                              </View>
+                            )}
+                            {!hidePricing && (
                               <View className="flex-row items-center mt-1">
-                                <LucideIcon name="Star" size={9} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
-                                <Text style={{ fontSize: 9.5 }} className="text-slate-800 font-bold">4.8</Text>
-                                <Text style={{ fontSize: 8.5 }} className="text-slate-400 font-semibold ml-1" numberOfLines={1}>
-                                  ({subcat.estimatedTime || '1 hr'})
+                                <LucideIcon name="Clock" size={9} color="#94a3b8" className="mr-0.5" />
+                                <Text style={{ fontSize: 8.5 }} className="text-slate-400 font-semibold ml-0.5" numberOfLines={1}>
+                                  {subcat.estimatedTime || '1 hr'}
                                 </Text>
                               </View>
                             )}
                           </View>
 
-                          {!isB2B && (
+                          {!hidePricing && (
                             <View className="flex-row items-center justify-between mt-1 pt-1 border-t border-slate-50">
                               <Text style={{ fontSize: 11.5 }} className="text-[#10B981] font-bold" numberOfLines={1}>
                                 ₹{cardCurrentPrice.toFixed(2)}

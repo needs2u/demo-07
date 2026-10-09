@@ -28,7 +28,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
       cart: state.cart,
     }))
   );
-  const { t } = useTranslation();
+  const { t, tName } = useTranslation();
 
   const currentSubcat = subcategories.find((s) => s.id === subcategoryId);
   const isSkilled = currentSubcat?.categoryId === 'skilled-professionals' || 
@@ -85,7 +85,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
         <View className="flex-row items-center flex-1">
           <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
           <Text className="text-slate-800 font-extrabold text-lg flex-1">
-            {t(currentSubcat?.id || '') || currentSubcat?.name || t('worker_list')}
+            {tName(currentSubcat?.id, currentSubcat?.name) || currentSubcat?.name || t('worker_list')}
           </Text>
         </View>
 
@@ -259,7 +259,7 @@ export const WorkerListScreen: React.FC<RootStackScreenProps<'WorkerList'>> = ({
               </View>
 
               <View className="bg-[#eaf5e8] px-2.5 py-1 rounded-full border border-[#2CA01C]">
-                <Text className="text-[#2CA01C] text-xxs font-bold uppercase tracking-wider">
+                <Text className="text-[#2CA01C] text-xxs font-bold">
                   {t(item.availability) || item.availability}
                 </Text>
               </View>

@@ -133,11 +133,11 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
 
           <View style={styles.actionContainer}>
             <TouchableOpacity style={styles.declineBtn} onPress={onDecline}>
-              <Text style={styles.declineText}>DECLINE</Text>
+              <Text style={styles.declineText}>Decline</Text>
             </TouchableOpacity>
             
             <TouchableOpacity style={styles.acceptBtn} onPress={() => onAccept(jobData.bookingId)}>
-              <Text style={styles.acceptText}>ACCEPT JOB</Text>
+              <Text style={styles.acceptText}>Accept Job</Text>
             </TouchableOpacity>
           </View>
         </View>

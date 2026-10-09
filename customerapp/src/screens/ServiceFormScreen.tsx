@@ -21,10 +21,15 @@ interface CustomFilterOption {
   options: string[];
 }
 
+// Used while a service has no admin-managed sub-services. This used to offer
+// a built-in "Standard Speed / Express Assignment (+₹40)" pair that existed
+// nowhere in admin (and the +₹40 was never actually charged); such a service
+// now skips this picker and opens its detail page directly (see the redirect
+// effect in the component).
 const DEFAULT_FILTER: CustomFilterOption = {
-  title: 'Service Speed Priority',
-  subtitle: 'Select standard speed or express assignment',
-  options: ['Standard Speed', 'Express Assignment (+₹40)']
+  title: '',
+  subtitle: '',
+  options: []
 };
 
 const FORM_TRANSLATIONS: Record<string, Record<string, string>> = {
@@ -938,7 +943,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
       setSelectedSubcategory: state.setSelectedSubcategory,
     }))
   );
-  const { t, language } = useTranslation();
+  const { t, tName, language } = useTranslation();
 
   const translateFormText = (text: string): string => {
     if (!text || typeof text !== 'string') return '';
@@ -1027,6 +1032,19 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                                 (subcat?.categoryId === 'apartment-community' && 
                                  !['apt-electrician', 'apt-plumbing', 'apt-ac'].includes(subcat?.id || ''));
 
+  // Nothing to pick from: go straight to the service's own detail page
+  // instead of showing an empty picker.
+  const hasNoSubServices = !!subcat && !isDelivery && !isHouseWorkersDefault &&
+    !subServiceCatalog.loading && !subServiceCatalog.hasData &&
+    // Only when the list really is empty. If it merely failed to load, the
+    // picker is kept (with a message) rather than skipped.
+    !subServiceCatalog.loadFailed;
+  useEffect(() => {
+    if (hasNoSubServices) {
+      navigation.replace('HouseWorkerDetails', { subcategoryId });
+    }
+  }, [hasNoSubServices, subcategoryId]);
+
   const handleSubmit = () => {
     if (subcat) {
       navigation.navigate('Booking', {
@@ -1049,7 +1067,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
             <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
             <View className="flex-1">
               <Text className="text-slate-800 font-extrabold text-lg">
-                {t(subcat?.id || '') || subcat?.name || 'Service'}
+                {tName(subcat?.id, subcat?.name) || subcat?.name || 'Service'}
               </Text>
             </View>
           </View>
@@ -1111,7 +1129,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                 </View>
                 <View className="flex-1">
                   <Text className="text-slate-800 font-extrabold text-base">
-                    {t(subcat?.id || '') || subcat?.name}
+                    {tName(subcat?.id, subcat?.name) || subcat?.name}
                   </Text>
                   <Text className="text-slate-500 text-xs font-semibold mt-0.5">
                     {t((subcat?.id || '') + '_desc') || subcat?.description}
@@ -1336,6 +1354,12 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
               <View className="mb-5" style={{ paddingVertical: 24, alignItems: 'center' }}>
                 <ActivityIndicator size="small" color="#083281" />
               </View>
+            ) : !isHouseWorkersDefault && subServiceCatalog.loadFailed && !subServiceCatalog.hasData ? (
+              <View className="mb-5 items-center py-10 px-6">
+                <LucideIcon name="AlertCircle" size={30} color="#cbd5e1" />
+                <Text className="text-slate-500 font-bold text-sm mt-3 text-center">Could not load the options</Text>
+                <Text className="text-slate-400 text-xs mt-1 text-center">Check your connection, then go back and open this service again.</Text>
+              </View>
             ) : !isHouseWorkersDefault && (
               <View className="mb-5">
                 {subServiceSearch.trim().length > 0 && !activeFilter.options.some((opt) => translateFormText(opt).toLowerCase().includes(subServiceSearch.trim().toLowerCase())) && (
@@ -1413,8 +1437,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                     const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
 
                     const metadata = {
-                      rating: '4.8',
-                      reviews: '1.2K',
                       duration: subcat?.estimatedTime || '1 - 2 Hours',
                       price: `₹${cardCurrentPrice.toFixed(2)}`,
                       iconName: 'Grid',
@@ -1430,7 +1452,8 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                     const svcColumns = isTablet ? gridColumns : 1;
                     const cardWidth = isTablet ? (screenWidth - spacing.lg * 2 - spacing.md * (svcColumns - 1)) / svcColumns : '100__pct__';
 
-                    const subcatSub = 'Professional • Reliable • Quick Service';
+                    // The sub-service's own description from admin, else its parent's.
+                    const subcatSub = (optRow?.description || subcat?.description || '').trim();
 
                     return (
                       <TouchableOpacity
@@ -1472,12 +1495,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
 
                               {/* Rating & reviews + duration info row */}
                               <View className="flex-row items-center mt-2 space-x-3">
-                                <View className="flex-row items-center">
-                                  <LucideIcon name="Star" size={10} color="#F59E0B" className="mr-0.5 fill-amber-400" />
-                                  <Text className="text-slate-800 font-extrabold text-[10px]">
-                                    {metadata.rating} <Text className="text-slate-400 font-semibold">({metadata.reviews})</Text>
-                                  </Text>
-                                </View>
                                 <View className="flex-row items-center">
                                   <LucideIcon name="Clock" size={10} color="#94a3b8" className="mr-0.5" />
                                   <Text className="text-slate-500 font-bold text-[10px]">
@@ -1715,7 +1732,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
             onPress={handleSubmit}
             className="bg-[#083281] rounded-2xl py-4 items-center justify-center mb-10 shadow-md shadow-blue-900/15 active:scale-[0.98]"
           >
-            <Text className="text-white font-extrabold text-base uppercase tracking-wider">
+            <Text className="text-white font-extrabold text-base">
               {translateFormText('find_available_workers') || 'Book Now'}
             </Text>
           </TouchableOpacity>

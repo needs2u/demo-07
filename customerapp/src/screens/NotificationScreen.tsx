@@ -58,6 +58,31 @@ export const NotificationScreen: React.FC<RootStackScreenProps<'Notifications'>>
     }
   };
 
+  // A notification that says what it is about opens that thing: the same
+  // destinations a tapped push notification goes to. Older notifications
+  // carry nothing and are only marked as read.
+  const openTarget = (data: any) => {
+    if (!data || typeof data !== 'object') return;
+    const nav = navigation as any;
+    if (data.bookingId) {
+      nav.navigate('LiveTracking', { bookingId: data.bookingId });
+    } else if (data.type === 'b2b_quote') {
+      const mode = data.audience === 'owner' ? 'owner' : 'buyer';
+      if (data.quoteId) nav.navigate('B2BEnquiryDetail', { quoteId: String(data.quoteId), mode });
+      else nav.navigate('B2BEnquiries', { mode });
+    } else if (data.type === 'b2b_chat' && data.businessId) {
+      if (data.audience === 'owner' && data.customerId) {
+        nav.navigate('B2BChatRoom', { businessId: String(data.businessId), businessName: data.businessName, customerId: String(data.customerId), customerName: data.customerName });
+      } else {
+        nav.navigate('B2BProfile', { id: String(data.businessId) });
+      }
+    } else if (data.type === 'b2b_listing') {
+      nav.navigate('MyB2BBusinesses');
+    } else if (data.type === 'b2b_review') {
+      nav.navigate('B2BCollection', { mode: 'receivedReviews' });
+    }
+  };
+
   const getIconForType = (type: string) => {
     switch (type) {
       case 'booking': return 'CalendarCheck';
@@ -116,6 +141,7 @@ export const NotificationScreen: React.FC<RootStackScreenProps<'Notifications'>>
                 activeOpacity={0.7}
                 onPress={() => {
                   if (!item.isRead) handleMarkAsRead(item.id);
+                  openTarget((item as any).data);
                 }}
                 className={`flex-row p-4 rounded-2xl border ${
                   item.isRead ? 'bg-white border-slate-100' : 'bg-primary-50/50 border-[#083281]'

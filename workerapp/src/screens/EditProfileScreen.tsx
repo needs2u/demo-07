@@ -292,7 +292,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
       setPrefArea(worker.prefArea || '');
 
       setExperienceYears(worker.experienceYears !== undefined ? String(worker.experienceYears) : '3');
-      setAbout(worker.about || 'Professional worker.');
+      setAbout(worker.about || 'Professional helper.');
       setSkillsText(worker.skills ? worker.skills.join(', ') : '');
 
       if (worker.subcategories) {

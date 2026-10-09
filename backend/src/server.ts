@@ -30,6 +30,7 @@ import companiesRoutes from './routes/companies';
 import propertiesRoutes from './routes/properties';
 import favoritesRoutes from './routes/favorites';
 import b2bRoutes from './routes/b2b';
+import b2bMarketplaceRoutes from './routes/b2bMarketplace';
 import razorpayRoutes from './routes/razorpay';
 import couponsRoutes from './routes/coupons';
 import settingsRoutes from './routes/settings';
@@ -38,6 +39,7 @@ import payoutRoutes from './routes/payouts';
 import cartRoutes from './routes/cart';
 import translateRoutes from './routes/translate';
 import accountDeletionRoutes from './routes/accountDeletion';
+import mapsRoutes from './routes/maps';
 
 dotenv.config();
 
@@ -112,6 +114,8 @@ app.use('/api/companies', companiesRoutes);
 app.use('/api/properties', propertiesRoutes);
 app.use('/api/favorites', favoritesRoutes);
 app.use('/api/b2b', b2bRoutes);
+// After b2bRoutes on purpose — see the note at the top of b2bMarketplace.ts.
+app.use('/api/b2b', b2bMarketplaceRoutes);
 app.use('/api/razorpay', razorpayRoutes);
 app.use('/api/coupons', couponsRoutes);
 app.use('/api/settings', settingsRoutes);
@@ -120,6 +124,7 @@ app.use('/api/payouts', payoutRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/translate', translateRoutes);
 app.use('/api/account-deletion', accountDeletionRoutes);
+app.use('/api/maps', mapsRoutes);
 
 // Image Upload Configuration
 import multer from 'multer';
@@ -641,6 +646,37 @@ const ensureDatabaseColumns = async () => {
     } catch (err: any) {
       console.warn(`[DB Sync] Notice executing command:`, err?.message || err);
     }
+  }
+  // The newer tables and columns (B2B marketplace, wallet offers, delivery
+  // plans, card ratings, orders, ...) are listed in one place,
+  // prisma/b2b_marketplace_migration.sql, which is also what is run by hand
+  // in the SQL editor. It is applied here as well, so a deploy that reaches
+  // production before anyone has run it does not leave the code looking for
+  // columns that are not there. Every statement in it only adds things and
+  // is "IF NOT EXISTS", so running it again changes nothing.
+  try {
+    const file = path.join(__dirname, '..', 'prisma', 'b2b_marketplace_migration.sql');
+    if (fs.existsSync(file)) {
+      const sqlText = fs.readFileSync(file, 'utf8')
+        .split(/\r?\n/)
+        .filter((line) => !line.trim().startsWith('--'))
+        .join('\n');
+      const extra = sqlText.split(/;\s*(?:\n|$)/).map((statement) => statement.trim()).filter(Boolean);
+      let applied = 0;
+      for (const statement of extra) {
+        try {
+          await prisma.$executeRawUnsafe(statement);
+          applied += 1;
+        } catch (err: any) {
+          console.warn('[DB Sync] Notice executing migration statement:', err?.message || err);
+        }
+      }
+      console.log(`[DB Sync] Applied ${applied} of ${extra.length} statements from b2b_marketplace_migration.sql.`);
+    } else {
+      console.warn('[DB Sync] prisma/b2b_marketplace_migration.sql was not found next to the server; run it by hand in the SQL editor.');
+    }
+  } catch (err: any) {
+    console.warn('[DB Sync] Could not apply b2b_marketplace_migration.sql:', err?.message || err);
   }
   console.log('[DB Sync] Verified and ensured all required database columns and tables exist.');
 };
