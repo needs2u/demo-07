@@ -113,6 +113,10 @@ export interface B2BQuote {
   quotedPrice?: number | null;
   ownerReply?: string | null;
   repliedAt?: string | null;
+  // The order that follows a confirmed quote: Processing, Dispatched,
+  // Completed or Cancelled. Empty until the buyer confirms.
+  orderStatus?: 'Processing' | 'Dispatched' | 'Completed' | 'Cancelled' | null;
+  orderUpdatedAt?: string | null;
   business?: Partial<B2BBusiness>;
   customer?: { id?: string; name: string; phone?: string | null; email?: string | null };
 }
@@ -134,6 +138,9 @@ export interface BusinessQuery {
   sort?: 'relevance' | 'rating' | 'newest' | 'distance';
   lat?: number;
   lng?: number;
+  // One page at a time. An older server ignores these and sends everything.
+  limit?: number;
+  offset?: number;
 }
 
 export interface ItemQuery {
@@ -342,10 +349,22 @@ export const b2bApi = {
   // One request, fresh from the server. Null when the server is an older
   // one without this route, so the caller keeps what it already shows.
   quote: (quoteId: string) => get<B2BQuote>(`/b2b/quotes/${quoteId}`).catch(emptyIfMissing<B2BQuote | null>(null)),
+  setOrderStatus: (quoteId: string, orderStatus: 'Dispatched' | 'Completed' | 'Cancelled') => apiClient.put(`/b2b/quotes/${quoteId}/order`, { orderStatus }).then((res) => res.data as B2BQuote),
   setQuoteStatus: (quoteId: string, status: 'Confirmed' | 'Rejected') => apiClient.put(`/b2b/quotes/${quoteId}/status`, { status }).then((res) => res.data as B2BQuote),
 
   // Owner
   myBusinesses: () => get<B2BBusiness[]>('/b2b/my-businesses'),
+  createBusiness: (body: Record<string, any>) => apiClient.post('/b2b', body).then((res) => res.data as B2BBusiness),
+  updateBusiness: (id: string, body: Record<string, any>) => apiClient.put(`/b2b/${id}`, body).then((res) => res.data as B2BBusiness & { sentBackForApproval?: boolean }),
+  // `archived` is true when the listing had requests, chats or reviews and
+  // was therefore hidden rather than deleted outright.
+  removeBusiness: (id: string) => apiClient.delete(`/b2b/${id}`).then((res) => res.data as { success: boolean; archived?: boolean }),
+  // Chat. A buyer talks to a business; an owner has one thread per buyer.
+  chatWithBusiness: (businessId: string) => get<any[]>(`/b2b/${businessId}/chat`),
+  sendToBusiness: (businessId: string, text: string) => apiClient.post(`/b2b/${businessId}/chat`, { text }).then((res) => res.data),
+  myChatThreads: () => get<any[]>('/b2b/my-chats'),
+  chatWithBuyer: (businessId: string, customerId: string) => get<any[]>(`/b2b/${businessId}/chat/${customerId}`),
+  sendToBuyer: (businessId: string, customerId: string, text: string) => apiClient.post(`/b2b/${businessId}/chat/${customerId}`, { text }).then((res) => res.data),
   ownerSummary: (days: number) => get<{
     days: number;
     businesses: Partial<B2BBusiness>[];

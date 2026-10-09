@@ -30,6 +30,65 @@ const QUOTE_STATUS_CLASS: Record<string, string> = {
 // Sub-categories
 // ---------------------------------------------------------------------------
 
+// Categories that exist only because an owner typed them while listing a
+// business ("Other"). Each can be folded into one of your own categories or
+// sub-categories, which moves every listing and item filed under it.
+function OwnerTypedCategories({ categories, subCategories }: { categories: any[]; subCategories: any[] }) {
+  const queryClient = useQueryClient();
+  const [target, setTarget] = useState<Record<string, string>>({});
+  const { data: all = [] } = useQuery({ queryKey: ["b2b-all-categories"], queryFn: api.getB2BCategories, staleTime: 0 });
+  const typed = (all as any[]).filter((c) => c.custom);
+  const managed = [
+    ...categories.map((c: any) => c.name),
+    ...subCategories.filter((s: any) => s.active !== false).map((s: any) => s.name),
+  ].sort((a, b) => a.localeCompare(b));
+
+  const mergeMutation = useMutation({
+    mutationFn: ({ from, to }: { from: string; to: string }) => api.mergeB2BCategory(from, to),
+    onSuccess: (result: any, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["b2b-all-categories"] });
+      queryClient.invalidateQueries({ queryKey: ["b2b"] });
+      toast.success(`Moved ${result?.moved ?? 0} listing(s) from "${variables.from}" into "${result?.into || variables.to}"`);
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || "Could not move the category"),
+  });
+
+  if (typed.length === 0) return null;
+  return (
+    <div className="rounded-lg border border-border bg-card p-4 mt-4">
+      <div className="text-sm font-semibold">Categories typed by owners ({typed.length})</div>
+      <p className="text-xs text-muted-foreground mt-0.5 mb-3">
+        These are shown to buyers as categories of their own. Move one into a category or sub-category you manage to tidy up the list.
+      </p>
+      <div className="space-y-2">
+        {typed.map((c) => (
+          <div key={c.id} className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-medium min-w-[160px]">{c.name}</span>
+            <span className="text-xs text-muted-foreground w-24">{c.businessCount} listing{c.businessCount === 1 ? "" : "s"}</span>
+            <select
+              className="h-8 rounded-md border border-input bg-background px-2 text-sm min-w-[200px]"
+              value={target[c.name] || ""}
+              onChange={(e) => setTarget({ ...target, [c.name]: e.target.value })}
+              aria-label={`Move ${c.name} into`}
+            >
+              <option value="">Move into…</option>
+              {managed.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!target[c.name] || mergeMutation.isPending}
+              onClick={() => { if (confirm(`Move every listing under "${c.name}" into "${target[c.name]}"? This cannot be undone.`)) mergeMutation.mutate({ from: c.name, to: target[c.name] }); }}
+            >
+              Move
+            </Button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function B2BSubCategoriesTab() {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<any | null>(null);
@@ -95,6 +154,8 @@ export function B2BSubCategoriesTab() {
       ) : (
         <DataTable title="Sub-categories" columns={cols} rows={subCategories} />
       )}
+
+      <OwnerTypedCategories categories={categories} subCategories={subCategories} />
 
       <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent className="max-w-md">
@@ -374,6 +435,7 @@ export function B2BQuotesTab() {
               {row("Quoted price", selected.quotedPrice != null ? money(selected.quotedPrice) : null)}
               {row("Business reply", selected.ownerReply ? <span className="whitespace-pre-wrap">{selected.ownerReply}</span> : null)}
               {row("Replied on", selected.repliedAt ? date(selected.repliedAt) : null)}
+              {selected.status === "Confirmed" ? row("Order", selected.orderStatus || "Processing") : null}
             </div>
           )}
           {isOpen && (

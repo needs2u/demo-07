@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, FlatList, ScrollView, TouchableOpacity, Modal, RefreshControl } from 'react-native';
+import React, { useCallback, useEffect, useState, useRef } from 'react';
+import { View, Text, FlatList, ScrollView, TouchableOpacity, Modal, RefreshControl, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { useStore } from '../../store/useStore';
@@ -8,6 +8,9 @@ import { B, B2BHeader, HeaderAction, BusinessCard, Chip, Loading, Empty } from '
 import { useSaveToggle } from './useSaveToggle';
 
 export const BUSINESS_TYPES = ['Manufacturer', 'Supplier', 'Wholesaler', 'Retailer', 'Service Provider'];
+
+// Businesses fetched per request.
+const PAGE_SIZE = 30;
 
 type Sort = NonNullable<BusinessQuery['sort']>;
 const SORTS: { key: Sort; label: string; hint: string }[] = [
@@ -37,29 +40,65 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
 
   const hasLocation = userCoordinates?.latitude != null && userCoordinates?.longitude != null;
 
+  // Loaded a page at a time; the next page is fetched as the list nears its end.
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const requestId = useRef(0);
+
+  const fetchPage = useCallback((offset: number) => b2bApi.businesses({
+    q: params.q,
+    category: params.category,
+    subCategory: params.subCategory,
+    minRating: params.minRating,
+    location: params.location,
+    openNow: params.openNow,
+    // A type chosen with the chips here, or on the Search screen.
+    businessType: businessType || params.businessType,
+    sort,
+    // Sent whenever known, so cards can show how far each business is.
+    lat: hasLocation ? userCoordinates!.latitude : undefined,
+    lng: hasLocation ? userCoordinates!.longitude : undefined,
+    limit: PAGE_SIZE,
+    offset,
+  }), [params.q, params.category, params.subCategory, params.minRating, params.location, params.openNow, params.businessType, businessType, sort, hasLocation, userCoordinates]);
+
   const load = useCallback(async () => {
+    const mine = ++requestId.current;
     try {
-      const rows = await b2bApi.businesses({
-        q: params.q,
-        category: params.category,
-        subCategory: params.subCategory,
-        minRating: params.minRating,
-        location: params.location,
-        openNow: params.openNow,
-        businessType: params.businessType,
-        sort,
-        // Sent whenever known, so cards can show how far each business is.
-        lat: hasLocation ? userCoordinates!.latitude : undefined,
-        lng: hasLocation ? userCoordinates!.longitude : undefined,
-      });
+      const rows = await fetchPage(0);
+      if (mine !== requestId.current) return;
       setBusinesses(rows);
+      // Exactly a full page means there may be more. More than a page means
+      // an older server that sent everything at once.
+      setHasMore(rows.length === PAGE_SIZE);
     } catch (error) {
       console.warn('Failed to load B2B businesses:', error);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (mine === requestId.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [params.q, params.category, params.subCategory, params.minRating, params.location, params.openNow, params.businessType, sort, hasLocation, userCoordinates]);
+  }, [fetchPage]);
+
+  const loadMore = useCallback(async () => {
+    if (!hasMore || loadingMore || loading) return;
+    const mine = requestId.current;
+    setLoadingMore(true);
+    try {
+      const rows = await fetchPage(businesses.length);
+      if (mine !== requestId.current) return;
+      const known = new Set(businesses.map((b) => b.id));
+      const fresh = rows.filter((b) => !known.has(b.id));
+      setBusinesses((current) => [...current, ...fresh]);
+      // Nothing new means the end (or a server that does not page).
+      setHasMore(rows.length === PAGE_SIZE && fresh.length > 0);
+    } catch (error) {
+      console.warn('Failed to load more B2B businesses:', error);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [hasMore, loadingMore, loading, fetchPage, businesses]);
 
   useEffect(() => {
     setLoading(true);
@@ -69,6 +108,7 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
   // Coming back from a profile may have changed a heart or a rating.
   useEffect(() => navigation.addListener('focus', load), [navigation, load]);
 
+  // The server applies the type; this also covers an older server that does not.
   const visible = businessType ? businesses.filter((b) => b.businessType === businessType) : businesses;
 
   const title = params.title || (params.q ? `Results for "${params.q}"` : params.subCategory || params.category || 'Businesses');
@@ -103,6 +143,9 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={B.primary} />}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={loadingMore ? <ActivityIndicator color={B.primary} style={{ marginVertical: 16 }} /> : null}
           ListEmptyComponent={
             <Empty
               icon="Building2"

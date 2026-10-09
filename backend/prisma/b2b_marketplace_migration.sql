@@ -150,3 +150,14 @@ CREATE INDEX IF NOT EXISTS "B2BBusiness_isVerified_archivedAt_idx" ON "B2BBusine
 CREATE INDEX IF NOT EXISTS "B2BQuote_b2bBusinessId_idx" ON "B2BQuote"("b2bBusinessId");
 CREATE INDEX IF NOT EXISTS "B2BQuote_customerId_idx" ON "B2BQuote"("customerId");
 CREATE INDEX IF NOT EXISTS "Message_b2bBusinessId_userId_idx" ON "Message"("b2bBusinessId", "userId");
+
+-- Notifications can say what they are about, so the app can open it.
+ALTER TABLE "Notification" ADD COLUMN IF NOT EXISTS "data" JSONB;
+
+-- B2B: the order that follows a confirmed quote, and a real delivery date.
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "orderStatus" TEXT;
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "orderUpdatedAt" TIMESTAMP(3);
+ALTER TABLE "B2BQuote" ADD COLUMN IF NOT EXISTS "deliveryOn" TIMESTAMP(3);
+
+-- Requests confirmed before orders existed start as orders in progress.
+UPDATE "B2BQuote" SET "orderStatus" = 'Processing' WHERE "status" = 'Confirmed' AND "orderStatus" IS NULL;

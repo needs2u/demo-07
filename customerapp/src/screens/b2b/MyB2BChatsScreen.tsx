@@ -7,6 +7,7 @@ import { colors, globalStyles } from './b2bStyles';
 import apiClient from '../../api/client';
 import { useResponsive } from '../../lib/useResponsive';
 import { BackButton } from '../../components/BackButton';
+import { b2bApi } from './b2bApi';
 
 // The owner's "In-App Chat" inbox — one row per customer who has messaged
 // any of the owner's businesses (GET /b2b/my-chats). Previously there was
@@ -21,8 +22,7 @@ export default function MyB2BChatsScreen({ navigation }: any) {
 
   const fetchThreads = useCallback(async () => {
     try {
-      const res = await apiClient.get('/b2b/my-chats');
-      setThreads(res.data);
+      setThreads(await b2bApi.myChatThreads());
       setLoadError(false);
     } catch (error) {
       console.error('Error fetching B2B chat threads:', error);

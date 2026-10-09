@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { B2BSubCategoriesTab, B2BItemsTab, B2BQuotesTab, B2BReviewsTab } from "@/components/admin/B2BMarketplaceTabs";
 
@@ -49,6 +50,19 @@ function B2BBusinesses() {
   const [editingBusiness, setEditingBusiness] = useState<any>(null);
   const [newBusiness, setNewBusiness] = useState(DEFAULT_BUSINESS);
   const [isUploading, setIsUploading] = useState(false);
+
+  // Setting B2B_REAPPROVE_ON_EDIT: should an owner's change to the name or
+  // category of an approved business need approval again?
+  const { data: settings = [] } = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
+  const reapprove = (Array.isArray(settings) ? settings : []).find((s: any) => s.key === "B2B_REAPPROVE_ON_EDIT")?.value === "true";
+  const reapproveMutation = useMutation({
+    mutationFn: (on: boolean) => api.updateSettings([{ key: "B2B_REAPPROVE_ON_EDIT", value: on ? "true" : "false", description: "Owner edits to an approved B2B listing's name or category need approval again" }]),
+    onSuccess: (_, on) => {
+      queryClient.invalidateQueries({ queryKey: ["settings"] });
+      toast.success(on ? "Renamed businesses will wait for approval" : "Renames no longer need approval");
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || e?.response?.data?.error || "Could not change the setting"),
+  });
 
   const { data: businesses = [], isLoading } = useQuery({
     queryKey: ["b2b"],
@@ -469,6 +483,11 @@ function B2BBusinesses() {
         title="B2B Businesses" 
         description="Verify and manage B2B businesses listed on the platform." 
         actions={
+          <div className="flex items-center gap-4">
+          <label className="flex items-center gap-2 text-xs text-muted-foreground" title="When on, an owner who changes the name or category of an approved business sends it back for your approval. When off, the change is only recorded in the audit log.">
+            <Switch checked={reapprove} onCheckedChange={(v) => reapproveMutation.mutate(v)} disabled={reapproveMutation.isPending} />
+            Re-approve after owner renames
+          </label>
           <Dialog open={createOpen} onOpenChange={setCreateOpen}>
             <DialogTrigger asChild>
               <Button size="sm"><Plus className="h-4 w-4 mr-1.5" />New Business</Button>
@@ -482,6 +501,7 @@ function B2BBusinesses() {
               </DialogFooter>
             </DialogContent>
           </Dialog>
+          </div>
         }
       />
       

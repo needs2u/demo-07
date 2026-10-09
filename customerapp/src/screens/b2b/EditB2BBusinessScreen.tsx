@@ -262,7 +262,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
       const profileFields = await profileExtraPayload(extra);
 
       if (isEditing) {
-        await apiClient.put(`/b2b/${business.id}`, {
+        const saved = await b2bApi.updateBusiness(business.id, {
           ...profileFields,
           name: name.trim(),
           category: categoryToSend,
@@ -277,11 +277,14 @@ export default function EditB2BBusinessScreen({ route }: any) {
           brochure: uploadedBrochure
         });
         
-        Alert.alert('Success', 'Business updated successfully', [
+        // When admin requires it, a new name or category sends the listing
+        // back for approval; the owner is told rather than left wondering
+        // why it disappeared.
+        Alert.alert('Success', saved?.sentBackForApproval ? 'Your changes are saved. Because the name or category changed, your business will be live again once our team has checked it.' : 'Business updated successfully', [
           { text: 'OK', onPress: () => navigation.goBack() }
         ]);
       } else {
-        const created = await apiClient.post('/b2b', {
+        const created = await b2bApi.createBusiness({
           ...profileFields,
           name: name.trim(),
           category: categoryToSend,
@@ -298,8 +301,8 @@ export default function EditB2BBusinessScreen({ route }: any) {
         
         // The products and services entered on this form belong to the
         // business that was just created.
-        const notSaved = itemDrafts.length > 0 && created.data?.id
-          ? await saveItemDrafts(created.data.id, itemDrafts)
+        const notSaved = itemDrafts.length > 0 && created?.id
+          ? await saveItemDrafts(created.id, itemDrafts)
           : [];
         const submitted = 'Your business has been submitted successfully! It will be live once verified by our team.';
         Alert.alert(

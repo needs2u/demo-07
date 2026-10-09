@@ -17,6 +17,7 @@ import { useNavigation } from '@react-navigation/native';
 import apiClient, { resolveImageUrl } from '../../api/client';
 import { useResponsive } from '../../lib/useResponsive';
 import { BackButton } from '../../components/BackButton';
+import { b2bApi } from './b2bApi';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -33,8 +34,8 @@ export default function MyB2BBusinessesScreen() {
   const fetchMyBusinesses = useCallback(async () => {
     try {
       setLoadError(false);
-      const response = await apiClient.get('/b2b/my-businesses');
-      setBusinesses(Array.isArray(response.data) ? response.data : []);
+      const rows = await b2bApi.myBusinesses();
+      setBusinesses(Array.isArray(rows) ? rows : []);
     } catch (error) {
       console.error('Error fetching my businesses', error);
       setLoadError(true);
@@ -79,7 +80,7 @@ export default function MyB2BBusinessesScreen() {
           style: 'destructive',
           onPress: async () => {
             try {
-              await apiClient.delete(`/b2b/${business.id}`);
+              await b2bApi.removeBusiness(business.id);
               setBusinesses((prev) => prev.filter((b) => b.id !== business.id));
               Alert.alert('Removed', 'Your business listing has been removed.');
             } catch (err: any) {

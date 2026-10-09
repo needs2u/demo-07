@@ -76,8 +76,6 @@ export type RootStackParamList = {
   // B2B Screens
   B2BMain: undefined;
   B2BSearch: { category?: string; query?: string; fresh?: number } | undefined;
-  N2UCategories: { categoryId?: string; categoryName?: string } | undefined;
-  N2UProduct: { product: any } | undefined;
   B2BProfile: { id: number | string; business?: any } | undefined;
   B2BCategories: undefined;
   B2BCategory: { name: string };
@@ -104,7 +102,6 @@ export type RootStackParamList = {
 
 export type MainTabParamList = {
   HomeTab: undefined;
-  N2UTab: undefined;
   HelpTab: undefined;
   ServicesTab: undefined;
   ProfileTab: undefined;

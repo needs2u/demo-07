@@ -222,6 +222,9 @@ export const api = {
 
   // B2B marketplace: sub-categories, products/services, quote requests, reviews
   getB2BSubCategories: () => apiClient.get('/b2b/subcategories').then(res => res.data),
+  // Every B2B category as the apps see them, owner-typed ones included (custom: true).
+  getB2BCategories: () => apiClient.get('/b2b/categories').then(res => res.data),
+  mergeB2BCategory: (from: string, to: string) => apiClient.post('/b2b/categories/merge', { from, to }).then(res => res.data),
   createB2BSubCategory: (data: any) => apiClient.post('/b2b/subcategories', data).then(res => res.data),
   updateB2BSubCategory: (id: string, data: any) => apiClient.put(`/b2b/subcategories/${id}`, data).then(res => res.data),
   deleteB2BSubCategory: (id: string) => apiClient.delete(`/b2b/subcategories/${id}`).then(res => res.data),

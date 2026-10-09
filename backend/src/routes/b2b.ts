@@ -84,7 +84,10 @@ const resolveOwnerAccount = async (value: unknown): Promise<string | null | unde
 
 const router = Router();
 
-// GET B2B Dashboard stats for logged-in user
+// GET B2B Dashboard stats for logged-in user.
+// No screen in the current app calls this (the dashboard uses
+// /b2b/owner-summary), but app versions already installed on phones do, so
+// it stays.
 router.get('/dashboard-stats', authenticateToken as RequestHandler, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const userId = req.user?.id;
@@ -94,7 +97,7 @@ router.get('/dashboard-stats', authenticateToken as RequestHandler, async (req: 
     }
 
     const [businesses, user] = await Promise.all([
-      (prisma as any).b2BBusiness.findMany({ where: { userId } }),
+      (prisma as any).b2BBusiness.findMany({ where: { userId, archivedAt: null } }),
       prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
     ]);
 
@@ -147,7 +150,7 @@ router.get('/dashboard-stats', authenticateToken as RequestHandler, async (req: 
 // (both apps browse this without login), but includeUnverified must not be.
 router.get('/', async (req: Request, res: Response) => {
   try {
-    const { category, includeUnverified, subCategory, businessType, minRating, q, location, sort, lat, lng, openNow } = req.query;
+    const { category, includeUnverified, subCategory, businessType, minRating, q, location, sort, lat, lng, openNow, limit, offset } = req.query;
 
     // A removed listing kept for its history is never listed.
     let whereClause: any = { archivedAt: null };
@@ -268,6 +271,13 @@ router.get('/', async (req: Request, res: Response) => {
       businesses.sort((a, b) => Number(b.isSponsored) - Number(a.isSponsored) || earnedRating(b) - earnedRating(a));
     }
 
+    // A page at a time when the caller asks for one (`limit`, `offset`);
+    // the whole list otherwise, as older app versions and admin expect.
+    const pageSize = Number(limit);
+    if (Number.isInteger(pageSize) && pageSize > 0) {
+      const start = Math.max(0, Math.floor(Number(offset)) || 0);
+      businesses = businesses.slice(start, start + Math.min(pageSize, 100));
+    }
     res.json(businesses);
   } catch (error: any) {
     console.error('Error fetching B2B businesses:', error);
@@ -513,6 +523,23 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
       delete updateData.reviews;
     }
 
+    // When admin has switched it on (setting B2B_REAPPROVE_ON_EDIT), an
+    // owner changing the name or category of an approved listing sends it
+    // back for approval. Off by default: the change is only logged.
+    let sentBackForApproval = false;
+    if (req.user?.role !== 'admin' && existing.isVerified) {
+      const renamed = ['name', 'category'].some(
+        (field) => updateData[field] !== undefined && String(updateData[field] ?? '').trim() !== String(existing[field] ?? '').trim()
+      );
+      if (renamed) {
+        const setting = await prisma.setting.findUnique({ where: { key: 'B2B_REAPPROVE_ON_EDIT' } });
+        if (setting?.value === 'true') {
+          updateData.isVerified = false;
+          sentBackForApproval = true;
+        }
+      }
+    }
+
     const business = await (prisma as any).b2BBusiness.update({
       where: { id },
       data: updateData
@@ -534,7 +561,14 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
       }
     }
     // The owner is told in the app when admin approves or withdraws approval.
-    if (updateData.isVerified !== undefined && !!updateData.isVerified !== !!existing.isVerified) {
+    if (sentBackForApproval) {
+      await notifyUser(
+        business.userId,
+        `${business.name} is waiting for approval`,
+        'You changed the name or category, so your business will be live again once our team has checked it.',
+        { type: 'b2b_listing', businessId: business.id }
+      );
+    } else if (updateData.isVerified !== undefined && !!updateData.isVerified !== !!existing.isVerified) {
       await notifyUser(
         business.userId,
         updateData.isVerified ? `${business.name} is approved` : `${business.name} is no longer approved`,
@@ -566,7 +600,7 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
       }
     }
 
-    res.json(business);
+    res.json({ ...business, sentBackForApproval });
   } catch (error) {
     console.error('Error updating B2B business:', error);
     res.status(500).json({ error: 'Internal Server Error' });
@@ -607,7 +641,7 @@ const MAX_OPEN_REQUESTS = 5;
 router.post('/:id/quote', authenticateToken as RequestHandler, rateLimit('b2b-quote', 10, 60 * 1000), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const id = req.params.id as string;
-    const { message, requestType, itemId, itemName, quantity, unit, deliveryDate, budgetRange, attachment } = req.body;
+    const { message, requestType, itemId, itemName, quantity, unit, deliveryDate, deliveryDateIso, budgetRange, attachment } = req.body;
     const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
     // The older app sends only a free-text message; the structured form may
@@ -649,6 +683,8 @@ router.post('/:id/quote', authenticateToken as RequestHandler, rateLimit('b2b-qu
     }
 
     const qty = quantity === '' || quantity == null ? null : Number(quantity);
+    const parsedDate = text(deliveryDateIso) ? new Date(text(deliveryDateIso) as string) : null;
+    const deliveryOn = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : null;
     const newQuote = await prisma.b2BQuote.create({
       data: {
         b2bBusinessId: id,
@@ -661,6 +697,7 @@ router.post('/:id/quote', authenticateToken as RequestHandler, rateLimit('b2b-qu
         quantity: qty != null && Number.isFinite(qty) && qty > 0 ? qty : null,
         unit: text(unit),
         deliveryDate: text(deliveryDate),
+        deliveryOn: deliveryOn,
         budgetRange: text(budgetRange),
         attachment: attachmentUrl,
       }

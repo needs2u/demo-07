@@ -98,8 +98,8 @@ export default function B2BProfileScreen({ navigation, route }: any) {
     if (!chatOpen || !id) return;
     let cancelled = false;
     const loadChat = () =>
-      apiClient.get(`/b2b/${id}/chat`)
-        .then((res) => { if (!cancelled) { setChatMessages(res.data); setChatError(false); } })
+      b2bApi.chatWithBusiness(String(id))
+        .then((rows) => { if (!cancelled) { setChatMessages(rows); setChatError(false); } })
         .catch(() => { if (!cancelled) setChatError(true); });
     loadChat();
     const timer = setInterval(loadChat, CHAT_REFRESH_MS);
@@ -182,8 +182,8 @@ export default function B2BProfileScreen({ navigation, route }: any) {
     if (!text || sendingChat) return;
     setSendingChat(true);
     try {
-      const res = await apiClient.post(`/b2b/${b.id}/chat`, { text });
-      setChatMessages((rows) => (rows.some((row) => row.id === res.data.id) ? rows : [...rows, res.data]));
+      const sent = await b2bApi.sendToBusiness(b.id, text);
+      setChatMessages((rows) => (rows.some((row) => row.id === sent.id) ? rows : [...rows, sent]));
       setChatInput('');
     } catch (error) {
       Alert.alert('Message not sent', b2bErrorMessage(error));

@@ -6,6 +6,7 @@ import { colors, globalStyles } from './b2bStyles';
 import apiClient from '../../api/client';
 import { useResponsive } from '../../lib/useResponsive';
 import { BackButton } from '../../components/BackButton';
+import { b2bApi } from './b2bApi';
 
 // The owner-side reply screen for a single customer thread — GET/POST
 // /b2b/:id/chat/:customerId (owner-only, ownership-checked on the backend).
@@ -24,8 +25,7 @@ export default function B2BChatRoomScreen({ route, navigation }: any) {
 
   const fetchMessages = useCallback(async () => {
     try {
-      const res = await apiClient.get(`/b2b/${businessId}/chat/${customerId}`);
-      setMessages(res.data);
+      setMessages(await b2bApi.chatWithBuyer(businessId, customerId));
       setLoadError(false);
     } catch (error) {
       console.error('Error fetching B2B thread:', error);
@@ -49,8 +49,8 @@ export default function B2BChatRoomScreen({ route, navigation }: any) {
     const text = input.trim();
     setSending(true);
     try {
-      const res = await apiClient.post(`/b2b/${businessId}/chat/${customerId}`, { text });
-      setMessages((prev) => (prev.some((row) => row.id === res.data.id) ? prev : [...prev, res.data]));
+      const sent = await b2bApi.sendToBuyer(businessId, customerId, text);
+      setMessages((prev) => (prev.some((row) => row.id === sent.id) ? prev : [...prev, sent]));
       setInput('');
     } catch (error) {
       console.error('Error sending B2B reply:', error);

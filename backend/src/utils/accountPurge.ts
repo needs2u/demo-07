@@ -28,7 +28,9 @@ export async function purgeUserAccount(userId: string): Promise<PurgeResult> {
     prisma.booking.count({ where: { OR: [{ userId }, { propertyOwnerId: userId }] } }),
     prisma.property.count({ where: { ownerId: userId } }),
     prisma.propertyChat.count({ where: { OR: [{ enquirerId: userId }, { ownerId: userId }] } }),
-    prisma.b2BBusiness.count({ where: { userId } }),
+    // A listing the owner already removed (archived for its history) does
+    // not hold the account back; it is detached from the account below.
+    prisma.b2BBusiness.count({ where: { userId, archivedAt: null } }),
   ]);
   const blockers: string[] = [];
   if (bookingCount) blockers.push(`${bookingCount} booking(s)`);
@@ -40,6 +42,9 @@ export async function purgeUserAccount(userId: string): Promise<PurgeResult> {
   }
 
   await prisma.$transaction([
+    // Removed listings stay, for the buyers who dealt with them, but no
+    // longer belong to anyone.
+    prisma.b2BBusiness.updateMany({ where: { userId, archivedAt: { not: null } }, data: { userId: null, email: null, phone: null, altPhone: null, whatsapp: null } }),
     prisma.ticket.deleteMany({ where: { userId } }),
     prisma.message.deleteMany({ where: { userId } }),
     prisma.notification.deleteMany({ where: { userId } }),

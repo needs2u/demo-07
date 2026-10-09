@@ -34,8 +34,6 @@ import OnboardingScreen from '../screens/OnboardingScreen';
 import HomeScreen from '../screens/HomeScreen';
 import BookingsScreen from '../screens/BookingsScreen';
 import RazorpayCheckoutScreen from '../screens/RazorpayCheckoutScreen';
-import N2UCategoriesScreen from '../screens/N2UCategoriesScreen';
-import N2UProductScreen from '../screens/N2UProductScreen';
 import HelpScreen from '../screens/HelpScreen';
 import WalletScreen from '../screens/WalletScreen';
 import RewardsScreen from '../screens/RewardsScreen';
@@ -212,7 +210,6 @@ const CustomTabBar = ({ state, descriptors, navigation }: any) => {
 
   const getIconNameForRoute = (routeName: string) => {
     if (routeName === 'HomeTab') return 'Home';
-    if (routeName === 'N2UTab') return 'Package';
     if (routeName === 'HelpTab') return 'MessageSquare';
     if (routeName === 'ServicesTab') return 'LayoutGrid';
     if (routeName === 'ProfileTab') return 'User';
@@ -546,13 +543,6 @@ const MainTabNavigator = () => {
         component={ServicesScreen}
         options={{ tabBarLabel: 'Services' }}
       />
-      {/* N2U tab disabled — replaced by the Help tab below. Kept commented, not deleted.
-      <Tab.Screen
-        name="N2UTab"
-        component={N2UHomeScreen}
-        options={{ tabBarLabel: 'N2U' }}
-      />
-      */}
       <Tab.Screen
         name="HelpTab"
         component={HelpScreen}
@@ -746,8 +736,6 @@ export const AppNavigator = () => {
 
         {/* Core Sub Pages */}
         <Stack.Screen name="Categories" component={CategoriesScreen} />
-        <Stack.Screen name="N2UCategories" component={N2UCategoriesScreen} />
-        <Stack.Screen name="N2UProduct" component={N2UProductScreen} />
         <Stack.Screen name="Subcategory" component={SubcategoryScreen} />
         <Stack.Screen name="DeliveryFlow" component={DeliveryFlowScreen} />
         <Stack.Screen name="WorkerList" component={WorkerListScreen} />

@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { LucideIcon } from '../../components/LucideIcon';
-import { B } from './b2bUi';
+import { B, Tx } from './b2bUi';
 
 // The tab screens that make up the B2B section. While one of them is the
 // active tab, the app's bottom bar shows these instead of the main tabs.
@@ -38,7 +38,7 @@ export const B2BTabBar: React.FC<{
           style={{ flex: 1, height: tabHeight, alignItems: 'center', justifyContent: 'center' }}
         >
           <LucideIcon name={tab.icon} size={isTablet ? 24 : 20} color={color} />
-          <Text style={{ color, fontSize: isTablet ? 12 : 10.5, fontWeight: active ? '800' : '600', marginTop: 3 }}>{tab.label}</Text>
+          <Tx style={{ color, fontSize: isTablet ? 12 : 10.5, fontWeight: active ? '800' : '600', marginTop: 3 }}>{tab.label}</Tx>
         </TouchableOpacity>
       );
     })}

@@ -23,7 +23,7 @@ A code-based functional audit of the B2B marketplace: every screen, control, API
 | J | [J-remediation-plan.md](J-remediation-plan.md) | In what order should it be fixed? |
 | K | [K-fix-status.md](K-fix-status.md) | What was fixed after the audit, and what did the re-check show? |
 
-Start with A, then H. Reports A–J describe the code as audited; **K** lists the fixes made afterwards (16 fixed, 5 partly, 9 open).
+Start with A, then H. Reports A–J describe the code as audited; **K** lists the fixes made afterwards (21 fixed, 7 partly, 2 open).
 
 ## Numbers
 

@@ -392,6 +392,9 @@ model Notification {
   message   String
   type      String   @default("system") // system, booking, promo
   isRead    Boolean  @default(false)
+  // What the notification is about ({ type, quoteId, businessId, ... }), so
+  // tapping it in the app can open that thing. Null on older rows.
+  data      Json?
   userId    String?
   user      User?    @relation(fields: [userId], references: [id])
   workerId  String?
@@ -847,6 +850,15 @@ model B2BQuote {
   quotedPrice     Float?
   ownerReply      String?
   repliedAt       DateTime?
+  // --- The order, once the buyer has confirmed the quote ---
+  // Null until confirmed, then Processing -> Dispatched -> Completed, or
+  // Cancelled. The agreed price and quantity are quotedPrice / quantity
+  // above, which cannot change after confirmation.
+  orderStatus     String?
+  orderUpdatedAt  DateTime?
+  // The delivery date as a real date (deliveryDate above keeps the text the
+  // buyer saw). Null on requests sent before this existed.
+  deliveryOn      DateTime?
   updatedAt       DateTime @default(now()) @updatedAt
 
   @@index([b2bBusinessId])

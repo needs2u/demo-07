@@ -109,6 +109,43 @@ router.get('/categories', async (_req: Request, res: Response) => {
   }
 });
 
+// Admin: move every listing and item filed under one category name to
+// another. For tidying up names owners typed in ("Hospital", "Hospitals",
+// "hospital ") into a category or sub-category admin manages.
+router.post('/categories/merge', auth, adminOnly, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const from = str(req.body.from);
+    const to = str(req.body.to);
+    if (!from || !to) {
+      res.status(400).json({ message: 'Choose the name to move and the category to move it into' });
+      return;
+    }
+    if (from.toLowerCase() === to.toLowerCase()) {
+      res.status(400).json({ message: 'Those are the same category' });
+      return;
+    }
+    // The destination must be one admin manages, so a merge cannot create
+    // another stray name.
+    const tree = await loadB2BCategoryTree();
+    const managed = tree.flatMap((c) => [c.name, ...c.subCategories.map((sub) => sub.name)]);
+    const target = managed.find((name) => name.trim().toLowerCase() === to.toLowerCase());
+    if (!target) {
+      res.status(400).json({ message: 'The destination must be one of your B2B categories or sub-categories' });
+      return;
+    }
+    // Counted the way the move itself matches: the same name once trimmed,
+    // whatever its capitals or stray spaces.
+    const near = { contains: from, mode: 'insensitive' as const };
+    const candidates = await prisma.b2BBusiness.findMany({ where: { OR: [{ category: near }, { subCategory: near }] }, select: { category: true, subCategory: true } });
+    const isSame = (value: string | null) => (value || '').trim().toLowerCase() === from.toLowerCase();
+    const moved = candidates.filter((row) => isSame(row.category) || isSame(row.subCategory)).length;
+    await renameB2BCategoryEverywhere(from, target);
+    res.json({ success: true, moved, into: target });
+  } catch (error: any) {
+    res.status(500).json({ message: 'Error merging categories', error: error.message });
+  }
+});
+
 // Admin view: includes switched-off sub-categories.
 router.get('/subcategories', auth, adminOnly, async (_req: Request, res: Response) => {
   try {
@@ -569,7 +606,12 @@ router.put('/quotes/:quoteId/status', auth, async (req: AuthRequest, res: Respon
         return;
       }
     }
-    const updated = await prisma.b2BQuote.update({ where: { id: quote.id }, data: { status }, include: quoteInclude });
+    const updated = await prisma.b2BQuote.update({
+      where: { id: quote.id },
+      // A confirmed quote becomes an order in progress.
+      data: { status, ...(status === 'Confirmed' ? { orderStatus: 'Processing', orderUpdatedAt: new Date() } : {}) },
+      include: quoteInclude,
+    });
     const subject = quote.itemName || 'the request';
     if (isBuyer) {
       await notifyUser(
@@ -585,6 +627,71 @@ router.put('/quotes/:quoteId/status', auth, async (req: AuthRequest, res: Respon
   } catch (error: any) {
     console.error('Error updating B2B quote status:', error);
     res.status(500).json({ message: 'Error updating request', error: error.message });
+  }
+});
+
+// The order that follows a confirmed quote.
+//   Owner:  Processing -> Dispatched -> Completed (forwards only), or Cancelled
+//   Buyer:  may cancel while it is still Processing
+// Nothing changes once it is Completed or Cancelled. There is no payment
+// here: the price was agreed in the quote and is settled between the two.
+const ORDER_STEPS = ['Processing', 'Dispatched', 'Completed'];
+router.put('/quotes/:quoteId/order', auth, rateLimit('b2b-order', 60, 60 * 1000), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const next = req.body.orderStatus;
+    if (![...ORDER_STEPS, 'Cancelled'].includes(next)) {
+      res.status(400).json({ message: 'Order status must be Processing, Dispatched, Completed or Cancelled' });
+      return;
+    }
+    const quote = await prisma.b2BQuote.findUnique({ where: { id: req.params.quoteId as string }, include: { business: true } });
+    if (!quote) {
+      res.status(404).json({ message: 'Order not found' });
+      return;
+    }
+    const isBuyer = quote.customerId === req.user?.id;
+    const isOwner = await canManageBusiness(req, quote.business);
+    if (!isBuyer && !isOwner) {
+      res.status(403).json({ message: 'Forbidden' });
+      return;
+    }
+    if (quote.status !== 'Confirmed') {
+      res.status(400).json({ message: 'There is no order yet: the buyer has not confirmed a quote.' });
+      return;
+    }
+    const current = quote.orderStatus || 'Processing';
+    if (current === 'Completed' || current === 'Cancelled') {
+      res.status(400).json({ message: `This order is already ${current.toLowerCase()}.` });
+      return;
+    }
+    if (next === 'Cancelled') {
+      // The buyer can back out only before anything has been sent.
+      if (!isOwner && current !== 'Processing') {
+        res.status(400).json({ message: 'This order has already been dispatched. Please contact the business.' });
+        return;
+      }
+    } else {
+      if (!isOwner) {
+        res.status(403).json({ message: 'Only the business can update the order\'s progress' });
+        return;
+      }
+      if (ORDER_STEPS.indexOf(next) <= ORDER_STEPS.indexOf(current)) {
+        res.status(400).json({ message: `This order is already ${current.toLowerCase()}.` });
+        return;
+      }
+    }
+    const updated = await prisma.b2BQuote.update({ where: { id: quote.id }, data: { orderStatus: next, orderUpdatedAt: new Date() }, include: quoteInclude });
+    const subject = quote.itemName || 'your order';
+    // Whoever did not make the change is told.
+    await notifyUser(
+      isOwner ? quote.customerId : quote.business.userId,
+      `Order ${next.toLowerCase()}`,
+      isOwner ? `${quote.business.name}: ${subject} is now ${next.toLowerCase()}.` : `${updated.customer.name} cancelled the order for ${subject}.`,
+      { type: 'b2b_quote', audience: isOwner ? 'buyer' : 'owner', quoteId: quote.id }
+    );
+    res.json(updated);
+  } catch (error: any) {
+    console.error('Error updating B2B order:', error);
+    res.status(500).json({ message: 'Error updating order', error: error.message });
   }
 });
 

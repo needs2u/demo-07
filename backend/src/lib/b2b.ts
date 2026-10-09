@@ -126,11 +126,22 @@ export const renameB2BCategoryEverywhere = async (oldName: string, newName: stri
   const from = (oldName || '').trim();
   const to = (newName || '').trim();
   if (!from || !to || from.toLowerCase() === to.toLowerCase()) return;
-  const matches = { equals: from, mode: 'insensitive' as const };
+  // The stored text is whatever was typed, so the same name turns up with
+  // different capitals and stray spaces ("hospitals ", " Hospitals"). Every
+  // spelling that is the same name once trimmed is moved, not only an exact
+  // match, which used to leave those behind.
+  const near = { contains: from, mode: 'insensitive' as const };
+  const same = (value: string | null) => (value || '').trim().toLowerCase() === from.toLowerCase();
+  const [categories, subCategories, itemCategories] = await Promise.all([
+    prisma.b2BBusiness.findMany({ where: { category: near }, select: { category: true }, distinct: ['category'] }),
+    prisma.b2BBusiness.findMany({ where: { subCategory: near }, select: { subCategory: true }, distinct: ['subCategory'] }),
+    prisma.b2BItem.findMany({ where: { category: near }, select: { category: true }, distinct: ['category'] }),
+  ]);
+  const spellings = (values: (string | null)[]) => values.filter(same) as string[];
   await prisma.$transaction([
-    prisma.b2BBusiness.updateMany({ where: { category: matches }, data: { category: to } }),
-    prisma.b2BBusiness.updateMany({ where: { subCategory: matches }, data: { subCategory: to } }),
-    prisma.b2BItem.updateMany({ where: { category: matches }, data: { category: to } }),
+    prisma.b2BBusiness.updateMany({ where: { category: { in: spellings(categories.map((row) => row.category)) } }, data: { category: to } }),
+    prisma.b2BBusiness.updateMany({ where: { subCategory: { in: spellings(subCategories.map((row) => row.subCategory)) } }, data: { subCategory: to } }),
+    prisma.b2BItem.updateMany({ where: { category: { in: spellings(itemCategories.map((row) => row.category)) } }, data: { category: to } }),
   ]);
 };
 
@@ -139,7 +150,9 @@ export const renameB2BCategoryEverywhere = async (oldName: string, newName: stri
 export const notifyUser = async (userId: string | null | undefined, title: string, message: string, data?: Record<string, unknown>) => {
   if (!userId) return;
   try {
-    await prisma.notification.create({ data: { userId, title, message, type: 'system' } });
+    // `data` is kept on the row too, so the notification can be opened
+    // from the list in the app, not only from the push.
+    await prisma.notification.create({ data: { userId, title, message, type: 'system', ...(data ? { data: data as any } : {}) } });
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { expoPushToken: true } });
     if (user?.expoPushToken) await sendExpoPushNotification(user.expoPushToken, title, message, data);
   } catch (error) {

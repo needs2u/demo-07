@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, TextInput, StyleSheet, ActivityIndicator, StyleProp, ViewStyle } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, StyleSheet, ActivityIndicator, StyleProp, ViewStyle, TextProps } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,6 +7,8 @@ import { LucideIcon } from '../../components/LucideIcon';
 import { ICON_MAP } from '../../constants/lucideIconMap';
 import { resolveImageUrl, resolveThumbnailUrl } from '../../api/client';
 import type { B2BBusiness, B2BItem, B2BQuoteStatus } from './b2bApi';
+import { useDynamicText } from '../../lib/useDynamicTranslation';
+import { useStore } from '../../store/useStore';
 
 // Shared look and building blocks for the B2B marketplace screens.
 
@@ -78,6 +80,26 @@ export const shortDate = (iso: string | null | undefined) => {
 // Header
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Wording in the app's language
+// ---------------------------------------------------------------------------
+
+// The B2B screens were written in English only. Rather than a hand-made
+// dictionary for every label, the shared pieces below (headers, buttons,
+// chips, section titles, empty states, field labels, dropdowns) pass their
+// text through the app's on-demand translation, the same service that
+// translates catalogue names. English is shown as written, with no request.
+export const useTr = (text: string | null | undefined): string => {
+  const language = useStore((state) => state.language);
+  const translated = useDynamicText(language === 'en' ? '' : text);
+  return language === 'en' ? text || '' : translated || text || '';
+};
+
+// <Text> whose (plain text) content follows the app's language.
+export const Tx: React.FC<TextProps & { children?: string | null }> = ({ children, ...props }) => (
+  <Text {...props}>{useTr(children)}</Text>
+);
+
 export const B2BHeader: React.FC<{
   title: string;
   onBack?: () => void;
@@ -93,7 +115,7 @@ export const B2BHeader: React.FC<{
             <LucideIcon name="ArrowLeft" size={22} color="#fff" />
           </TouchableOpacity>
         ) : null}
-        <Text style={ui.headerTitle} numberOfLines={1}>{title}</Text>
+        <Tx style={ui.headerTitle} numberOfLines={1}>{title}</Tx>
         {right}
       </View>
       {children}
@@ -104,7 +126,7 @@ export const B2BHeader: React.FC<{
 export const HeaderAction: React.FC<{ icon: string; label?: string; onPress: () => void }> = ({ icon, label, onPress }) => (
   <TouchableOpacity onPress={onPress} hitSlop={10} style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 14 }}>
     <LucideIcon name={icon} size={18} color="#fff" />
-    {label ? <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13, marginLeft: 5 }}>{label}</Text> : null}
+    {label ? <Tx style={{ color: '#fff', fontWeight: '700', fontSize: 13, marginLeft: 5 }}>{label}</Tx> : null}
   </TouchableOpacity>
 );
 
@@ -122,7 +144,8 @@ export const SearchField: React.FC<{
   autoFocus?: boolean;
   right?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
-}> = ({ value, onChangeText, onSubmit, onPress, placeholder = 'Search businesses, products or services...', autoFocus, right, style }) => {
+}> = ({ value, onChangeText, onSubmit, onPress, placeholder: placeholderText = 'Search businesses, products or services...', autoFocus, right, style }) => {
+  const placeholder = useTr(placeholderText);
   const body = (
     <View style={[ui.search, style]}>
       <LucideIcon name="Search" size={17} color={B.faint} />
@@ -162,14 +185,14 @@ export const Chip: React.FC<{ label: string; active?: boolean; onPress?: () => v
     activeOpacity={0.8}
     style={[ui.chip, active ? ui.chipActive : null, style]}
   >
-    <Text style={[ui.chipText, active ? { color: '#fff' } : null]} numberOfLines={1}>{label}</Text>
+    <Tx style={[ui.chipText, active ? { color: '#fff' } : null]} numberOfLines={1}>{label}</Tx>
   </TouchableOpacity>
 );
 
 export const VerifiedBadge: React.FC<{ compact?: boolean }> = ({ compact }) => (
   <View style={ui.verified}>
     <LucideIcon name="BadgeCheck" size={compact ? 11 : 12} color={B.green} />
-    <Text style={ui.verifiedText}>Verified</Text>
+    <Tx style={ui.verifiedText}>Verified</Tx>
   </View>
 );
 
@@ -205,8 +228,8 @@ export const StatusPill: React.FC<{ status: B2BQuoteStatus | string }> = ({ stat
 export const Empty: React.FC<{ icon?: string; title: string; subtitle?: string; action?: React.ReactNode }> = ({ icon = 'Inbox', title, subtitle, action }) => (
   <View style={{ alignItems: 'center', paddingVertical: 56, paddingHorizontal: 32 }}>
     <LucideIcon name={icon} size={38} color="#CBD5E1" />
-    <Text style={{ color: B.text, fontWeight: '700', fontSize: 15, marginTop: 12, textAlign: 'center' }}>{title}</Text>
-    {subtitle ? <Text style={{ color: B.muted, fontSize: 13, marginTop: 4, textAlign: 'center', lineHeight: 19 }}>{subtitle}</Text> : null}
+    <Tx style={{ color: B.text, fontWeight: '700', fontSize: 15, marginTop: 12, textAlign: 'center' }}>{title}</Tx>
+    {subtitle ? <Tx style={{ color: B.muted, fontSize: 13, marginTop: 4, textAlign: 'center', lineHeight: 19 }}>{subtitle}</Tx> : null}
     {action ? <View style={{ marginTop: 16 }}>{action}</View> : null}
   </View>
 );
@@ -237,7 +260,7 @@ export const PrimaryButton: React.FC<{ label: string; onPress: () => void; loadi
       ) : (
         <>
           {icon ? <LucideIcon name={icon} size={16} color={isSolid ? '#fff' : color} style={{ marginRight: 7 }} /> : null}
-          <Text style={{ color: isSolid ? '#fff' : color, fontWeight: '700', fontSize: 15 }}>{label}</Text>
+          <Tx style={{ color: isSolid ? '#fff' : color, fontWeight: '700', fontSize: 15 }}>{label}</Tx>
         </>
       )}
     </TouchableOpacity>
@@ -246,10 +269,10 @@ export const PrimaryButton: React.FC<{ label: string; onPress: () => void; loadi
 
 export const SectionHeader: React.FC<{ title: string; actionLabel?: string; onAction?: () => void }> = ({ title, actionLabel, onAction }) => (
   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-    <Text style={{ color: B.text, fontWeight: '800', fontSize: 16 }}>{title}</Text>
+    <Tx style={{ color: B.text, fontWeight: '800', fontSize: 16 }}>{title}</Tx>
     {actionLabel && onAction ? (
       <TouchableOpacity onPress={onAction} hitSlop={10}>
-        <Text style={{ color: B.primary, fontWeight: '700', fontSize: 13 }}>{actionLabel}</Text>
+        <Tx style={{ color: B.primary, fontWeight: '700', fontSize: 13 }}>{actionLabel}</Tx>
       </TouchableOpacity>
     ) : null}
   </View>
@@ -266,7 +289,7 @@ export const CategoryTile: React.FC<{ name: string; icon?: string | null; index:
       <View style={{ width: 52, height: 52, borderRadius: 16, backgroundColor: color.bg, alignItems: 'center', justifyContent: 'center' }}>
         <LucideIcon name={safeIcon(icon)} size={24} color={color.fg} />
       </View>
-      <Text style={{ color: B.text, fontSize: 11.5, fontWeight: '600', textAlign: 'center', marginTop: 6, paddingHorizontal: 2 }} numberOfLines={2}>{name}</Text>
+      <Tx style={{ color: B.text, fontSize: 11.5, fontWeight: '600', textAlign: 'center', marginTop: 6, paddingHorizontal: 2 }} numberOfLines={2}>{name}</Tx>
     </TouchableOpacity>
   );
 };

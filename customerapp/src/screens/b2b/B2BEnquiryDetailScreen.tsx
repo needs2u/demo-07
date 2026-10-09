@@ -20,6 +20,9 @@ const Line: React.FC<{ label: string; value?: string | null; last?: boolean }> =
 //   Owner: reply with a price and/or note, or decline.
 //   Buyer: once a quote has arrived, confirm it (it becomes an order) or
 //          decline it.
+// An order's progress, in order.
+const ORDER_STEPS = ['Processing', 'Dispatched', 'Completed'] as const;
+
 export default function B2BEnquiryDetailScreen({ navigation, route }: any) {
   const mode: 'buyer' | 'owner' = route.params?.mode === 'owner' ? 'owner' : 'buyer';
   const insets = useSafeAreaInsets();
@@ -27,7 +30,7 @@ export default function B2BEnquiryDetailScreen({ navigation, route }: any) {
   const quoteId: string | undefined = route.params?.quote?.id || route.params?.quoteId;
   const [price, setPrice] = useState(quote?.quotedPrice != null ? String(quote.quotedPrice) : '');
   const [reply, setReply] = useState(quote?.ownerReply || '');
-  const [busy, setBusy] = useState<'' | 'reply' | 'confirm' | 'reject'>('');
+  const [busy, setBusy] = useState<'' | 'reply' | 'confirm' | 'reject' | 'order'>('');
   const [missing, setMissing] = useState(false);
 
   // The page opens with the row it was tapped from (or, from a
@@ -117,6 +120,34 @@ export default function B2BEnquiryDetailScreen({ navigation, route }: any) {
     );
   };
 
+  // The order that follows a confirmed quote.
+  const orderStatus = quote.status === 'Confirmed' ? quote.orderStatus || 'Processing' : null;
+  const orderOpen = orderStatus === 'Processing' || orderStatus === 'Dispatched';
+  const moveOrder = (next: 'Dispatched' | 'Completed' | 'Cancelled') => {
+    const prompts = {
+      Dispatched: ['Mark as dispatched?', 'The buyer will be told the order is on its way.'],
+      Completed: ['Mark as completed?', 'The buyer will be told the order is complete. This cannot be changed afterwards.'],
+      Cancelled: ['Cancel this order?', mode === 'owner' ? 'The buyer will be told. This cannot be undone.' : 'The business will be told. This cannot be undone.'],
+    } as const;
+    Alert.alert(prompts[next][0], prompts[next][1], [
+      { text: 'Back', style: 'cancel' },
+      {
+        text: next === 'Cancelled' ? 'Cancel order' : 'Yes',
+        style: next === 'Cancelled' ? 'destructive' : 'default',
+        onPress: async () => {
+          setBusy('order');
+          try {
+            merge(await b2bApi.setOrderStatus(quote.id, next));
+          } catch (error) {
+            Alert.alert('Could not update the order', b2bErrorMessage(error));
+          } finally {
+            setBusy('');
+          }
+        },
+      },
+    ]);
+  };
+
   const counterpartName = mode === 'buyer' ? quote.business?.name : quote.customer?.name;
   const buyerPhone = quote.customer?.phone;
   const quantity = quote.quantity != null ? `${quote.quantity}${quote.unit ? ` ${quote.unit}` : ''}` : null;
@@ -187,6 +218,45 @@ export default function B2BEnquiryDetailScreen({ navigation, route }: any) {
                 {quote.ownerReply ? <Text style={{ color: B.text, fontSize: 13.5, lineHeight: 20, marginTop: quote.quotedPrice != null ? 6 : 0 }}>{quote.ownerReply}</Text> : null}
                 {quote.repliedAt ? <Text style={{ color: B.muted, fontSize: 11.5, marginTop: 8 }}>Sent {shortDate(quote.repliedAt)}</Text> : null}
               </View>
+            </>
+          ) : null}
+
+          {/* The order, once the buyer has confirmed */}
+          {orderStatus ? (
+            <>
+              <Text style={{ color: B.text, fontWeight: '800', fontSize: 15, marginTop: 6, marginBottom: 6 }}>Order</Text>
+              <View style={[ui.card, { padding: 14 }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  {ORDER_STEPS.map((step, index) => {
+                    const reached = orderStatus !== 'Cancelled' && ORDER_STEPS.indexOf(orderStatus as any) >= index;
+                    return (
+                      <React.Fragment key={step}>
+                        {index > 0 ? <View style={{ flex: 1, height: 2, backgroundColor: reached ? B.green : B.border, marginHorizontal: 6 }} /> : null}
+                        <View style={{ alignItems: 'center' }}>
+                          <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: reached ? B.green : '#fff', borderWidth: 2, borderColor: reached ? B.green : B.border, alignItems: 'center', justifyContent: 'center' }}>
+                            {reached ? <LucideIcon name="Check" size={12} color="#fff" /> : null}
+                          </View>
+                          <Text style={{ color: reached ? B.text : B.faint, fontSize: 11, fontWeight: '700', marginTop: 4 }}>{step}</Text>
+                        </View>
+                      </React.Fragment>
+                    );
+                  })}
+                </View>
+                {orderStatus === 'Cancelled' ? (
+                  <Text style={{ color: '#DC2626', fontWeight: '800', fontSize: 13.5, marginTop: 12 }}>This order was cancelled.</Text>
+                ) : null}
+                {quote.orderUpdatedAt ? <Text style={{ color: B.muted, fontSize: 11.5, marginTop: 10 }}>Updated {shortDate(quote.orderUpdatedAt)}</Text> : null}
+                <Text style={{ color: B.muted, fontSize: 11.5, marginTop: 6, lineHeight: 16 }}>Payment and delivery are arranged directly between you and the {mode === 'owner' ? 'buyer' : 'business'}.</Text>
+              </View>
+              {mode === 'owner' && orderStatus === 'Processing' ? (
+                <PrimaryButton label="Mark as Dispatched" icon="Truck" onPress={() => moveOrder('Dispatched')} loading={busy === 'order'} disabled={!!busy} style={{ marginTop: 10 }} />
+              ) : null}
+              {mode === 'owner' && orderStatus === 'Dispatched' ? (
+                <PrimaryButton label="Mark as Completed" icon="Check" onPress={() => moveOrder('Completed')} loading={busy === 'order'} disabled={!!busy} style={{ marginTop: 10 }} />
+              ) : null}
+              {(mode === 'owner' && orderOpen) || (mode === 'buyer' && orderStatus === 'Processing') ? (
+                <PrimaryButton label="Cancel Order" variant="outline" onPress={() => moveOrder('Cancelled')} disabled={!!busy} style={{ marginTop: 10 }} />
+              ) : null}
             </>
           ) : null}
 

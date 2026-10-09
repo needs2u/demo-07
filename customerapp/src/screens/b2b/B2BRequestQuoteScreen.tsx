@@ -115,6 +115,8 @@ export default function B2BRequestQuoteScreen({ navigation, route }: any) {
         quantity: qty,
         unit,
         deliveryDate: formatPickedDate(deliveryDate),
+        // The same day as a date the server can sort and compare.
+        deliveryDateIso: deliveryDate.toISOString(),
         budgetRange: budget,
         message: notes.trim(),
         attachment: attachmentUrl,
