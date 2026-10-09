@@ -405,34 +405,6 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
             style={styles.bannerImage}
             contentFit="cover"
           />
-          {isInstantService && (
-            <View
-              style={{
-                position: 'absolute',
-                top: 14,
-                right: 14,
-                backgroundColor: '#FEF3C7',
-                borderColor: '#F59E0B',
-                borderWidth: 1,
-                borderRadius: 14,
-                paddingHorizontal: 10,
-                paddingVertical: 5,
-                flexDirection: 'row',
-                alignItems: 'center',
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.2,
-                shadowRadius: 3,
-                elevation: 4,
-                zIndex: 10,
-              }}
-            >
-              <LucideIcon name="Zap" size={12} color="#D97706" fill="#F59E0B" style={{ marginRight: 4 }} />
-              <Text style={{ fontSize: 11, color: '#B45309', fontWeight: '900', letterSpacing: 0.5 }}>
-                {t('Instant') || 'Instant'}
-              </Text>
-            </View>
-          )}
         </View>
 
         {/* Main Service Header Detail */}
@@ -451,9 +423,9 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
           {/* Trust Badges */}
           <View className="flex-row items-center flex-wrap gap-2 mt-5">
             {isInstantService && (
-              <View className="flex-row items-center px-2 py-1 bg-amber-50 rounded-full border border-amber-200/80">
-                <LucideIcon name="Zap" size={11} color="#D97706" fill="#F59E0B" className="mr-1" />
-                <Text className="text-amber-800 font-extrabold text-[9px]">{t('Instant') || 'Instant'}</Text>
+              <View className="flex-row items-center px-2 py-1 bg-emerald-50 rounded-full border border-emerald-200/80">
+                <LucideIcon name="Zap" size={11} color="#10B981" className="mr-1" />
+                <Text className="text-emerald-700 font-extrabold text-[9px]">{t('Instant') || 'Instant'}</Text>
               </View>
             )}
             <View className="flex-row items-center px-2 py-1 bg-slate-50 rounded-full border border-slate-100">

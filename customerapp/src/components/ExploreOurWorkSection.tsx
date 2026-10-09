@@ -11,8 +11,10 @@ type ExploreWorkItem = {
   title: string;
   subtitle: string;
   source: number;
-  // Words looked for in a service's name to find the one this video shows.
-  keywords: string[];
+  // The service this video opens, by the name admin gave it, and the
+  // category it is in (several services can share a word like "electrical").
+  service: string;
+  categoryId: string;
 };
 
 const EXPLORE_WORK_ITEMS: ExploreWorkItem[] = [
@@ -21,42 +23,40 @@ const EXPLORE_WORK_ITEMS: ExploreWorkItem[] = [
     title: 'Kitchen & Meal Prep',
     subtitle: 'Expert home cooks & hygienic prep',
     source: require('../../assets/videos/Man_chopping_red_bell_pepper_202608241936.mp4'),
-    keywords: ['cook', 'kitchen', 'meal'],
+    service: 'Food Preparation',
+    categoryId: 'house-workers',
   },
   {
     id: 'sweeping-mopping',
     title: 'Sweeping & Mopping',
     subtitle: 'Dust-free deep floor sanitization',
     source: require('../../assets/videos/sweeping_mopping.mp4'),
-    keywords: ['sweep', 'mop', 'house clean', 'cleaning', 'maid'],
+    service: 'Sweeping & Mopping',
+    categoryId: 'house-workers',
   },
   {
     id: 'car-wash',
     title: 'Car Wash & Detailing',
     subtitle: 'Pressure-washed, showroom shine',
     source: require('../../assets/videos/Man_washing_car_with_pressure_202608241941.mp4'),
-    keywords: ['car wash', 'car clean', 'vehicle wash', 'car'],
+    service: 'Car Cleaning',
+    categoryId: 'house-workers',
   },
   {
     id: 'electrical-repair',
     title: 'Electrical Repairs',
     subtitle: 'Certified technicians, safe fixes',
     source: require('../../assets/videos/Technician_repairing_ceiling_fan_202608241928.mp4'),
-    keywords: ['electric'],
-  },
-  {
-    id: 'appliance-repair',
-    title: 'Appliance Repair',
-    subtitle: 'Quick fixes for everyday appliances',
-    source: require('../../assets/videos/Technician_repairing_coffee_machine_202608241931.mp4'),
-    keywords: ['appliance'],
+    service: 'Electrician Services',
+    categoryId: 'skilled-professionals',
   },
   {
     id: 'utensil-cleaning',
     title: 'Kitchen & Utensil Cleaning',
     subtitle: 'Spotless, hygienic dishware',
     source: require('../../assets/videos/Woman_cleaning_utensils_202608241922.mp4'),
-    keywords: ['utensil', 'dish', 'vessel'],
+    service: 'Utensil Cleaning',
+    categoryId: 'house-workers',
   },
 ];
 
@@ -157,7 +157,7 @@ const ExploreWorkPlaceholder = ({
 const CARD_GAP = 12;
 const ROW_PADDING = 20;
 
-export const ExploreOurWorkSection = ({ onOpen }: { onOpen?: (keywords: string[]) => void }) => {
+export const ExploreOurWorkSection = ({ onOpen }: { onOpen?: (target: { service: string; categoryId: string }) => void }) => {
   const { isTablet } = useResponsive();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const cardWidth = isTablet ? 220 : 190;
@@ -213,7 +213,7 @@ export const ExploreOurWorkSection = ({ onOpen }: { onOpen?: (keywords: string[]
         {EXPLORE_WORK_ITEMS.map((item, index) => (
           <View key={item.id} className="mr-3">
             {inViewport && isCardOnScreen(index) ? (
-              <ExploreWorkCard item={item} width={cardWidth} height={cardHeight} borderRadius={borderRadius} onPress={() => onOpen?.(item.keywords)} />
+              <ExploreWorkCard item={item} width={cardWidth} height={cardHeight} borderRadius={borderRadius} onPress={() => onOpen?.({ service: item.service, categoryId: item.categoryId })} />
             ) : (
               <ExploreWorkPlaceholder item={item} width={cardWidth} height={cardHeight} borderRadius={borderRadius} />
             )}

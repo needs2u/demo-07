@@ -1229,11 +1229,15 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
           )}
 
           {/* 7. Explore Our Work: silent video cards. Tapping one opens the
-              service it shows, through the same routing as every other
-              service tile here; the Services tab when there is no such service. */}
+              service it names, through the same routing as every other
+              service tile here. The name is matched exactly, in the video's
+              own category first; the Services tab when admin has no such
+              service (renamed or removed). */}
           <ExploreOurWorkSection
-            onOpen={(keywords) => {
-              const match = subcategories.find((sc: any) => keywords.some((kw) => (sc.name || '').toLowerCase().includes(kw)));
+            onOpen={({ service, categoryId }) => {
+              const wanted = service.trim().toLowerCase();
+              const named = subcategories.filter((sc: any) => (sc.name || '').trim().toLowerCase() === wanted);
+              const match = named.find((sc: any) => sc.categoryId === categoryId) || named[0];
               if (match) handleTrendingPress(match);
               else navigation.navigate('ServicesTab');
             }}

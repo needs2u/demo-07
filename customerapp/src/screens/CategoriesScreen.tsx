@@ -620,30 +620,6 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                       >
                         <View style={{ width: '100%', height: catCardImageHeight, overflow: 'hidden', padding: 0, position: 'relative' }}>
                           <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%' }} contentFit="cover" />
-                          {isHouseHelper && (
-                            <View
-                              style={{
-                                position: 'absolute',
-                                top: 4,
-                                left: 4,
-                                backgroundColor: '#FEF3C7',
-                                borderColor: '#F59E0B',
-                                borderWidth: 0.8,
-                                borderRadius: 8,
-                                paddingHorizontal: 4,
-                                paddingVertical: 1.5,
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                zIndex: 10,
-                                elevation: 2,
-                              }}
-                            >
-                              <LucideIcon name="Zap" size={8} color="#D97706" fill="#F59E0B" style={{ marginRight: 2 }} />
-                              <Text style={{ fontSize: 7.5, color: '#B45309', fontWeight: '900' }}>
-                                {t('Instant') || 'Instant'}
-                              </Text>
-                            </View>
-                          )}
                         </View>
                         {/* Text block laid out like the Trending Services cards
                             (name, rating with time, price with arrow), scaled
@@ -662,6 +638,14 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                             {/* Duration only. A "4.8" star used to sit here: a
                                 figure written into the app, the same on
                                 every card. */}
+                            {/* Instant: a small green tag under the name, not on the picture. */}
+                            {isHouseHelper && (
+                              <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', backgroundColor: '#ecfdf5', borderRadius: 5, paddingHorizontal: 4, paddingVertical: 1.5, marginTop: 3 }}>
+                                <LucideIcon name="Zap" size={8} color="#10B981" />
+                                <Text style={{ fontSize: 7.5, color: '#047857', fontWeight: '800', marginLeft: 2 }}>{t('Instant') || 'Instant'}</Text>
+                              </View>
+                            )}
+
                             {/* Admin's rating for this service, when one is set. */}
                             {!hidePricing && hasCardRating(subcat.displayRating) && (
                               <View style={{ marginTop: 3 }}>
