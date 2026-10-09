@@ -15,6 +15,7 @@ import { verifySupabaseAccessToken } from '../lib/verifySupabaseUser';
 import { purgeWorkerAccount } from '../utils/accountPurge';
 import { logAudit } from '../utils/auditLog';
 import { getPartnerMinWalletBalance } from '../lib/walletSettings';
+import { loadDeliveryPlans, purchaseDeliveryPlan, deliveryPlanStatus, hasActiveDeliveryPlan, isDeliveryServiceName } from '../lib/deliveryPlans';
 
 const router = express.Router();
 
@@ -735,7 +736,18 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
         const conv = booking.convenienceFee || 0;
         const ins = booking.insuranceFee || 0;
         const platform = booking.platformFee || 0;
-        const netPayout = Math.max(0, Math.round((gross - gst - conv - ins - platform) * 100) / 100);
+        // A delivery job finished by a partner on a recharge plan (admin:
+        // Settings > Delivery Plans) is paid out whole: nothing is taken.
+        const zeroCommission = isDeliveryServiceName(booking.subcategory?.name) && hasActiveDeliveryPlan(booking.worker);
+        const netPayout = zeroCommission
+          ? Math.max(0, Math.round(gross * 100) / 100)
+          : Math.max(0, Math.round((gross - gst - conv - ins - platform) * 100) / 100);
+        if (zeroCommission) {
+          // Kept on the booking so the partner app shows the same amount later,
+          // after the plan has ended.
+          await prisma.booking.update({ where: { id: booking.id }, data: { zeroCommission: true } })
+            .catch((e) => console.error('Failed to mark zero-commission booking:', e));
+        }
 
         await prisma.worker.update({
           where: { id: booking.workerId },
@@ -750,7 +762,7 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
             data: {
               workerId: booking.workerId,
               amount: netPayout,
-              title: `Job earnings — ${booking.subcategory?.name || 'Service'} (Booking #${booking.id.slice(-6)})`,
+              title: `Job earnings — ${booking.subcategory?.name || 'Service'} (Booking #${booking.id.slice(-6)})${zeroCommission ? ' · 0% commission plan' : ''}`,
               type: 'earning',
               status: 'Completed',
             }
@@ -937,11 +949,55 @@ router.get('/:id/earnings', requireSelfOrAdmin, async (req: AuthRequest, res: Re
   try {
     const worker = await prisma.worker.findUnique({
       where: { id: (req.params.id as string) },
-      select: { walletBalance: true, completedJobs: true, transactions: { orderBy: { createdAt: 'desc' } } }
+      select: { walletBalance: true, completedJobs: true, deliveryPlanName: true, deliveryPlanExpiresAt: true, transactions: { orderBy: { createdAt: 'desc' } } }
     });
-    // The balance admin requires partners to keep (Settings > Wallet).
-    res.json(worker ? { ...worker, minWalletBalance: await getPartnerMinWalletBalance() } : worker);
+    // The balance admin requires partners to keep (Settings > Wallet), and
+    // the partner's delivery recharge plan.
+    res.json(worker ? { ...worker, minWalletBalance: await getPartnerMinWalletBalance(), deliveryPlan: deliveryPlanStatus(worker) } : worker);
   } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Delivery & Logistics recharge plans: what is on sale, and what this
+// partner has.
+router.get('/:id/delivery-plan', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const worker = await prisma.worker.findUnique({
+      where: { id: (req.params.id as string) },
+      select: { walletBalance: true, deliveryPlanName: true, deliveryPlanExpiresAt: true }
+    });
+    if (!worker) {
+      res.status(404).json({ message: 'Partner not found' });
+      return;
+    }
+    const plans = (await loadDeliveryPlans()).filter((plan) => plan.active).sort((a, b) => a.days - b.days);
+    res.json({ plans, current: deliveryPlanStatus(worker), walletBalance: worker.walletBalance });
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Buys a plan from the partner's wallet balance (money already collected
+// through Add Money), so there is nothing here to verify with a gateway.
+router.post('/:id/delivery-plan/purchase', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const planId = String(req.body?.planId || '');
+    if (!planId) {
+      res.status(400).json({ message: 'Choose a plan.' });
+      return;
+    }
+    const result = await purchaseDeliveryPlan(req.params.id as string, planId);
+    if (!result.ok) {
+      res.status(result.status).json({ message: result.message });
+      return;
+    }
+    res.json({
+      walletBalance: result.walletBalance,
+      current: { active: true, name: result.plan.name, expiresAt: result.expiresAt },
+    });
+  } catch (error) {
+    console.error('Delivery plan purchase error:', error);
     res.status(500).json({ message: 'Server error' });
   }
 });

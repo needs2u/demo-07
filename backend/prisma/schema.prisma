@@ -198,6 +198,10 @@ model Worker {
   passwordHash   String?
   phone          String        @unique
   walletBalance  Float         @default(0)
+  // Delivery & Logistics recharge plan (admin: Settings > Delivery Plans).
+  // While it runs, delivery jobs are paid out with no commission taken.
+  deliveryPlanName      String?
+  deliveryPlanExpiresAt DateTime?
   isVerified     Boolean       @default(false)
   onlineStatus   Boolean       @default(false)
   rating         Float         @default(0)
@@ -311,6 +315,8 @@ model Booking {
   codFee         Float?   @default(0)
   // Discount for paying by wallet (admin: Settings > Wallet). Already taken off totalAmount.
   walletDiscount Float?   @default(0)
+  // Completed by a partner on a delivery recharge plan: the whole fare was paid out.
+  zeroCommission Boolean? @default(false)
   // Entered by the worker on the Complete-Job screen ("Additional Material
   // Charges") — was computed into the invoice shown to the worker but never
   // actually sent to the backend at all, so it never affected the real

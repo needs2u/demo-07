@@ -337,8 +337,68 @@ export const toFiniteNumber = (val: any, fallback = 0): number => {
   return Number.isFinite(n) ? n : fallback;
 };
 
+// ---- Delivery & Logistics recharge plans ----------------------------------
+// Admin creates the plans (Settings > Delivery Plans); a partner buys one
+// from the wallet. While it runs, delivery jobs are paid out whole.
+export interface DeliveryPlan {
+  id: string;
+  name: string;
+  days: number;
+  price: number;
+}
+
+export interface DeliveryPlanStatus {
+  active: boolean;
+  name: string | null;
+  expiresAt: string | null;
+}
+
+// When this partner's plan ends (0 = no plan). Kept here so the payout
+// shown on every job card can take it into account without each screen
+// passing it down. Set whenever the plan is loaded or bought.
+let deliveryPlanActiveUntil = 0;
+const rememberDeliveryPlan = (current: DeliveryPlanStatus | null | undefined) => {
+  const until = current?.active && current.expiresAt ? new Date(current.expiresAt).getTime() : 0;
+  deliveryPlanActiveUntil = Number.isFinite(until) ? until : 0;
+};
+
+export const getDeliveryPlans = async (workerId: string): Promise<{ plans: DeliveryPlan[]; current: DeliveryPlanStatus; walletBalance: number }> => {
+  const response = await api.get(`/api/workers/${workerId}/delivery-plan`);
+  const data = response.data || {};
+  const current: DeliveryPlanStatus = data.current || { active: false, name: null, expiresAt: null };
+  rememberDeliveryPlan(current);
+  return {
+    plans: (Array.isArray(data.plans) ? data.plans : []).map((p: any) => ({ id: String(p.id), name: String(p.name), days: Number(p.days) || 0, price: Number(p.price) || 0 })),
+    current,
+    walletBalance: Number(data.walletBalance) || 0,
+  };
+};
+
+export const purchaseDeliveryPlan = async (workerId: string, planId: string): Promise<{ walletBalance: number; current: DeliveryPlanStatus }> => {
+  const response = await api.post(`/api/workers/${workerId}/delivery-plan/purchase`, { planId });
+  rememberDeliveryPlan(response.data?.current);
+  return { walletBalance: Number(response.data?.walletBalance) || 0, current: response.data.current };
+};
+
+// The delivery vehicles, by service name: the same list the server uses to
+// decide which jobs a plan covers.
+const DELIVERY_SERVICE_NAMES = ['2 wheeler', '3 wheeler', 'mini truck', 'truck', '14ft truck (pro)', '20ft container (max)'];
+const isDeliveryJob = (b: any): boolean => {
+  const name = String(b?.subcategory?.name || b?.subcategoryId?.name || b?.serviceName || '').trim().toLowerCase();
+  return DELIVERY_SERVICE_NAMES.includes(name);
+};
+
 export const getNetWorkerPayout = (b: any): number => {
   if (!b) return 0;
+  // A delivery job on a recharge plan pays the whole fare. A finished job
+  // says so itself (the server marks it); one still open is covered when
+  // the plan is running now.
+  const onPlan = b.zeroCommission === true ||
+    (b.status !== 'Completed' && b.status !== 'Cancelled' && isDeliveryJob(b) && deliveryPlanActiveUntil > Date.now());
+  if (onPlan) {
+    const fare = toFiniteNumber(b.totalAmount !== undefined ? b.totalAmount : b.amount, 0);
+    return Math.max(0, Number(fare.toFixed(2)));
+  }
   const rawAmt = b.totalAmount !== undefined ? b.totalAmount : (b.amount !== undefined ? b.amount : (b.subcategory?.price || 0));
   const gross = toFiniteNumber(rawAmt, 0);
   if (gross <= 0) return 0;

@@ -20,6 +20,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { getWorkerEarnings, getWorkerBankInfo, getNetWorkerPayout, requestWorkerWithdrawal, addWorkerWalletFunds, getRazorpayKeyId, BASE_URL } from '../lib/api';
 import { useResponsive } from '../lib/useResponsive';
+import { DeliveryPlans } from '../components/DeliveryPlans';
 
 interface EarningsScreenProps {
   onNavigateTo: (screen: string) => void;
@@ -114,8 +115,11 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
   }, [worker?._id]);
 
   const [refreshing, setRefreshing] = useState(false);
+  // Reloads the delivery plans along with the rest of the screen.
+  const [plansRefreshKey, setPlansRefreshKey] = useState(0);
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
+    setPlansRefreshKey((key) => key + 1);
     await refreshWorker();
     if (worker?._id) {
       try {
@@ -570,6 +574,20 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 </Text>
               </TouchableOpacity>
             </View>
+          </View>
+
+          {/* Recharge plans for delivery partners: 0 commission while one runs. */}
+          <View style={{ marginTop: 14 }}>
+            <DeliveryPlans
+              workerId={worker?._id}
+              walletBalance={walletBalance}
+              refreshKey={plansRefreshKey}
+              onPurchased={(balance) => {
+                setWalletBalance(balance);
+                onRefresh();
+              }}
+              onAddMoney={() => setAddMoneyModalVisible(true)}
+            />
           </View>
 
           {/* ── Add Money Action Card ── */}
