@@ -19,6 +19,7 @@ import { useResponsive } from '../lib/useResponsive';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { BackButton } from '../components/BackButton';
+import { TaxesAndFees, taxAndFeeLines } from '../components/TaxesAndFees';
 
 // Must match PENDING_TIMEOUT_MS in backend/src/server.ts — the server is the
 // actual source of truth for when a Pending booking auto-expires; this is
@@ -699,10 +700,17 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
                   <Text className="text-slate-600 text-[12px] font-medium">Base Rate</Text>
                   <Text className="text-slate-800 font-bold text-[12px]">₹{Number(baseAmount || 0).toFixed(2)}</Text>
                 </View>
-                <View className="flex-row justify-between items-center py-0.5">
-                  <Text className="text-slate-600 text-[12px] font-medium">Convenience Fee & GST</Text>
-                  <Text className="text-slate-800 font-bold text-[12px]">₹{Number(((booking as any)?.convenienceFee || 0) + ((booking as any)?.gstAmount || 0)).toFixed(2)}</Text>
-                </View>
+                <TaxesAndFees
+                  lines={taxAndFeeLines({
+                    gst: (booking as any)?.gstAmount,
+                    convenience: (booking as any)?.convenienceFee,
+                    platform: (booking as any)?.platformFee,
+                    insurance: (booking as any)?.insuranceFee,
+                  })}
+                  rowStyle={{ paddingVertical: 2 }}
+                  labelStyle={{ fontWeight: '500', color: '#475569' }}
+                  valueStyle={{ color: '#1e293b' }}
+                />
                 <View className="flex-row justify-between items-center py-0.5">
                   <Text className="text-emerald-600 text-[12px] font-semibold">Discount</Text>
                   <Text className="text-emerald-600 font-bold text-[12px]">-₹{Number((booking as any)?.discountAmount || 0).toFixed(2)}</Text>

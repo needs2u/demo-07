@@ -144,8 +144,9 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         },
       ];
       ([
+        ['GST (Govt tax)', booking.gstAmount, ''],
+        ['Convenience Fee', booking.convenienceFee, ''],
         ['Platform Fee', booking.platformFee, ''],
-        ['Convenience Fee & GST', (Number(booking.convenienceFee) || 0) + (Number(booking.gstAmount) || 0), ''],
         ['Insurance Fee', booking.insuranceFee, ''],
         ['Visitation Charges', booking.visitationFee, ''],
         ['Priority Tip', booking.priorityFee, ''],

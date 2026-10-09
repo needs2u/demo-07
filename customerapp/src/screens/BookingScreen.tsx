@@ -19,6 +19,7 @@ import { useSubServiceOptions, resolveEffectivePricing, normalizeSubServiceName,
 import useResponsive from '../lib/useResponsive';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { BackButton } from '../components/BackButton';
+import { TaxesAndFees } from '../components/TaxesAndFees';
 
 const MONTH_NAMES_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -1122,33 +1123,20 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   </View>
                 )}
                 
-                {/* One line per charge admin configured for this service
-                    (Catalog > service > GST / Convenience / Platform Fee),
-                    each shown only when it is actually charged. These were
-                    once merged into a single "GST & Convenience" line, which
-                    hid the platform fee: most services have a platform fee
-                    and no convenience fee, so the label named the wrong one. */}
-                {platformFeeAmount > 0 && (
-                  <View style={styles.priceRow}>
-                    <Text style={styles.priceLabel}>Platform Fee{platformFeeType === 'percent' ? ` (${platformFeeVal}%)` : ''}</Text>
-                    <Text style={styles.priceValue}>₹{platformFeeAmount.toFixed(2)}</Text>
-                  </View>
-                )}
-
-                {/* Convenience fee and GST are shown as one combined line. */}
-                {convenienceFeeAmount + gstAmount > 0 && (
-                  <View style={styles.priceRow}>
-                    <Text style={styles.priceLabel}>Convenience Fee & GST</Text>
-                    <Text style={styles.priceValue}>₹{(convenienceFeeAmount + gstAmount).toFixed(2)}</Text>
-                  </View>
-                )}
-
-                {insuranceFeeAmount > 0 && (
-                  <View style={styles.priceRow}>
-                    <Text style={styles.priceLabel}>Insurance Fee ({insuranceType === 'percent' ? `${insuranceFeeVal}%` : 'Flat'})</Text>
-                    <Text style={styles.priceValue}>₹{insuranceFeeAmount.toFixed(2)}</Text>
-                  </View>
-                )}
+                {/* GST and the fees admin configured for this service (Catalog >
+                    service > GST / Convenience / Platform Fee / Insurance) as
+                    one line, with a link under it that lists each of them. */}
+                <TaxesAndFees
+                  lines={[
+                    { label: 'GST (Govt tax)', amount: gstAmount },
+                    { label: 'Convenience Fee', amount: convenienceFeeAmount },
+                    { label: `Platform Fee${platformFeeType === 'percent' ? ` (${platformFeeVal}%)` : ''}`, amount: platformFeeAmount },
+                    { label: `Insurance Fee${insuranceType === 'percent' ? ` (${insuranceFeeVal}%)` : ''}`, amount: insuranceFeeAmount },
+                  ]}
+                  rowStyle={styles.priceRow}
+                  labelStyle={styles.priceLabel}
+                  valueStyle={styles.priceValue}
+                />
 
                 {visitationFeeAmount > 0 && (
                   <View style={styles.priceRow}>

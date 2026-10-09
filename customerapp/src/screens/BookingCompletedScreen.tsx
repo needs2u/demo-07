@@ -10,6 +10,7 @@ import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
+import { TaxesAndFees, taxAndFeeLines } from '../components/TaxesAndFees';
 
 export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompleted'>> = ({ route, navigation }) => {
   const { isTablet, layout } = useResponsive();
@@ -129,12 +130,17 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
             <Text className="text-slate-500 font-semibold text-xs">₹{Number(booking.baseAmount || booking.amount || 0).toFixed(2)}</Text>
           </View>
 
-          {/* Every charge behind the amount paid, so the lines add up to it —
-              the old "Taxes and Fees" line left out the platform fee. */}
+          {/* Every charge behind the amount paid, so the lines add up to it:
+              GST and fees as one line that opens into its breakup, then the rest. */}
+          {booking.baseAmount ? (
+            <TaxesAndFees
+              lines={taxAndFeeLines({ gst: booking.gstAmount, convenience: booking.convenienceFee, platform: booking.platformFee, insurance: booking.insuranceFee })}
+              style={{ marginTop: 12, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: '#f8fafc' }}
+              labelStyle={{ color: '#94a3b8' }}
+              valueStyle={{ fontWeight: '600', color: '#64748b' }}
+            />
+          ) : null}
           {booking.baseAmount ? ([
-            ['Platform Fee', booking.platformFee, ''],
-            ['Convenience Fee & GST', (Number(booking.convenienceFee) || 0) + (Number(booking.gstAmount) || 0), ''],
-            ['Insurance Fee', booking.insuranceFee, ''],
             ['Visitation Charges', booking.visitationFee, ''],
             ['Priority Tip', booking.priorityFee, ''],
             ['Cash on Delivery Fee', booking.codFee, ''],

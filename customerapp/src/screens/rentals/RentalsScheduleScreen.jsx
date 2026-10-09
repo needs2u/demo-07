@@ -11,6 +11,7 @@ import apiClient from '../../api/client';
 import { useTranslation } from '../../constants/translations';
 import { resolveFeeAmount } from '../../lib/subServiceCatalog';
 import { BackButton } from '../../components/BackButton';
+import { TaxesAndFees, taxAndFeeLines } from '../../components/TaxesAndFees';
 
 // 27 slots = 9:00 AM to 10:00 PM in 30-min intervals
 const TIME_SLOTS = Array.from({ length: 27 }, (_, i) => {
@@ -505,16 +506,14 @@ export default function ScheduleVisitScreen({ navigation, route }) {
             <Text className="text-sm text-text-secondary">{t('rentalsschedule_base_price')}</Text>
             <Text className="text-sm font-medium text-text-primary">₹{baseAmount.toFixed(2)}</Text>
           </View>
-          {/* GST, Platform Fee, and Convenience Fee were three separate
-              line items — combined into one "GST & Convenience" line so
-              the breakdown reads more simply, without changing what's
-              actually charged underneath. */}
-          {(gstAmount + platformFee + convenienceFee) > 0 && (
-            <View className="flex-row justify-between mb-3">
-              <Text className="text-sm text-text-secondary">GST & Convenience</Text>
-              <Text className="text-sm font-medium text-text-primary">₹{(gstAmount + platformFee + convenienceFee).toFixed(2)}</Text>
-            </View>
-          )}
+          {/* GST and fees as one line, with a link under it that lists
+              each of them. */}
+          <TaxesAndFees
+            lines={taxAndFeeLines({ gst: gstAmount, convenience: convenienceFee, platform: platformFee })}
+            style={{ marginBottom: 10 }}
+            labelStyle={{ fontSize: 14, fontWeight: '400', color: '#6B7280' }}
+            valueStyle={{ fontSize: 14, fontWeight: '500', color: '#111827' }}
+          />
           <View className="flex-row justify-between pt-3 border-t border-gray-200">
             <Text className="text-sm font-bold text-text-primary">{t('rentalsschedule_total_amount')}</Text>
             <Text className="text-sm font-bold text-primary">₹{totalAmount.toFixed(2)}</Text>

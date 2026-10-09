@@ -29,6 +29,7 @@ import { resolveThumbnailUrl } from '../api/client';
 import { isCouponUsable, newCheckoutId } from '../lib/coupons';
 import { useAllSubServiceRows, resolveEffectivePricing, resolveFeeAmount, normalizeSubServiceName, resolveDiscountedUnitPrice, maxRewardCoins } from '../lib/subServiceCatalog';
 import { BackButton } from '../components/BackButton';
+import { TaxesAndFees, taxAndFeeLines } from '../components/TaxesAndFees';
 
 
 
@@ -1310,29 +1311,17 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                       <Text className="text-slate-700 font-bold text-xs">₹{Number(totalAmount || 0).toFixed(2)}</Text>
                     </View>
 
-                    {/* One line per charge admin configured, each shown only
-                        when charged — same as BookingScreen's breakdown. */}
-                    {Number(platformFee || 0) > 0 && (
-                      <View className="flex-row justify-between items-center mb-2.5">
-                        <Text className="text-slate-500 font-semibold text-xs">Platform Fee</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{Number(platformFee || 0).toFixed(2)}</Text>
-                      </View>
-                    )}
-
-                    {/* Convenience fee and GST are shown as one combined line. */}
-                    {Number(convenienceFeeTotal || 0) + Number(gstAmount || 0) > 0 && (
-                      <View className="flex-row justify-between items-center mb-2.5">
-                        <Text className="text-slate-500 font-semibold text-xs">Convenience Fee & GST</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{(Number(convenienceFeeTotal || 0) + Number(gstAmount || 0)).toFixed(2)}</Text>
-                      </View>
-                    )}
-
-                    {insuranceFeeTotal > 0 && (
-                      <View className="flex-row justify-between items-center mb-2.5">
-                        <Text className="text-slate-500 font-semibold text-xs">Insurance Fee</Text>
-                        <Text className="text-slate-700 font-bold text-xs">₹{Number(insuranceFeeTotal || 0).toFixed(2)}</Text>
-                      </View>
-                    )}
+                    {/* GST and fees as one line, with a link under it that
+                        lists each of them - same as BookingScreen's bill. */}
+                    <TaxesAndFees
+                      lines={taxAndFeeLines({
+                        gst: Number(gstAmount || 0),
+                        convenience: Number(convenienceFeeTotal || 0),
+                        platform: Number(platformFee || 0),
+                        insurance: Number(insuranceFeeTotal || 0),
+                      })}
+                      style={{ marginBottom: 8 }}
+                    />
 
                     {visitationFeeTotal > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">

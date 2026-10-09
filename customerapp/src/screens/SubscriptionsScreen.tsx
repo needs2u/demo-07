@@ -113,7 +113,7 @@ export const SubscriptionsScreen: React.FC<RootStackScreenProps<'Subscriptions'>
                     </Text>
                   </View>
                   <View className="items-end">
-                    <Text className="text-[#083281] font-bold text-lg">{plan.price}</Text>
+                    <Text className="text-[#083281] font-bold text-lg">{String(plan.price ?? '').includes('₹') ? plan.price : `₹${plan.price ?? 0}`}</Text>
                     <Text className="text-[9px] text-slate-400 font-bold uppercase mt-0.5">Recurring</Text>
                   </View>
                 </View>
