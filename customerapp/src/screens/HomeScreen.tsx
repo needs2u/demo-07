@@ -28,6 +28,7 @@ import { HomeHeroSlider } from '../components/HomeHeroSlider';
 import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
 import { saveOrUpdateAddress, formatGeocodedAddress } from '../utils/addressManager';
 import { useAllSubServiceRows } from '../lib/subServiceCatalog';
+import { ServiceMiniCard } from '../components/ServiceMiniCard';
 
 // Utility to fix localhost image URLs for physical devices
 
@@ -919,7 +920,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
   // Same as the Services page's Trending/Recommended cards and the View All
   // page's cards: a square image area the (square) service photo fills.
-  const homeCardWidth = isTablet ? 220 : 180;
+  const homeCardWidth = isTablet ? 190 : 150;
   const homeCardImageHeight = homeCardWidth;
 
   const getTrendingImage = (subcat: any, width = 300, height = width, fit: 'cover' | 'contain' = 'contain') => {
@@ -1207,157 +1208,57 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
             <Text style={{ fontSize: typography.title2 }} className="text-slate-900 font-extrabold mb-4 px-1">Recommended For You</Text>
             <AutoScrollRow horizontal showsHorizontalScrollIndicator={false} className="-mx-5 px-5">
               {recommendedForYou.map((item: any) => (
-                <TouchableOpacity
+                <ServiceMiniCard
                   key={item.id}
-                  activeOpacity={0.9}
-                  className="bg-white overflow-hidden border border-slate-400 shadow-md shadow-slate-200/20 mr-4 active:scale-[0.98]"
-                  style={{ width: homeCardWidth, borderRadius: layout.borderRadius(24) }}
+                  image={getTrendingImage(item, homeCardWidth, homeCardImageHeight)}
+                  name={item.name}
+                  price={item.price}
+                  estimatedTime={item.estimatedTime}
+                  discount={item.discount}
+                  discountType={item.discountType}
+                  rating={item.displayRating}
+                  reviews={item.displayReviews}
+                  instant={item.categoryId === 'house-workers'}
+                  instantLabel={t.Instant || 'Instant'}
+                  width={homeCardWidth}
                   onPress={() => handleTrendingPress(item)}
-                >
-                  {/* Top Image with Floating Rating */}
-                  <View className="relative w-full overflow-hidden bg-slate-100" style={{ height: homeCardImageHeight, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}>
-                    <Image
-                      source={getTrendingImage(item, homeCardWidth, homeCardImageHeight, 'cover')}
-                      style={{ width: '100%', height: '100%' }}
-                      // Square box + "cover": the square service photo fills it uncropped.
-                      contentFit="cover"
-                    />
-
-                    {item.categoryId === 'house-workers' && (
-                      <View
-                        style={{
-                          position: 'absolute',
-                          top: 8,
-                          left: 8,
-                          backgroundColor: '#FEF3C7',
-                          borderColor: '#F59E0B',
-                          borderWidth: 1,
-                          borderRadius: 12,
-                          paddingHorizontal: 7,
-                          paddingVertical: 2.5,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          shadowColor: '#000',
-                          shadowOffset: { width: 0, height: 1 },
-                          shadowOpacity: 0.15,
-                          shadowRadius: 2,
-                          elevation: 3,
-                          zIndex: 10,
-                        }}
-                      >
-                        <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
-                        <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
-                          {t.Instant || 'Instant'}
-                        </Text>
-                      </View>
-                    )}
-
-                    {/* Rating Badge (Top Right) */}
-                    <View className="absolute top-2.5 right-2.5 bg-white/95 px-2 py-0.5 rounded-full flex-row items-center border border-slate-100 shadow-sm">
-                      <LucideIcon name="Star" size={layout.iconSize(10)} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
-                      <Text style={{ fontSize: typography.small }} className="text-slate-800 font-extrabold">4.8</Text>
-                    </View>
-                  </View>
-
-                  {/* Content Box with inner padding */}
-                  <View style={{ padding: spacing.md }}>
-                    <Text style={{ fontSize: typography.headline }} className="text-slate-800 font-extrabold mb-2" numberOfLines={1}>
-                      {item.name}
-                    </Text>
-
-                    <View className="flex-row justify-between items-center mt-1">
-                      <Text style={{ fontSize: typography.headline }} className="text-slate-900 font-bold">
-                        ₹{Number(item.price || 0).toFixed(2)}
-                      </Text>
-                      <View style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.xs }} className="bg-indigo-50 rounded-full border border-indigo-100/30">
-                        <Text style={{ fontSize: typography.caption }} className="text-indigo-600 font-bold">Book</Text>
-                      </View>
-                    </View>
-                  </View>
-                </TouchableOpacity>
+                />
               ))}
             </AutoScrollRow>
           </View>
           )}
 
-          {/* 7. Explore Our Work — autoplaying, muted video cards */}
-          <ExploreOurWorkSection />
+          {/* 7. Explore Our Work: silent video cards. Tapping one opens the
+              service it shows, through the same routing as every other
+              service tile here; the Services tab when there is no such service. */}
+          <ExploreOurWorkSection
+            onOpen={(keywords) => {
+              const match = subcategories.find((sc: any) => keywords.some((kw) => (sc.name || '').toLowerCase().includes(kw)));
+              if (match) handleTrendingPress(match);
+              else navigation.navigate('ServicesTab');
+            }}
+          />
 
           {/* 8. Trending Services Cards — same card style as the Services page's Trending Services section */}
           <View className="mb-6">
             <Text style={{ fontSize: typography.title2 }} className="text-slate-800 font-extrabold mb-4 px-1">Trending Services</Text>
             <AutoScrollRow horizontal showsHorizontalScrollIndicator={false} className="-mx-5 px-5">
               {trendingServices.map((item: any) => (
-                <TouchableOpacity
+                <ServiceMiniCard
                   key={item.id}
-                  activeOpacity={0.9}
-                  className="bg-white border border-slate-400 shadow-sm shadow-slate-200/10 overflow-hidden mr-3 active:scale-[0.98]"
-                  style={{ width: homeCardWidth, borderRadius: layout.borderRadius(24) }}
+                  image={getTrendingImage(item, homeCardWidth, homeCardImageHeight)}
+                  name={item.name}
+                  price={item.price}
+                  estimatedTime={item.estimatedTime}
+                  discount={item.discount}
+                  discountType={item.discountType}
+                  rating={item.displayRating}
+                  reviews={item.displayReviews}
+                  instant={item.categoryId === 'house-workers'}
+                  instantLabel={t.Instant || 'Instant'}
+                  width={homeCardWidth}
                   onPress={() => handleTrendingPress(item)}
-                >
-                  <View className="bg-slate-100">
-                    <Image
-                      source={getTrendingImage(item, homeCardWidth, homeCardImageHeight, 'cover')}
-                      style={{ width: '100%', height: homeCardImageHeight, borderTopLeftRadius: layout.borderRadius(24), borderTopRightRadius: layout.borderRadius(24) }}
-                      // Square box + "cover": the square service photo fills it uncropped.
-                      contentFit="cover"
-                    />
-                    {item.categoryId === 'house-workers' && (
-                      <View
-                        style={{
-                          position: 'absolute',
-                          top: 8,
-                          left: 8,
-                          backgroundColor: '#FEF3C7',
-                          borderColor: '#F59E0B',
-                          borderWidth: 1,
-                          borderRadius: 12,
-                          paddingHorizontal: 7,
-                          paddingVertical: 2.5,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          shadowColor: '#000',
-                          shadowOffset: { width: 0, height: 1 },
-                          shadowOpacity: 0.15,
-                          shadowRadius: 2,
-                          elevation: 3,
-                          zIndex: 10,
-                        }}
-                      >
-                        <LucideIcon name="Zap" size={10} color="#D97706" fill="#F59E0B" style={{ marginRight: 3 }} />
-                        <Text style={{ fontSize: 9.5, color: '#B45309', fontWeight: '900', letterSpacing: 0.3 }}>
-                          {t.Instant || 'Instant'}
-                        </Text>
-                      </View>
-                    )}
-                    {!!item.discount && (
-                      <View className="absolute top-3 right-3 bg-red-500 px-2 py-1 rounded">
-                        <Text style={{ fontSize: typography.small + 1 }} className="text-white font-bold">
-                          {item.discountType === 'flat' ? `₹${item.discount} OFF` : `${item.discount}% OFF`}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-
-                  <View style={{ paddingTop: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.md }}>
-                    <Text style={{ fontSize: typography.headline }} className="text-slate-800 font-extrabold" numberOfLines={1}>
-                      {item.name}
-                    </Text>
-
-                    <View className="flex-row items-center mt-1.5">
-                      <LucideIcon name="Star" size={layout.iconSize(11)} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
-                      <Text style={{ fontSize: typography.subheadline }} className="text-slate-800 font-bold">4.8</Text>
-                      <Text style={{ fontSize: typography.small }} className="text-slate-400 font-semibold ml-1">({item.estimatedTime || '1 hr'})</Text>
-                    </View>
-
-                    <View className="flex-row items-center justify-between mt-2.5 pt-2 border-t border-slate-50">
-                      <Text style={{ fontSize: typography.headline }} className="text-[#10B981] font-bold">₹{Number(item.price || 0).toFixed(2)}</Text>
-                      <View className="bg-[#10B981] p-2 rounded-lg">
-                        <LucideIcon name="ArrowRight" size={layout.iconSize(11)} color="#ffffff" />
-                      </View>
-                    </View>
-                  </View>
-                </TouchableOpacity>
+                />
               ))}
             </AutoScrollRow>
           </View>

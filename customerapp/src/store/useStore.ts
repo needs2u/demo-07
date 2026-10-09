@@ -403,6 +403,9 @@ const flaggedSubServiceCards = async (flag: 'isTrending' | 'isRecommended', load
         id: `${parent.id}::${row.id}`,
         name: row.name,
         estimatedTime: row.estimatedTime || parent.estimatedTime,
+        // Its own rating, not the parent service's.
+        displayRating: row.displayRating ?? null,
+        displayReviews: row.displayReviews ?? null,
         imageKey: image || parent.imageKey,
         images: image ? [image] : parent.images,
         subcategoryId: parent.id,

@@ -33,6 +33,7 @@ import { resolveThumbnailUrl } from '../api/client';
 import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
 import { BackButton } from '../components/BackButton';
 import { CardRating, hasCardRating } from '../components/CardRating';
+import { ServiceMiniCard } from '../components/ServiceMiniCard';
 
 // contentFit="cover" only avoids both cropping AND letterbox gaps when the
 // container's own aspect ratio exactly matches the image's real aspect
@@ -355,10 +356,10 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
   // the View All (Categories) page's cards: a square image area the photo
   // fills edge to edge. Admin's service photos are square, so "cover" on a
   // square box shows the whole photo with no empty band.
-  const serviceCardWidth = isTablet ? 220 : 180;
+  const serviceCardWidth = isTablet ? 190 : 150;
   const serviceCardImageHeight = serviceCardWidth;
   const serviceCardThumb = (url: string) =>
-    resolveThumbnailUrl(url, serviceCardWidth * 2, serviceCardImageHeight * 2, 'cover');
+    resolveThumbnailUrl(url, serviceCardWidth * 3, serviceCardImageHeight * 3, 'contain');
 
   // One Special Offers card fills the screen width (minus the side padding);
   // everything inside it is scaled up from the original 260x125 design.
@@ -1063,38 +1064,21 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                     : SERVICE_IMAGES[rawTrendingImg || '']
                       || { uri: 'https://images.unsplash.com/photo-1621905252507-b354bc25edac?q=80&w=300' };
                   return (
-                  <ScaleButton
+                  <ServiceMiniCard
                     key={item.id}
+                    image={trendingImg}
+                    name={item.name}
+                    price={item.price}
+                    estimatedTime={item.estimatedTime}
+                    discount={item.discount}
+                    discountType={item.discountType}
+                    rating={item.displayRating}
+                    reviews={item.displayReviews}
+                    instant={item.categoryId === 'house-workers'}
+                    instantLabel={t('Instant') || 'Instant'}
+                    width={serviceCardWidth}
                     onPress={() => handleSubcategoryBook(item)}
-                    style={{ width: serviceCardWidth, marginRight: 12 }}
-                    className="bg-white rounded-[24px] border border-[#083281]/25 shadow-sm shadow-slate-200/10 overflow-hidden"
-                  >
-                        {/* Square image area filled edge to edge, same as the cards on the View All page. */}
-                    <ExpoImage source={trendingImg} style={{ width: '100%', height: serviceCardImageHeight, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF' }} contentFit="cover" />
-
-                    {!!item.discount && (
-                      <View className="absolute top-3 left-3 bg-red-500 px-2 py-1 rounded">
-                        <Text className="text-white text-[10px] font-bold">{item.discountType === 'flat' ? `₹${item.discount} OFF` : `${item.discount}% OFF`}</Text>
-                      </View>
-                    )}
-
-                    <View className="pt-1 px-3.5 pb-3.5">
-                      <Text className="text-slate-800 font-extrabold text-[14px]" numberOfLines={1}>{item.name}</Text>
-
-                      <View className="flex-row items-center mt-1.5">
-                        <LucideIcon name="Star" size={11} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
-                        <Text className="text-slate-800 font-bold text-[11px]">4.8</Text>
-                        <Text className="text-slate-400 font-semibold text-[10px] ml-1">({item.estimatedTime || '1 hr'})</Text>
-                      </View>
-
-                      <View className="flex-row items-center justify-between mt-2.5 pt-2 border-t border-slate-50">
-                        <Text className="text-[#10B981] font-bold text-[14px]">₹{Number(item.price || 0).toFixed(2)}</Text>
-                        <View className="bg-[#10B981] p-2 rounded-lg">
-                          <LucideIcon name="ArrowRight" size={11} color="#ffffff" />
-                        </View>
-                      </View>
-                    </View>
-                  </ScaleButton>
+                  />
                   );
                 })}
               </AutoScrollRow>
@@ -1189,7 +1173,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
             {/* RECOMMENDED SERVICES — admin's own isRecommended toggle (separate from isTrending), same card style as Trending Services above */}
             {recommendedServices.length > 0 && (
               <View className="mt-7">
-                <Text className="text-slate-800 text-[16px] font-bold mb-3.5 px-6">Recommended Services</Text>
+                <Text className="text-slate-800 text-[16px] font-bold mb-3.5 px-6">Recommended For You</Text>
                 <AutoScrollRow
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -1202,38 +1186,21 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                       : SERVICE_IMAGES[rawRecommendedImg || '']
                         || { uri: 'https://images.unsplash.com/photo-1621905252507-b354bc25edac?q=80&w=300' };
                     return (
-                    <ScaleButton
-                      key={item.id}
-                      onPress={() => handleSubcategoryBook(item)}
-                      style={{ width: serviceCardWidth, marginRight: 12 }}
-                      className="bg-white rounded-[24px] border border-[#083281]/25 shadow-sm shadow-slate-200/10 overflow-hidden"
-                    >
-                          {/* Square image area filled edge to edge, same as the cards on the View All page. */}
-                      <ExpoImage source={recommendedImg} style={{ width: '100%', height: serviceCardImageHeight, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF' }} contentFit="cover" />
-
-                      {!!item.discount && (
-                        <View className="absolute top-3 left-3 bg-red-500 px-2 py-1 rounded">
-                          <Text className="text-white text-[10px] font-bold">{item.discountType === 'flat' ? `₹${item.discount} OFF` : `${item.discount}% OFF`}</Text>
-                        </View>
-                      )}
-
-                      <View className="pt-1 px-3.5 pb-3.5">
-                        <Text className="text-slate-800 font-extrabold text-[14px]" numberOfLines={1}>{item.name}</Text>
-
-                        <View className="flex-row items-center mt-1.5">
-                          <LucideIcon name="Star" size={11} color="#F59E0B" fill="#F59E0B" className="mr-0.5" />
-                          <Text className="text-slate-800 font-bold text-[11px]">4.8</Text>
-                          <Text className="text-slate-400 font-semibold text-[10px] ml-1">({item.estimatedTime || '1 hr'})</Text>
-                        </View>
-
-                        <View className="flex-row items-center justify-between mt-2.5 pt-2 border-t border-slate-50">
-                          <Text className="text-[#10B981] font-bold text-[14px]">₹{Number(item.price || 0).toFixed(2)}</Text>
-                          <View className="bg-[#10B981] p-2 rounded-lg">
-                            <LucideIcon name="ArrowRight" size={11} color="#ffffff" />
-                          </View>
-                        </View>
-                      </View>
-                    </ScaleButton>
+                    <ServiceMiniCard
+                    key={item.id}
+                    image={recommendedImg}
+                    name={item.name}
+                    price={item.price}
+                    estimatedTime={item.estimatedTime}
+                    discount={item.discount}
+                    discountType={item.discountType}
+                    rating={item.displayRating}
+                    reviews={item.displayReviews}
+                    instant={item.categoryId === 'house-workers'}
+                    instantLabel={t('Instant') || 'Instant'}
+                    width={serviceCardWidth}
+                    onPress={() => handleSubcategoryBook(item)}
+                  />
                     );
                   })}
                 </AutoScrollRow>
