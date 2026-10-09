@@ -247,7 +247,7 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
                     activeOpacity={0.7}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: active }}
-                    style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 12, marginRight: 8, marginBottom: -1, borderBottomWidth: 2, borderBottomColor: active ? TAB_ACTIVE : 'transparent' }}
+                    style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 12, marginRight: 20, marginBottom: -1, borderBottomWidth: 2, borderBottomColor: active ? TAB_ACTIVE : 'transparent' }}
                   >
                     <LucideIcon name={tab.icon} size={16} color={active ? TAB_ACTIVE : '#64748b'} />
                     <Text style={{ marginLeft: 7, fontSize: 14, fontWeight: active ? '600' : '500', color: active ? '#0f172a' : '#64748b' }}>{tab.label}</Text>
@@ -480,7 +480,7 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
             >
               <GoogleIcon size={18} />
               <Text className="text-slate-600 font-bold text-sm ml-2.5">
-                {googleLoading ? 'Signing in…' : 'Sign in with Google'}
+                {googleLoading ? 'Signing in…' : 'Continue with Google'}
               </Text>
             </TouchableOpacity>
 
