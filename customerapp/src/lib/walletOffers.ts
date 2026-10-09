@@ -1,6 +1,3 @@
-import { useEffect } from 'react';
-import { useStore } from '../store/useStore';
-
 // Discounts for paying by wallet, set by admin (Settings > Wallet) for all
 // bookings, one category or one service. The rules here mirror the server's
 // (backend/src/lib/walletSettings.ts), which is what actually decides how
@@ -106,15 +103,4 @@ export const walletOfferTerms = (offer: WalletOffer | null | undefined): string 
   if (offer.type === 'percent' && offer.maxDiscount) terms.push(`up to ₹${plain(offer.maxDiscount)}`);
   if (offer.minOrder) terms.push(`on bills of ₹${plain(offer.minOrder)} or more`);
   return terms.join(', ');
-};
-
-// The offers admin has set, refreshed whenever a payment page opens so a
-// change in admin shows without restarting the app.
-export const useWalletOffers = (): WalletOffer[] => {
-  const offers = useStore((state) => state.walletOffers);
-  const loadPlatformSettings = useStore((state) => state.loadPlatformSettings);
-  useEffect(() => {
-    loadPlatformSettings();
-  }, [loadPlatformSettings]);
-  return offers;
 };

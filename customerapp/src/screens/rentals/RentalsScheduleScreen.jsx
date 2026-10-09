@@ -12,7 +12,8 @@ import { useTranslation } from '../../constants/translations';
 import { resolveFeeAmount } from '../../lib/subServiceCatalog';
 import { BackButton } from '../../components/BackButton';
 import { TaxesAndFees, taxAndFeeLines } from '../../components/TaxesAndFees';
-import { useWalletOffers, pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../../lib/walletOffers';
+import { useWalletOffers } from '../../lib/useWalletOffers';
+import { pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../../lib/walletOffers';
 
 // 27 slots = 9:00 AM to 10:00 PM in 30-min intervals
 const TIME_SLOTS = Array.from({ length: 27 }, (_, i) => {

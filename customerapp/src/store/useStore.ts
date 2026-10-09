@@ -29,6 +29,26 @@ const queuedCacheWrite = (key: string, value: string): Promise<void> => {
   return result;
 };
 
+// Android reads a stored value back through a ~2 MB window; a bookings list
+// saved larger than that could never be read again ("Row too big to fit
+// into CursorWindow") and the app warned about it on every launch. The
+// copy kept for offline start-up is therefore trimmed: embedded images and
+// other very long text are dropped, and older bookings are left out until
+// it fits. The full list still comes from the server each time.
+const BOOKINGS_CACHE_MAX_CHARS = 700000;
+const BOOKINGS_CACHE_MAX_TEXT = 4000;
+const bookingsCacheJson = (bookings: any[]): string => {
+  const slim = (key: string, value: any) =>
+    typeof value === 'string' && (value.length > BOOKINGS_CACHE_MAX_TEXT || value.startsWith('data:')) ? undefined : value;
+  let keep = Math.min(bookings.length, 60);
+  let json = JSON.stringify(bookings.slice(0, keep), slim);
+  while (json.length > BOOKINGS_CACHE_MAX_CHARS && keep > 1) {
+    keep = Math.floor(keep / 2);
+    json = JSON.stringify(bookings.slice(0, keep), slim);
+  }
+  return json.length > BOOKINGS_CACHE_MAX_CHARS ? '[]' : json;
+};
+
 // Real haversine distance between the customer and a worker, used instead of
 // a hardcoded placeholder. Returns a generic label when either coordinate is
 // unavailable (e.g. worker hasn't shared a location yet).
@@ -965,6 +985,9 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
         }
       } catch (cacheErr) {
         console.warn('Failed to read cached bookings:', cacheErr);
+        // A copy too big to read is no use; clear it so this does not
+        // happen again on every launch. The server load below replaces it.
+        AsyncStorage.removeItem('cached_bookings').catch(() => {});
       }
     }
     set({ isLoading: true });
@@ -973,7 +996,7 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
       const data = Array.isArray(res.data) ? res.data : [];
       const mapped = data.map(mapBookingBackendToFrontend);
       set({ bookings: mapped, isLoading: false });
-      queuedCacheWrite('cached_bookings', JSON.stringify(mapped)).catch((cacheErr) => {
+      queuedCacheWrite('cached_bookings', bookingsCacheJson(mapped)).catch((cacheErr) => {
         console.warn('Failed to cache bookings:', cacheErr);
       });
     } catch (err: any) {

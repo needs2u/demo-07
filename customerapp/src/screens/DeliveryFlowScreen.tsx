@@ -40,7 +40,8 @@ import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import apiClient from '../api/client';
 import { BackButton } from '../components/BackButton';
 import { ProhibitedItemsSlider } from '../components/ProhibitedItemsSlider';
-import { useWalletOffers, pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../lib/walletOffers';
+import { useWalletOffers } from '../lib/useWalletOffers';
+import { pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../lib/walletOffers';
 import { GOOGLE_PLACES_API_KEY, GOOGLE_PLACES_HEADERS } from '../lib/googlePlaces';
 
 function calculateDistanceKm(

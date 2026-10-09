@@ -30,7 +30,8 @@ import { isCouponUsable, newCheckoutId } from '../lib/coupons';
 import { useAllSubServiceRows, resolveEffectivePricing, resolveFeeAmount, normalizeSubServiceName, resolveDiscountedUnitPrice, maxRewardCoins } from '../lib/subServiceCatalog';
 import { BackButton } from '../components/BackButton';
 import { TaxesAndFees, taxAndFeeLines } from '../components/TaxesAndFees';
-import { useWalletOffers, pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../lib/walletOffers';
+import { useWalletOffers } from '../lib/useWalletOffers';
+import { pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../lib/walletOffers';
 
 
 
