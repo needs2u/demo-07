@@ -186,9 +186,10 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   // imageKey, same as ServiceFormScreen's picker cards. Falls back to the
   // parent subcategory's imageKey when the sub-service has no image of its
   // own configured.
+  // A service's photo may be in its gallery rather than its main image field.
   const subcatImageKey = (selectedOption && subServiceCatalog.imagesByName[selectedOption])
     ? subServiceCatalog.imagesByName[selectedOption]
-    : subcat?.imageKey;
+    : ((subcat as any)?.images?.find((url: string) => !!url) || subcat?.imageKey);
 
   const handleCartAction = () => {
     if (subcat) {

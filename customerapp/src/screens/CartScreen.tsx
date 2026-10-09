@@ -102,9 +102,46 @@ const getNext7Days = () => {
   return dates;
 };
 
+// The picture for a cart item.
+//
+// It used to be whatever address was saved on the item when it was added to
+// the cart, and a stock illustration whenever that was missing or was not a
+// full web address. That happened often enough to notice: a service whose
+// photo is in its gallery rather than its main image field, a sub-service
+// with no photo of its own, an item added before the catalogue had finished
+// loading, or a photo admin changed afterwards.
+//
+// Now the catalogue is asked first, each time the cart is shown: the
+// sub-service's own photo, then the service's, and only then what was saved
+// on the item. A stock illustration is the last resort.
+const isRemote = (value: unknown): value is string =>
+  typeof value === 'string' && (value.startsWith('http') || value.startsWith('/'));
+const resolveCartImage = (item: any, service: any, subService: any) => {
+  const candidates = [
+    subService?.imageUrl,
+    ...(Array.isArray(service?.images) ? service.images : []),
+    service?.imageKey,
+    item?.imageKey,
+    ...(Array.isArray(item?.images) ? item.images : []),
+  ];
+  const remote = candidates.find(isRemote);
+  if (remote) {
+    const uri = resolveThumbnailUrl(remote, 300);
+    if (uri) return { uri };
+  }
+  const local = [service?.imageKey, item?.imageKey, service?.id, item?.id]
+    .filter((key) => typeof key === 'string' && key)
+    .flatMap((key: string) => [key, key.replace(/-/g, '_')])
+    .map((key) => SERVICE_IMAGES[key])
+    .find(Boolean);
+  return local || require('../../assets/n2pics/help.png');
+};
+
 // Premium Animated Card Component
 interface CardProps {
   item: any;
+  // The item's picture, worked out by the screen from the live catalogue.
+  image: any;
   unitPrice: number;
   // The "was" price to strike through; null when there is nothing to show.
   originalPrice: number | null;
@@ -112,15 +149,8 @@ interface CardProps {
   onUpdateQty: (qty: number) => void;
 }
 
-const CartItemCard: React.FC<CardProps> = ({ item, unitPrice, originalPrice, onRemove, onUpdateQty }) => {
-  // Admin-uploaded photo takes priority over the bundled local illustrations,
-  // matching every other screen that shows this subcategory's image.
-  const fallbackImage = (item.imageKey && item.imageKey.startsWith('http'))
-    ? { uri: resolveThumbnailUrl(item.imageKey, 300) }
-    : (item.imageKey && SERVICE_IMAGES[item.imageKey])
-    || SERVICE_IMAGES[item.id]
-    || SERVICE_IMAGES[item.id.replace(/-/g, '_')]
-    || require('../../assets/n2pics/help.png');
+const CartItemCard: React.FC<CardProps> = ({ item, image, unitPrice, originalPrice, onRemove, onUpdateQty }) => {
+  const fallbackImage = image;
 
   const quantity = item.quantity || 1;
   const percentOff = originalPrice ? Math.round(((originalPrice - unitPrice) / originalPrice) * 100) : 0;
@@ -332,6 +362,18 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   // actually configured with in admin. This is the per-item source of truth
   // both the live bill below and the checkout handler's per-booking totals
   // are built from, so what's shown always matches what's charged.
+  // The service and sub-service a cart item stands for, read from the live
+  // catalogue (the same lookup the pricing below uses).
+  const imageForItem = (item: any) => {
+    const serviceId = getOriginalSubcategoryId(item.id, subcategories);
+    const service = subcategories.find((s: any) => (s.id || s._id) === serviceId);
+    const optionName = getItemSubServiceName(item, service);
+    const subService = optionName
+      ? allSubServiceRows.find((r) => r.subcategoryId === serviceId && normalizeSubServiceName(r.name) === normalizeSubServiceName(optionName))
+      : undefined;
+    return resolveCartImage(item, service, subService);
+  };
+
   const resolveItemPricing = (item: any) => {
     const resolvedSubcategoryId = getOriginalSubcategoryId(item.id, subcategories);
     const resolvedSubcat = subcategories.find((s: any) => (s.id || s._id) === resolvedSubcategoryId);
@@ -832,6 +874,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                 <CartItemCard
                   key={item.id}
                   item={item}
+                  image={imageForItem(item)}
                   unitPrice={itemPricings[idx].unitPrice}
                   originalPrice={itemPricings[idx].originalPrice}
                   onRemove={() => removeFromCart(item.id)}
@@ -987,12 +1030,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                     const slotKey = getSlotKey(item);
                     const isExpanded = expandedServiceId === slotKey;
                     const slot = selectedSlots[slotKey];
-                    const fallbackImage = (item.imageKey && item.imageKey.startsWith('http'))
-                      ? { uri: resolveThumbnailUrl(item.imageKey, 300) }
-                      : (item.imageKey && SERVICE_IMAGES[item.imageKey])
-                      || SERVICE_IMAGES[item.id]
-                      || SERVICE_IMAGES[item.id.replace(/-/g, '_')]
-                      || require('../../assets/n2pics/help.png');
+                    const fallbackImage = imageForItem(item);
 
                     return (
                       <View 
