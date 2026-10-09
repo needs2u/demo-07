@@ -271,6 +271,8 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
   // Payment states
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  // The bill is one "Total Bill" row until it is tapped open.
+  const [isBillOpen, setIsBillOpen] = useState(false);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'UPI' | 'Wallet' | 'COD'>('UPI');
   const walletOffers = useWalletOffers();
   const [isProcessingPayment] = useState(false);
@@ -1334,7 +1336,26 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                       </View>
                     )}
 
-                    <Text className="text-slate-800 font-extrabold text-[15px] mb-3">Bill Details</Text>
+                    {/* One "Total Bill" row; tapping it opens the price details. */}
+                    <TouchableOpacity
+                      onPress={() => setIsBillOpen(!isBillOpen)}
+                      activeOpacity={0.8}
+                      accessibilityRole="button"
+                      accessibilityLabel={isBillOpen ? 'Hide price details' : 'Show price details'}
+                      className="flex-row items-center justify-between"
+                    >
+                      <View>
+                        <Text className="text-slate-800 font-extrabold text-[15px]">Total Bill</Text>
+                        <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">{isBillOpen ? 'Tap to hide price details' : 'Tap to view price details'}</Text>
+                      </View>
+                      <View className="flex-row items-center">
+                        <Text className="text-[#083281] font-bold text-lg mr-1.5">₹{Number(grandTotal || 0).toFixed(2)}</Text>
+                        <LucideIcon name={isBillOpen ? 'ChevronUp' : 'ChevronDown'} size={18} color="#083281" />
+                      </View>
+                    </TouchableOpacity>
+
+                    {isBillOpen && (
+                    <View className="mt-4">
                     
                     <View className="flex-row justify-between items-center mb-2.5">
                       <Text className="text-slate-500 font-semibold text-xs">Item Total</Text>
@@ -1396,6 +1417,8 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                         ₹{Number(grandTotal || 0).toFixed(2)}
                       </Text>
                     </View>
+                    </View>
+                    )}
                   </View>
                 </View>
               )}

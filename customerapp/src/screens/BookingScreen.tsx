@@ -206,6 +206,8 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   // the default. A slot passed in via params (e.g. re-editing an existing
   // booking) counts as already selected.
   const [hasSelectedTime, setHasSelectedTime] = useState(() => !!params.time);
+  // The bill is one "Total Bill" row until it is tapped open.
+  const [isBillOpen, setIsBillOpen] = useState(false);
   const [address, setAddress] = useState(location || '');
   const [notes, setNotes] = useState('');
   const [showAddressPicker, setShowAddressPicker] = useState(false);
@@ -1107,11 +1109,29 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
               </View>
             </View>
 
-            {/* Price Breakdown Inline */}
+            {/* The bill. Hidden until a time slot is picked; then one "Total
+                Bill" row, which opens the price details when tapped. */}
+            {hasSelectedTime && (
             <View className="border-t border-slate-100 pt-4">
-              <Text className="text-slate-600 text-s font-bold tracking-wide mb-3">{t('Price Details') || 'Price Breakdown'}</Text>
-              
-              <View style={styles.priceBreakdownCard}>
+              <TouchableOpacity
+                onPress={() => setIsBillOpen(!isBillOpen)}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel={isBillOpen ? 'Hide price details' : 'Show price details'}
+                className="flex-row items-center justify-between bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3.5"
+              >
+                <View>
+                  <Text className="text-slate-800 font-extrabold text-sm">Total Bill</Text>
+                  <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">{isBillOpen ? 'Tap to hide price details' : 'Tap to view price details'}</Text>
+                </View>
+                <View className="flex-row items-center">
+                  <Text className="text-[#083281] font-extrabold text-lg mr-1.5">₹{Number(finalAmount || 0).toFixed(2)}</Text>
+                  <LucideIcon name={isBillOpen ? 'ChevronUp' : 'ChevronDown'} size={18} color="#083281" />
+                </View>
+              </TouchableOpacity>
+
+              {isBillOpen && (
+              <View style={[styles.priceBreakdownCard, { marginTop: 10 }]}>
                 <View style={styles.priceRow}>
                   <Text style={styles.priceLabel}>{t('base_rate') || 'Item Total'}</Text>
                   <View className="flex-row items-center">
@@ -1208,7 +1228,9 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   <Text style={[styles.priceValue, { fontWeight: '900', color: '#083281', fontSize: 18 }]}>₹{Number(finalAmount || 0).toFixed(2)}</Text>
                 </View>
               </View>
+              )}
             </View>
+            )}
 
             {/* Coupon UI */}
             <View className="mt-4 border-t border-slate-100 pt-4">
