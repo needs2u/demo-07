@@ -25,6 +25,7 @@ import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { TOP_CATEGORIES_DATA } from './HomeScreen';
 import { isCustomCategory } from '../lib/categoryRouting';
 import { b2bApi } from './b2b/b2bApi';
+import { CardRating, hasCardRating } from '../components/CardRating';
 const SERVICE_IMAGES: Record<string, any> = {
   hourly_bookings: require('../../assets/withnobg/householdhelper.png'),
   bathroom_cleaning: require('../../assets/withnobg/bathcleaning.png'),
@@ -659,6 +660,12 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                             {/* Duration only. A "4.8" star used to sit here: a
                                 figure written into the app, the same on
                                 every card. */}
+                            {/* Admin's rating for this service, when one is set. */}
+                            {!hidePricing && hasCardRating(subcat.displayRating) && (
+                              <View style={{ marginTop: 3 }}>
+                                <CardRating rating={subcat.displayRating} reviews={subcat.displayReviews} size={9} compact />
+                              </View>
+                            )}
                             {!hidePricing && (
                               <View className="flex-row items-center mt-1">
                                 <LucideIcon name="Clock" size={9} color="#94a3b8" className="mr-0.5" />

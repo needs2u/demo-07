@@ -15,6 +15,7 @@ import { useSubServiceOptions, getEffectiveSubServiceCategoryId, resolveEffectiv
 import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicText, useDynamicTexts } from '../lib/useDynamicTranslation';
 import { BackButton } from '../components/BackButton';
+import { CardRating, hasCardRating } from '../components/CardRating';
 
 export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorkerDetails'>> = ({ route, navigation }) => {
   const { subcategoryId, selectedOption: preselectedOption } = route.params;
@@ -328,6 +329,12 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                       </Text>
 
                       <View className="flex-row items-center mt-2 space-x-3">
+                        {/* Admin's rating for this sub-service, when one is set. */}
+                        {hasCardRating(optRow?.displayRating) && (
+                          <View style={{ marginRight: 10 }}>
+                            <CardRating rating={optRow?.displayRating} reviews={optRow?.displayReviews} size={10} />
+                          </View>
+                        )}
                         <View className="flex-row items-center">
                           <LucideIcon name="Clock" size={10} color="#94a3b8" className="mr-0.5" />
                           <Text className="text-slate-500 font-bold text-[10px]">

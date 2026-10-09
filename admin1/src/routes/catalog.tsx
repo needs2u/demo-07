@@ -38,6 +38,12 @@ import { toast } from "sonner";
 import { api, downloadImage } from "@/lib/api";
 import { SERVICE_IMAGES } from "@/lib/serviceImages";
 
+// A card rating as admin typed it: 0.1 to 5, or nothing.
+const ratingOrNull = (v: any): number | null => {
+  const n = Number(v);
+  return v === "" || v === null || v === undefined || !Number.isFinite(n) || n <= 0 ? null : Math.min(5, Math.round(n * 10) / 10);
+};
+
 export const Route = createFileRoute("/catalog")({
   head: () => ({ meta: [{ title: "Catalog — needs2u Admin" }, { name: "description", content: "Categories, services, pricing and availability." }] }),
   component: Catalog,
@@ -63,6 +69,9 @@ type Service = {
   discount?: number;
   discountType?: "percent" | "flat";
   strikeoutPrice?: number | null;
+  // Shown on the service's card in the app: e.g. 4.2 and "10k".
+  displayRating?: number | null;
+  displayReviews?: string | null;
   estimatedTime: string;
   gstRate?: number;
   gstType?: "percent" | "flat";
@@ -223,6 +232,8 @@ function Catalog() {
         discount: s.discount || 0,
         discountType: s.discountType || "percent",
         strikeoutPrice: s.strikeoutPrice ?? null,
+        displayRating: s.displayRating ?? null,
+        displayReviews: s.displayReviews ?? "",
         gstRate: s.gstRate !== undefined ? Number(s.gstRate) : 0,
         gstType: s.gstType || "percent",
         convenienceRate: s.convenienceRate !== undefined ? Number(s.convenienceRate) : 0,
@@ -370,6 +381,8 @@ function Catalog() {
         discount: numOrNull(editingSubService.discount),
         discountType: typeOrNull(editingSubService.discount, editingSubService.discountType),
         strikeoutPrice: numOrNull(editingSubService.strikeoutPrice),
+        displayRating: ratingOrNull(editingSubService.displayRating),
+        displayReviews: String(editingSubService.displayReviews || "").trim() || null,
         gstRate: numOrNull(editingSubService.gstRate),
         gstType: typeOrNull(editingSubService.gstRate, editingSubService.gstType),
         convenienceRate: numOrNull(editingSubService.convenienceRate),
@@ -495,6 +508,8 @@ function Catalog() {
         discount: numOrZero(editingSrv.discount),
         discountType: editingSrv.discountType || "percent",
         strikeoutPrice: numOrNull(editingSrv.strikeoutPrice),
+        displayRating: ratingOrNull(editingSrv.displayRating),
+        displayReviews: String(editingSrv.displayReviews || "").trim() || null,
         gstRate: numOrZero(editingSrv.gstRate),
         gstType: editingSrv.gstType || "percent",
         convenienceRate: numOrZero(editingSrv.convenienceRate),
@@ -1105,6 +1120,17 @@ function Catalog() {
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5">
+                    <Label>Rating (out of 5)</Label>
+                    <Input type="number" min={0} max={5} step={0.1} value={editingSrv.displayRating ?? ""} onChange={e => setEditingSrv(s => ({ ...s, displayRating: e.target.value as any }))} placeholder="e.g. 4.2" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Reviews</Label>
+                    <Input value={editingSrv.displayReviews ?? ""} onChange={e => setEditingSrv(s => ({ ...s, displayReviews: e.target.value }))} placeholder="e.g. 10k" />
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground -mt-2">Shown on the card in the app as "4.2 (10k reviews)". Leave Rating empty to show no rating.</p>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
                     <Label>GST Tax Rate</Label>
                     <div className="flex gap-2">
                       <Input type="number" className="flex-1" value={editingSrv.gstRate ?? ""} onChange={e => setEditingSrv(s => ({...s, gstRate: e.target.value as any}))} placeholder="e.g. 0" />
@@ -1450,6 +1476,17 @@ function Catalog() {
               <Label>Strikeout Price (₹)</Label>
               <Input type="number" value={editingSubService.strikeoutPrice ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, strikeoutPrice: e.target.value }))} placeholder="e.g. 999 — the crossed-out price shown in the app; blank = inherit parent" />
             </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label>Rating (out of 5)</Label>
+                <Input type="number" min={0} max={5} step={0.1} value={editingSubService.displayRating ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, displayRating: e.target.value }))} placeholder="e.g. 4.2" />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Reviews</Label>
+                <Input value={editingSubService.displayReviews ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, displayReviews: e.target.value }))} placeholder="e.g. 10k" />
+              </div>
+            </div>
+            <p className="text-[11px] text-muted-foreground -mt-2">Shown on the card in the app as "4.2 (10k reviews)". Leave Rating empty to show no rating.</p>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label>GST Tax Rate</Label>

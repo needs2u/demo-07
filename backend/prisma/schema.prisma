@@ -113,6 +113,10 @@ model Subcategory {
   // they want shown crossed out, with no math involved. Only used for
   // display when set and greater than the real price.
   strikeoutPrice Float?
+  // The rating and review count shown on the card in the app, as admin
+  // typed them (e.g. 4.2 and "10k"). Not worked out from customer reviews.
+  displayRating  Float?
+  displayReviews String?
   gstRate       Float?   @default(18)
   gstType       String?  @default("percent") // percent or flat — mirrors insuranceType below
   convenienceRate Float? @default(10)
@@ -161,6 +165,10 @@ model SubService {
   discount      Float?
   discountType  String?  // percent or flat
   strikeoutPrice Float?  // see Subcategory.strikeoutPrice — same inherit-if-null behavior
+  // The rating and review count shown on the card in the app, as admin
+  // typed them (e.g. 4.2 and "10k"). Not worked out from customer reviews.
+  displayRating  Float?
+  displayReviews String?
   gstRate       Float?
   gstType       String?  // percent or flat
   convenienceRate Float?

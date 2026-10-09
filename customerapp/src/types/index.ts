@@ -18,6 +18,9 @@ export interface Subcategory {
   discount?: number;
   discountType?: 'percent' | 'flat';
   strikeoutPrice?: number;
+  // The rating and review count admin entered for the card (e.g. 4.2, "10k").
+  displayRating?: number | null;
+  displayReviews?: string | null;
   gstRate?: number;
   gstType?: 'percent' | 'flat';
   convenienceRate?: number;

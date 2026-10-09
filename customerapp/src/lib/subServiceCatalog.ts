@@ -16,6 +16,9 @@ export interface SubServiceRow {
   imageUrl: string | null;
   // null = inherit the parent Subcategory's estimatedTime.
   estimatedTime: string | null;
+  // The rating and review count admin entered for this sub-service's card.
+  displayRating: number | null;
+  displayReviews: string | null;
   sortOrder: number;
   // Pricing/fee overrides — null/undefined on any of these means "inherit
   // the parent Subcategory's value", same convention the backend schema
@@ -133,6 +136,8 @@ const fetchAll = (): Promise<SubServiceRow[]> => {
         description: s.description || null,
         imageUrl: s.imageUrl || null,
         estimatedTime: s.estimatedTime || null,
+        displayRating: s.displayRating ?? null,
+        displayReviews: s.displayReviews ?? null,
         sortOrder: s.sortOrder ?? 0,
         price: s.price ?? null,
         discount: s.discount ?? null,

@@ -16,6 +16,7 @@ import { isCustomCategory } from '../lib/categoryRouting';
 import { useResponsive } from '../lib/useResponsive';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { BackButton } from '../components/BackButton';
+import { CardRating, hasCardRating } from '../components/CardRating';
 
 
 export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = ({ route, navigation }) => {
@@ -285,16 +286,22 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
             // one per row, not reflow into a multi-column grid.
             const cardWidth = '100%';
             const imageWidth = isTablet ? 140 : (screenWidth < 360 ? 110 : 125);
+            // Apartments & Community: the picture is shown whole across the
+            // top of the card, with the details under it, instead of a narrow
+            // strip down the side that cut most of it off.
+            const fullImageCard = categoryId === 'apartment-community';
 
             return (
               <CardContainer
                 key={subcat.id}
                 {...containerProps}
                 style={{ width: cardWidth === '100%' ? '100%' : (cardWidth as any), marginBottom: spacing.md, minHeight: 136 }}
-                className="bg-white rounded-[24px] border border-[#083281]/25 flex-row shadow-sm shadow-slate-100/20 overflow-hidden"
+                className={`bg-white rounded-[24px] border border-[#083281]/25 ${fullImageCard ? 'flex-col' : 'flex-row'} shadow-sm shadow-slate-100/20 overflow-hidden`}
               >
-                {/* Left side Service Cover Image */}
-                <View style={{ width: imageWidth, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
+                {/* Service cover image: down the left side, or across the top for a full-image card */}
+                <View style={fullImageCard
+                  ? { width: '100%', aspectRatio: 16 / 9, position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }
+                  : { width: imageWidth, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
                   <Image
                     source={finalImage}
                     style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
@@ -318,6 +325,12 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
 
                     {/* Rating & Duration Row */}
                     <View className="flex-row items-center mt-2 space-x-3.5">
+                      {/* Admin's rating for this service, when one is set. */}
+                      {hasCardRating(subcat.displayRating) && (
+                        <View style={{ marginRight: 10 }}>
+                          <CardRating rating={subcat.displayRating} reviews={subcat.displayReviews} size={typography.small + 1} />
+                        </View>
+                      )}
                       <View className="flex-row items-center">
                         <LucideIcon name="Clock" size={12} color="#94a3b8" className="mr-0.5" />
                         <Text className="text-slate-500 font-bold" style={{ fontSize: typography.small + 1 }}>{metadata.duration}</Text>

@@ -14,6 +14,10 @@ ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "walletDiscount" DOUBLE PRECISION
 ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "zeroCommission" BOOLEAN DEFAULT false;
 ALTER TABLE "Worker" ADD COLUMN IF NOT EXISTS "deliveryPlanName" TEXT;
 ALTER TABLE "Worker" ADD COLUMN IF NOT EXISTS "deliveryPlanExpiresAt" TIMESTAMP(3);
+ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "displayRating" DOUBLE PRECISION;
+ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "displayReviews" TEXT;
+ALTER TABLE "SubService" ADD COLUMN IF NOT EXISTS "displayRating" DOUBLE PRECISION;
+ALTER TABLE "SubService" ADD COLUMN IF NOT EXISTS "displayReviews" TEXT;
 
 -- -----------------------------------------------------------------------------
 -- 2. B2BBusiness: profile fields

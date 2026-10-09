@@ -45,6 +45,9 @@ export const VoiceSearchButton: React.FC<VoiceSearchButtonProps> = ({
     useVoiceRecognition({ active, onFinalResult: finalOnly ? onResult : undefined });
   const wasListening = useRef(false);
   const chip = size + 14;
+  // With no chip around it the mic is drawn larger, filling the space the
+  // chip took. The tap area stays the same.
+  const iconSize = size + 8;
   const pulse = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -123,13 +126,13 @@ export const VoiceSearchButton: React.FC<VoiceSearchButtonProps> = ({
           borderRadius: chip / 2,
           alignItems: 'center',
           justifyContent: 'center',
-          // 8-digit hex: the mic colour at ~12% opacity
-          backgroundColor: active ? LISTENING_COLOR : `${color}1F`,
+          // No chip behind the mic when idle; it fills in only while listening.
+          backgroundColor: active ? LISTENING_COLOR : 'transparent',
         }}
       >
         {/* The mic itself is always the blue of the selected tab in the
             bottom bar; `color` only tints the chip behind it. */}
-        <LucideIcon name="Mic" size={size} color={active ? '#FFFFFF' : MIC_ICON_COLOR} />
+        <LucideIcon name="Mic" size={active ? size : iconSize} color={active ? '#FFFFFF' : MIC_ICON_COLOR} />
       </View>
     </TouchableOpacity>
   );

@@ -32,6 +32,7 @@ import { AutoScrollRow } from '../components/AutoScrollRow';
 import { resolveThumbnailUrl } from '../api/client';
 import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
 import { BackButton } from '../components/BackButton';
+import { CardRating, hasCardRating } from '../components/CardRating';
 
 // contentFit="cover" only avoids both cropping AND letterbox gaps when the
 // container's own aspect ratio exactly matches the image's real aspect
@@ -679,6 +680,12 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
             </Text>
 
             <View className="flex-row items-center mt-2 space-x-3.5">
+              {/* Admin's rating for this service, when one is set. */}
+              {hasCardRating(subcat.displayRating) && (
+                <View style={{ marginRight: 10 }}>
+                  <CardRating rating={subcat.displayRating} reviews={subcat.displayReviews} size={typography.small + 1} />
+                </View>
+              )}
               <View className="flex-row items-center">
                 <LucideIcon name="Clock" size={12} color="#94a3b8" className="mr-0.5" />
                 <Text className="text-slate-500 font-bold" style={{ fontSize: typography.small + 1 }}>{metadata.duration}</Text>
