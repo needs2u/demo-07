@@ -697,7 +697,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               {/* Pricing breakdown */}
               <View className="space-y-1.5">
                 <View className="flex-row justify-between items-center py-0.5">
-                  <Text className="text-slate-600 text-[12px] font-medium">Base Rate</Text>
+                  <Text className="text-slate-600 text-[12px] font-medium">Item Total</Text>
                   <Text className="text-slate-800 font-bold text-[12px]">₹{Number(baseAmount || 0).toFixed(2)}</Text>
                 </View>
                 <TaxesAndFees

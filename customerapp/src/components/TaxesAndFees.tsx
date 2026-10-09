@@ -27,7 +27,9 @@ export const sumFeeLines = (lines: FeeLine[]): number =>
 // One "Govt Taxes & Fees" line on a bill, with a link under it that opens
 // the breakup: how much of it is GST and how much is each fee. Every payment
 // page uses this, so the wording and the arithmetic are the same everywhere.
-// Renders nothing when there is nothing to charge.
+//
+// The platform fee is not part of that line: it has its own row right
+// below, shown even when it is ₹0 so the customer can see none was charged.
 export const TaxesAndFees: React.FC<{
   lines: FeeLine[];
   // The page's own styles for a bill row, so this line looks like its neighbours.
@@ -41,9 +43,11 @@ export const TaxesAndFees: React.FC<{
   sign?: string;
 }> = ({ lines, style, rowStyle, labelStyle, valueStyle, linkColor = '#083281', sign = '' }) => {
   const [open, setOpen] = useState(false);
-  const charged = lines.filter((line) => (Number(line.amount) || 0) > 0);
+  const isPlatformFee = (line: FeeLine) => line.label.startsWith('Platform Fee');
+  const platformLine = lines.find(isPlatformFee);
+  const charged = lines.filter((line) => !isPlatformFee(line) && (Number(line.amount) || 0) > 0);
   const total = sumFeeLines(charged);
-  if (total <= 0) return null;
+  if (total <= 0 && !platformLine) return null;
 
   const row: StyleProp<ViewStyle> = [{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, rowStyle];
   const label: StyleProp<TextStyle> = [{ fontSize: 12, fontWeight: '600', color: '#64748b' }, labelStyle];
@@ -51,6 +55,8 @@ export const TaxesAndFees: React.FC<{
 
   return (
     <View style={style}>
+      {total > 0 ? (
+      <>
       <View style={row}>
         <Text style={label}>Govt Taxes & Fees</Text>
         <Text style={value}>{sign}₹{total.toFixed(2)}</Text>
@@ -75,6 +81,15 @@ export const TaxesAndFees: React.FC<{
               <Text style={{ fontSize: 11, fontWeight: '600', color: '#475569' }}>₹{(Number(line.amount) || 0).toFixed(2)}</Text>
             </View>
           ))}
+        </View>
+      ) : null}
+      </>
+      ) : null}
+
+      {platformLine ? (
+        <View style={[row, total > 0 ? { marginTop: 6 } : null]}>
+          <Text style={label}>{platformLine.label}</Text>
+          <Text style={value}>{sign}₹{(Number(platformLine.amount) || 0).toFixed(2)}</Text>
         </View>
       ) : null}
     </View>

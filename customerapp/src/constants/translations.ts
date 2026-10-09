@@ -6,7 +6,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   en: {
     // Common terms
     back: 'Back',
-    base_rate: 'Base Rate',
+    base_rate: 'Item Total',
     visitation_charges: 'Visitation Charges',
     service_duration: 'Duration',
     quantity: 'Quantity',

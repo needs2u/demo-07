@@ -1113,7 +1113,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
               
               <View style={styles.priceBreakdownCard}>
                 <View style={styles.priceRow}>
-                  <Text style={styles.priceLabel}>{t('base_rate') || 'Base Rate'}</Text>
+                  <Text style={styles.priceLabel}>{t('base_rate') || 'Item Total'}</Text>
                   <View className="flex-row items-center">
                     <Text style={styles.priceValue}>₹{Number(effectiveWorkerRate || 0).toFixed(2)}</Text>
                   </View>

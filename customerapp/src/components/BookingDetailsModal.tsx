@@ -65,7 +65,7 @@ export const BookingDetailsModal: React.FC<Props> = ({ booking, onClose, actions
   // Same lines, labels and order as the price breakdown shown while booking
   // (BookingScreen.tsx). Only charges that were actually applied are listed.
   const charges: [string, string][] = ([
-    [t('base_rate') || 'Base Rate', booking.baseAmount, ''],
+    [t('base_rate') || 'Item Total', booking.baseAmount, ''],
     [t('visitation_charges') || 'Visitation Charges', booking.visitationFee, '+'],
     [t('Priority Fee') || 'Priority Tip', booking.priorityFee, '+'],
     ['Cash on Delivery Fee', booking.codFee, '+'],
