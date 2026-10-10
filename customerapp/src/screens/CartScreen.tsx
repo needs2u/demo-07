@@ -1581,13 +1581,13 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                     selectedPaymentMethod === 'COD' ? 'border-[#083281] bg-blue-50/10' : 'border-slate-200'
                   }`}
                 >
-                  <View className="flex-row items-center">
+                  <View className="flex-row items-center flex-1 mr-3">
                     <View className="bg-amber-50/70 p-2.5 rounded-xl mr-3">
                       <LucideIcon name="Banknote" size={20} color="#d97706" />
                     </View>
-                    <View>
-                      <View className="flex-row items-center">
-                        <Text className="text-slate-800 font-extrabold text-sm">Cash on Delivery</Text>
+                    <View className="flex-1">
+                      <View className="flex-row items-center flex-wrap">
+                        <Text className="text-slate-800 font-extrabold text-sm" style={{ flexShrink: 1 }}>Cash on Delivery</Text>
                         <View className="bg-amber-100 px-1.5 py-0.5 rounded ml-2">
                           <Text className="text-amber-800 font-bold text-[9px]">+₹{Number(codFee || 20).toFixed(2)}</Text>
                         </View>
