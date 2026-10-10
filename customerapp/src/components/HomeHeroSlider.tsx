@@ -169,7 +169,9 @@ const styles = StyleSheet.create({
   // pushed down from the original top:20 to clear the header row now
   // sitting above it on the same photo.
   content: { position: 'absolute', left: 20, right: '42%' },
-  title: { fontSize: 21, fontWeight: '800', lineHeight: 26 },
+  // Regular weight: the lightest Inter the app carries. (Asked for by the
+  // owner, who found the medium of other headings too heavy over a photo.)
+  title: { fontSize: 21, fontWeight: '400', lineHeight: 26 },
 });
 
 export default HomeHeroSlider;
