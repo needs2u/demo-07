@@ -23,15 +23,14 @@ import { StyleSheet, StyleProp, TextStyle } from 'react-native';
 
 // Requested weight -> the Inter file to draw it with.
 //
-// The model is the Help & Support page: section names, headings and
-// sub-headings in medium, everything else in regular. So whatever a screen
-// asks for from 500 up to 800 is drawn in medium; only 900, used for totals
-// and the largest figures, is drawn a step heavier, in semi-bold. Nothing is
-// drawn in bold.
+// The model is the Help & Support page, which uses two weights and no more:
+// regular for what is read, medium for what names or labels something.
+// Every screen follows it. Whatever weight a screen asks for, text is drawn
+// in regular (up to 400) or medium (anything heavier); nothing is drawn in
+// semi-bold or bold. Emphasis comes from size and colour, as on that page.
 const FACES: [number, string][] = [
-  [400, 'Inter_400Regular'], // 100-400: body text, descriptions, inputs
-  [800, 'Inter_500Medium'], // 500-800: section names, headings, labels, buttons
-  [900, 'Inter_600SemiBold'], // 900: totals and the largest figures
+  [400, 'Inter_400Regular'], // body text, descriptions, values, input text
+  [900, 'Inter_500Medium'], // section names, headings, labels, buttons, prices
 ];
 
 const WEIGHT_WORDS: Record<string, number> = { normal: 400, bold: 700 };
