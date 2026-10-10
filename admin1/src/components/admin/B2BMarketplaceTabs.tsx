@@ -204,7 +204,7 @@ export function B2BItemsTab() {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<any | null>(null);
   const [uploading, setUploading] = useState(false);
-  const { data: items = [], isLoading } = useQuery({ queryKey: ["b2b-items"], queryFn: api.getB2BItems });
+  const { data: items = [], isLoading, isError, error } = useQuery({ queryKey: ["b2b-items"], queryFn: api.getB2BItems });
   // Same cache as the Businesses tab, for the "which business" picker.
   const { data: businesses = [] } = useQuery({ queryKey: ["b2b"], queryFn: api.getB2BBusinesses });
 
@@ -268,6 +268,13 @@ export function B2BItemsTab() {
 
       {isLoading ? (
         <div className="flex justify-center p-12 text-sm text-muted-foreground">Loading products and services...</div>
+      ) : isError ? (
+        // An empty table here used to mean either "none listed" or "the list
+        // could not be loaded"; the second now says so, with the reason.
+        <div className="rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+          Could not load products and services: {(error as any)?.response?.data?.message || (error as any)?.message || "unknown error"}
+          {(error as any)?.response?.status ? ` (code ${(error as any).response.status})` : ""}
+        </div>
       ) : (
         <DataTable title="Products & Services" columns={cols} rows={items} />
       )}
