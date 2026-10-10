@@ -43,7 +43,7 @@ export const RazorpayCheckoutScreen = () => {
   const configError = keyLoading
     ? null
     : !keyId
-    ? 'Payment is not configured (missing Razorpay key). Please contact support.'
+    ? 'Payment is not configured. Please contact support.'
     : !amount || amount <= 0
     ? 'Invalid payment amount. Please go back and try again.'
     : !bookingId

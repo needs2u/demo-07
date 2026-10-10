@@ -319,13 +319,13 @@ async function executeDisbursement(workerId: string, amount: number, payoutMetho
     return {
       ok: false,
       status: 502,
-      message: rzpErrorDetails?.description || rzpErrorDetails?.message || 'Payout failed at Razorpay. Please try again or contact support.',
+      message: rzpErrorDetails?.description || rzpErrorDetails?.message || 'Payout failed. Please try again or contact support.',
       razorpayError: rzpErrorDetails,
     };
   }
 
   const transactionId = razorpayResponse?.id || razorpayResponse?.utr || fallbackUtr;
-  const statusText = razorpayResponse?.status ? `Paid via Razorpay X (${razorpayResponse.status})` : 'Paid via Razorpay X';
+  const statusText = razorpayResponse?.status ? `Paid (${razorpayResponse.status})` : 'Paid';
 
   // Debit the ledger and log the transaction together — both must land or
   // neither should, otherwise a crash between them would either double-pay
@@ -340,7 +340,7 @@ async function executeDisbursement(workerId: string, amount: number, payoutMetho
       data: {
         workerId: worker.id,
         amount,
-        title: `Razorpay X Payout [${transactionId}] to ${useUpi ? `UPI: ${upiId}` : `A/C ***${(accountNumber || '').slice(-4)}`}`,
+        title: `Payout [${transactionId}] to ${useUpi ? `UPI: ${upiId}` : `A/C ***${(accountNumber || '').slice(-4)}`}`,
         type: 'payout',
         status: razorpayResponse?.status || 'Completed'
       }

@@ -424,7 +424,7 @@ function Payments() {
                       <td className="p-3 text-muted-foreground font-mono">{tx.date}</td>
                       <td className="p-3 text-right">
                         <span className="bg-emerald-100 text-emerald-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
-                          {tx.status || 'Paid via Razorpay X ✓'}
+                          {tx.status || 'Paid ✓'}
                         </span>
                       </td>
                     </tr>

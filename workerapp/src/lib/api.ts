@@ -161,13 +161,19 @@ export const getWorkerEarnings = async (workerId: string) => {
   const response = await api.get(`/api/workers/${workerId}/earnings`);
   const data = response.data || {};
 
+  // Transactions saved before the payment company's name was taken out of
+  // the wording still carry it; it is not shown.
+  const plain = (text: string) => String(text || '')
+    .replace(/\s*(via|by|at)\s+razorpay(\s*x)?/gi, '')
+    .replace(/razorpay(\s*x)?\s*/gi, '')
+    .trim();
   const transactions = (data.transactions || []).map((tx: any) => {
     const isDebit = /debit|payout|withdraw/i.test(tx.type || '');
     return {
       id: tx.id,
-      type: tx.title || tx.type || 'Transaction',
+      type: plain(tx.title || tx.type || 'Transaction') || 'Transaction',
       amount: `${isDebit ? '-' : '+'}₹${Number(tx.amount || 0).toFixed(2)}`,
-      status: tx.status || 'Completed',
+      status: plain(tx.status || 'Completed') || 'Completed',
       // Kept as well as the formatted date, so the list can be filtered by date.
       createdAt: tx.createdAt,
       date: tx.createdAt

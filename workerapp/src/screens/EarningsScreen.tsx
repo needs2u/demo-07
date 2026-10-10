@@ -272,7 +272,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           id: utr,
           type: `Withdrawal via ${payoutMethod === 'bank' ? 'Bank IMPS' : 'Instant UPI'}`,
           amount: `-₹${amt.toFixed(2)}`,
-          status: 'Paid via Razorpay X',
+          status: 'Paid',
           date: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           createdAt: new Date().toISOString(),
           destination
@@ -694,7 +694,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                   <CheckCircleIcon color={COLORS.success} size={20} />
                   <View style={{ width: 8 }} />
                   <Text style={styles.payoutSuccessText}>
-                    {t('wallet_transfer_initiated_prefix')}{withdrawAmount} {t('wallet_sent_to')} {payoutMethod === 'bank' ? t('wallet_bank_account_word') : t('wallet_upi_id_word')} {t('wallet_via_razorpayx')}
+                    {t('wallet_transfer_initiated_prefix')}{withdrawAmount} {t('wallet_sent_to')} {payoutMethod === 'bank' ? t('wallet_bank_account_word') : t('wallet_upi_id_word')}{t('wallet_via_razorpayx')}
                   </Text>
                 </View>
               ) : null}
@@ -988,7 +988,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
             </Text>
 
             <Button
-              title={isAddingMoney ? t('addmoney_opening') : `${t('addmoney_pay_btn_prefix')}${addAmount || '0'} ${t('addmoney_via_razorpay_suffix')}`}
+              title={isAddingMoney ? t('addmoney_opening') : `${t('addmoney_pay_btn_prefix')}${addAmount || '0'} ${t('addmoney_via_razorpay_suffix')}`.trim()}
               onPress={handleAddMoney}
               variant="primary"
               size="lg"
