@@ -1240,7 +1240,7 @@ export default function App() {
   // Pages whose header is drawn here, and pages that draw the same blue
   // header themselves. On all of them the blue runs up behind the status bar.
   const hasShellHeader = ['Wallet', 'Earnings', 'Notifications', 'Profile', 'Support', 'Vehicles'].includes(activeScreen);
-  const hasBlueHeader = hasShellHeader || ['Kyc', 'BankInfo', 'EditProfile', 'RegisteredServices', 'Settings', 'JobHistory', 'ActiveJobs', 'LoanApplication', 'InsuranceApplication', 'ApplicationStatus'].includes(activeScreen);
+  const hasBlueHeader = hasShellHeader || ['Jobs', 'Kyc', 'BankInfo', 'EditProfile', 'RegisteredServices', 'Settings', 'JobHistory', 'ActiveJobs', 'LoanApplication', 'InsuranceApplication', 'ApplicationStatus'].includes(activeScreen);
 
   const appView = (
     <AppContainerComponent style={[styles.appContainer, hasBlueHeader && styles.walletContainer]} {...containerProps}>

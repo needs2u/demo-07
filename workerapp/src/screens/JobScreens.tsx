@@ -22,7 +22,8 @@ import {
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { COLORS } from '../theme/colors';
-import { Card, Button, Badge } from '../components/UI';
+import { Card, Button, Badge, Header } from '../components/UI';
+import { BellIcon } from '../components/CustomIcons';
 import { API_URL } from '../lib/api';
 import { useResponsive } from '../lib/useResponsive';
 import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
@@ -631,6 +632,17 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           1. AVAILABLE JOBS LIST SCREEN
           ========================================== */}
       {jobFlowStep === 'list' && (
+        <Header
+          title={t('jobs_available_jobs')}
+          onBack={() => onNavigateTo('Dashboard')}
+          rightAction={
+            <TouchableOpacity onPress={() => onNavigateTo('Notifications')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <BellIcon color="#FFFFFF" size={22} />
+            </TouchableOpacity>
+          }
+        />
+      )}
+      {jobFlowStep === 'list' && (
         <KeyboardAwareScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
@@ -641,7 +653,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           keyboardShouldPersistTaps="handled"
           extraScrollHeight={20}
         >
-          <Text style={styles.screenHeading}>{t('jobs_available_jobs')}</Text>
           <Text style={styles.screenSub}>{t('jobs_available_jobs_sub')}</Text>
 
           {/* Search Bar with Mic */}
