@@ -23,7 +23,7 @@ import { StyleSheet, StyleProp, TextStyle } from 'react-native';
 
 // The model is the Help & Support page. It has two kinds of text:
 //
-//   Heading      "Frequently Asked Questions"           Inter Medium, 17, #111827
+//   Heading      "Frequently Asked Questions"           Inter Medium, 19, #111827
 //   Inside text  "How do I book a helper on Needs2U?"   Inter Regular
 //
 // Every page follows it. A screen does not say "this is a heading"; it says
@@ -40,7 +40,7 @@ const HEADING_MIN_SIZE = 15;
 // the Help page's heading size, so section titles match from page to page.
 const SECTION_TITLE_FROM = 16;
 const SECTION_TITLE_TO = 20;
-const SECTION_TITLE_SIZE = 17;
+const SECTION_TITLE_SIZE = 19;
 
 // Titles written in a near-black colour are drawn in the Help page's heading
 // colour. Any other colour (white on a button, a brand or status colour) is
