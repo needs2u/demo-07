@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
-import { KeepOriginalText } from '../lib/typography';
 
 export interface HomeHeroSlide {
   id: string | number;
@@ -90,9 +89,6 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
   const heroHeight = Math.max(200 + topInset, Math.min(HERO_MAX_HEIGHT, Math.round(windowWidth / HERO_IMAGE_RATIO)));
 
   return (
-    // The hero keeps its text as it was before the app-wide typography
-    // standard: its title, and the location and search row laid over it.
-    <KeepOriginalText.Provider value={true}>
     <View style={styles.container}>
       <TouchableOpacity
         activeOpacity={0.92}
@@ -144,7 +140,6 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
         </View>
       </TouchableOpacity>
     </View>
-    </KeepOriginalText.Provider>
   );
 };
 

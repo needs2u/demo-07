@@ -87,8 +87,8 @@ const HELP_SLIDES = [
 const PHOTO_HERO_SLIDES = [
   {
     id: 'home',
-    title: 'Home Help, Sorted',
-    subtitle: 'Maids, babysitters & deep-cleaning crews you can trust.',
+    title: 'Trusted House Services,\nat Your Doorstep',
+    subtitle: 'Maids, babysitters, adult care...',
     titleColor: '#166534',
     subtitleColor: '#166534',
     titleFontFamily: 'ChakraPetch_700Bold_Italic',
@@ -98,8 +98,8 @@ const PHOTO_HERO_SLIDES = [
   },
   {
     id: 'workers',
-    title: 'Need Help Today?',
-    subtitle: 'Book trusted professionals in under 2 minutes.',
+    title: 'Daily Services & \nOn-Demand Helpers',
+    subtitle: 'Helpers for loading, unloading...',
     titleColor: '#334155',
     subtitleColor: '#475569',
     titleFontFamily: 'ChakraPetch_700Bold_Italic',
@@ -109,8 +109,8 @@ const PHOTO_HERO_SLIDES = [
   },
   {
     id: 'skilled',
-    title: 'Verified Experts',
-    subtitle: 'Get top-rated cleaning, painting & home repairs.',
+    title: 'Verified Technicians,\nFast Home Repairs',
+    subtitle: 'Electricians, Plumbers, AC Repair... ',
     titleColor: '#6D28D9',
     subtitleColor: '#7C3AED',
     titleFontFamily: 'ChakraPetch_700Bold_Italic',
@@ -120,8 +120,8 @@ const PHOTO_HERO_SLIDES = [
   },
   {
     id: 'rentals',
-    title: 'Verified Homes & Offices',
-    subtitle: 'Furnished flats, PG hostels, houses & commercial spaces.',
+    title: 'Verified Homes, PGs, \nCommercial Rental & Lease',
+    subtitle: 'Furnished apartments,PG...',
     titleColor: '#C2410C',
     subtitleColor: '#C2410C',
     titleFontFamily: 'ChakraPetch_700Bold_Italic',
@@ -132,8 +132,8 @@ const PHOTO_HERO_SLIDES = [
   {
     id: 'delivery',
     // Exact copy from the provided reference screenshot.
-    title: 'Fast Delivery &\nLogistics Support',
-    subtitle: 'Parcel delivery, mini-trucks & packers on-demand.',
+    title: 'Fast City Delivery &\nLogistics Support',
+    subtitle: 'Parcel delivery, mini-trucks & packers..',
     titleColor: '#7C2D12',
     subtitleColor: '#B45309',
     titleFontFamily: 'ChakraPetch_700Bold_Italic',
@@ -143,8 +143,8 @@ const PHOTO_HERO_SLIDES = [
   },
   {
     id: 'b2b',
-    title: 'Grow Your Business',
-    subtitle: 'Connect with verified B2B suppliers and service partners.',
+    title: 'Verified B2B Vendors, \nCommercial Services',
+    subtitle: 'Machinery, Whole suppliers...',
     titleColor: '#1D4ED8',
     subtitleColor: '#2563EB',
     titleFontFamily: 'ChakraPetch_700Bold_Italic',
@@ -1034,7 +1034,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
               const { y, height } = event.nativeEvent.layout;
               setSearchBarY(y + height + 10);
             }}
-            style={{ zIndex: 100, position: 'relative', alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : '100%', marginTop: -70 }}
+            style={{ zIndex: 100, position: 'relative', alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : '100%', marginTop: -58 }}
           >
             <View className="bg-white flex-row items-center px-3.5 py-1.5 rounded-[20px] border border-[#083281]/25 shadow-md shadow-slate-900/8">
               <LucideIcon name="Search" size={15} color="#94a3b8" className="mr-2" />

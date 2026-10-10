@@ -19,26 +19,64 @@ import { StyleSheet, StyleProp, TextStyle } from 'react-native';
 // for picks the matching Inter file, and no artificial weight is added.
 //
 // Screens were written with very heavy weights (800 and 900 on ordinary
-// titles), so the requested weight is not honoured literally: see FACES.
+// titles), so the requested weight is not honoured literally: see below.
 
-// Requested weight -> the Inter file to draw it with.
+// The model is the Help & Support page. It has two kinds of text:
 //
-// The model is the Help & Support page, which uses two weights and no more:
-// regular for what is read, medium for what names or labels something.
-// Every screen follows it. Whatever weight a screen asks for, text is drawn
-// in regular (up to 400) or medium (anything heavier); nothing is drawn in
-// semi-bold or bold. Emphasis comes from size and colour, as on that page.
-const FACES: [number, string][] = [
-  [400, 'Inter_400Regular'], // body text, descriptions, values, input text
-  [900, 'Inter_500Medium'], // section names, headings, labels, buttons, prices
-];
+//   Heading      "Frequently Asked Questions"           Inter Medium, 17, #111827
+//   Inside text  "How do I book a helper on Needs2U?"   Inter Regular
+//
+// Every page follows it. A screen does not say "this is a heading"; it says
+// how heavy and how big, so that is what is read:
+//   - asked for 600 or heavier, at 15 or larger  -> a heading: Medium
+//   - asked for exactly 500                      -> Medium, as written
+//   - everything else                            -> inside text: Regular
+// Nothing is drawn in semi-bold or bold.
+const REGULAR = 'Inter_400Regular';
+const MEDIUM = 'Inter_500Medium';
+const HEADING_MIN_SIZE = 15;
+
+// Headings and section titles written between these sizes are all drawn at
+// the Help page's heading size, so section titles match from page to page.
+const SECTION_TITLE_FROM = 16;
+const SECTION_TITLE_TO = 20;
+const SECTION_TITLE_SIZE = 17;
+
+// Titles written in a near-black colour are drawn in the Help page's heading
+// colour. Any other colour (white on a button, a brand or status colour) is
+// left alone.
+const HEADING_COLOR = '#111827';
+
+// Is this one of the near-black colours used for ordinary titles? Read from
+// the colour itself, however it is written (#0f172a, rgb(15, 23, 42),
+// rgba(...)), so it does not depend on a list of names.
+const isDarkTextColor = (color: unknown): boolean => {
+  if (typeof color !== 'string') return false;
+  const text = color.trim().toLowerCase();
+  if (text === 'black') return true;
+  let rgb: number[] | null = null;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(text);
+  if (hex) {
+    const digits = hex[1].length === 3 ? hex[1].split('').map((c) => c + c).join('') : hex[1];
+    rgb = [0, 2, 4].map((i) => parseInt(digits.slice(i, i + 2), 16));
+  } else {
+    const parts = /^rgba?\(([^)]+)\)$/.exec(text);
+    if (parts) {
+      const numbers = parts[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+      // A see-through colour is a tint, not title text.
+      if (numbers.length >= 4 && numbers[3] < 0.9) return false;
+      if (numbers.length >= 3 && numbers.slice(0, 3).every(Number.isFinite)) rgb = numbers.slice(0, 3);
+    }
+  }
+  // Slate-800 (#1e293b) is the lightest of the title colours in use.
+  return !!rgb && rgb[0] <= 45 && rgb[1] <= 55 && rgb[2] <= 75;
+};
 
 const WEIGHT_WORDS: Record<string, number> = { normal: 400, bold: 700 };
 
-const faceFor = (weight: unknown): string => {
+const weightOf = (weight: unknown): number => {
   const asNumber = typeof weight === 'number' ? weight : WEIGHT_WORDS[String(weight)] ?? Number(weight);
-  const value = Number.isFinite(asNumber) && asNumber > 0 ? asNumber : 400;
-  return (FACES.find(([upTo]) => value <= upTo) || FACES[FACES.length - 1])[1];
+  return Number.isFinite(asNumber) && asNumber > 0 ? asNumber : 400;
 };
 
 // The report's smallest size, "micro caption": 9-10.
@@ -61,8 +99,14 @@ export const standardTextStyle = (style: StyleProp<TextStyle>): StyleProp<TextSt
   const flat = (StyleSheet.flatten(style) || {}) as TextStyle;
   if (flat.fontFamily && KEPT_FAMILIES.has(flat.fontFamily)) return style;
 
+  const weight = weightOf(flat.fontWeight);
+  const size = typeof flat.fontSize === 'number' ? flat.fontSize : undefined;
+  // A heading is heavy and reasonably large. With no size given the text is
+  // at the default body size, so it is inside text.
+  const isHeading = weight >= 600 && size !== undefined && size >= HEADING_MIN_SIZE;
+
   const fixes: TextStyle = {
-    fontFamily: faceFor(flat.fontWeight),
+    fontFamily: isHeading || weight === 500 ? MEDIUM : REGULAR,
     // The file chosen above already has the weight; asking for more on top
     // is what produced the artificial bold.
     fontWeight: 'normal',
@@ -70,8 +114,13 @@ export const standardTextStyle = (style: StyleProp<TextStyle>): StyleProp<TextSt
     fontStyle: 'normal',
   };
 
-  const size = typeof flat.fontSize === 'number' ? flat.fontSize : undefined;
   if (size !== undefined && size < MIN_FONT_SIZE) fixes.fontSize = MIN_FONT_SIZE;
+  // Size and colour are only brought into line for ordinary dark titles.
+  // A heavy label in white or in a brand or status colour (a button, a
+  // price, a badge) keeps the size and colour it was given.
+  const isTitleText = isHeading && (flat.color === undefined || isDarkTextColor(flat.color));
+  if (isTitleText && weight >= 700 && size! >= SECTION_TITLE_FROM && size! <= SECTION_TITLE_TO) fixes.fontSize = SECTION_TITLE_SIZE;
+  if (isTitleText && flat.color !== undefined) fixes.color = HEADING_COLOR;
   const finalSize = fixes.fontSize ?? size;
 
   if (finalSize !== undefined) {
