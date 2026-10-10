@@ -7,6 +7,7 @@ import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { calculateDistance as calculateDistanceKm } from '../lib/distance';
+import { useRoadDistanceKm } from '../lib/roadDistance';
 
 interface IncomingJobModalProps {
   jobData: any;
@@ -34,9 +35,17 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
   const customerLat = jobData?.lat ?? jobData?.rawBooking?.lat;
   const customerLng = jobData?.lng ?? jobData?.rawBooking?.lng;
   const quantity = jobData?.quantity ?? jobData?.rawBooking?.quantity ?? 1;
-  const distanceKm = (worker?.lat != null && worker?.lng != null && customerLat != null && customerLng != null)
+  const directKm = (worker?.lat != null && worker?.lng != null && customerLat != null && customerLng != null)
     ? calculateDistanceKm(worker.lat, worker.lng, customerLat, customerLng)
     : null;
+  // The distance by road, which is what the partner will actually travel.
+  // The direct distance is shown for the moment it takes to arrive, and
+  // kept if there is no road distance to be had.
+  const roadKm = useRoadDistanceKm(
+    jobData && worker?.lat != null && worker?.lng != null ? { lat: worker.lat, lng: worker.lng } : null,
+    jobData && customerLat != null && customerLng != null ? { lat: Number(customerLat), lng: Number(customerLng) } : null,
+  );
+  const distanceKm = roadKm ?? directKm;
 
   useEffect(() => {
     if (!jobData) return;
@@ -116,7 +125,7 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
             {distanceKm !== null && (
               <View style={styles.detailRow}>
                 <CompassIcon color={COLORS.primary} size={20} />
-                <Text style={styles.detailText}>{distanceKm.toFixed(1)} {t('incoming_job_distance_away')}</Text>
+                <Text style={styles.detailText}>{distanceKm.toFixed(1)} {t('incoming_job_distance_away')}{roadKm !== null ? ' by road' : ''}</Text>
               </View>
             )}
 

@@ -27,6 +27,7 @@ import { BellIcon } from '../components/CustomIcons';
 import { API_URL } from '../lib/api';
 import { useResponsive } from '../lib/useResponsive';
 import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
+import { useRoadDistances } from '../lib/roadDistance';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import { OtpBoxInput } from '../components/OtpBoxInput';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
@@ -487,9 +488,16 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     return selectedJob?.eta || '---';
   }, [workerLocation, customerLocation, selectedJob, routeDuration]);
 
-  const dynamicJobs: Job[] = bookings.filter(b => b.status === 'Pending').map(b => {
+  // Distance to each waiting job by road; the direct distance stands in
+  // until it arrives, and where there is none.
+  const pendingBookings = bookings.filter(b => b.status === 'Pending');
+  const roadKmByJob = useRoadDistances(
+    worker?.lat != null && worker?.lng != null ? { lat: worker.lat, lng: worker.lng } : null,
+    pendingBookings.map(b => ({ id: String(b._id), lat: b.lat, lng: b.lng })),
+  );
+  const dynamicJobs: Job[] = pendingBookings.map(b => {
     const hasCoords = worker?.lat != null && worker?.lng != null && b.lat != null && b.lng != null;
-    const distanceKm = hasCoords ? calculateDistance(worker!.lat!, worker!.lng!, b.lat!, b.lng!) : null;
+    const distanceKm = roadKmByJob[String(b._id)] ?? (hasCoords ? calculateDistance(worker!.lat!, worker!.lng!, b.lat!, b.lng!) : null);
     return {
       id: b._id,
       // 'Urgent' reflects a real signal (customer paid a priority fee to get
