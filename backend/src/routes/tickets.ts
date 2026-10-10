@@ -2,6 +2,7 @@ import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
+import { notifyUser } from '../lib/b2b';
 
 const router = express.Router();
 
@@ -28,10 +29,20 @@ function requireOwnerOrAdmin(paramName: string) {
 }
 
 
+const PRIORITIES = ['Low', 'Normal', 'Medium', 'High', 'Urgent'];
+const STATUSES = ['Open', 'In Progress', 'Resolved', 'Closed'];
+
+// A short optional text field from the form: trimmed, capped, or null.
+const optionalText = (value: unknown, max: number): string | null => {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  return text ? text.slice(0, max) : null;
+};
+
 // Create a new ticket
 const createTicket: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const { subject, description, userId, workerId, issueType } = req.body;
+    const { subject, description, userId, workerId, issueType, priority } = req.body;
     
     if (!subject || !description || (!userId && !workerId)) {
       res.status(400).json({ message: 'Missing required fields' });
@@ -46,7 +57,13 @@ const createTicket: RequestHandler = async (req, res): Promise<void> => {
         userId,
         workerId,
         status: 'Open',
-        priority: 'Medium'
+        // Apps that send no priority (the in-booking support form, the
+        // partner app) keep the old default.
+        priority: PRIORITIES.includes(priority) ? priority : 'Medium',
+        category: optionalText(req.body.category, 120),
+        subcategory: optionalText(req.body.subcategory, 120),
+        subService: optionalText(req.body.subService, 120),
+        bookingId: optionalText(req.body.bookingId, 64),
       }
     });
 
@@ -62,7 +79,10 @@ const getTickets: RequestHandler = async (req, res): Promise<void> => {
     const tickets = await prisma.ticket.findMany({
       include: {
         user: {
-          select: { name: true, email: true }
+          select: { name: true, email: true, phone: true }
+        },
+        worker: {
+          select: { name: true, phone: true }
         }
       },
       orderBy: { createdAt: 'desc' }
@@ -73,16 +93,52 @@ const getTickets: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
-// Update ticket status (for admin)
+// Update a ticket's status, priority or support reply (for admin)
 const updateTicket: RequestHandler = async (req, res): Promise<void> => {
   try {
     const id = req.params.id as string;
-    const { status } = req.body;
+    const { status, priority, adminResponse } = req.body;
+
+    const data: { status?: string; priority?: string; adminResponse?: string | null } = {};
+    if (status !== undefined) {
+      if (!STATUSES.includes(status)) {
+        res.status(400).json({ message: 'Unknown status' });
+        return;
+      }
+      data.status = status;
+    }
+    if (priority !== undefined) {
+      if (!PRIORITIES.includes(priority)) {
+        res.status(400).json({ message: 'Unknown priority' });
+        return;
+      }
+      data.priority = priority;
+    }
+    if (adminResponse !== undefined) data.adminResponse = optionalText(adminResponse, 2000);
+    if (Object.keys(data).length === 0) {
+      res.status(400).json({ message: 'Nothing to update' });
+      return;
+    }
+
+    const before = await prisma.ticket.findUnique({ where: { id } });
+    if (!before) {
+      res.status(404).json({ message: 'Ticket not found' });
+      return;
+    }
 
     const ticket = await prisma.ticket.update({
       where: { id },
-      data: { status }
+      data
     });
+
+    // Tell the customer when support replies or the status moves.
+    const ref = `#${ticket.id.substring(0, 8).toUpperCase()}`;
+    const replied = !!ticket.adminResponse && ticket.adminResponse !== before.adminResponse;
+    if (replied) {
+      await notifyUser(ticket.userId, 'Support replied to your ticket', `${ref}: ${ticket.adminResponse!.slice(0, 140)}`, { type: 'ticket', ticketId: ticket.id });
+    } else if (ticket.status !== before.status) {
+      await notifyUser(ticket.userId, 'Ticket update', `Your ticket ${ref} is now ${ticket.status}.`, { type: 'ticket', ticketId: ticket.id });
+    }
 
     res.json(ticket);
   } catch (err: any) {

@@ -57,6 +57,13 @@ model Ticket {
   issueType   String   @default("Other")
   status      String   @default("Open")
   priority    String   @default("Medium")
+  // What the ticket is about, as picked on the raise-ticket form.
+  category      String?
+  subcategory   String?
+  subService    String?
+  bookingId     String?
+  // Support's reply, shown to the person who raised the ticket.
+  adminResponse String?
   userId      String?
   user        User?    @relation(fields: [userId], references: [id])
   workerId    String?

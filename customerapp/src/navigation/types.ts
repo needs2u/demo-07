@@ -56,7 +56,7 @@ export type RootStackParamList = {
   Cart: undefined;
   Subscriptions: undefined;
   Bookings: undefined;
-  Tickets: { initialView?: 'form' | 'list' } | undefined;
+  Tickets: { initialView?: 'form' | 'list'; initialTab?: 'form' | 'list'; categoryId?: string; subcategoryId?: string } | undefined;
   
   // Rentals Flow - Original screens
   RentalsHome: { activeCategory?: string } | undefined;
