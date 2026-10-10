@@ -220,7 +220,7 @@ export const Header: React.FC<HeaderProps> = ({ title, onBack, rightAction, styl
     <View style={[styles.headerContainer, style]}>
       {onBack ? (
         <TouchableOpacity onPress={onBack} style={styles.headerBackBtn}>
-          <ChevronLeftIcon color={COLORS.textPrimary} size={24} />
+          <ChevronLeftIcon color="#FFFFFF" size={24} strokeWidth={2.5} />
         </TouchableOpacity>
       ) : (
         <View style={styles.headerSpacer} />
@@ -468,10 +468,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 14,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderColor: COLORS.borderLight,
+    paddingVertical: 12,
+    backgroundColor: '#0B2A6F',
   },
   headerBackBtn: {
     padding: 4,
@@ -479,10 +477,9 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: COLORS.textPrimary,
-    textAlign: 'center',
+    color: '#FFFFFF',
     flex: 1,
-    marginHorizontal: 12,
+    marginHorizontal: 8,
   },
   headerRightAction: {
     alignItems: 'flex-end',

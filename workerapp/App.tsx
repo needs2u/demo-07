@@ -1237,57 +1237,41 @@ export default function App() {
   // the bottom edge like it does on Dashboard.
   const containerProps = isDashboardScreen ? {} : { edges: ['top', 'left', 'right'] as const };
 
-  // The wallet page has its own blue header, and the blue runs up behind the
-  // status bar.
-  const isWalletScreen = activeScreen === 'Wallet' || activeScreen === 'Earnings';
+  // Pages whose header is drawn here, and pages that draw the same blue
+  // header themselves. On all of them the blue runs up behind the status bar.
+  const hasShellHeader = ['Wallet', 'Earnings', 'Notifications', 'Profile', 'Support', 'Vehicles'].includes(activeScreen);
+  const hasBlueHeader = hasShellHeader || ['Kyc', 'BankInfo', 'EditProfile', 'RegisteredServices', 'Settings', 'JobHistory', 'ActiveJobs', 'LoanApplication', 'InsuranceApplication', 'ApplicationStatus'].includes(activeScreen);
 
   const appView = (
-    <AppContainerComponent style={[styles.appContainer, isWalletScreen && styles.walletContainer]} {...containerProps}>
+    <AppContainerComponent style={[styles.appContainer, hasBlueHeader && styles.walletContainer]} {...containerProps}>
       <StatusBar 
-        barStyle={activeScreen === 'Dashboard' || isWalletScreen ? "light-content" : "dark-content"} 
-        backgroundColor={activeScreen === 'Dashboard' ? "transparent" : isWalletScreen ? "#0B2A6F" : "#fff"}
+        barStyle={activeScreen === 'Dashboard' || hasBlueHeader ? "light-content" : "dark-content"} 
+        backgroundColor={activeScreen === 'Dashboard' ? "transparent" : hasBlueHeader ? "#0B2A6F" : "#fff"}
         translucent={activeScreen === 'Dashboard'}
       />
       
-      {isWalletScreen && (
+      {/* Page header: blue, with the page's name */}
+      {hasShellHeader && (
         <View style={styles.walletHeader}>
           <TouchableOpacity
             style={styles.walletHeaderBtn}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            onPress={() => navigateTo(activeScreen === 'Earnings' ? 'Wallet' : 'Dashboard')}
+            onPress={() => navigateTo(activeScreen === 'Earnings' ? 'Wallet' : activeScreen === 'Vehicles' ? 'Profile' : 'Dashboard')}
           >
             <ChevronLeftIcon color="#FFFFFF" size={24} strokeWidth={2.5} />
           </TouchableOpacity>
-          <Text style={styles.walletHeaderTitle} numberOfLines={1}>
-            Needs2U <Text style={styles.walletHeaderTitleLight}>Partner</Text>
-          </Text>
-          <TouchableOpacity
-            style={styles.walletHeaderBtn}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            onPress={() => navigateTo('Notifications')}
-          >
-            <BellIcon color="#FFFFFF" size={22} />
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {/* Dynamic Screen Header */}
-      {['Notifications', 'Profile', 'Support', 'Vehicles'].includes(activeScreen) && (
-        <View style={styles.appHeader}>
-          {['Earnings', 'Support', 'Vehicles'].includes(activeScreen) ? (
-            <TouchableOpacity style={styles.headerBack} onPress={() => navigateTo(activeScreen === 'Earnings' ? 'Wallet' : activeScreen === 'Vehicles' ? 'Profile' : 'Dashboard')}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <ChevronLeftIcon color={COLORS.textSecondary} size={12} strokeWidth={2.5} />
-                <Text style={[styles.headerBackText, { marginLeft: 2 }]}>Back</Text>
-              </View>
+          <Text style={styles.walletHeaderTitle} numberOfLines={1}>{getHeaderTitle()}</Text>
+          {activeScreen === 'Profile' ? (
+            renderHeaderRight()
+          ) : activeScreen === 'Notifications' ? null : (
+            <TouchableOpacity
+              style={styles.walletHeaderBtn}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              onPress={() => navigateTo('Notifications')}
+            >
+              <BellIcon color="#FFFFFF" size={22} />
             </TouchableOpacity>
-          ) : (
-            <View style={styles.headerSpacer} />
           )}
-          <Text style={styles.appHeaderTitle}>{getHeaderTitle()}</Text>
-          <View style={styles.headerRightAction}>
-            {renderHeaderRight()}
-          </View>
         </View>
       )}
 
@@ -1605,46 +1589,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     marginLeft: 8,
   },
-  walletHeaderTitleLight: {
-    fontWeight: '400',
-    color: '#DBEAFE',
-  },
-  appHeader: {
-    height: 54,
-    backgroundColor: '#fff',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderColor: COLORS.borderLight,
-  },
-  appHeaderTitle: {
-    fontSize: 17,
-    fontWeight: '900',
-    color: COLORS.textPrimary,
-    textAlign: 'center',
-    flex: 1,
-  },
-  headerBack: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  headerBackText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-  },
-  headerSpacer: {
-    width: 50,
-  },
-  headerRightAction: {
-    alignItems: 'flex-end',
-    width: 80,
-  },
   headerOptionBtn: {
     backgroundColor: COLORS.primaryLight,
     paddingHorizontal: 8,
@@ -1658,6 +1602,7 @@ const styles = StyleSheet.create({
   },
   screenBody: {
     flex: 1,
+    backgroundColor: COLORS.background,
   },
   preFontSplash: {
     flex: 1,
