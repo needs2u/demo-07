@@ -61,7 +61,11 @@ export const resolveImageUrl = (url?: string | null) => {
 // plain resolved URL for any host/path that isn't a Supabase storage object
 // (backend-hosted /uploads images, local assets, etc. have no transform
 // endpoint available).
-export const resolveThumbnailUrl = (url?: string | null, width = 200, height = width, fit: 'cover' | 'contain' = 'cover') => {
+// The smaller copy keeps the whole picture ("contain": scaled to fit inside
+// width x height, nothing cut off). It used to default to "cover", which
+// made the server crop every picture to a square before the app drew it,
+// so anything not square lost its sides or its top and bottom.
+export const resolveThumbnailUrl = (url?: string | null, width = 200, height = width, fit: 'cover' | 'contain' = 'contain') => {
   const resolved = resolveImageUrl(url);
   if (!resolved) return null;
   const marker = '/storage/v1/object/public/';

@@ -1145,7 +1145,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                           <ExpoImage
                             source={typeof serviceImg === 'string' || (serviceImg && serviceImg.uri) ? (typeof serviceImg === 'string' ? { uri: serviceImg } : serviceImg) : serviceImg}
                             style={{ width: '100%', height: serviceCardImageHeight, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#FFFFFF' }}
-                            contentFit="cover"
+                            contentFit="contain"
                           />
 
                           <View className="pt-2.5 px-3.5 pb-3.5">

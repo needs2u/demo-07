@@ -307,12 +307,12 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                   accessible={fullImageCard}
                   accessibilityLabel={fullImageCard ? resolvedName(subcat) : undefined}
                   style={fullImageCard
-                  ? { width: '100%', aspectRatio: 16 / 9, position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }
-                  : { width: imageWidth, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
+                  ? { width: '100%', aspectRatio: 16 / 9, position: 'relative', overflow: 'hidden', backgroundColor: '#FFFFFF' }
+                  : { width: imageWidth, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#FFFFFF' }}>
                   <Image
                     source={finalImage}
                     style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
-                    contentFit="cover"
+                    contentFit="contain"
                     cachePolicy="memory-disk"
                   />
                 </View>
