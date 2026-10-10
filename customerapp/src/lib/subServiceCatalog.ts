@@ -181,6 +181,11 @@ const fetchAll = (fresh = false): Promise<SubServiceRow[]> => {
   return inFlight;
 };
 
+// The sub-services already loaded, for code that is not a component. Empty
+// until the first load finishes; a component that needs it to fill in should
+// also call useAllSubServiceRows().
+export const getLoadedSubServiceRows = (): SubServiceRow[] => cache || [];
+
 // For callers outside React (the store's trending/recommended loaders).
 export const loadSubServiceRows = (): Promise<SubServiceRow[]> => fetchAll();
 

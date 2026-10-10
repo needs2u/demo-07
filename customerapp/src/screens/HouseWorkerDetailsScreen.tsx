@@ -315,11 +315,11 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                 style={{ marginBottom: spacing.md, minHeight: 104 }}
                 className="bg-white rounded-[24px] border border-[#083281]/25 flex-row shadow-sm shadow-slate-100/20 overflow-hidden"
               >
-                <View style={{ width: isTablet ? 150 : 120, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#FFFFFF' }}>
+                <View style={{ width: isTablet ? 150 : 120, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
                   <Image
                     source={cardImage}
                     style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
-                    contentFit="contain"
+                    contentFit="cover"
                   />
                 </View>
 
@@ -412,7 +412,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
           <Image
             source={subcatImage}
             style={styles.bannerImage}
-            contentFit="contain"
+            contentFit="cover"
           />
         </View>
 
@@ -585,7 +585,7 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 290,
     position: 'relative',
-    backgroundColor: '#ffffff',
+    backgroundColor: '#f8fafc',
   },
   bannerImage: {
     width: '100%',

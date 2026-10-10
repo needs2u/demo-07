@@ -1471,11 +1471,11 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                         className="bg-white rounded-[24px] border border-slate-100/80 flex-row shadow-sm shadow-slate-100/20 overflow-hidden"
                       >
                         {/* Left side Service Cover Image */}
-                        <View style={{ width: 120, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#FFFFFF' }}>
+                        <View style={{ width: 120, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
                           <Image
                             source={metadata.image}
                             style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
-                            contentFit="contain"
+                            contentFit="cover"
                           />
                         </View>
 

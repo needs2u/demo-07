@@ -619,7 +619,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
                         }}
                       >
                         <View style={{ width: '100%', height: catCardImageHeight, overflow: 'hidden', padding: 0, position: 'relative' }}>
-                          <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%', backgroundColor: '#FFFFFF' }} contentFit="contain" />
+                          <Image source={getServiceImage(subcat)} style={{ width: '100%', height: '100%' }} contentFit="cover" />
                         </View>
                         {/* Text block laid out like the Trending Services cards
                             (name, rating with time, price with arrow), scaled

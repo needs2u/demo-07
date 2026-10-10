@@ -13,7 +13,7 @@ import * as Location from 'expo-location';
 import { getDeviceLocation } from '../lib/deviceLocation';
 import { loadAddressesFromStorage, AddressItem, formatGeocodedAddress } from '../utils/addressManager';
 import { SERVICE_IMAGES } from '../constants/mockData';
-import { resolveThumbnailUrl } from '../api/client';
+import { resolveImageUrl, resolveThumbnailUrl } from '../api/client';
 import { isCouponUsable, newCheckoutId } from '../lib/coupons';
 import { useSubServiceOptions, resolveEffectivePricing, normalizeSubServiceName, maxRewardCoins } from '../lib/subServiceCatalog';
 import useResponsive from '../lib/useResponsive';
@@ -794,7 +794,9 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
           {/* Service name with Image (Touches top, bottom, and left sides of the card header zone) */}
           {(() => {
             const subcatId = String(selectedSubcategory?.id || '');
-            const rawImage = (typeof selectedSubcategory?.imageKey === 'string' && selectedSubcategory.imageKey)
+            // The sub-service being booked shows its own photo, not its parent's.
+            const rawImage = (matchedSubServiceRow?.imageUrl && resolveImageUrl(matchedSubServiceRow.imageUrl))
+              || (typeof selectedSubcategory?.imageKey === 'string' && selectedSubcategory.imageKey)
               || (Array.isArray(selectedSubcategory?.images) && selectedSubcategory.images.length > 0 && selectedSubcategory.images[0])
               || '';
             const displayName = worker ? t(worker.profession || '') : (selectedSubcategory?.name || 'General Service');
