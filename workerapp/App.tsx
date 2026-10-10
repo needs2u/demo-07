@@ -90,8 +90,21 @@ PatchedTextInput.displayName = 'TextInput';
 // getter". Object.defineProperty redefines the property outright instead
 // of writing through the existing accessor, which works because
 // object-literal getters default to configurable:true.
-Object.defineProperty(ReactNative, 'Text', { value: PatchedText, configurable: true, writable: true });
-Object.defineProperty(ReactNative, 'TextInput', { value: PatchedTextInput, configurable: true, writable: true });
+//
+// It has to be done on react-native's real exports, which is what every
+// screen's `_reactNative.Text` reads. `import * as ReactNative` above is not
+// that object: the bundler hands this file a copy of it, so replacing Text
+// on the copy alone changed nothing anywhere else, and every screen kept
+// drawing with the plain Text in the phone's own font. `require` returns
+// the real one.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const realReactNative = require('react-native');
+// Code that reaches for TextInput.State (focus handling) still finds it.
+(PatchedTextInput as any).State = (OriginalTextInput as any).State;
+for (const target of [realReactNative, ReactNative]) {
+  Object.defineProperty(target, 'Text', { value: PatchedText, configurable: true, writable: true, enumerable: true });
+  Object.defineProperty(target, 'TextInput', { value: PatchedTextInput, configurable: true, writable: true, enumerable: true });
+}
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
