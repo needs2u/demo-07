@@ -198,7 +198,7 @@ export const ExploreOurWorkSection = ({ onOpen }: { onOpen?: (target: { service:
 
   return (
     <View className="mb-6" ref={sectionRef} collapsable={false}>
-      <Text className="text-[#111827] text-[17px] font-normal px-1">Explore Our Work</Text>
+      <Text className="text-slate-900 text-xl font-extrabold px-1">Explore Our Work</Text>
       <Text className="text-slate-500 text-sm font-medium px-1 mb-4 mt-1">
         Thoughtful curations of our finest experiences
       </Text>
