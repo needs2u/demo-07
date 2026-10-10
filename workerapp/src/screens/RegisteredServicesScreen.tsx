@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, RefreshControl, ActivityIndicator } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { COLORS } from '../theme/colors';
-import { Card, Button } from '../components/UI';
+import { Card, Button, SheetTop } from '../components/UI';
 import { ChevronLeftIcon, WrenchIcon, SearchIcon, XCircleIcon, ZapIcon, SnowflakeIcon, HammerIcon, BrushIcon, UserIcon, CheckIcon } from '../components/CustomIcons';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { useWorkerStore } from '../store/workerStore';
@@ -298,6 +298,7 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
         <Text style={styles.headerTitle}>{t('regservices_title')}</Text>
         <View style={{ width: 40 }} />
       </View>
+      <SheetTop />
 
       <KeyboardAwareScrollView
         style={[styles.scroll, centerOnTablet]}
@@ -442,7 +443,7 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F6F9FE',
   },
   header: {
     backgroundColor: '#0B2A6F',

@@ -18,7 +18,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as Linking from 'expo-linking';
 import { downscaleImage } from '../lib/imageUtils';
 import { COLORS } from '../theme/colors';
-import { Card, Input, Button, Badge } from '../components/UI';
+import { Card, Input, Button, Badge, SheetTop } from '../components/UI';
 import {
   CheckCircleIcon,
   ShieldIcon,
@@ -438,6 +438,7 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
         <Text style={styles.headerTitle}>KYC Verification</Text>
         <View style={{ width: 40 }} />
       </View>
+      <SheetTop />
 
       <ScrollView
         style={[styles.scroll, centerOnTablet]}
@@ -558,7 +559,7 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F6F9FE',
   },
   header: {
     backgroundColor: '#0B2A6F',

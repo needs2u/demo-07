@@ -215,8 +215,18 @@ interface HeaderProps {
   style?: any;
 }
 
+// The page's light sheet, rounded at the top, rising out of the blue header.
+// Goes straight under a blue header.
+export const SHEET_COLOR = '#F6F9FE';
+export const SheetTop: React.FC = () => (
+  <View style={styles.sheetTopBehind}>
+    <View style={styles.sheetTop} />
+  </View>
+);
+
 export const Header: React.FC<HeaderProps> = ({ title, onBack, rightAction, style }) => {
   return (
+    <>
     <View style={[styles.headerContainer, style]}>
       {onBack ? (
         <TouchableOpacity onPress={onBack} style={styles.headerBackBtn}>
@@ -232,6 +242,8 @@ export const Header: React.FC<HeaderProps> = ({ title, onBack, rightAction, styl
         <View style={styles.headerSpacer} />
       )}
     </View>
+    <SheetTop />
+    </>
   );
 };
 
@@ -463,6 +475,15 @@ const styles = StyleSheet.create({
   },
 
   // Headers
+  sheetTopBehind: {
+    backgroundColor: '#0B2A6F',
+  },
+  sheetTop: {
+    height: 20,
+    backgroundColor: SHEET_COLOR,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+  },
   headerContainer: {
     flexDirection: 'row',
     alignItems: 'center',

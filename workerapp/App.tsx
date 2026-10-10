@@ -129,6 +129,7 @@ import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { JobScreens } from './src/screens/JobScreens';
 import { EarningsScreen } from './src/screens/EarningsScreen';
+import { SheetTop } from './src/components/UI';
 import { VehicleScreen } from './src/screens/VehicleScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { UtilityScreens } from './src/screens/UtilityScreens';
@@ -1274,6 +1275,8 @@ export default function App() {
           )}
         </View>
       )}
+      {/* The wallet page draws its own sheet. */}
+      {hasShellHeader && activeScreen !== 'Wallet' && activeScreen !== 'Earnings' && <SheetTop />}
 
       {/* Screen Body Content */}
       <View style={styles.screenBody}>

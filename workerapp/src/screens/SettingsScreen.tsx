@@ -2,7 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, Modal, TextInput, Alert, RefreshControl, KeyboardAvoidingView, Platform } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { COLORS } from '../theme/colors';
-import { Card, Button } from '../components/UI';
+import { Card, Button, SheetTop } from '../components/UI';
 import { ChevronLeftIcon, SettingsIcon, GlobeIcon, BellIcon, LockIcon, ShieldIcon } from '../components/CustomIcons';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { useWorkerStore } from '../store/workerStore';
@@ -88,6 +88,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
         <Text style={styles.headerTitle}>{t('settings_title')}</Text>
         <View style={{ width: 40 }} />
       </View>
+      <SheetTop />
 
       <KeyboardAwareScrollView
         style={[styles.scroll, centerOnTablet]}
@@ -263,7 +264,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F6F9FE',
   },
   header: {
     backgroundColor: '#0B2A6F',

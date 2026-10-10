@@ -8,7 +8,7 @@ import {
   RefreshControl
 } from 'react-native';
 import { COLORS } from '../theme/colors';
-import { Card, Input, Button } from '../components/UI';
+import { Card, Input, Button, SheetTop } from '../components/UI';
 import { 
   BuildingIcon, 
   ShieldIcon,
@@ -135,6 +135,7 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
           </Text>
         </TouchableOpacity>
       </View>
+      <SheetTop />
 
       <ScrollView
         style={[styles.scroll, centerOnTablet]}
@@ -279,7 +280,7 @@ export const BankInfoScreen: React.FC<BankInfoScreenProps> = ({ onBack }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F6F9FE',
   },
   header: {
     backgroundColor: '#0B2A6F',

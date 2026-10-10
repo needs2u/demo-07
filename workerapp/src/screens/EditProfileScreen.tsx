@@ -17,7 +17,7 @@ import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { downscaleImage } from '../lib/imageUtils';
 import { COLORS } from '../theme/colors';
-import { Card, Input, Button } from '../components/UI';
+import { Card, Input, Button, SheetTop } from '../components/UI';
 import { 
   UserIcon, 
   CameraIcon, 
@@ -482,6 +482,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
         <Text style={styles.headerTitle}>{t('editprofile_title')}</Text>
         <View style={{ width: 40 }} />
       </View>
+      <SheetTop />
 
       <ScrollView
         style={[styles.scroll, centerOnTablet]}
@@ -701,7 +702,7 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F6F9FE',
   },
   header: {
     backgroundColor: '#0B2A6F',

@@ -12,7 +12,7 @@ import {
   Platform
 } from 'react-native';
 import { COLORS } from '../theme/colors';
-import { Card, Input, Button, Badge } from '../components/UI';
+import { Card, Input, Button, Badge, SheetTop } from '../components/UI';
 import {
   WalletIcon,
   ShieldIcon,
@@ -199,6 +199,7 @@ export const LoanInsuranceScreen: React.FC<LoanInsuranceScreenProps> = ({ onBack
         <Text style={styles.headerTitle}>Loans & Insurance</Text>
         <View style={styles.backBtn} />
       </View>
+      <SheetTop />
 
       <View style={[styles.tabHeader, centerOnTablet]}>
         {[
@@ -377,7 +378,7 @@ export const LoanInsuranceScreen: React.FC<LoanInsuranceScreenProps> = ({ onBack
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: '#F6F9FE' },
   header: {
     backgroundColor: '#0B2A6F',
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',

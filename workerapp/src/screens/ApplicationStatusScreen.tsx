@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
 import { COLORS } from '../theme/colors';
-import { Card, Badge } from '../components/UI';
+import { Card, Badge, SheetTop } from '../components/UI';
 import { ShieldIcon, BuildingIcon, ChevronRightIcon, CheckCircleIcon } from '../components/CustomIcons';
 import { ChevronLeftIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
@@ -131,6 +131,7 @@ export const ApplicationStatusScreen: React.FC<ApplicationStatusScreenProps> = (
         <Text style={styles.headerTitle}>Application Status</Text>
         <View style={{ width: 40 }} />
       </View>
+      <SheetTop />
 
       {loading ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
@@ -195,7 +196,7 @@ export const ApplicationStatusScreen: React.FC<ApplicationStatusScreenProps> = (
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: '#F6F9FE' },
   header: {
     backgroundColor: '#0B2A6F',
     flexDirection: 'row',
