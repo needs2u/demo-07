@@ -120,7 +120,7 @@ Notifications.setNotificationHandler({
 import {
   ChevronLeftIcon,
   TruckIcon,
-  HelpCircleIcon} from './src/components/CustomIcons';
+  HelpCircleIcon, BellIcon} from './src/components/CustomIcons';
 import { PartnerTabBar } from './src/components/PartnerTabBar';
 
 // Import Screens
@@ -1237,16 +1237,42 @@ export default function App() {
   // the bottom edge like it does on Dashboard.
   const containerProps = isDashboardScreen ? {} : { edges: ['top', 'left', 'right'] as const };
 
+  // The wallet page has its own blue header, and the blue runs up behind the
+  // status bar.
+  const isWalletScreen = activeScreen === 'Wallet' || activeScreen === 'Earnings';
+
   const appView = (
-    <AppContainerComponent style={styles.appContainer} {...containerProps}>
+    <AppContainerComponent style={[styles.appContainer, isWalletScreen && styles.walletContainer]} {...containerProps}>
       <StatusBar 
-        barStyle={activeScreen === 'Dashboard' ? "light-content" : "dark-content"} 
-        backgroundColor={activeScreen === 'Dashboard' ? "transparent" : "#fff"}
+        barStyle={activeScreen === 'Dashboard' || isWalletScreen ? "light-content" : "dark-content"} 
+        backgroundColor={activeScreen === 'Dashboard' ? "transparent" : isWalletScreen ? "#0B2A6F" : "#fff"}
         translucent={activeScreen === 'Dashboard'}
       />
       
+      {isWalletScreen && (
+        <View style={styles.walletHeader}>
+          <TouchableOpacity
+            style={styles.walletHeaderBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            onPress={() => navigateTo(activeScreen === 'Earnings' ? 'Wallet' : 'Dashboard')}
+          >
+            <ChevronLeftIcon color="#FFFFFF" size={24} strokeWidth={2.5} />
+          </TouchableOpacity>
+          <Text style={styles.walletHeaderTitle} numberOfLines={1}>
+            Needs2U <Text style={styles.walletHeaderTitleLight}>Partner</Text>
+          </Text>
+          <TouchableOpacity
+            style={styles.walletHeaderBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            onPress={() => navigateTo('Notifications')}
+          >
+            <BellIcon color="#FFFFFF" size={22} />
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Dynamic Screen Header */}
-      {['Wallet', 'Earnings', 'Notifications', 'Profile', 'Support', 'Vehicles'].includes(activeScreen) && (
+      {['Notifications', 'Profile', 'Support', 'Vehicles'].includes(activeScreen) && (
         <View style={styles.appHeader}>
           {['Earnings', 'Support', 'Vehicles'].includes(activeScreen) ? (
             <TouchableOpacity style={styles.headerBack} onPress={() => navigateTo(activeScreen === 'Earnings' ? 'Wallet' : activeScreen === 'Vehicles' ? 'Profile' : 'Dashboard')}>
@@ -1555,6 +1581,33 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
     display: 'flex',
     flexDirection: 'column',
+  },
+  walletContainer: {
+    backgroundColor: '#0B2A6F',
+  },
+  walletHeader: {
+    height: 56,
+    backgroundColor: '#0B2A6F',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+  },
+  walletHeaderBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  walletHeaderTitle: {
+    flex: 1,
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    marginLeft: 8,
+  },
+  walletHeaderTitleLight: {
+    fontWeight: '400',
+    color: '#DBEAFE',
   },
   appHeader: {
     height: 54,

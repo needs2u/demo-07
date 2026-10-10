@@ -168,6 +168,8 @@ export const getWorkerEarnings = async (workerId: string) => {
       type: tx.title || tx.type || 'Transaction',
       amount: `${isDebit ? '-' : '+'}₹${Number(tx.amount || 0).toFixed(2)}`,
       status: tx.status || 'Completed',
+      // Kept as well as the formatted date, so the list can be filtered by date.
+      createdAt: tx.createdAt,
       date: tx.createdAt
         ? new Date(tx.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
         : '',
