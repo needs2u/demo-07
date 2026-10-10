@@ -124,7 +124,7 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
 
         {headerContent ? <View style={[styles.header, { paddingTop: 14 + topInset }]}>{headerContent(slide)}</View> : null}
 
-        <View style={[styles.content, { top: (headerContent ? 68 : 16) + topInset }]}>
+        <View style={[styles.content, { top: (headerContent ? 56 : 10) + topInset }]}>
           <Text
             style={[
               styles.title,

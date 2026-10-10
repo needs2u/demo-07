@@ -1034,7 +1034,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
               const { y, height } = event.nativeEvent.layout;
               setSearchBarY(y + height + 10);
             }}
-            style={{ zIndex: 100, position: 'relative', alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : '100%', marginTop: -58 }}
+            style={{ zIndex: 100, position: 'relative', alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : '100%', marginTop: -46 }}
           >
             <View className="bg-white flex-row items-center px-3.5 py-1.5 rounded-[20px] border border-[#083281]/25 shadow-md shadow-slate-900/8">
               <LucideIcon name="Search" size={15} color="#94a3b8" className="mr-2" />
@@ -1089,7 +1089,9 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
           {/* Top Categories Section (Premium Horizontal Carousel) */}
           <View className="mb-3">
             <View className="mb-4 px-1">
-              <Text className="text-slate-900 text-xl font-extrabold">{t.top_services || 'Top Services'}</Text>
+              {/* Home's section headings are regular weight, like the hero titles
+                  above them (the owner's choice for this page). */}
+              <Text className="text-[#111827] text-[17px] font-normal">{t.top_services || 'Top Services'}</Text>
             </View>
 
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
@@ -1192,7 +1194,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
           {/* 5b. Popular Services Banner Carousel */}
           {serviceBannerSlides.length > 0 && (
             <View className="mb-6" style={{ alignSelf: isTablet ? 'center' : 'stretch', width: isTablet ? layout.maxContentWidth : screenWidth - 40 }}>
-              <Text style={{ fontSize: typography.title2 }} className="text-slate-900 font-extrabold mb-2 px-1">Popular Services</Text>
+              <Text className="text-[#111827] text-[17px] font-normal mb-2 px-1">Popular Services</Text>
               <ServiceImageCarousel
                 slides={serviceBannerSlides}
                 width={isTablet ? layout.maxContentWidth : screenWidth - 40}
@@ -1205,7 +1207,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
           {/* 6. Recommended For You Horizontal Carousel */}
           {recommendedForYou.length > 0 && (
           <View className="mb-6">
-            <Text style={{ fontSize: typography.title2 }} className="text-slate-900 font-extrabold mb-4 px-1">Recommended For You</Text>
+            <Text className="text-[#111827] text-[17px] font-normal mb-4 px-1">Recommended For You</Text>
             <AutoScrollRow horizontal showsHorizontalScrollIndicator={false} className="-mx-5 px-5">
               {recommendedForYou.map((item: any) => (
                 <ServiceMiniCard
@@ -1245,7 +1247,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
           {/* 8. Trending Services Cards — same card style as the Services page's Trending Services section */}
           <View className="mb-6">
-            <Text style={{ fontSize: typography.title2 }} className="text-slate-800 font-extrabold mb-4 px-1">Trending Services</Text>
+            <Text className="text-[#111827] text-[17px] font-normal mb-4 px-1">Trending Services</Text>
             <AutoScrollRow horizontal showsHorizontalScrollIndicator={false} className="-mx-5 px-5">
               {trendingServices.map((item: any) => (
                 <ServiceMiniCard
@@ -1328,7 +1330,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
           {/* 11. Why choose Needs2U Section */}
           <View className="mb-8 px-1">
-            <Text style={{ fontSize: typography.title2 }} className="text-slate-800 font-extrabold mb-5">Why choose Needs2U?</Text>
+            <Text className="text-[#111827] text-[17px] font-normal mb-5">Why choose Needs2U?</Text>
             <View className="flex-row justify-between items-start">
               {[
                 { id: 'feat1', title: 'Verified\nProfessionals', icon: 'ShieldCheck', color: '#5B5CEB', bg: '#EEF2FF' },
