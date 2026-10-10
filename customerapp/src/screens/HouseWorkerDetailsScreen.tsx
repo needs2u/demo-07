@@ -308,7 +308,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                 key={opt}
                 activeOpacity={0.8}
                 onPress={() => navigation.push('HouseWorkerDetails', { subcategoryId, selectedOption: opt })}
-                style={{ marginBottom: spacing.md, minHeight: 136 }}
+                style={{ marginBottom: spacing.md, minHeight: 104 }}
                 className="bg-white rounded-[24px] border border-[#083281]/25 flex-row shadow-sm shadow-slate-100/20 overflow-hidden"
               >
                 <View style={{ width: isTablet ? 150 : 120, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
@@ -325,9 +325,13 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                       <Text className="text-slate-800 font-extrabold text-[15px] leading-5" numberOfLines={1}>
                         {opt}
                       </Text>
-                      <Text className="text-slate-400 font-semibold text-[10px] mt-0.5" numberOfLines={1}>
-                        {optRow?.description || subcat?.description || ''}
-                      </Text>
+                      {/* The description line only when there is one: an empty line here
+                          left a band of white that made the card look unfinished. */}
+                      {!!(optRow?.description || subcat?.description || '').trim() && (
+                        <Text className="text-slate-400 font-semibold text-[10px] mt-0.5" numberOfLines={1}>
+                          {optRow?.description || subcat?.description || ''}
+                        </Text>
+                      )}
 
                       <View className="flex-row items-center mt-2 space-x-3">
                         {/* Admin's rating for this sub-service, when one is set. */}

@@ -3,11 +3,11 @@ import { StyleSheet, StyleProp, TextStyle } from 'react-native';
 
 // One typeface, used properly, for every piece of text in the app.
 //
-// Follows docs/typography-complete-report: Inter throughout; regular (400)
-// for body text, medium (500) for emphasis, semi-bold (600) for labels and
-// headings, bold (700) only for the few places that need real impact; sizes
-// no smaller than the report's "micro caption" (9); letter-spacing kept
-// within its tracking range.
+// Follows docs/typography-complete-report: Inter throughout; sizes no
+// smaller than the report's "micro caption" (9); letter-spacing kept within
+// its tracking range. Weights follow the Help & Support page, which the
+// owner picked as the model: regular for body text, medium for section
+// names, headings and sub-headings.
 //
 // Why this exists. Every <Text> used to be given the single file
 // 'Inter_400Regular' with whatever fontWeight the screen asked for laid on
@@ -19,15 +19,19 @@ import { StyleSheet, StyleProp, TextStyle } from 'react-native';
 // for picks the matching Inter file, and no artificial weight is added.
 //
 // Screens were written with very heavy weights (800 and 900 on ordinary
-// titles), so each requested weight is also stepped down to the report's
-// calmer scale rather than honoured literally.
+// titles), so the requested weight is not honoured literally: see FACES.
 
 // Requested weight -> the Inter file to draw it with.
+//
+// The model is the Help & Support page: section names, headings and
+// sub-headings in medium, everything else in regular. So whatever a screen
+// asks for from 500 up to 800 is drawn in medium; only 900, used for totals
+// and the largest figures, is drawn a step heavier, in semi-bold. Nothing is
+// drawn in bold.
 const FACES: [number, string][] = [
-  [400, 'Inter_400Regular'], // 100-400: body text
-  [600, 'Inter_500Medium'], // 500-600: emphasis, buttons, field labels
-  [800, 'Inter_600SemiBold'], // 700-800: headings, card titles
-  [900, 'Inter_700Bold'], // 900: totals and the largest titles
+  [400, 'Inter_400Regular'], // 100-400: body text, descriptions, inputs
+  [800, 'Inter_500Medium'], // 500-800: section names, headings, labels, buttons
+  [900, 'Inter_600SemiBold'], // 900: totals and the largest figures
 ];
 
 const WEIGHT_WORDS: Record<string, number> = { normal: 400, bold: 700 };
