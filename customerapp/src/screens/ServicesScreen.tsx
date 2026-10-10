@@ -770,7 +770,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
               }} style={{ marginRight: 12 }} />
             <View>
               {/* <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Good Morning 👋</Text> */}
-              <Text className="text-slate-800 text-[15px] font-bold">Find Premium Services</Text>
+              <Text className="text-slate-800 text-[19px] font-bold">Find Premium Services</Text>
             </View>
           </View>
 
