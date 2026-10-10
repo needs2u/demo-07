@@ -59,8 +59,18 @@ import Constants from 'expo-constants';
 // to a live property read at render time, not a value captured at import
 // time, so overwriting the property here, before anything renders, is
 // what every screen's <Text> (including this file's own) resolves to.
-const OriginalText = ReactNative.Text;
-const OriginalTextInput = ReactNative.TextInput;
+// react-native's real exports (see further down for why `require`), and
+// the Text and TextInput it had before this file replaced them. They are
+// remembered outside this file: when the app reloads this file while
+// running, react-native has already been changed, and reading Text from it
+// again would wrap the replacement inside itself.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const realReactNative = require('react-native');
+const originals: { Text: any; TextInput: any } =
+  (globalThis as any).__needs2uOriginalText ||
+  ((globalThis as any).__needs2uOriginalText = { Text: realReactNative.Text, TextInput: realReactNative.TextInput });
+const OriginalText = originals.Text;
+const OriginalTextInput = originals.TextInput;
 
 // Text does not follow the phone's own text settings. The "Font size"
 // setting is ignored, so every screen is drawn at the sizes it was
@@ -97,13 +107,17 @@ PatchedTextInput.displayName = 'TextInput';
 // on the copy alone changed nothing anywhere else, and every screen kept
 // drawing with the plain Text in the phone's own font. `require` returns
 // the real one.
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const realReactNative = require('react-native');
 // Code that reaches for TextInput.State (focus handling) still finds it.
 (PatchedTextInput as any).State = (OriginalTextInput as any).State;
 for (const target of [realReactNative, ReactNative]) {
-  Object.defineProperty(target, 'Text', { value: PatchedText, configurable: true, writable: true, enumerable: true });
-  Object.defineProperty(target, 'TextInput', { value: PatchedTextInput, configurable: true, writable: true, enumerable: true });
+  for (const [name, value] of [['Text', PatchedText], ['TextInput', PatchedTextInput]] as const) {
+    try {
+      Object.defineProperty(target, name, { value, configurable: true, writable: true, enumerable: true });
+    } catch {
+      // This file's own copy cannot be changed again after a reload while
+      // the app is running. Screens read the real exports, set just above.
+    }
+  }
 }
 
 Notifications.setNotificationHandler({
