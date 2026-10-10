@@ -62,25 +62,25 @@ import Constants from 'expo-constants';
 const OriginalText = ReactNative.Text;
 const OriginalTextInput = ReactNative.TextInput;
 
-// Text also follows the phone's "Font size" setting, but only up to this
-// much larger than designed. Screens here are built from fixed-height cards,
-// rows and buttons; at the largest system sizes (1.3x to 2x) their labels
-// outgrew those boxes and were cut off or pushed off-screen. A screen that
-// needs different behaviour can still pass its own maxFontSizeMultiplier.
-const MAX_FONT_SCALE = 1.15;
+// Text does not follow the phone's own text settings. The "Font size"
+// setting is ignored, so every screen is drawn at the sizes it was
+// designed with, the same on every phone; and the typeface is always
+// Inter (below), never the phone's font. A screen that should grow with
+// the phone's setting can still pass allowFontScaling itself.
+const FOLLOW_PHONE_FONT_SIZE = false;
 
 // Every Text and TextInput is drawn in Inter, at the weight, size floor and
 // spacing set out in src/lib/typography.ts (see that file for why).
 const PatchedText = React.forwardRef<any, any>((props, ref) => {
   // A section wrapped in KeepOriginalText is drawn the way it used to be.
   const keepOriginal = React.useContext(KeepOriginalText);
-  return <OriginalText ref={ref} maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} style={keepOriginal ? originalTextStyle(props.style) : standardTextStyle(props.style)} />;
+  return <OriginalText ref={ref} allowFontScaling={FOLLOW_PHONE_FONT_SIZE} {...props} style={keepOriginal ? originalTextStyle(props.style) : standardTextStyle(props.style)} />;
 });
 PatchedText.displayName = 'Text';
 
 const PatchedTextInput = React.forwardRef<any, any>((props, ref) => {
   const keepOriginal = React.useContext(KeepOriginalText);
-  return <OriginalTextInput ref={ref} maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} style={keepOriginal ? originalTextStyle(props.style) : standardTextStyle(props.style)} />;
+  return <OriginalTextInput ref={ref} allowFontScaling={FOLLOW_PHONE_FONT_SIZE} {...props} style={keepOriginal ? originalTextStyle(props.style) : standardTextStyle(props.style)} />;
 });
 PatchedTextInput.displayName = 'TextInput';
 
