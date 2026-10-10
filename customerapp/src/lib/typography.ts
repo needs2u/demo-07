@@ -1,3 +1,4 @@
+import { createContext } from 'react';
 import { StyleSheet, StyleProp, TextStyle } from 'react-native';
 
 // One typeface, used properly, for every piece of text in the app.
@@ -84,3 +85,13 @@ export const standardTextStyle = (style: StyleProp<TextStyle>): StyleProp<TextSt
 
   return [style, fixes];
 };
+
+// A part of a screen can opt out and keep its text exactly as it was drawn
+// before this standard existed: wrap it in
+//   <KeepOriginalText.Provider value={true}> ... </KeepOriginalText.Provider>
+// (The Home screen's hero does this, at the owner's request.)
+export const KeepOriginalText = createContext(false);
+
+// How text was drawn before: the regular Inter file, with the screen's own
+// style, weight included, laid on top.
+export const originalTextStyle = (style: StyleProp<TextStyle>): StyleProp<TextStyle> => [{ fontFamily: 'Inter_400Regular' }, style];

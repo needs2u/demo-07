@@ -23,7 +23,7 @@ import AnimatedAppSplash from './src/components/AnimatedAppSplash';
 import ErrorBoundary from './src/components/ErrorBoundary';
 import { useStore } from './src/store/useStore';
 import { setCrashUser } from './src/lib/crashReporting';
-import { standardTextStyle } from './src/lib/typography';
+import { standardTextStyle, originalTextStyle, KeepOriginalText } from './src/lib/typography';
 
 // Belt-and-suspenders alongside app.json's top-level "backgroundColor" (which
 // expo-system-ui's config plugin bakes into the native root view/window theme
@@ -83,14 +83,17 @@ const MAX_FONT_SCALE = 1.15;
 
 // Every Text and TextInput is drawn in Inter, at the weight, size floor and
 // spacing set out in src/lib/typography.ts (see that file for why).
-const PatchedText = React.forwardRef<any, any>((props, ref) => (
-  <OriginalText ref={ref} maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} style={standardTextStyle(props.style)} />
-));
+const PatchedText = React.forwardRef<any, any>((props, ref) => {
+  // A section wrapped in KeepOriginalText is drawn the way it used to be.
+  const keepOriginal = React.useContext(KeepOriginalText);
+  return <OriginalText ref={ref} maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} style={keepOriginal ? originalTextStyle(props.style) : standardTextStyle(props.style)} />;
+});
 PatchedText.displayName = 'Text';
 
-const PatchedTextInput = React.forwardRef<any, any>((props, ref) => (
-  <OriginalTextInput ref={ref} maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} style={standardTextStyle(props.style)} />
-));
+const PatchedTextInput = React.forwardRef<any, any>((props, ref) => {
+  const keepOriginal = React.useContext(KeepOriginalText);
+  return <OriginalTextInput ref={ref} maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} style={keepOriginal ? originalTextStyle(props.style) : standardTextStyle(props.style)} />;
+});
 PatchedTextInput.displayName = 'TextInput';
 
 // react-native's own index.js exports these as `get Text() {...}` accessors
