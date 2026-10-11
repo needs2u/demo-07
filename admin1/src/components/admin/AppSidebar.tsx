@@ -3,8 +3,8 @@ import { useAuth } from "@/lib/auth";
 import {
   LayoutDashboard, Users, HardHat, ClipboardList, Radio, Siren,
   CreditCard, Repeat, Building2, LifeBuoy, Bell, Boxes,
-  BarChart3, ShieldCheck, Settings, ChevronDown, Home, Briefcase, Ticket, UserX,
-  LogOut, Wallet, Lock,
+  BarChart3, ShieldCheck, Settings, ChevronDown, Home, Briefcase, UserX,
+  LogOut, Wallet, Lock, Layers, UserCheck, Store, Tag, Gift, MessageSquare,
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
@@ -17,6 +17,9 @@ import {
 // Every page has its own permission (Roles & Access → page access). Pages the
 // admin's role doesn't include stay listed but greyed out with a lock, and
 // open the "Access restricted" screen.
+//
+// Pages are grouped by what they are for, and within a group the page used
+// most often comes first.
 const groups = [
   {
     label: "Overview",
@@ -27,18 +30,20 @@ const groups = [
     ],
   },
   {
-    label: "Operations",
+    label: "Bookings",
     items: [
-      { title: "Bookings", url: "/bookings", icon: ClipboardList, permission: "page.bookings" },
-      { title: "Category Bookings", url: "/category-bookings", icon: ClipboardList, permission: "page.category-bookings" },
-      { title: "Our Team Bookings", url: "/our-team-bookings", icon: ClipboardList, permission: "page.our-team-bookings" },
+      { title: "All Bookings", url: "/bookings", icon: ClipboardList, permission: "page.bookings" },
+      { title: "Category Bookings", url: "/category-bookings", icon: Layers, permission: "page.category-bookings" },
+      { title: "Our Team Bookings", url: "/our-team-bookings", icon: UserCheck, permission: "page.our-team-bookings" },
+    ],
+  },
+  {
+    label: "Services & Listings",
+    items: [
+      { title: "Catalog", url: "/catalog", icon: Boxes, permission: "page.catalog" },
       { title: "Properties", url: "/properties", icon: Home, permission: "page.properties" },
       { title: "B2B Businesses", url: "/b2b", icon: Briefcase, permission: "page.b2b" },
-      { title: "N2U", url: "/n2u", icon: Briefcase, permission: "page.n2u" },
-      { title: "Emergency", url: "/emergency", icon: Siren, permission: "page.emergency" },
-      { title: "Support Chat", url: "/support", icon: LifeBuoy, permission: "page.support" },
-      { title: "Complaints", url: "/complaints", icon: LifeBuoy, permission: "page.complaints" },
-      { title: "Notifications", url: "/notifications", icon: Bell, permission: "page.notifications" },
+      { title: "N2U", url: "/n2u", icon: Store, permission: "page.n2u" },
     ],
   },
   {
@@ -51,18 +56,26 @@ const groups = [
     ],
   },
   {
-    label: "Commerce",
+    label: "Payments & Offers",
     items: [
       { title: "Payments", url: "/payments", icon: CreditCard, permission: "page.payments" },
-      { title: "Loan & Insurance", url: "/loan-insurance", icon: Wallet, permission: "page.loan-insurance" },
-      { title: "Rewards", url: "/rewards", icon: Ticket, permission: "page.rewards" },
-      { title: "Coupons", url: "/coupons", icon: Ticket, permission: "page.coupons" },
       { title: "Subscriptions", url: "/subscriptions", icon: Repeat, permission: "page.subscriptions" },
-      { title: "Catalog", url: "/catalog", icon: Boxes, permission: "page.catalog" },
+      { title: "Coupons", url: "/coupons", icon: Tag, permission: "page.coupons" },
+      { title: "Rewards", url: "/rewards", icon: Gift, permission: "page.rewards" },
+      { title: "Loan & Insurance", url: "/loan-insurance", icon: Wallet, permission: "page.loan-insurance" },
     ],
   },
   {
-    label: "Platform",
+    label: "Support",
+    items: [
+      { title: "Emergency", url: "/emergency", icon: Siren, permission: "page.emergency" },
+      { title: "Support Chat", url: "/support", icon: LifeBuoy, permission: "page.support" },
+      { title: "Complaints", url: "/complaints", icon: MessageSquare, permission: "page.complaints" },
+      { title: "Notifications", url: "/notifications", icon: Bell, permission: "page.notifications" },
+    ],
+  },
+  {
+    label: "Administration",
     items: [
       { title: "Roles & Access", url: "/roles", icon: ShieldCheck, permission: "page.roles" },
       { title: "Settings", url: "/settings", icon: Settings, permission: "page.settings" },
