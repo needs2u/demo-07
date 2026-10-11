@@ -389,8 +389,20 @@ model Transaction {
   // wallet twice (a retried/replayed verify-recharge call is a no-op).
   razorpayOrderId   String?
   razorpayPaymentId String?  @unique
+  // Payouts to partners and refunds to customers are settled by hand (a bank
+  // file is downloaded, the transfers are made at the bank, and each row is
+  // then marked). These record that.
+  category   String?   // 'refund' for refunds; payouts are type 'payout'
+  bookingId  String?   // the booking a refund is for
+  reference  String?   // the bank's reference (UTR) once transferred
+  settledAt  DateTime? // when it was transferred / refunded
+  note       String?   // why it failed, or anything admin wants kept
+  details    Json?     // where the money goes, as it stood when requested
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([type, createdAt])
+  @@index([category, createdAt])
 }
 
 model Notification {

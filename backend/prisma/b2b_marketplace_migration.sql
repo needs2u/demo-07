@@ -178,3 +178,14 @@ ALTER TABLE "Ticket" ADD COLUMN IF NOT EXISTS "subcategory" TEXT;
 ALTER TABLE "Ticket" ADD COLUMN IF NOT EXISTS "subService" TEXT;
 ALTER TABLE "Ticket" ADD COLUMN IF NOT EXISTS "bookingId" TEXT;
 ALTER TABLE "Ticket" ADD COLUMN IF NOT EXISTS "adminResponse" TEXT;
+
+-- Payouts and refunds settled by hand: what each row is, where the money
+-- goes, the bank reference and when it was transferred.
+ALTER TABLE "Transaction" ADD COLUMN IF NOT EXISTS "category" TEXT;
+ALTER TABLE "Transaction" ADD COLUMN IF NOT EXISTS "bookingId" TEXT;
+ALTER TABLE "Transaction" ADD COLUMN IF NOT EXISTS "reference" TEXT;
+ALTER TABLE "Transaction" ADD COLUMN IF NOT EXISTS "settledAt" TIMESTAMP(3);
+ALTER TABLE "Transaction" ADD COLUMN IF NOT EXISTS "note" TEXT;
+ALTER TABLE "Transaction" ADD COLUMN IF NOT EXISTS "details" JSONB;
+CREATE INDEX IF NOT EXISTS "Transaction_type_createdAt_idx" ON "Transaction"("type", "createdAt");
+CREATE INDEX IF NOT EXISTS "Transaction_category_createdAt_idx" ON "Transaction"("category", "createdAt");

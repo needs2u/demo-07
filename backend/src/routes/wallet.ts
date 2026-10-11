@@ -14,7 +14,8 @@ const getTransactions: RequestHandler = async (req: AuthRequest, res: Response):
       return;
     }
     const transactions = await prisma.transaction.findMany({
-      where: { userId: req.user.id },
+      // A refund on its way back to a card or UPI is not a wallet movement.
+      where: { userId: req.user.id, type: { not: 'refund' } },
       orderBy: { createdAt: 'desc' }
     });
     // The Transaction model only has createdAt, but the app's Transaction

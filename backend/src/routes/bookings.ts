@@ -2,6 +2,7 @@ import express, { Response, RequestHandler } from 'express';
 import crypto from 'crypto';
 import fetch from 'node-fetch';
 import prisma from '../prismaClient';
+import { refundCancelledBooking } from '../lib/refunds';
 import { claimCouponForBooking, confirmCouponClaim } from '../lib/coupons';
 import { allowedWalletDiscount } from '../lib/walletSettings';
 import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
@@ -986,6 +987,16 @@ const updateBookingStatus: RequestHandler = async (req: AuthRequest, res: Respon
     });
 
     if (status === 'Cancelled') {
+      // Money already paid for the booking goes back: at once to the wallet
+      // when it was paid from the wallet, otherwise as a refund for admin to
+      // send (Payments > Refunds). It used to stay with the platform. A
+      // failure here must not undo the cancellation, so it is only logged.
+      try {
+        await refundCancelledBooking(booking.id);
+      } catch (refundError) {
+        console.error(`REFUND NOT RECORDED for cancelled booking ${booking.id}:`, refundError);
+      }
+
       // cancelledBy isn't a persisted column (no migration path is available
       // from here — see note where this endpoint was last touched), so it's
       // carried only in the live notification payload, not stored on the row.

@@ -272,7 +272,8 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
           id: utr,
           type: `Withdrawal via ${payoutMethod === 'bank' ? 'Bank IMPS' : 'Instant UPI'}`,
           amount: `-₹${amt.toFixed(2)}`,
-          status: 'Paid',
+          // Asked for; it is transferred to the bank by the team and then shows as Paid.
+          status: 'Pending',
           date: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           createdAt: new Date().toISOString(),
           destination
