@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  View, 
-  Text, 
+import {
+  View,
+  Text,
   ScrollView,
   TouchableOpacity,
   StyleSheet,
@@ -79,16 +79,16 @@ const getNext7Days = () => {
   const dates = [];
   const daysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  
+
   for (let i = 0; i < 7; i++) {
     const d = new Date();
     d.setDate(d.getDate() + i);
-    
+
     let label = '';
     if (i === 0) label = 'Today';
     else if (i === 1) label = 'Tomorrow';
     else label = `${daysOfWeek[d.getDay()]}, ${d.getDate()} ${months[d.getMonth()]}`;
-    
+
     dates.push({
       id: `${d.getDate()}-${d.getMonth()}-${d.getFullYear()}`,
       dayNum: d.getDate(),
@@ -246,6 +246,37 @@ const getOriginalSubcategoryId = (itemId: string, loadedSubcategories: any[]) =>
   return itemId;
 };
 
+// How long a service takes, in minutes, read from text such as "2 hr",
+// "8 hours", "30 MINS", "1 hr 30 mins" or "1 - 2 Hours" (the longer end of a
+// range). null when the text gives no time.
+const parseDurationMinutes = (text: unknown): number | null => {
+  if (typeof text !== 'string' || !text.trim()) return null;
+  let minutes = 0;
+  let found = false;
+  const pattern = /(\d+(?:\.\d+)?)(?:\s*(?:-|to)\s*(\d+(?:\.\d+)?))?\s*(hours?|hrs?|h|minutes?|mins?|m)\b/gi;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    const amount = Number(match[2] ?? match[1]);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    minutes += /^h/i.test(match[3]) ? amount * 60 : amount;
+    found = true;
+  }
+  return found ? Math.round(minutes) : null;
+};
+
+const formatDuration = (minutes: number): string => {
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  const parts: string[] = [];
+  if (hours > 0) parts.push(`${hours} ${hours === 1 ? 'hr' : 'hrs'}`);
+  if (mins > 0) parts.push(`${mins} mins`);
+  return parts.join(' ') || '0 mins';
+};
+
+// A slot when the service's length is not known anywhere: two hours, which
+// is what every slot used to be.
+const DEFAULT_SLOT_MINUTES = 120;
+
 export const CartScreen: React.FC<any> = ({ navigation }) => {
   const { height: screenHeight, spacing, layout, isTablet, gridColumns } = useResponsive();
   const timeSlotColumns = isTablet ? gridColumns : 3;
@@ -307,7 +338,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   const walletOffers = useWalletOffers();
   const [isProcessingPayment] = useState(false);
   const [paymentStep] = useState<'init' | 'processing' | 'success'>('init');
-  
+
   const [notes, setNotes] = useState('');
   const [selectedSlots, setSelectedSlots] = useState<Record<string, { date: string; time: string; formattedDate: string }>>({});
   const [tempSelectedDate, setTempSelectedDate] = useState<Record<string, any>>({});
@@ -318,7 +349,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   const [appliedCoupon, setAppliedCoupon] = useState<any | null>(null);
   const [couponError, setCouponError] = useState('');
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
-  
+
   const [useCoins, setUseCoins] = useState(false);
 
   useEffect(() => {
@@ -330,16 +361,38 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
   const { rows: allSubServiceRows } = useAllSubServiceRows();
 
+  // How long one cart item takes. An option's own time comes first ("Adult
+  // Care - 8 Hrs" is 8 hours); failing that a time written in the option's
+  // name; and only then the parent service's. The cart used to show the
+  // parent's time for every option, because that is what was saved on the
+  // cart row when the item was added.
+  const getItemDuration = (item: any): { minutes: number | null; label: string } => {
+    const resolvedSubcategoryId = getOriginalSubcategoryId(item.id, subcategories);
+    const resolvedSubcat = subcategories.find((s: any) => (s.id || s._id) === resolvedSubcategoryId);
+    const optionName = getItemSubServiceName(item, resolvedSubcat);
+    const option = optionName
+      ? allSubServiceRows.find((r) => r.subcategoryId === resolvedSubcategoryId && normalizeSubServiceName(r.name) === normalizeSubServiceName(optionName))
+      : undefined;
+    const own = parseDurationMinutes(option?.estimatedTime) ?? parseDurationMinutes(optionName);
+    const minutes = own ?? parseDurationMinutes((resolvedSubcat as any)?.estimatedTime) ?? parseDurationMinutes(item.estimatedTime);
+    const written = option?.estimatedTime || (own == null ? ((resolvedSubcat as any)?.estimatedTime || item.estimatedTime) : null);
+    return { minutes, label: minutes != null ? formatDuration(minutes) : (written || '1 - 2 Hours') };
+  };
+
   const totalItems = cart.reduce((acc, item) => acc + (item.quantity || 1), 0);
 
-  // Cart items resolving to the same subcategory become one combined
-  // booking at checkout (see executeFinalBooking) — so they share one
-  // visit slot too, instead of each item silently keeping its own pick and
-  // all but the first being discarded when the booking is created.
-  const getSlotKey = (item: any) => getOriginalSubcategoryId(item.id, subcategories);
+  // Every item in the cart has its own time slot. Two options of the same
+  // service ("Adult Care - 2 Hrs" and "Adult Care - 8 Hrs") used to share
+  // one, so choosing a slot for the first set it for the second as well.
+  // At checkout, items of the same service that were given the SAME slot
+  // are still put on one booking (one visit); a different slot makes a
+  // separate booking (see executeFinalBooking).
+  const getSlotKey = (item: any) => String(item.id);
 
-  const selectedCount = Object.keys(selectedSlots).length;
-  const totalCount = new Set(cart.map((item) => getSlotKey(item))).size;
+  // Counted from the cart itself, so a slot left behind by an item that has
+  // since been removed is not counted.
+  const selectedCount = cart.filter((item) => !!selectedSlots[getSlotKey(item)]).length;
+  const totalCount = cart.length;
   const allSlotsSelected = selectedCount === totalCount && totalCount > 0;
   const next7Days = getNext7Days();
 
@@ -531,9 +584,10 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       Alert.alert('Select a Time Slot', 'Please select a time slot for every service before placing the order.');
       return;
     }
-    const staleKey = Object.keys(selectedSlots).find((key) => {
+    // Only the slots of items still in the cart.
+    const staleKey = cart.map((item) => getSlotKey(item)).find((key) => {
       const slot = selectedSlots[key];
-      if (slot.date !== 'Today') return false;
+      if (!slot || slot.date !== 'Today') return false;
       const startTime = slot.time.split(' - ')[0].trim();
       return isTimeInPast(startTime);
     });
@@ -619,16 +673,21 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       // — a plumber accepting it sees and handles every requested task in a
       // single visit rather than the customer's picks being scattered
       // across unrelated jobs that different workers might pick up.
-      const groups = new Map<string, typeof cart>();
+      //
+      // That holds only for picks given the same time slot: the same service
+      // booked for two different times is two visits, so two bookings.
+      const groups = new Map<string, { resolvedSubcategoryId: string; items: typeof cart }>();
       for (const item of cart) {
         const resolvedSubcategoryId = getOriginalSubcategoryId(item.id, subcategories);
-        const group = groups.get(resolvedSubcategoryId);
-        if (group) group.push(item);
-        else groups.set(resolvedSubcategoryId, [item]);
+        const itemSlot = selectedSlots[getSlotKey(item)];
+        const groupKey = `${resolvedSubcategoryId}|${itemSlot?.formattedDate || itemSlot?.date || ''}|${itemSlot?.time || ''}`;
+        const group = groups.get(groupKey);
+        if (group) group.items.push(item);
+        else groups.set(groupKey, { resolvedSubcategoryId, items: [item] });
       }
 
       let isFirstGroup = true;
-      for (const [resolvedSubcategoryId, items] of groups) {
+      for (const { resolvedSubcategoryId, items } of groups.values()) {
         const resolvedSubcat = subcategories.find((s: any) => (s.id || s._id) === resolvedSubcategoryId);
 
         // HouseWorkerDetailsScreen names a cart item for a specific
@@ -683,23 +742,31 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
         const groupWalletDiscount = method === 'Wallet' ? walletDiscountFor(walletOfferFor(resolvedSubcategoryId, groupBill), groupBill) : 0;
         const groupTotal = Math.max(0, Math.round((groupBill - groupWalletDiscount) * 100) / 100);
 
-        // All items in the group share one visit, so one slot/address for
-        // the whole booking — selected under this same subcategory key in
-        // the slot-picker UI above (see getSlotKey), not per individual item.
+        // Every item in the group was given this same slot (that is what
+        // put them in one group), so the first item's is the booking's.
         const firstItem = items[0];
-        const slot = selectedSlots[resolvedSubcategoryId];
+        const slot = selectedSlots[getSlotKey(firstItem)];
+        // The visit lasts as long as everything on it. One item: its own
+        // time, which is what its slot already shows. Several items at the
+        // same slot: their times added up, from the same start.
+        const groupDurations = items.map((item) => getItemDuration(item).minutes);
+        const groupMinutes = groupDurations.every((m) => m != null) ? (groupDurations as number[]).reduce((sum, m) => sum + m, 0) : null;
+        const slotStart = slot?.time ? slot.time.split(' - ')[0].trim() : '';
+        const bookingTime = slot?.time && items.length > 1 && groupMinutes != null && slotStart
+          ? getSlotRange(slotStart, groupMinutes)
+          : slot?.time;
         const groupChargesType = resolveItemPricing(firstItem).chargesType;
 
         const bookingData = {
           subcategoryId: resolvedSubcategoryId,
           workerId: null, // Broadcast assignment
           date: slot?.formattedDate || slot?.date || 'Tomorrow',
-          time: slot?.time || '9:00 AM - 11:00 AM',
+          time: bookingTime || '9:00 AM - 11:00 AM',
           address: location || 'Current Location',
           notes: notes.trim() || undefined,
           lat: userCoordinates?.latitude,
           lng: userCoordinates?.longitude,
-          duration: resolvedSubcat?.estimatedTime || firstItem.estimatedTime || '1 - 2 Hours',
+          duration: groupMinutes != null ? formatDuration(groupMinutes) : getItemDuration(firstItem).label,
           paymentMethod: method,
           totalAmount: groupTotal,
           finalAmount: groupTotal,
@@ -794,45 +861,53 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     }
   };
 
-  const getSlotRange = (timeStr: string) => {
+  // "9:00 AM" and a length in minutes -> "9:00 AM - 5:00 PM". The slot ends
+  // when the service does (it used to end two hours after it started,
+  // whatever was booked).
+  const getSlotRange = (timeStr: string, durationMinutes: number = DEFAULT_SLOT_MINUTES) => {
     const [timeVal, ampm] = timeStr.split(' ');
     const [hourStr, minStr] = timeVal.split(':');
     let hour = parseInt(hourStr);
-    
+
     // Convert to 24 hour
     let hour24 = hour;
     if (ampm === 'PM' && hour !== 12) hour24 += 12;
     if (ampm === 'AM' && hour === 12) hour24 = 0;
-    
-    // Add 2 hours for slot range
-    let endHour24 = hour24 + 2;
-    if (endHour24 >= 24) endHour24 -= 24;
-    
+
+    const startMinutes = hour24 * 60 + (parseInt(minStr) || 0);
+    const endMinutes = startMinutes + Math.max(1, Math.round(durationMinutes));
+    const endOfDay = endMinutes % (24 * 60);
+    const endHour24 = Math.floor(endOfDay / 60);
+    const endMin = endOfDay % 60;
+
     // Convert back to 12 hour
-    let endAmpm = endHour24 >= 12 ? 'PM' : 'AM';
+    const endAmpm = endHour24 >= 12 ? 'PM' : 'AM';
     let endHour = endHour24 % 12;
     if (endHour === 0) endHour = 12;
-    
-    return `${timeStr} - ${endHour}:${minStr} ${endAmpm}`;
+
+    // A long service started late runs past midnight.
+    const nextDay = endMinutes >= 24 * 60 ? ' (next day)' : '';
+    return `${timeStr} - ${endHour}:${String(endMin).padStart(2, '0')} ${endAmpm}${nextDay}`;
   };
 
   const selectSlotChip = (itemId: string, timeChip: string) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    
+
     // Retrieve preselected calendar date (default to Today if not selected,
     // matching BookingScreen's default so past-time disabling actually applies).
     const dateObj = tempSelectedDate[itemId] || next7Days[0];
-    const slotRange = getSlotRange(timeChip);
+    const slotItem = cart.find((item) => getSlotKey(item) === itemId);
+    const slotRange = getSlotRange(timeChip, (slotItem && getItemDuration(slotItem).minutes) || DEFAULT_SLOT_MINUTES);
 
     setSelectedSlots(prev => ({
       ...prev,
-      [itemId]: { 
-        date: dateObj.label, 
+      [itemId]: {
+        date: dateObj.label,
         time: slotRange,
-        formattedDate: dateObj.formattedDate 
+        formattedDate: dateObj.formattedDate
       }
     }));
-    
+
     // Auto collapse accordion
     setExpandedServiceId(null);
   };
@@ -845,16 +920,16 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
   return (
     <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
-      
+
       {/* Sticky Header bar */}
       <View className="bg-white px-5 py-4 flex-row items-center justify-between border-b border-slate-100/70 shadow-sm shadow-slate-100/10 z-20">
         <View className="flex-row items-center flex-1 mr-2">
           <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 12 }} />
           <Text className="text-slate-800 font-extrabold text-lg flex-shrink" numberOfLines={1}>My Cart</Text>
         </View>
-        
+
         {/* Add Services Button */}
-        <TouchableOpacity 
+        <TouchableOpacity
           onPress={() => navigation.navigate('Main', { screen: 'ServicesTab' })}
           className="bg-[#083281]/90 border border-[#083281]/30 px-3 py-1.5 rounded-full flex-row items-center active:scale-95 flex-shrink-0"
         >
@@ -863,8 +938,8 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
         </TouchableOpacity>
       </View>
 
-      <ScrollView 
-        showsVerticalScrollIndicator={false} 
+      <ScrollView
+        showsVerticalScrollIndicator={false}
         className="flex-1"
         contentContainerStyle={{ padding: 20, paddingBottom: 120 }}
       >
@@ -891,8 +966,8 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
             <Text className="text-slate-500 font-bold text-xs text-center mt-2 px-4 leading-5">
               Choose professional services from categories and add them to your cart.
             </Text>
-            
-            <TouchableOpacity 
+
+            <TouchableOpacity
               onPress={() => navigation.navigate('Main', { screen: 'ServicesTab' })}
               className="mt-8 bg-[#083281] px-8 py-3.5 rounded-full active:scale-95 shadow-lg shadow-[#083281]/25"
             >
@@ -918,7 +993,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
               setBottomSheetStep('slots');
               setIsBottomSheetOpen(true);
             }}
-            style={{ 
+            style={{
               backgroundColor: '#083281',
               height: 56,
               borderRadius: 18,
@@ -950,16 +1025,16 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           }
         }}
       >
-        <View 
-          style={{ 
-            flex: 1, 
-            justifyContent: isTablet ? 'center' : 'flex-end', 
+        <View
+          style={{
+            flex: 1,
+            justifyContent: isTablet ? 'center' : 'flex-end',
             alignItems: isTablet ? 'center' : 'stretch',
-            padding: isTablet ? spacing.xl : 0 
+            padding: isTablet ? spacing.xl : 0
           }}
         >
           {/* Blurred Background Overlay */}
-          <Pressable 
+          <Pressable
             onPress={() => {
               if (!isPlaceOrderLoading) {
                 setIsBottomSheetOpen(false);
@@ -970,8 +1045,8 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           />
 
           {/* Bottom Sheet Container */}
-          <View 
-            style={{ 
+          <View
+            style={{
               height: isTablet ? screenHeight * 0.65 : screenHeight * 0.75,
               width: isTablet ? layout.maxContentWidth : '100%',
               borderRadius: isTablet ? layout.borderRadius(30) : 0,
@@ -999,7 +1074,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
               {/* Header with back navigation support for multi-step */}
               <View className="mb-5 flex-row items-center">
                 {bottomSheetStep === 'bill' && (
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     disabled={isPlaceOrderLoading}
                     onPress={() => {
                       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -1015,7 +1090,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                     {bottomSheetStep === 'slots' ? 'Select Service Slots' : 'Confirm & Place Order'}
                   </Text>
                   <Text className="text-slate-400 font-medium text-xs mt-1">
-                    {bottomSheetStep === 'slots' 
+                    {bottomSheetStep === 'slots'
                       ? 'Choose a preferred time slot for each selected service.'
                       : 'Review your selected service summaries and final pricing breakdown.'}
                   </Text>
@@ -1033,7 +1108,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                     const fallbackImage = imageForItem(item);
 
                     return (
-                      <View 
+                      <View
                         key={item.id}
                         className="bg-white rounded-3xl border border-slate-100 p-5 mb-4 shadow-sm shadow-slate-100/5 overflow-hidden"
                       >
@@ -1048,7 +1123,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                                 {item.name}
                               </Text>
                               <Text className="text-slate-400 font-semibold text-xxs mt-0.5">
-                                Duration: {item.estimatedTime || '1 - 2 Hours'}
+                                Duration: {getItemDuration(item).label}
                               </Text>
                             </View>
                           </View>
@@ -1104,7 +1179,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                                       }));
                                     }}
                                     className={`mr-3 items-center justify-center p-3 rounded-2xl border ${
-                                      isDateActive 
+                                      isDateActive
                                         ? 'bg-[#083281] border-[#083281] shadow-md shadow-blue-200'
                                         : 'bg-[#F8FAFC] border-slate-200/50'
                                     }`}
@@ -1190,7 +1265,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                   <View className="bg-white rounded-3xl border border-slate-100/90 p-5 mb-6 shadow-sm shadow-slate-100/5">
                     {/* Header */}
                     <Text className="text-slate-800 font-extrabold text-base mb-3">Booking Summary</Text>
-                    
+
                     {/* Cart Items List */}
                     {cart.map((item, idx) => (
                       <View key={item.id}>
@@ -1255,7 +1330,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                               className="flex-1 px-4 text-slate-800 font-semibold text-sm"
                               autoCapitalize="characters"
                             />
-                            <TouchableOpacity 
+                            <TouchableOpacity
                               onPress={() => handleApplyCoupon()}
                               disabled={isApplyingCoupon || !couponCode.trim()}
                               className={`px-4 justify-center items-center ${!couponCode.trim() ? 'bg-slate-200' : 'bg-primary-50'}`}
@@ -1394,7 +1469,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
                     {isBillOpen && (
                     <View className="mt-4">
-                    
+
                     <View className="flex-row justify-between items-center mb-2.5">
                       <Text className="text-slate-500 font-semibold text-xs">Item Total</Text>
                       <Text className="text-slate-700 font-bold text-xs">₹{Number(totalAmount || 0).toFixed(2)}</Text>
