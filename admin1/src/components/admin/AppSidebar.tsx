@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, HardHat, ClipboardList, Radio, Siren,
   CreditCard, Repeat, Building2, LifeBuoy, Bell, Boxes,
   BarChart3, ShieldCheck, Settings, ChevronDown, Home, Briefcase, UserX,
-  LogOut, Wallet, Lock, Layers, UserCheck, Store, Tag, Gift, MessageSquare,
+  LogOut, Wallet, Lock, Layers, UserCheck, Store, Tag, Gift, MessageSquare, Landmark,
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
@@ -59,6 +59,7 @@ const groups = [
     label: "Payments & Offers",
     items: [
       { title: "Payments", url: "/payments", icon: CreditCard, permission: "page.payments" },
+      { title: "Withdraw Requests", url: "/withdraw-requests", icon: Landmark, permission: "page.withdraw-requests" },
       { title: "Subscriptions", url: "/subscriptions", icon: Repeat, permission: "page.subscriptions" },
       { title: "Coupons", url: "/coupons", icon: Tag, permission: "page.coupons" },
       { title: "Rewards", url: "/rewards", icon: Gift, permission: "page.rewards" },

@@ -270,7 +270,7 @@ export const api = {
   batchDisbursePayouts: () => apiClient.post('/payouts/batch-disburse').then(res => res.data),
   // Payouts and refunds for a period (days as YYYY-MM-DD), and marking them
   // once the bank has been dealt with.
-  getPayouts: (params: { from?: string; to?: string; status?: string }) => apiClient.get('/payouts/list', { params }).then(res => res.data),
+  getPayouts: (params: { from?: string; to?: string; status?: string; requestedBy?: string }) => apiClient.get('/payouts/list', { params }).then(res => res.data),
   markPayouts: (data: { ids: string[]; status: string; reference?: string; note?: string; settledAt?: string }) => apiClient.post('/payouts/mark', data).then(res => res.data),
   getRefunds: (params: { from?: string; to?: string; status?: string }) => apiClient.get('/refunds', { params }).then(res => res.data),
   markRefunds: (data: { ids: string[]; action: string; reference?: string; note?: string; settledAt?: string }) => apiClient.post('/refunds/mark', data).then(res => res.data),

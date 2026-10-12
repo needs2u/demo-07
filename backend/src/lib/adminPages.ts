@@ -22,6 +22,7 @@ export const ADMIN_PAGES = {
   companies: 'page.companies',
   accountDeletions: 'page.account-deletions',
   payments: 'page.payments',
+  withdrawRequests: 'page.withdraw-requests',
   loans: 'page.loan-insurance',
   rewards: 'page.rewards',
   coupons: 'page.coupons',

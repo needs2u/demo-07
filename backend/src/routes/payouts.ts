@@ -20,8 +20,9 @@ function requireAdminAuth(req: Request, res: Response, next: () => void) {
 // permission key ('finance.refunds' in PERMISSION_GROUPS) — narrower than
 // generic admin auth so an admin without finance access can't redirect
 // payout policy or trigger disbursals.
+// The Payments page and the Withdraw Requests page both work on payouts.
 function requireFinanceAuth(req: Request, res: Response, next: () => void) {
-  authenticateToken(req as AuthRequest, res, () => requirePermission(P.payments)(req as AuthRequest, res, next));
+  authenticateToken(req as AuthRequest, res, () => requirePermission(P.payments, P.withdrawRequests)(req as AuthRequest, res, next));
 }
 
 // A worker withdrawing their own earnings only needs to be that worker (or
@@ -38,7 +39,7 @@ function requireSelfOrAdminBody(req: Request, res: Response, next: () => void) {
     }
     // Admin disbursals — Payments page only.
     if (authedReq.user?.role === 'admin') {
-      adminHasPage(authedReq, [P.payments])
+      adminHasPage(authedReq, [P.payments, P.withdrawRequests])
         .then((ok) => ok ? next() : res.status(403).json({ message: 'Access denied. Your role does not have access to this page.' }))
         .catch(() => res.status(500).json({ message: 'Could not verify access.' }));
       return;
@@ -174,7 +175,7 @@ async function computeEligibleBalance(workerId: string, walletBalance: number): 
 // Records a payout as Pending and sets the money aside. Shared by the
 // partner's own withdrawal, admin's single payout and admin's "all eligible".
 // Nothing is transferred here; see the note at the top of this file.
-async function executeDisbursement(workerId: string, amount: number, payoutMethod?: 'bank' | 'upi'): Promise<
+async function executeDisbursement(workerId: string, amount: number, payoutMethod?: 'bank' | 'upi', requestedBy: 'partner' | 'admin' = 'admin'): Promise<
   | { ok: true; transactionId: string; amount: number; status: string }
   | { ok: false; status: number; message: string }
 > {
@@ -286,6 +287,9 @@ async function executeDisbursement(workerId: string, amount: number, payoutMetho
         // Where the money is to go, as it stood now: a later change to the
         // partner's bank details must not redirect a payout already asked for.
         details: {
+          // Who asked: the partner (a withdrawal request from the app) or
+          // admin (a payout created on the Payments page).
+          requestedBy,
           method: useUpi ? 'upi' : 'bank',
           name: bankInfo.accountHolderName || bankInfo.holderName || worker.name,
           phone: worker.phone || null,
@@ -319,7 +323,8 @@ const disburseWorkerPayout: RequestHandler = async (req: Request, res: Response)
       return;
     }
 
-    const result = await executeDisbursement(workerId, Number(amount), payoutMethod);
+    const askedBy = (req as AuthRequest).user?.role === 'admin' ? 'admin' : 'partner';
+    const result = await executeDisbursement(workerId, Number(amount), payoutMethod, askedBy);
     if (!result.ok) {
       res.status(result.status).json({ message: result.message });
       return;
@@ -422,6 +427,7 @@ const listPayouts: RequestHandler = async (req: Request, res: Response): Promise
         phone: saved.phone || t.worker?.phone || '',
         amount: t.amount,
         status: payoutStatusOf(t.status),
+        requestedBy: saved.requestedBy === 'partner' ? 'partner' : saved.requestedBy === 'admin' ? 'admin' : '',
         requestedAt: t.createdAt,
         settledAt: t.settledAt,
         reference: t.reference || '',
@@ -435,7 +441,9 @@ const listPayouts: RequestHandler = async (req: Request, res: Response): Promise
         ifsc: saved.ifsc ?? bank.ifscCode ?? '',
         upiId: saved.upiId ?? bank.upiId ?? '',
       };
-    }).filter((p) => !wanted || p.status === wanted);
+    }).filter((p) => !wanted || p.status === wanted)
+      // ?requestedBy=partner: only what partners asked for themselves.
+      .filter((p) => req.query.requestedBy !== 'partner' || p.requestedBy === 'partner');
 
     res.json({ payouts });
   } catch (error) {

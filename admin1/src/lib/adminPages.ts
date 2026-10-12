@@ -22,6 +22,7 @@ export const ADMIN_PAGES: AdminPage[] = [
   { key: "page.companies", title: "Companies", url: "/companies", group: "People" },
   { key: "page.account-deletions", title: "Account Deletions", url: "/account-deletions", group: "People" },
   { key: "page.payments", title: "Payments", url: "/payments", group: "Payments & Offers" },
+  { key: "page.withdraw-requests", title: "Withdraw Requests", url: "/withdraw-requests", group: "Payments & Offers" },
   { key: "page.subscriptions", title: "Subscriptions", url: "/subscriptions", group: "Payments & Offers" },
   { key: "page.coupons", title: "Coupons", url: "/coupons", group: "Payments & Offers" },
   { key: "page.rewards", title: "Rewards", url: "/rewards", group: "Payments & Offers" },
