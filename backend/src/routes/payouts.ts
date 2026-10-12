@@ -1,6 +1,5 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
-import fetch from 'node-fetch';
 import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 import { getPartnerMinWalletBalance } from '../lib/walletSettings';
@@ -21,8 +20,9 @@ function requireAdminAuth(req: Request, res: Response, next: () => void) {
 // permission key ('finance.refunds' in PERMISSION_GROUPS) — narrower than
 // generic admin auth so an admin without finance access can't redirect
 // payout policy or trigger disbursals.
+// The Payments page and the Withdraw Requests page both work on payouts.
 function requireFinanceAuth(req: Request, res: Response, next: () => void) {
-  authenticateToken(req as AuthRequest, res, () => requirePermission(P.payments)(req as AuthRequest, res, next));
+  authenticateToken(req as AuthRequest, res, () => requirePermission(P.payments, P.withdrawRequests)(req as AuthRequest, res, next));
 }
 
 // A worker withdrawing their own earnings only needs to be that worker (or
@@ -39,7 +39,7 @@ function requireSelfOrAdminBody(req: Request, res: Response, next: () => void) {
     }
     // Admin disbursals — Payments page only.
     if (authedReq.user?.role === 'admin') {
-      adminHasPage(authedReq, [P.payments])
+      adminHasPage(authedReq, [P.payments, P.withdrawRequests])
         .then((ok) => ok ? next() : res.status(403).json({ message: 'Access denied. Your role does not have access to this page.' }))
         .catch(() => res.status(500).json({ message: 'Could not verify access.' }));
       return;
@@ -48,14 +48,27 @@ function requireSelfOrAdminBody(req: Request, res: Response, next: () => void) {
   });
 }
 
-// Helper to get Razorpay Authorization Header
-const getRazorpayAuthHeader = () => {
-  const keyId = process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY;
-  const keySecret = process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET;
-  if (!keyId || !keySecret) return null;
-  const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-  return `Basic ${auth}`;
-};
+// How payouts work.
+//
+// A payout is a Transaction of type 'payout'. Money does not leave through
+// any payment company's API: the transfers are made at the bank from a file
+// admin downloads on the Payments page, and each payout is then marked.
+//
+//   Pending     asked for (by the partner in the app, or created by admin).
+//               The amount is taken out of the partner's wallet at this
+//               point and set aside, so it cannot be spent or asked for twice.
+//   Processing  included in a bank file admin has downloaded.
+//   Paid        admin confirmed the bank transfer, with the bank's reference.
+//   Failed      the transfer did not go through; the amount is put back in
+//               the partner's wallet.
+//
+// Rows written before this (when a payout was recorded as done the moment
+// it was asked for, with no transfer) carry other status words; they are
+// reported as 'Legacy' and can be marked Paid or Failed like the rest.
+export const PAYOUT_OPEN = ['Pending', 'Processing'];
+export const PAYOUT_STATUSES = ['Pending', 'Processing', 'Paid', 'Failed'];
+export const payoutStatusOf = (status: string | null | undefined): string =>
+  PAYOUT_STATUSES.includes(String(status)) ? String(status) : 'Legacy';
 
 // 1. Get Payout Settings
 const getPayoutSettings: RequestHandler = async (req: Request, res: Response): Promise<void> => {
@@ -63,7 +76,7 @@ const getPayoutSettings: RequestHandler = async (req: Request, res: Response): P
     const settings = await prisma.setting.findMany({
       where: { key: { in: ['SETTLEMENT_HOLD_HOURS', 'MIN_PAYOUT_AMOUNT', 'AUTO_DISBURSE'] } }
     });
-    
+
     const settingsMap: Record<string, any> = {};
     settings.forEach(s => {
       settingsMap[s.key] = s.value;
@@ -73,7 +86,6 @@ const getPayoutSettings: RequestHandler = async (req: Request, res: Response): P
       settlementHoldHours: Number(settingsMap['SETTLEMENT_HOLD_HOURS'] || 24),
       minPayoutAmount: Number(settingsMap['MIN_PAYOUT_AMOUNT'] || 100),
       autoDisburse: settingsMap['AUTO_DISBURSE'] === 'true',
-      razorpayXConnected: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET)
     });
   } catch (error) {
     console.error('Error fetching payout settings:', error);
@@ -81,7 +93,6 @@ const getPayoutSettings: RequestHandler = async (req: Request, res: Response): P
       settlementHoldHours: 24,
       minPayoutAmount: 100,
       autoDisburse: false,
-      razorpayXConnected: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET)
     });
   }
 };
@@ -137,7 +148,8 @@ async function computeEligibleBalance(workerId: string, walletBalance: number): 
   });
 
   const earnings = wTx.filter(t => t.type === 'earning');
-  const payoutsSum = wTx.filter(t => t.type === 'payout').reduce((s, t) => s + t.amount, 0);
+  // A failed payout was put back in the wallet, so it has not used up any earnings.
+  const payoutsSum = wTx.filter(t => t.type === 'payout' && t.status !== 'Failed').reduce((s, t) => s + t.amount, 0);
 
   let toConsume = payoutsSum;
   let eligible = 0;
@@ -160,13 +172,12 @@ async function computeEligibleBalance(workerId: string, walletBalance: number): 
   return Math.min(Math.round(eligible * 100) / 100, Math.max(0, net));
 }
 
-// Shared by the single-worker route and the batch route below — was
-// previously duplicated (single had the real Razorpay X call, batch just
-// counted eligible workers and reported them all as "processed" without
-// moving any money). One real implementation now backs both.
-async function executeDisbursement(workerId: string, amount: number, payoutMethod?: 'bank' | 'upi'): Promise<
-  | { ok: true; transactionId: string; utr?: string; amount: number; status: string; razorpayResponse: any; notice?: string }
-  | { ok: false; status: number; message: string; razorpayError?: any }
+// Records a payout as Pending and sets the money aside. Shared by the
+// partner's own withdrawal, admin's single payout and admin's "all eligible".
+// Nothing is transferred here; see the note at the top of this file.
+async function executeDisbursement(workerId: string, amount: number, payoutMethod?: 'bank' | 'upi', requestedBy: 'partner' | 'admin' = 'admin'): Promise<
+  | { ok: true; transactionId: string; amount: number; status: string }
+  | { ok: false; status: number; message: string }
 > {
   const worker = await prisma.worker.findUnique({
     where: { id: workerId },
@@ -247,118 +258,58 @@ async function executeDisbursement(workerId: string, amount: number, payoutMetho
   // actually on file — previously always preferred UPI whenever any UPI ID
   // existed, silently ignoring a worker who explicitly picked "Bank Account"
   // in the UI while also having a UPI ID saved.
-  const useUpi = payoutMethod ? (payoutMethod === 'upi' && !!upiId) : !!upiId;
   if (payoutMethod === 'bank' && !accountNumber) {
     return { ok: false, status: 400, message: 'No bank account is on file for this worker.' };
   }
   if (payoutMethod === 'upi' && !upiId) {
     return { ok: false, status: 400, message: 'No UPI ID is on file for this worker.' };
   }
+  // With no choice made, a bank account is used when there is one: the bank
+  // file is a list of account transfers.
+  const useUpi = payoutMethod ? payoutMethod === 'upi' : !accountNumber;
 
-  const authHeader = getRazorpayAuthHeader();
-  const razorpayXAccount = process.env.RAZORPAY_X_ACCOUNT_NUMBER;
-  const fallbackUtr = `RZP${Date.now()}`;
-  let razorpayResponse: any = null;
-  let rzpErrorDetails: any = null;
-
-  if (authHeader && razorpayXAccount) {
-    try {
-      const payload: any = {
-        account_number: razorpayXAccount,
-        amount: Math.round(amount * 100),
-        currency: 'INR',
-        mode: useUpi ? 'UPI' : 'IMPS',
-        purpose: 'payout',
-        queue_if_low_balance: true,
-        reference_id: `payout_${Date.now()}_${workerId.slice(-4)}`,
-        narration: 'Needs2U Partner Settlement',
-        fund_account: {
-          account_type: useUpi ? 'vpa' : 'bank_account',
-          bank_account: useUpi ? undefined : {
-            name: worker.name,
-            ifsc: ifscCode || 'SBIN0001014',
-            account_number: accountNumber
-          },
-          vpa: useUpi ? { address: upiId } : undefined,
-          contact: {
-            name: worker.name,
-            email: worker.email || `${worker.phone}@needs2u.in`,
-            contact: worker.phone || '9876543210',
-            type: 'employee'
-          }
-        }
-      };
-
-      const resRzp = await fetch('https://api.razorpay.com/v1/payouts', {
-        method: 'POST',
-        headers: {
-          'Authorization': authHeader,
-          'Content-Type': 'application/json',
-          'X-Payout-Idempotency': `idemp_${Date.now()}_${workerId.slice(-4)}`
-        },
-        body: JSON.stringify(payload)
-      });
-
-      razorpayResponse = await resRzp.json();
-      if (resRzp.status >= 400) {
-        console.log('Razorpay API Response Notice:', razorpayResponse);
-        rzpErrorDetails = razorpayResponse?.error || razorpayResponse;
-      }
-    } catch (err: any) {
-      console.log('Network notice calling Razorpay Payouts API:', err.message);
-      rzpErrorDetails = { message: err.message };
-    }
-  }
-
-  // A real Razorpay X call that actually failed (bad account details,
-  // insufficient platform balance, API error) previously still fell
-  // through to logging a "Completed" transaction and returning
-  // success: true — reporting a failed payout as if it succeeded, with
-  // nothing to tell the worker their money never actually moved.
-  if (authHeader && razorpayXAccount && rzpErrorDetails) {
-    return {
-      ok: false,
-      status: 502,
-      message: rzpErrorDetails?.description || rzpErrorDetails?.message || 'Payout failed at Razorpay. Please try again or contact support.',
-      razorpayError: rzpErrorDetails,
-    };
-  }
-
-  const transactionId = razorpayResponse?.id || razorpayResponse?.utr || fallbackUtr;
-  const statusText = razorpayResponse?.status ? `Paid via Razorpay X (${razorpayResponse.status})` : 'Paid via Razorpay X';
-
-  // Debit the ledger and log the transaction together — both must land or
-  // neither should, otherwise a crash between them would either double-pay
-  // (debit lost, transaction recorded) or silently swallow the payout
-  // record (debit applied, no transaction to show for it).
-  await prisma.$transaction([
-    prisma.worker.update({
-      where: { id: worker.id },
+  // Take the money out of the wallet and record the payout together — both
+  // must land or neither should. The decrement is conditional on the balance
+  // still being there, so two requests at once cannot both take it.
+  const transactionId = await prisma.$transaction(async (tx) => {
+    const taken = await tx.worker.updateMany({
+      where: { id: worker.id, walletBalance: { gte: amount } },
       data: { walletBalance: { decrement: amount } }
-    }),
-    prisma.transaction.create({
+    });
+    if (taken.count === 0) return null;
+    const row = await tx.transaction.create({
       data: {
         workerId: worker.id,
         amount,
-        title: `Razorpay X Payout [${transactionId}] to ${useUpi ? `UPI: ${upiId}` : `A/C ***${(accountNumber || '').slice(-4)}`}`,
+        title: `Payout to ${useUpi ? `UPI: ${upiId}` : `A/C ***${(accountNumber || '').slice(-4)}`}`,
         type: 'payout',
-        status: razorpayResponse?.status || 'Completed'
+        status: 'Pending',
+        // Where the money is to go, as it stood now: a later change to the
+        // partner's bank details must not redirect a payout already asked for.
+        details: {
+          // Who asked: the partner (a withdrawal request from the app) or
+          // admin (a payout created on the Payments page).
+          requestedBy,
+          method: useUpi ? 'upi' : 'bank',
+          name: bankInfo.accountHolderName || bankInfo.holderName || worker.name,
+          phone: worker.phone || null,
+          bankName: bankInfo.bankName || null,
+          accountNumber: accountNumber || null,
+          ifsc: ifscCode || null,
+          upiId: upiId || null,
+        },
       }
-    }),
-  ]);
+    });
+    return row.id;
+  });
+  if (!transactionId) {
+    return { ok: false, status: 400, message: 'Insufficient balance.' };
+  }
 
-  return {
-    ok: true,
-    transactionId,
-    utr: razorpayResponse?.utr || transactionId,
-    amount,
-    status: statusText,
-    razorpayResponse,
-    notice: !razorpayXAccount ? 'Add RAZORPAY_X_ACCOUNT_NUMBER to backend .env to direct RazorpayX bank transfers.' : undefined
-  };
+  return { ok: true, transactionId, amount, status: 'Pending' };
 }
 
-// 3. Disburse Single Worker Payout via Razorpay X API
+// 3. Ask for one partner's payout (the partner in the app, or admin for them)
 const disburseWorkerPayout: RequestHandler = async (req: Request, res: Response): Promise<void> => {
   try {
     const { workerId, amount, payoutMethod } = req.body;
@@ -372,20 +323,20 @@ const disburseWorkerPayout: RequestHandler = async (req: Request, res: Response)
       return;
     }
 
-    const result = await executeDisbursement(workerId, Number(amount), payoutMethod);
+    const askedBy = (req as AuthRequest).user?.role === 'admin' ? 'admin' : 'partner';
+    const result = await executeDisbursement(workerId, Number(amount), payoutMethod, askedBy);
     if (!result.ok) {
-      res.status(result.status).json({ message: result.message, razorpayError: result.razorpayError });
+      res.status(result.status).json({ message: result.message });
       return;
     }
 
     res.json({
       success: true,
       payoutId: result.transactionId,
-      utr: result.utr,
+      // Older builds of the partner app read `utr` as the reference to show.
+      utr: result.transactionId,
       amount: result.amount,
       status: result.status,
-      razorpayDetails: result.razorpayResponse,
-      notice: result.notice
     });
   } catch (error: any) {
     console.error('Error disbursing worker payout:', error);
@@ -393,11 +344,7 @@ const disburseWorkerPayout: RequestHandler = async (req: Request, res: Response)
   }
 };
 
-// 4. Batch Disburse Payouts — previously fake: just counted workers with a
-// positive balance and reported them all "processed" without calling
-// Razorpay or moving any money at all. Now runs the same real disbursement
-// per eligible worker as the single-worker route above (sequentially, so
-// one worker's failure can't corrupt another's $transaction).
+// 4. Create a payout for every partner with money that is ready to go.
 const batchDisbursePayouts: RequestHandler = async (req: Request, res: Response): Promise<void> => {
   try {
     const minPayoutSetting = await prisma.setting.findUnique({ where: { key: 'MIN_PAYOUT_AMOUNT' } });
@@ -435,11 +382,149 @@ const batchDisbursePayouts: RequestHandler = async (req: Request, res: Response)
       processedCount: succeeded,
       failedCount: failed.length,
       failed,
-      message: `Disbursed ${succeeded} partner payouts via Razorpay X${failed.length ? `, ${failed.length} failed` : ''}.`
+      message: `Created ${succeeded} payouts${failed.length ? `, ${failed.length} could not be created` : ''}.`
     });
   } catch (error) {
     console.error('Error executing batch disbursal:', error);
     res.status(500).json({ message: 'Failed to execute batch disbursal' });
+  }
+};
+
+// A day given as YYYY-MM-DD, as the start (or the end) of that day in India,
+// which is where every payout and the admin looking at them are.
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+export const dayBoundary = (value: unknown, end: boolean): Date | null => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const utcMidnight = Date.parse(`${value}T00:00:00.000Z`);
+  if (!Number.isFinite(utcMidnight)) return null;
+  return new Date(utcMidnight - IST_OFFSET_MS + (end ? 24 * 60 * 60 * 1000 - 1 : 0));
+};
+
+// 6. Payouts in a period, for the list, the calendar and the bank file.
+const listPayouts: RequestHandler = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const from = dayBoundary(req.query.from, false);
+    const to = dayBoundary(req.query.to, true);
+    const rows = await prisma.transaction.findMany({
+      where: {
+        type: 'payout',
+        workerId: { not: null },
+        ...(from || to ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
+      },
+      include: { worker: { include: { bankInfo: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 5000,
+    });
+
+    const wanted = typeof req.query.status === 'string' && req.query.status !== 'All' ? req.query.status : null;
+    const payouts = rows.map((t) => {
+      const saved: any = t.details || {};
+      const bank: any = (t.worker as any)?.bankInfo || {};
+      return {
+        id: t.id,
+        workerId: t.workerId,
+        partner: t.worker?.name || 'Partner',
+        phone: saved.phone || t.worker?.phone || '',
+        amount: t.amount,
+        status: payoutStatusOf(t.status),
+        requestedBy: saved.requestedBy === 'partner' ? 'partner' : saved.requestedBy === 'admin' ? 'admin' : '',
+        requestedAt: t.createdAt,
+        settledAt: t.settledAt,
+        reference: t.reference || '',
+        note: t.note || '',
+        // Rows from before the destination was kept with the payout fall
+        // back to the partner's bank details as they are now.
+        method: saved.method || (bank.accountNumber ? 'bank' : bank.upiId ? 'upi' : ''),
+        beneficiary: saved.name || bank.accountHolderName || t.worker?.name || '',
+        bankName: saved.bankName ?? bank.bankName ?? '',
+        accountNumber: saved.accountNumber ?? bank.accountNumber ?? '',
+        ifsc: saved.ifsc ?? bank.ifscCode ?? '',
+        upiId: saved.upiId ?? bank.upiId ?? '',
+      };
+    }).filter((p) => !wanted || p.status === wanted)
+      // ?requestedBy=partner: only what partners asked for themselves.
+      .filter((p) => req.query.requestedBy !== 'partner' || p.requestedBy === 'partner');
+
+    res.json({ payouts });
+  } catch (error) {
+    console.error('Error listing payouts:', error);
+    res.status(500).json({ message: 'Failed to load payouts' });
+  }
+};
+
+// 7. Mark payouts after the bank has been dealt with.
+//    Processing: put in a bank file.   Paid: transferred (needs the bank's
+//    reference).   Failed: not transferred; the money goes back to the wallet.
+const markPayouts: RequestHandler = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.filter((x: unknown) => typeof x === 'string').slice(0, 2000) : [];
+    const status = String(req.body?.status || '');
+    const reference = typeof req.body?.reference === 'string' ? req.body.reference.trim().slice(0, 120) : '';
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
+    const settledAt = req.body?.settledAt ? new Date(req.body.settledAt) : new Date();
+
+    if (ids.length === 0 || !['Processing', 'Paid', 'Failed', 'Pending'].includes(status)) {
+      res.status(400).json({ message: 'Choose the payouts and what to mark them as.' });
+      return;
+    }
+    if (status === 'Paid' && !reference) {
+      res.status(400).json({ message: 'Enter the bank reference for the transfer.' });
+      return;
+    }
+    if (Number.isNaN(settledAt.getTime())) {
+      res.status(400).json({ message: 'The transfer date is not a valid date.' });
+      return;
+    }
+
+    const rows = await prisma.transaction.findMany({ where: { id: { in: ids }, type: 'payout' } });
+    let changed = 0;
+    const skipped: { id: string; reason: string }[] = [];
+
+    for (const row of rows) {
+      const current = payoutStatusOf(row.status);
+      // A payout that is Paid or Failed is finished and is not changed again.
+      if (current === 'Paid' || current === 'Failed') {
+        skipped.push({ id: row.id, reason: `Already ${current}` });
+        continue;
+      }
+      if (current === status) {
+        skipped.push({ id: row.id, reason: `Already ${current}` });
+        continue;
+      }
+      if ((status === 'Processing' || status === 'Pending') && current === 'Legacy') {
+        skipped.push({ id: row.id, reason: 'An old record can only be marked Paid or Failed' });
+        continue;
+      }
+
+      if (status === 'Failed') {
+        // Guarded on the status it was read with, so marking the same payout
+        // failed twice at once can only return the money once.
+        const done = await prisma.$transaction(async (tx) => {
+          const flipped = await tx.transaction.updateMany({
+            where: { id: row.id, status: row.status },
+            data: { status: 'Failed', note: note || 'Transfer failed', settledAt },
+          });
+          if (flipped.count === 0) return false;
+          if (row.workerId) await tx.worker.update({ where: { id: row.workerId }, data: { walletBalance: { increment: row.amount } } });
+          return true;
+        });
+        if (done) changed++; else skipped.push({ id: row.id, reason: 'Changed by someone else just now' });
+        continue;
+      }
+
+      const flipped = await prisma.transaction.updateMany({
+        where: { id: row.id, status: row.status },
+        data: status === 'Paid'
+          ? { status: 'Paid', reference, settledAt, ...(note ? { note } : {}) }
+          : { status, ...(note ? { note } : {}) },
+      });
+      if (flipped.count > 0) changed++; else skipped.push({ id: row.id, reason: 'Changed by someone else just now' });
+    }
+
+    res.json({ success: true, changed, skipped, notFound: ids.length - rows.length });
+  } catch (error) {
+    console.error('Error marking payouts:', error);
+    res.status(500).json({ message: 'Failed to update payouts' });
   }
 };
 
@@ -479,7 +564,10 @@ const getWorkerPayoutSummary: RequestHandler = async (req: Request, res: Respons
     const summary = workers.map((w) => {
       const wTx = txByWorker.get(w.id) || [];
       const earnings = wTx.filter(t => t.type === 'earning');
-      const payoutsSum = wTx.filter(t => t.type === 'payout').reduce((s, t) => s + t.amount, 0);
+      // A failed payout was put back in the wallet, so it has not used up any earnings.
+      const payoutsSum = wTx.filter(t => t.type === 'payout' && t.status !== 'Failed').reduce((s, t) => s + t.amount, 0);
+      // Asked for and set aside, but not yet transferred at the bank.
+      const awaitingTransfer = wTx.filter(t => t.type === 'payout' && PAYOUT_OPEN.includes(t.status)).reduce((s, t) => s + t.amount, 0);
 
       // FIFO settlement: the oldest earnings are the ones already paid out.
       // What's left unconsumed is split into eligible/hold by age, so the
@@ -524,6 +612,8 @@ const getWorkerPayoutSummary: RequestHandler = async (req: Request, res: Respons
         net,
         eligible,
         hold,
+        awaitingTransfer: Math.round(awaitingTransfer * 100) / 100,
+        bankVerified: bankInfoObj.status === 'Verified',
       };
     });
 
@@ -539,5 +629,7 @@ router.put('/settings', requireAdminAuth, updatePayoutSettings);
 router.get('/worker-summary', requireFinanceAuth, getWorkerPayoutSummary);
 router.post('/disburse', requireSelfOrAdminBody, disburseWorkerPayout);
 router.post('/batch-disburse', requireFinanceAuth, batchDisbursePayouts);
+router.get('/list', requireFinanceAuth, listPayouts);
+router.post('/mark', requireFinanceAuth, markPayouts);
 
 export default router;

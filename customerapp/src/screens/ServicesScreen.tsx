@@ -660,7 +660,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       <ScaleButton
         key={subcat.id}
         onPress={() => handleSubcategoryBook(subcat)}
-        style={{ width: cardWidth, minHeight: 136 }}
+        style={{ width: cardWidth, minHeight: 104 }}
         className="bg-white rounded-[24px] border border-[#083281]/25 mb-3 flex-row shadow-sm shadow-slate-100/10 overflow-hidden"
       >
         <View style={{ width: imageWidth, alignSelf: 'stretch', position: 'relative', overflow: 'hidden', backgroundColor: '#F8FAFC' }}>
@@ -676,9 +676,13 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
             <Text className="text-slate-800 font-extrabold leading-5" style={{ fontSize: typography.headline + 1 }} numberOfLines={1}>
               {tName(subcat.id, subcat.name) || subcat.name}
             </Text>
-            <Text className="text-slate-400 font-semibold mt-0.5" style={{ fontSize: typography.caption }} numberOfLines={1}>
-              {subcatSub}
-            </Text>
+            {/* The description line only when there is one: an empty line here
+                left a band of white that made the card look unfinished. */}
+            {!!subcatSub && (
+              <Text className="text-slate-400 font-semibold mt-0.5" style={{ fontSize: typography.caption }} numberOfLines={1}>
+                {subcatSub}
+              </Text>
+            )}
 
             <View className="flex-row items-center mt-2 space-x-3.5">
               {/* Admin's rating for this service, when one is set. */}
@@ -766,7 +770,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
               }} style={{ marginRight: 12 }} />
             <View>
               {/* <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Good Morning 👋</Text> */}
-              <Text className="text-slate-800 text-[15px] font-bold">Find Premium Services</Text>
+              <Text className="text-slate-800 text-[19px] font-bold">Find Premium Services</Text>
             </View>
           </View>
 

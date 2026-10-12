@@ -6,12 +6,24 @@ import { LucideIcon } from './LucideIcon';
 import { TaxesAndFees, taxAndFeeLines } from './TaxesAndFees';
 import { useTranslation } from '../constants/translations';
 import { SERVICE_IMAGES } from '../constants/mockData';
-import { resolveThumbnailUrl } from '../api/client';
+import { resolveImageUrl, resolveThumbnailUrl } from '../api/client';
+import { getLoadedSubServiceRows, normalizeSubServiceName, useAllSubServiceRows, SubServiceRow } from '../lib/subServiceCatalog';
 
-// The photo for the service a booking was made for: admin's uploaded image
-// when there is one, otherwise the bundled image for that service.
-export const getBookingServiceImage = (booking: any, size = 200) => {
+// The photo for the service a booking was made for. A booking for a
+// sub-service (say "2BHK Cleaning" under "Full House Cleaning") shows that
+// sub-service's own photo; it used to show the parent service's. Otherwise
+// admin's uploaded image for the service, or the bundled one.
+export const getBookingServiceImage = (booking: any, size = 200, subServices: SubServiceRow[] = getLoadedSubServiceRows()) => {
   const subcat = booking?.subcategoryId && typeof booking.subcategoryId === 'object' ? booking.subcategoryId : null;
+  const parentId: string = subcat?.id || subcat?._id || (typeof booking?.subcategoryId === 'string' ? booking.subcategoryId : '');
+  // The booking keeps the sub-service by name (several, comma-separated,
+  // when they were booked together); the first one with a photo is used.
+  const picked = String(booking?.subServicePreference || '').split(',').map(normalizeSubServiceName).filter(Boolean);
+  for (const name of picked) {
+    const row = subServices.find((s) => s.subcategoryId === parentId && normalizeSubServiceName(s.name) === name && !!s.imageUrl);
+    const own = row ? resolveImageUrl(row.imageUrl) : null;
+    if (own) return { uri: resolveThumbnailUrl(own, size, size) || own };
+  }
   const raw: string | undefined = (subcat?.images && subcat.images[0]) || subcat?.imageKey;
   if (raw && raw.startsWith('http')) return { uri: resolveThumbnailUrl(raw, size, size) };
   const id: string = subcat?.id || subcat?._id || (typeof booking?.subcategoryId === 'string' ? booking.subcategoryId : '');
@@ -50,6 +62,9 @@ const Row: React.FC<{ label: string; value?: React.ReactNode; valueClassName?: s
 // a My Bookings card.
 export const BookingDetailsModal: React.FC<Props> = ({ booking, onClose, actions }) => {
   const { t } = useTranslation();
+  // Loads the sub-services if they are not loaded yet, and redraws the photo
+  // when they arrive.
+  const { rows: subServices } = useAllSubServiceRows();
   if (!booking) return null;
 
   const subcat = booking.subcategoryId && typeof booking.subcategoryId === 'object' ? booking.subcategoryId : null;
@@ -90,7 +105,7 @@ export const BookingDetailsModal: React.FC<Props> = ({ booking, onClose, actions
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
           <Image
-            source={getBookingServiceImage(booking, 800)}
+            source={getBookingServiceImage(booking, 800, subServices)}
             style={{ width: '100%', aspectRatio: 1.6, borderRadius: 20, backgroundColor: '#F1F5F9' }}
             contentFit="cover"
           />

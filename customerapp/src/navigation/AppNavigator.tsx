@@ -39,6 +39,7 @@ import WalletScreen from '../screens/WalletScreen';
 import RewardsScreen from '../screens/RewardsScreen';
 import CouponsScreen from '../screens/CouponsScreen';
 import TicketsScreen from '../screens/TicketsScreen';
+import BookingAddOnsScreen from '../screens/BookingAddOnsScreen';
 import ServicesScreen from '../screens/ServicesScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import CategoriesScreen from '../screens/CategoriesScreen';
@@ -769,6 +770,7 @@ export const AppNavigator = () => {
         <Stack.Screen name="Subscriptions" component={SubscriptionsScreen} />
         <Stack.Screen name="Bookings" component={BookingsScreen} />
         <Stack.Screen name="Tickets" component={TicketsScreen} />
+        <Stack.Screen name="BookingAddOns" component={BookingAddOnsScreen} />
 
         {/* Rentals Flow - Original screens */}
         <Stack.Screen name="RentalsSearch" component={RentalsSearchScreen} options={{ headerShown: false }} />

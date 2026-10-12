@@ -6,11 +6,12 @@ import { PageHeader } from "@/components/admin/PageHeader";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { DataTable, Column } from "@/components/admin/DataTable";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { format } from "date-fns";
-import { RazorpayCheckout } from "@/components/RazorpayCheckout";
 import { toast } from "sonner";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { SettlementTracker } from "@/components/admin/SettlementTracker";
 
 export const Route = createFileRoute("/payments")({
   head: () => ({ meta: [{ title: "Payments & Finance — needs2u Admin" }, { name: "description", content: "Revenue, payouts, refunds, and transaction ledger." }] }),
@@ -80,76 +81,8 @@ function Payments() {
       .reverse(); // Assume data comes descending, so reverse to ascending
   }, [servicePayments]);
 
-  // Persistent Payout Status & Disbursed History Store
-  const [payoutStatusMap, setPayoutStatusMap] = useState<Record<string, { status: 'Cancelled' | 'Frozen' | 'Disbursed' | 'Eligible'; utr?: string; date?: string; amount?: number }>>(() => {
-    try {
-      const saved = localStorage.getItem('WORKER_PAYOUT_STATUS_MAP');
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
-
-  const savePayoutStatusMap = (updated: typeof payoutStatusMap) => {
-    setPayoutStatusMap(updated);
-    try {
-      localStorage.setItem('WORKER_PAYOUT_STATUS_MAP', JSON.stringify(updated));
-    } catch (e) {
-      console.error('Error saving payout status map:', e);
-    }
-  };
-
-  const [isBatchDisbursing, setIsBatchDisbursing] = useState(false);
-
-  // Cancel/Freeze here is advisory only — it hides the Disburse button in
-  // this admin's own browser (localStorage), it isn't enforced server-side.
-  // It used to also call PATCH /workers/:id/bank/status with 'Frozen'/
-  // 'Approved', but that field is the worker's bank-details KYC verification
-  // status ('Pending'/'Verified'/'Rejected') — writing payout-freeze values
-  // into it was corrupting a completely different, real approval flow (the
-  // worker's Bank screen and admin's KYC queue would show a bogus status).
-  // Real enforcement would need its own Worker.payoutFrozen field checked by
-  // the disburse route, which hasn't been added.
-  const handleCancelPayout = async (workerId: string, workerName: string) => {
-    const updated = { ...payoutStatusMap, [workerId]: { status: 'Cancelled' as const } };
-    savePayoutStatusMap(updated);
-    toast.error(`Payout Hidden Locally`, { description: `Disburse button hidden for ${workerName} on this device only — not enforced server-side yet.` });
-  };
-
-  const handleReleasePayout = async (workerId: string, workerName: string) => {
-    const updated = { ...payoutStatusMap };
-    delete updated[workerId];
-    savePayoutStatusMap(updated);
-    toast.info(`Payout Restored`, { description: `Restored payout eligibility for ${workerName} on this device.` });
-  };
-
-  const handleDisbursePayout = async (workerId: string, workerName: string, amount: number) => {
-    try {
-      const res = await api.disburseWorkerPayout({ workerId, amount });
-      const utr = res.utr || res.payoutId || `RZP${Date.now()}`;
-
-      if (res.notice) {
-        toast.info(`Settlement Disbursed: ₹${amount.toFixed(2)}`, {
-          description: `Ref: ${utr}. To direct live RazorpayX bank transfers, set RAZORPAY_X_ACCOUNT_NUMBER in backend .env.`
-        });
-      } else {
-        toast.success(`Disbursed ₹${amount.toFixed(2)} via Razorpay X`, {
-          description: `Transferred to ${workerName}'s bank account. Ref: ${utr}`
-        });
-      }
-
-      // The disbursal itself is already recorded server-side as a real
-      // Transaction row by the disburse endpoint — refetching payments picks
-      // it up for the history table below, no local bookkeeping needed.
-      const updated = { ...payoutStatusMap };
-      delete updated[workerId];
-      savePayoutStatusMap(updated);
-      refetchPayments();
-      refetchPayoutSummary();
-    } catch (err: any) {
-      toast.error(`Payout Execution Failed`, { description: err.response?.data?.message || err.message });
-    }
-  };
+  const queryClient = useQueryClient();
+  const [creating, setCreating] = useState<string | null>(null);
 
   const { data: payoutSummaryData, refetch: refetchPayoutSummary } = useQuery({
     queryKey: ["payout-summary"],
@@ -160,50 +93,63 @@ function Payments() {
   const holdHours = payoutSummaryData?.holdHours ?? 24;
 
   // Numbers come straight from the backend's real Transaction ledger (see
-  // GET /api/payouts/worker-summary) — no client-side booking-to-worker
-  // matching and no fabricated fallback estimates.
+  // GET /api/payouts/worker-summary). Only partners with money in the wallet
+  // or a payout waiting are listed.
   const workerPayoutRows = useMemo(() => {
     const rows = payoutSummaryData?.workers || [];
-    return rows.map((w: any) => {
-      const bankText = w.bank
-        ? `${w.bank} (***${w.accountLast4 || '0000'})`
-        : w.upiId
-          ? `UPI: ${w.upiId}`
-          : 'Bank Info Not Provided';
-
-      const savedStatus = payoutStatusMap[w.id];
-      const isCancelled = savedStatus?.status === 'Cancelled';
-
-      return {
+    return rows
+      .map((w: any) => ({
         id: w.id,
         name: w.name,
-        bank: bankText,
-        ifsc: w.ifsc || '---',
+        bank: w.bank ? `${w.bank} (***${w.accountLast4 || '0000'})` : w.upiId ? `UPI: ${w.upiId}` : 'No bank details',
+        ifsc: w.ifsc || '',
+        bankVerified: !!w.bankVerified,
         net: Number(w.net || 0),
         eligible: Number(w.eligible || 0),
         hold: Number(w.hold || 0),
-        status: isCancelled ? 'Cancelled' : (w.eligible > 0 || holdHours === 0 ? "Eligible" : `${holdHours}h Hold Active`),
-      };
-    });
-  }, [payoutSummaryData, holdHours, payoutStatusMap]);
+        awaitingTransfer: Number(w.awaitingTransfer || 0),
+      }))
+      .filter((w: any) => w.net > 0 || w.awaitingTransfer > 0)
+      .sort((x: any, y: any) => y.eligible - x.eligible);
+  }, [payoutSummaryData]);
+  const readyTotal = workerPayoutRows.reduce((s: number, w: any) => s + w.eligible, 0);
 
-  // Real disbursal history, derived from the Transaction ledger (txType
-  // 'payout', created by the backend at the moment money actually moved) —
-  // replaces a purely-localStorage list that only ever existed on whichever
-  // single browser triggered each disbursal.
-  const disbursedHistoryList = useMemo(() => {
-    return rawPayments
-      .filter((p: any) => p.txType === 'payout')
-      .map((p: any) => ({
-        id: p.id,
-        utr: p.id,
-        workerName: p.user,
-        amount: p.amount,
-        type: 'Bank Payout',
-        date: format(new Date(p.date), "dd MMM, HH:mm"),
-        status: p.status,
-      }));
-  }, [rawPayments]);
+  const afterPayoutChange = () => {
+    refetchPayments();
+    refetchPayoutSummary();
+    queryClient.invalidateQueries({ queryKey: ["payout"] });
+  };
+
+  // Creating a payout sets the money aside as "Pending". Nothing is sent to
+  // a bank from here: it is transferred from the downloaded file and then
+  // marked in the tracker below.
+  const handleCreatePayout = async (workerId: string, workerName: string, amount: number) => {
+    setCreating(workerId);
+    try {
+      await api.disburseWorkerPayout({ workerId, amount });
+      toast.success(`Payout of ₹${amount.toFixed(2)} created for ${workerName}`, { description: "It is now waiting in the tracker below." });
+      afterPayoutChange();
+    } catch (err: any) {
+      toast.error("Could not create the payout", { description: err.response?.data?.message || err.message });
+    } finally {
+      setCreating(null);
+    }
+  };
+
+  const handleCreateAll = async () => {
+    setCreating("all");
+    try {
+      const res = await api.batchDisbursePayouts();
+      const failed = res.failed || [];
+      if (res.processedCount > 0) toast.success(`Created ${res.processedCount} payouts`, { description: failed.length ? `${failed.length} skipped: ${failed.slice(0, 3).map((f: any) => f.name).join(", ")}${failed.length > 3 ? "..." : ""}` : undefined });
+      else toast.info("No payouts created", { description: failed[0]?.message || "No partner has money ready to pay." });
+      afterPayoutChange();
+    } catch (err: any) {
+      toast.error("Could not create payouts", { description: err.response?.data?.message || err.message });
+    } finally {
+      setCreating(null);
+    }
+  };
 
   return (
     <RequirePermission permission="page.payments">
@@ -214,12 +160,7 @@ function Payments() {
           <KpiCard label="Total GMV" value={`₹${gmv.toLocaleString()}`} delta="" trend="up" />
           <KpiCard label={`Platform Commission (${commissionPercent}%)`} value={`₹${commission.toLocaleString()}`} delta="" trend="up" />
           <KpiCard label="Cash Collected (By Partners)" value={`₹${cashCollected.toLocaleString()}`} delta="" trend="up" />
-          <KpiCard label="Wallet Recharges" value={`₹${rawPayments.filter((p:any) => p.type !== "Service Payment").reduce((s:number, p:any)=>s+p.amount,0).toLocaleString()}`} delta="" trend="up" />
-        </div>
-
-        {/* Razorpay Integration Test Component */}
-        <div className="flex justify-end">
-          <RazorpayCheckout />
+          <KpiCard label="Wallet Recharges" value={`₹${rawPayments.filter((p:any) => p.txType === "recharge" || p.txType === "credit" && !/refund/i.test(p.type || "")).reduce((s:number, p:any)=>s+p.amount,0).toLocaleString()}`} delta="" trend="up" />
         </div>
 
         <div className="rounded-lg border border-border bg-card p-4">
@@ -247,192 +188,106 @@ function Payments() {
           </div>
         </div>
 
-        {/* WORKER BANK PAYOUT DASHBOARD */}
-        <div className="rounded-xl border border-emerald-500/30 bg-card p-5 space-y-4 shadow-sm">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-foreground">Worker Bank Payouts (Razorpay X)</h3>
-                <span className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border border-emerald-500/30">
-                  {holdHours === 0 ? "Instant Payout Active (0h)" : `${holdHours}h Settlement Hold Active`}
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Disburse partner earnings directly to their bank accounts or UPI IDs via Razorpay X Payout Engine.
-              </p>
-            </div>
-            <button
-              onClick={async () => {
-                const eligibleRows = workerPayoutRows.filter((w: any) => w.eligible > 0 && w.status !== 'Cancelled');
-                if (eligibleRows.length === 0) {
-                  toast.info("No eligible payouts to disburse.");
-                  return;
-                }
-                setIsBatchDisbursing(true);
-                // Each disbursement is awaited individually — a worker's row is
-                // only cleared once the API call actually succeeds, so a failed
-                // payout stays visibly distinct from a real one.
-                let succeeded = 0;
-                const failed: string[] = [];
-                for (const w of eligibleRows) {
-                  try {
-                    await api.disburseWorkerPayout({ workerId: w.id, amount: w.eligible });
-                    succeeded++;
-                  } catch (err: any) {
-                    failed.push(w.name);
-                  }
-                }
-                setIsBatchDisbursing(false);
-                refetchPayments();
-                refetchPayoutSummary();
-                if (failed.length === 0) {
-                  toast.success("Batch Disbursal Complete", { description: `Disbursed ${succeeded} eligible partner payouts via Razorpay X.` });
-                } else if (succeeded === 0) {
-                  toast.error("Batch Disbursal Failed", { description: `All ${failed.length} payouts failed. Check RazorpayX configuration.` });
-                } else {
-                  toast.warning("Batch Disbursal Partially Completed", { description: `${succeeded} succeeded, ${failed.length} failed: ${failed.join(', ')}` });
-                }
-              }}
-              disabled={isBatchDisbursing}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2 rounded-lg flex items-center gap-2 shadow transition-all active:scale-95 disabled:opacity-60"
-            >
-              <span>{isBatchDisbursing ? "Disbursing…" : "⚡ Disburse All Eligible Payouts via Razorpay X"}</span>
-            </button>
-          </div>
+        {/* Payouts to partners and refunds to customers */}
+        <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+          <Tabs defaultValue="payouts">
+            <TabsList>
+              <TabsTrigger value="payouts">Partner Payouts</TabsTrigger>
+              <TabsTrigger value="refunds">Customer Refunds</TabsTrigger>
+            </TabsList>
 
-          {/* Worker Payout Queue Table */}
-          <div className="overflow-x-auto border rounded-lg">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-muted/50 text-muted-foreground uppercase font-mono text-[10px] border-b">
-                <tr>
-                  <th className="p-3">Partner</th>
-                  <th className="p-3">Connected Bank / UPI</th>
-                  <th className="p-3 text-right">Net Balance</th>
-                  <th className="p-3 text-right">Eligible ({holdHours === 0 ? 'Instant' : `${holdHours}h+ Old`})</th>
-                  <th className="p-3 text-right">Holding (&lt;{holdHours}h)</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3 text-right">Actions / Controls</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {workerPayoutRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="p-6 text-center text-muted-foreground text-xs font-semibold">
-                      No worker profiles registered yet.
-                    </td>
-                  </tr>
-                ) : (
-                  workerPayoutRows.map((w: any) => (
-                    <tr key={w.id} className="hover:bg-muted/30">
-                      <td className="p-3 font-bold">{w.name}</td>
-                      <td className="p-3 font-mono text-muted-foreground">{w.bank} {w.ifsc !== '---' && <span className="text-[9px] opacity-75">({w.ifsc})</span>}</td>
-                      <td className="p-3 text-right font-bold font-mono">₹{w.net.toFixed(2)}</td>
-                      <td className="p-3 text-right font-bold text-emerald-600 font-mono">₹{w.eligible.toFixed(2)}</td>
-                      <td className="p-3 text-right font-mono text-amber-600">₹{w.hold.toFixed(2)}</td>
-                      <td className="p-3">
-                        {w.status === "Cancelled" ? (
-                          <span className="bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-400 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
-                            Cancelled / Frozen by Admin
-                          </span>
-                        ) : w.eligible > 0 || holdHours === 0 ? (
-                          <span className="bg-emerald-100 text-emerald-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
-                            Ready for Razorpay
-                          </span>
-                        ) : (
-                          <span className="bg-amber-100 text-amber-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
-                            Hold ({holdHours}h Active)
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {w.status === "Cancelled" ? (
-                            <button
-                              onClick={() => handleReleasePayout(w.id, w.name)}
-                              className="bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold px-2.5 py-1 rounded shadow-sm transition-all"
-                            >
-                              Unfreeze / Release 🔓
-                            </button>
-                          ) : (
-                            <>
+            <TabsContent value="payouts" className="mt-4 space-y-5">
+              {/* Step 1: money partners have earned that is ready to be paid */}
+              <div className="space-y-3">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold">1. Partner balances</h3>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Earnings are ready to pay {holdHours === 0 ? "as soon as a job is completed" : `${holdHours} hours after a job is completed`}. Creating a payout sets the money aside; a partner asking for a withdrawal in the app does the same.
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleCreateAll}
+                    disabled={creating !== null || readyTotal <= 0}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {creating === "all" ? "Creating..." : `Create payouts for all ready (₹${readyTotal.toFixed(2)})`}
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto border rounded-lg">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-muted/50 text-muted-foreground uppercase text-[10px] border-b">
+                      <tr>
+                        <th className="p-3">Partner</th>
+                        <th className="p-3">Bank / UPI</th>
+                        <th className="p-3 text-right">In wallet</th>
+                        <th className="p-3 text-right">Ready to pay</th>
+                        <th className="p-3 text-right">On hold</th>
+                        <th className="p-3 text-right">Waiting for transfer</th>
+                        <th className="p-3 text-right"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {workerPayoutRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="p-6 text-center text-muted-foreground text-xs">
+                            No partner has money in their wallet or a payout waiting.
+                          </td>
+                        </tr>
+                      ) : (
+                        workerPayoutRows.map((w: any) => (
+                          <tr key={w.id} className="hover:bg-muted/30">
+                            <td className="p-3 font-semibold">{w.name}</td>
+                            <td className="p-3 font-mono text-muted-foreground">
+                              {w.bank}{w.ifsc ? ` (${w.ifsc})` : ""}
+                              {!w.bankVerified && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-sans font-semibold text-amber-800">Not verified</span>}
+                            </td>
+                            <td className="p-3 text-right font-mono">₹{w.net.toFixed(2)}</td>
+                            <td className="p-3 text-right font-mono font-semibold text-emerald-600">₹{w.eligible.toFixed(2)}</td>
+                            <td className="p-3 text-right font-mono text-amber-600">₹{w.hold.toFixed(2)}</td>
+                            <td className="p-3 text-right font-mono text-blue-600">₹{w.awaitingTransfer.toFixed(2)}</td>
+                            <td className="p-3 text-right">
                               {w.eligible > 0 && (
                                 <button
-                                  onClick={() => handleDisbursePayout(w.id, w.name, w.eligible)}
-                                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold px-2.5 py-1 rounded shadow-sm transition-all"
+                                  onClick={() => handleCreatePayout(w.id, w.name, w.eligible)}
+                                  disabled={creating !== null}
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold px-2.5 py-1 rounded shadow-sm disabled:opacity-50 whitespace-nowrap"
                                 >
-                                  Disburse ₹{w.eligible}
+                                  {creating === w.id ? "Creating..." : `Create payout ₹${w.eligible.toFixed(2)}`}
                                 </button>
                               )}
-                              <button
-                                onClick={() => handleCancelPayout(w.id, w.name)}
-                                className="border border-rose-500/50 text-rose-600 hover:bg-rose-50 text-[10px] font-bold px-2 py-1 rounded transition-all"
-                                title="Cancel and freeze this worker's payout"
-                              >
-                                Cancel / Freeze 🚫
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Partner Settlement & Payout Audit Log */}
-        <div className="rounded-lg border border-border bg-card p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="text-sm font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-2">
-                <span>📋 Partner Settlement & Disbursal History</span>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Real-time audit log of all bank & UPI payouts transferred to workers via Razorpay X Engine.
-              </p>
-            </div>
-          </div>
 
-          <div className="overflow-x-auto border rounded-lg">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-muted/50 text-muted-foreground uppercase font-mono text-[10px] border-b">
-                <tr>
-                  <th className="p-3">Reference UTR</th>
-                  <th className="p-3">Partner Name</th>
-                  <th className="p-3 text-right">Settlement Amount</th>
-                  <th className="p-3">Disbursal Type</th>
-                  <th className="p-3">Date & Time</th>
-                  <th className="p-3 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {disbursedHistoryList.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="p-6 text-center text-muted-foreground text-xs font-semibold">
-                      No payout settlements executed yet.
-                    </td>
-                  </tr>
-                ) : (
-                  disbursedHistoryList.map((tx: any, idx: number) => (
-                    <tr key={tx.id || idx} className="hover:bg-muted/30">
-                      <td className="p-3 font-mono font-bold text-slate-700 dark:text-slate-300">{tx.utr || tx.id}</td>
-                      <td className="p-3 font-bold">{tx.workerName || tx.destination || 'Partner Worker'}</td>
-                      <td className="p-3 text-right font-bold text-emerald-600 font-mono">₹{Number(tx.amount || 0).toFixed(2)}</td>
-                      <td className="p-3 font-medium text-slate-600">{tx.type || 'Bank Payout'}</td>
-                      <td className="p-3 text-muted-foreground font-mono">{tx.date}</td>
-                      <td className="p-3 text-right">
-                        <span className="bg-emerald-100 text-emerald-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
-                          {tx.status || 'Paid via Razorpay X ✓'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+              {/* Steps 2 and 3: the bank file, and marking what was transferred */}
+              <div className="space-y-3">
+                <div>
+                  <h3 className="text-sm font-semibold">2. Transfer and track</h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Choose the period, download the Excel file and make the transfers at your bank. Then mark them transferred with the bank reference. A transfer that did not go through is marked failed, which puts the money back in the partner's wallet.
+                  </p>
+                </div>
+                <SettlementTracker kind="payout" />
+              </div>
+            </TabsContent>
+
+            <TabsContent value="refunds" className="mt-4 space-y-3">
+              <div>
+                <h3 className="text-sm font-semibold">Refunds for cancelled bookings</h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  A booking paid from the wallet is refunded to the wallet the moment it is cancelled, and appears here already refunded. A booking paid online waits here: send the money back to the original payment, then mark it refunded with the reference, or put it in the customer's wallet instead.
+                </p>
+              </div>
+              <SettlementTracker kind="refund" />
+            </TabsContent>
+          </Tabs>
         </div>
 
         <div className="rounded-lg border border-border bg-card p-4 space-y-4">

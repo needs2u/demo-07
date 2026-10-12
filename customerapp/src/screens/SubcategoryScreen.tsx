@@ -299,7 +299,7 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
               <CardContainer
                 key={subcat.id}
                 {...containerProps}
-                style={{ width: cardWidth === '100%' ? '100%' : (cardWidth as any), marginBottom: spacing.md, minHeight: 136 }}
+                style={{ width: cardWidth === '100%' ? '100%' : (cardWidth as any), marginBottom: spacing.md, minHeight: 104 }}
                 className={`bg-white rounded-[24px] border border-[#083281]/25 ${fullImageCard ? 'flex-col' : 'flex-row'} shadow-sm shadow-slate-100/20 overflow-hidden`}
               >
                 {/* Service cover image: down the left side, or across the top for a full-image card */}
@@ -327,9 +327,13 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
                     </Text>
 
                     {/* Subtitle */}
-                    <Text className="text-slate-400 font-semibold mt-0.5" style={{ fontSize: typography.caption }} numberOfLines={1}>
-                      {subcatSub}
-                    </Text>
+                    {/* The description line only when there is one: an empty line here
+                        left a band of white that made the card look unfinished. */}
+                    {!!subcatSub && (
+                      <Text className="text-slate-400 font-semibold mt-0.5" style={{ fontSize: typography.caption }} numberOfLines={1}>
+                        {subcatSub}
+                      </Text>
+                    )}
 
                     {/* Rating & Duration Row */}
                     <View className="flex-row items-center mt-2 space-x-3.5">

@@ -74,7 +74,15 @@
           "cameraPermission": "Needs2U Partner needs access to your camera to capture work photos."
         }
       ],
-      "expo-font",
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./node_modules/@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf",
+            "./node_modules/@expo-google-fonts/inter/500Medium/Inter_500Medium.ttf"
+          ]
+        }
+      ],
       [
         "expo-notifications",
         {

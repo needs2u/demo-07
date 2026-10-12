@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 
 export interface HomeHeroSlide {
@@ -54,6 +54,7 @@ interface HomeHeroSliderProps {
 // index, taking real slide data + a navigation callback as props rather
 // than hardcoding its own.
 export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlidePress, onActiveSlideChange, intervalMs = 1800, headerContent, topInset = 0 }) => {
+  const { width: windowWidth } = useWindowDimensions();
   const [index, setIndex] = useState(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -83,12 +84,16 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
 
   if (slides.length === 0) return null;
 
+  // Tall enough for the picture's shape, and never shorter than the header
+  // row and title need below the status bar.
+  const heroHeight = Math.max(200 + topInset, Math.min(HERO_MAX_HEIGHT, Math.round(windowWidth / HERO_IMAGE_RATIO)));
+
   return (
     <View style={styles.container}>
       <TouchableOpacity
         activeOpacity={0.92}
         onPress={() => slide.catId && onSlidePress?.(slide.catId)}
-        style={[styles.card, { height: HERO_HEIGHT + topInset, backgroundColor: slide.backgroundColor }]}
+        style={[styles.card, { height: heroHeight, backgroundColor: slide.backgroundColor }]}
       >
         {/* No padding at this level — the image is the only thing in this
             layer, so it's guaranteed genuinely edge-to-edge across the
@@ -106,46 +111,27 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
             contentPosition="bottom right"
           />
         ) : (
-          // The whole picture, as it was made: fitted inside the card and
-          // kept to the right, not blown up to fill it (which cut off its
-          // top and bottom). The slide's own colour shows in any space left.
+          // The card is the same shape as the pictures (3:2, see heroHeight), so
+          // the picture fills it edge to edge with nothing cut off and no gap
+          // around it. A picture of another shape is filled and trimmed evenly.
           <Image
             source={slide.image}
             style={StyleSheet.absoluteFill}
-            contentFit="contain"
-            contentPosition="right bottom"
+            contentFit="cover"
+            contentPosition="center"
           />
         )}
 
         {headerContent ? <View style={[styles.header, { paddingTop: 14 + topInset }]}>{headerContent(slide)}</View> : null}
 
-        <View style={[styles.content, { top: (headerContent ? 84 : 24) + topInset }]}>
+        <View style={[styles.content, { top: (headerContent ? 56 : 10) + topInset }]}>
           <Text
             style={[
               styles.title,
               { color: slide.titleColor },
-              // Same custom-font + uppercase treatment as the Services page
-              // hero headlines, applied on top of the existing title text
-              // as-is (not rewording it — uppercase here is purely a
-              // display transform, the underlying `slide.title` string is
-              // untouched).
-              // fontWeight explicitly cleared here — styles.title's '800'
-              // was fighting each custom font file's own baked-in weight
-              // (900/700/400/700 depending on category), which is exactly
-              // what made the thickness not match Services' headlines
-              // (which never set a numeric fontWeight alongside their
-              // custom font, for the same reason).
-              slide.titleFontFamily ? { fontFamily: slide.titleFontFamily, textTransform: 'uppercase', fontWeight: undefined } : null,
-              // The italic cut's letterforms/spacing were kept as-is (see
-              // HomeScreen.tsx's comment on PHOTO_HERO_SLIDES — swapping to
-              // the upright cut of these fonts changed the look, not just
-              // the slant), but the slide was asked to read straight, not
-              // leaning right. This counter-shears the rendered text back
-              // toward vertical instead of switching font files. -10deg is
-              // an estimate for these two families' italic angle — I can't
-              // preview the actual render, so it may need a small nudge
-              // (try -8 to -14) once you see it on device.
-              slide.titleFontFamily?.includes('_Italic') ? { transform: [{ skewX: '-10deg' }] } : null,
+              // Plain text: the app's own font, as typed. The slides used to
+              // set a display font per category, in capitals and (for two of
+              // them) slanted.
             ]}
           >
             {slide.title}
@@ -157,8 +143,11 @@ export const HomeHeroSlider: React.FC<HomeHeroSliderProps> = ({ slides, onSlideP
   );
 };
 
-// The hero's height below the status bar. Was 270.
-const HERO_HEIGHT = 220;
+// The hero pictures are 3:2 (for example 1536 x 1024). The hero is given
+// that same shape, so each picture fits it exactly on any phone width.
+const HERO_IMAGE_RATIO = 3 / 2;
+// On a tablet a 3:2 hero would take over the screen, so it stops here.
+const HERO_MAX_HEIGHT = 340;
 
 const styles = StyleSheet.create({
   // No bottom margin — the search bar sits right at (and slightly
@@ -180,7 +169,9 @@ const styles = StyleSheet.create({
   // pushed down from the original top:20 to clear the header row now
   // sitting above it on the same photo.
   content: { position: 'absolute', left: 20, right: '42%' },
-  title: { fontSize: 21, fontWeight: '800', lineHeight: 26 },
+  // Regular weight: the lightest Inter the app carries. (Asked for by the
+  // owner, who found the medium of other headings too heavy over a photo.)
+  title: { fontSize: 21, fontWeight: '400', lineHeight: 26 },
 });
 
 export default HomeHeroSlider;

@@ -367,7 +367,7 @@ router.get('/my-chats', authenticateToken as RequestHandler, async (req: AuthReq
 });
 
 // POST to add/list a new B2B business
-router.post('/', authenticateToken as RequestHandler, rateLimit('b2b-list', 10, 60 * 60 * 1000, 'You have listed several businesses in a short time. Please try again later.'), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { name, category, location, locationLink, lat, lng, email, phone, altPhone, description, images, brochure, rating, reviews, isSponsored, isVerified } = req.body;
 

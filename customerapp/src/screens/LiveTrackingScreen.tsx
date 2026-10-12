@@ -7,6 +7,11 @@ import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
 import MapView, { Marker, Polyline } from 'react-native-maps';
+import { useRoadRoute } from '../lib/roadRoute';
+
+// Shown only when neither the customer's nor the partner's position is known
+// yet: the whole country, rather than a particular place that would be a guess.
+const WHOLE_COUNTRY_VIEW = { latitude: 22.5, longitude: 79, latitudeDelta: 28, longitudeDelta: 28 };
 import { SOCKET_URL } from '../api/client';
 import io from 'socket.io-client';
 import { StatusBar } from 'expo-status-bar';
@@ -41,7 +46,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     }))
   );
   const { t } = useTranslation();
-  
+
   const mapRef = useRef<MapView>(null);
   const fallbackStartMs = useRef(Date.now());
 
@@ -57,11 +62,16 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
       ? { latitude: booking.worker.lat, longitude: booking.worker.lng }
       : null
   );
-  const [userLocation, setUserLocation] = useState(
-    booking?.lat && booking?.lng 
+  // The booking's own address, or failing that where the customer is now.
+  // When neither is known there is no pin: a made-up spot is never shown.
+  const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number } | null>(
+    booking?.lat && booking?.lng
       ? { latitude: booking.lat, longitude: booking.lng }
-      : (userCoordinates || { latitude: 17.4400, longitude: 78.3800 })
+      : (userCoordinates || null)
   );
+  // The way by road from the partner to the customer. Null until it is
+  // known, and when there is none; no straight line stands in for it.
+  const roadRoute = useRoadRoute(booking?.status !== 'Pending' ? workerLocation : null, userLocation, 3);
   const [, setPulseScale] = useState(1);
   const socketRef = React.useRef<any>(null);
 
@@ -101,7 +111,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   const [showDetailsBreakdown, setShowDetailsBreakdown] = useState(false);
   const [, setPaymentSheetVisible] = useState(booking?.status === 'PaymentPending');
   const [] = useState(false);
-  
+
   const [supportOptionsVisible, setSupportOptionsVisible] = useState(false);
   const [ticketModalVisible, setTicketModalVisible] = useState(false);
   const [] = useState(false);
@@ -156,7 +166,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     const socket = io(SOCKET_URL, { transports: ['polling', 'websocket'] });
     socketRef.current = socket;
     let locationSubscription: any = null;
-    
+
     const startTracking = async () => {
       // Checks only, never prompts — this runs automatically as soon as
       // tracking starts, not from a user tapping anything, so it must not
@@ -172,14 +182,14 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
       const loc = await getDeviceLocation().catch(() => null);
       if (!loc) return;
-      
+
       setUserLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
-      
+
       // Emit the customer's fixed location once
-      socket.emit('customer_location_update', { 
-        bookingId, 
-        lat: loc.coords.latitude, 
-        lng: loc.coords.longitude 
+      socket.emit('customer_location_update', {
+        bookingId,
+        lat: loc.coords.latitude,
+        lng: loc.coords.longitude
       });
     };
 
@@ -187,7 +197,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
       socket.emit('join_tracking_room', bookingId);
       socket.emit('join_booking_chat', bookingId);
       startTracking();
-      
+
       // Fetch initial chat history
       fetch(`${SOCKET_URL}/api/chat/booking/${bookingId}`)
         .then(res => res.json())
@@ -198,7 +208,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
         })
         .catch(console.error);
     });
-    
+
     socket.on(`worker_location_${bookingId}`, (data: { lat: number, lng: number }) => {
       if (data.lat && data.lng) {
         setWorkerLocation({ latitude: data.lat, longitude: data.lng });
@@ -334,38 +344,38 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
   const workerAvatar = booking.workerId?.avatar || booking.worker?.avatar || 'https://via.placeholder.com/150';
   const workerProfession = booking.workerId?.profession || booking.worker?.profession || 'Service Professional';
 
-  const serviceName = 
-    (booking as any)?.serviceName || 
-    (booking as any)?.subcategory?.name || 
-    (booking as any)?.title || 
-    (booking as any)?.subcategoryId?.name || 
-    (booking as any)?.requirements?.serviceName || 
+  const serviceName =
+    (booking as any)?.serviceName ||
+    (booking as any)?.subcategory?.name ||
+    (booking as any)?.title ||
+    (booking as any)?.subcategoryId?.name ||
+    (booking as any)?.requirements?.serviceName ||
     'Home Service';
 
-  const subService = 
-    (booking as any)?.subServicePreference || 
-    (booking as any)?.subcategoryPreference || 
-    (booking as any)?.requirements?.subServicePreference || 
+  const subService =
+    (booking as any)?.subServicePreference ||
+    (booking as any)?.subcategoryPreference ||
+    (booking as any)?.requirements?.subServicePreference ||
     (booking as any)?.selectedOption;
 
-  const totalAmount = 
-    booking?.totalAmount ?? 
-    booking?.amount ?? 
-    (booking as any)?.estimatedPrice ?? 
-    (booking as any)?.baseAmount ?? 
+  const totalAmount =
+    booking?.totalAmount ??
+    booking?.amount ??
+    (booking as any)?.estimatedPrice ??
+    (booking as any)?.baseAmount ??
     0;
 
-  const baseAmount = 
-    booking?.baseAmount ?? 
+  const baseAmount =
+    booking?.baseAmount ??
     totalAmount;
 
   const paymentMethod =
     booking?.paymentMethod || 'Online Payment';
 
-  const serviceAddress = 
-    booking?.address || 
-    (booking as any)?.addressDetails?.locality || 
-    (booking as any)?.pickupAddress || 
+  const serviceAddress =
+    booking?.address ||
+    (booking as any)?.addressDetails?.locality ||
+    (booking as any)?.pickupAddress ||
     'Your Service Address';
 
   const bookingDate = booking?.date || 'Today';
@@ -416,12 +426,12 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
       <View className="bg-white px-5 py-4 border-b border-slate-100 flex-row items-center justify-between z-10">
         <BackButton onPress={() => navigation.navigate('Main', { screen: 'HomeTab' })} />
         <Text className="text-slate-800 font-extrabold text-lg flex-1 text-center">{t('track_booking')}</Text>
-        
+
         <View className="flex-row items-center space-x-2">
           <TouchableOpacity className="bg-slate-50 p-2.5 rounded-full border border-slate-100 active:scale-95" onPress={() => setSupportOptionsVisible(true)}>
             <LucideIcon name="Headphones" size={18} color="#063970" />
           </TouchableOpacity>
-          <TouchableOpacity 
+          <TouchableOpacity
             onPress={() => navigation.navigate('Cart')}
             className="p-2.5 rounded-full relative active:scale-95"
             style={{ backgroundColor: '#1D4ED8' }}
@@ -440,15 +450,20 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
         <MapView
           ref={mapRef}
           style={{ width: '100%', height: '100%' }}
-          initialRegion={{
+          initialRegion={userLocation ? {
             latitude: workerLocation ? (userLocation.latitude + workerLocation.latitude) / 2 : userLocation.latitude,
             longitude: workerLocation ? (userLocation.longitude + workerLocation.longitude) / 2 : userLocation.longitude,
             latitudeDelta: 0.02,
             longitudeDelta: 0.02
-          }}
+          } : workerLocation ? {
+            latitude: workerLocation.latitude,
+            longitude: workerLocation.longitude,
+            latitudeDelta: 0.02,
+            longitudeDelta: 0.02
+          } : WHOLE_COUNTRY_VIEW}
         >
           {/* Customer Marker */}
-          <Marker
+          {userLocation && <Marker
             coordinate={userLocation}
             title="My Location"
             description="Your service address"
@@ -456,7 +471,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             tracksViewChanges={true}
           >
             <MapCustomerMarker label="Delivery Address" type="customer" />
-          </Marker>
+          </Marker>}
 
           {/* Worker Marker — only rendered once a real GPS fix has arrived */}
           {booking.status !== 'Pending' && workerLocation && (
@@ -475,12 +490,11 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             </Marker>
           )}
 
-          {booking.status !== 'Pending' && workerLocation && (
+          {booking.status !== 'Pending' && workerLocation && roadRoute && (
             <Polyline
-              coordinates={[workerLocation, userLocation]}
-              strokeWidth={4} 
-              strokeColor="#083281" 
-              lineDashPattern={[5, 5]} 
+              coordinates={roadRoute.points}
+              strokeWidth={4}
+              strokeColor="#083281"
             />
           )}
         </MapView>
@@ -491,18 +505,18 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
           </View>
         )}
         <TouchableOpacity className="absolute bottom-64 right-6 bg-white p-3 rounded-full shadow-md border border-slate-100 active:scale-90" onPress={handleReloadWorker}><LucideIcon name="RefreshCw" size={20} color="#475569" /></TouchableOpacity>
-        <TouchableOpacity className="absolute bottom-80 right-6 bg-white p-3 rounded-full shadow-md border border-slate-100 active:scale-90" onPress={() => { if (mapRef.current) mapRef.current.animateToRegion({ latitude: userLocation.latitude, longitude: userLocation.longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 1000); }}><LucideIcon name="LocateFixed" size={20} color="#475569" /></TouchableOpacity>
+        <TouchableOpacity className="absolute bottom-80 right-6 bg-white p-3 rounded-full shadow-md border border-slate-100 active:scale-90" onPress={() => { if (mapRef.current && userLocation) mapRef.current.animateToRegion({ latitude: userLocation.latitude, longitude: userLocation.longitude, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 1000); }}><LucideIcon name="LocateFixed" size={20} color="#475569" /></TouchableOpacity>
       </View>
 
       {/* Top Floating Status Panel with Service Header */}
-      <View 
-        className="absolute top-24 bg-white/95 rounded-[24px] px-5 py-4 border border-slate-100 shadow-lg z-10" 
+      <View
+        className="absolute top-24 bg-white/95 rounded-[24px] px-5 py-4 border border-slate-100 shadow-lg z-10"
         style={[
-          styles.floatingPanel, 
-          { 
-            width: isTablet ? layout.maxContentWidth : screenWidth - 48, 
-            left: isTablet ? '50%' : 24, 
-            marginLeft: isTablet ? -layout.maxContentWidth / 2 : 0 
+          styles.floatingPanel,
+          {
+            width: isTablet ? layout.maxContentWidth : screenWidth - 48,
+            left: isTablet ? '50%' : 24,
+            marginLeft: isTablet ? -layout.maxContentWidth / 2 : 0
           }
         ]}
       >
@@ -598,15 +612,25 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
                 </TouchableOpacity>
               </View>
             </View>
+            {/* More services while the partner is on the job (see BookingAddOnsScreen) */}
+            {['Accepted', 'Arrived', 'OnTheWay', 'InProgress'].includes(liveBookingStatus) && !(booking as any)?.propertyId && (
+              <TouchableOpacity
+                className="mt-3 bg-[#083281]/5 py-3 rounded-2xl items-center border border-[#083281]/25 flex-row justify-center active:scale-[0.99]"
+                onPress={() => navigation.navigate('BookingAddOns', { bookingId })}
+              >
+                <LucideIcon name="Plus" size={15} color="#083281" />
+                <Text className="text-[#083281] font-bold text-[13.5px] ml-1.5">Add more services</Text>
+              </TouchableOpacity>
+            )}
             {(liveBookingStatus === 'Completed' || liveBookingStatus === 'Resolved') ? (
-              <TouchableOpacity className="mt-3 bg-[#083281] py-3.5 rounded-2xl items-center shadow-sm active:scale-[0.99]" onPress={() => { 
+              <TouchableOpacity className="mt-3 bg-[#083281] py-3.5 rounded-2xl items-center shadow-sm active:scale-[0.99]" onPress={() => {
                 const subscription = import('react-native').then(({ DeviceEventEmitter }) => {
                   const sub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${bookingId}`, (paymentId: string) => {
                     setLiveBookingStatus('Completed'); Alert.alert('Success', 'Payment completed: ' + paymentId);
                     sub.remove();
                   });
                 });
-                navigation.navigate('RazorpayCheckout', { amount: (booking?.totalAmount || booking?.estimatedPrice || 150) * 100, bookingId }); 
+                navigation.navigate('RazorpayCheckout', { amount: (booking?.totalAmount || booking?.estimatedPrice || 150) * 100, bookingId });
               }}><Text className="text-white font-bold text-[14px]">Pay through app</Text></TouchableOpacity>
             ) : (
               <TouchableOpacity className="mt-3 bg-white py-3 rounded-2xl items-center border border-red-200 shadow-sm active:scale-[0.99] active:bg-slate-50" onPress={() => setCancelModalVisible(true)}>
@@ -653,7 +677,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
           {/* Action Row with View Details Toggle */}
           <View className="flex-row justify-end mt-2 pt-2 border-t border-slate-100">
-            <TouchableOpacity 
+            <TouchableOpacity
               onPress={() => setShowDetailsBreakdown(prev => !prev)}
               className="flex-row items-center"
               activeOpacity={0.7}
@@ -751,7 +775,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               </TouchableOpacity>
             </View>
             <View className="p-5">
-              <TouchableOpacity 
+              <TouchableOpacity
                 className="flex-row items-center bg-primary-50/50 p-4 rounded-xl border border-[#083281] mb-3 active:bg-[#083281]/50"
                 onPress={() => {
                   setSupportOptionsVisible(false);
@@ -768,7 +792,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
                 <LucideIcon name="ChevronRight" size={18} color="#94a3b8" />
               </TouchableOpacity>
 
-              <TouchableOpacity 
+              <TouchableOpacity
                 className="flex-row items-center bg-orange-50/50 p-4 rounded-xl border border-orange-100 active:bg-orange-100/50"
                 onPress={() => {
                   setSupportOptionsVisible(false);
@@ -789,9 +813,9 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
         </View>
       </Modal>
 
-      <SupportTicketModal 
-        visible={ticketModalVisible} 
-        onClose={() => setTicketModalVisible(false)} 
+      <SupportTicketModal
+        visible={ticketModalVisible}
+        onClose={() => setTicketModalVisible(false)}
         userId={useStore.getState().user?.id}
       />
     </SafeAreaView>

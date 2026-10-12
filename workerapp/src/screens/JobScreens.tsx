@@ -4,14 +4,14 @@ import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { downscaleImage } from '../lib/imageUtils';
 import io from 'socket.io-client';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  ScrollView, 
-  TouchableOpacity, 
-  TextInput, 
-  Dimensions, 
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  Dimensions,
   RefreshControl,
   Linking,
   Modal,
@@ -22,17 +22,20 @@ import {
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { COLORS } from '../theme/colors';
-import { Card, Button, Badge } from '../components/UI';
+import { Card, Button, Badge, Header } from '../components/UI';
+import { BellIcon } from '../components/CustomIcons';
 import { API_URL } from '../lib/api';
 import { useResponsive } from '../lib/useResponsive';
 import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
+import { useRoadDistances, fetchRoadRoute } from '../lib/roadDistance';
+import { JobAddOns } from '../components/JobAddOns';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import { OtpBoxInput } from '../components/OtpBoxInput';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
-import { 
-  MapPinIcon, 
-  PhoneIcon, 
-  MessageSquareIcon, 
+import {
+  MapPinIcon,
+  PhoneIcon,
+  MessageSquareIcon,
   CheckCircleIcon,
   UploadCloudIcon,
   SearchIcon,
@@ -192,7 +195,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [chatInput, setChatInput] = useState('');
   const socketRef = React.useRef<any>(null);
-  
+
   const [elapsedTime, setElapsedTime] = useState(0);
   const [issueModalVisible, setIssueModalVisible] = useState(false);
   const [supportOptionsVisible, setSupportOptionsVisible] = useState(false);
@@ -255,9 +258,26 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     setRefreshing(false);
   }, [refreshWorker]);
 
+  // An add-on the partner accepts (or the customer withdraws) changes the
+  // open job's total and earnings on the server. Re-read the job so the
+  // bill and "your earnings" on this screen show the new figures.
+  const refreshSelectedJob = useCallback(async () => {
+    await refreshWorker();
+    const fresh = useWorkerStore.getState().bookings;
+    setSelectedJob((prev: any) => {
+      if (!prev) return prev;
+      const latest = fresh.find((b: any) => b._id === prev.id);
+      return latest ? { ...prev, rawBooking: latest, amount: getNetWorkerPayout(latest) } : prev;
+    });
+  }, [refreshWorker]);
+
   // Real-time map tracking states
   const [workerLocation, setWorkerLocation] = useState<any>(null);
-  const [customerLocation, setCustomerLocation] = useState({ latitude: 17.4400, longitude: 78.3800 });
+  // Where the customer is, from the booking. null when the booking has no
+  // position: no pin is shown then, never a made-up one (this used to start
+  // at a fixed spot in Hyderabad, and kept the previous job's position when
+  // the next job had none).
+  const [customerLocation, setCustomerLocation] = useState<{ latitude: number; longitude: number } | null>(null);
 
   useEffect(() => {
     if (selectedJob?.rawBooking?.lat && selectedJob?.rawBooking?.lng) {
@@ -265,6 +285,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         latitude: selectedJob.rawBooking.lat,
         longitude: selectedJob.rawBooking.lng,
       });
+    } else {
+      setCustomerLocation(null);
     }
   }, [selectedJob]);
 
@@ -327,7 +349,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     const socket = socketRef.current;
 
     let pollInterval: ReturnType<typeof setInterval> | null = null;
-    
+
     const sendLocationUpdate = async () => {
       try {
         let loc;
@@ -378,7 +400,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         console.warn('Worker location permission denied');
         return;
       }
-      
+
       // Immediate first ping
       await sendLocationUpdate();
 
@@ -392,7 +414,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     const joinAndFetch = () => {
       socket.emit('join_tracking_room', selectedJob.id);
       socket.emit('join_booking_chat', selectedJob.id);
-      
+
       // Fetch initial chat history
       fetch(`${API_URL}/api/chat/booking/${selectedJob.id}`)
         .then(res => res.json())
@@ -407,7 +429,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     if (socket.connected) {
       joinAndFetch();
     }
-    
+
     socket.on('connect', joinAndFetch);
 
     // Listen for customer's manual reload request
@@ -435,13 +457,34 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     };
   }, [jobFlowStep, selectedJob, worker?._id]);
 
-  // Fetch real road route from OSRM
+  // The way by road to the customer. Asked from our own server (Google's
+  // route); the public OSRM server is tried only when that has none. The
+  // partner's position is rounded to about 100 m, so the route is asked for
+  // again as they move along, not on every GPS tick. If neither gives a
+  // route, no line is drawn: a straight line would show a way that does not
+  // exist.
+  const routeKey = workerLocation && customerLocation
+    ? `${workerLocation.latitude.toFixed(3)},${workerLocation.longitude.toFixed(3)}>${customerLocation.latitude.toFixed(4)},${customerLocation.longitude.toFixed(4)}`
+    : '';
   useEffect(() => {
     if (workerLocation && customerLocation && jobFlowStep === 'navigation') {
+      let cancelled = false;
       const fetchRoute = async () => {
+        const ours = await fetchRoadRoute(
+          { lat: workerLocation.latitude, lng: workerLocation.longitude },
+          { lat: customerLocation.latitude, lng: customerLocation.longitude },
+        );
+        if (cancelled) return;
+        if (ours) {
+          setRouteCoordinates(ours.points);
+          setRouteDistance(ours.distanceKm !== null ? ours.distanceKm * 1000 : null);
+          setRouteDuration(ours.durationSeconds);
+          return;
+        }
         try {
           const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${workerLocation.longitude},${workerLocation.latitude};${customerLocation.longitude},${customerLocation.latitude}?overview=full&geometries=geojson`);
           const data = await res.json();
+          if (cancelled) return;
           if (data.routes && data.routes.length > 0) {
             const coords = data.routes[0].geometry.coordinates.map((point: [number, number]) => ({
               latitude: point[1],
@@ -456,8 +499,13 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         }
       };
       fetchRoute();
+      return () => {
+        cancelled = true;
+      };
     }
-  }, [workerLocation, customerLocation, jobFlowStep]);
+    // `routeKey` stands for both positions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeKey, jobFlowStep]);
 
 
   // Dynamic Distance and ETA
@@ -486,9 +534,16 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     return selectedJob?.eta || '---';
   }, [workerLocation, customerLocation, selectedJob, routeDuration]);
 
-  const dynamicJobs: Job[] = bookings.filter(b => b.status === 'Pending').map(b => {
+  // Distance to each waiting job by road; the direct distance stands in
+  // until it arrives, and where there is none.
+  const pendingBookings = bookings.filter(b => b.status === 'Pending');
+  const roadKmByJob = useRoadDistances(
+    worker?.lat != null && worker?.lng != null ? { lat: worker.lat, lng: worker.lng } : null,
+    pendingBookings.map(b => ({ id: String(b._id), lat: b.lat, lng: b.lng })),
+  );
+  const dynamicJobs: Job[] = pendingBookings.map(b => {
     const hasCoords = worker?.lat != null && worker?.lng != null && b.lat != null && b.lng != null;
-    const distanceKm = hasCoords ? calculateDistance(worker!.lat!, worker!.lng!, b.lat!, b.lng!) : null;
+    const distanceKm = roadKmByJob[String(b._id)] ?? (hasCoords ? calculateDistance(worker!.lat!, worker!.lng!, b.lat!, b.lng!) : null);
     return {
       id: b._id,
       // 'Urgent' reflects a real signal (customer paid a priority fee to get
@@ -583,7 +638,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
   const handleSendChatMessage = () => {
     if (!chatInput.trim() || !selectedJob || !worker) return;
-    
+
     if (socketRef.current) {
       socketRef.current.emit('send_booking_message', {
         bookingId: selectedJob.id,
@@ -626,10 +681,25 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
   return (
     <View style={styles.container}>
-      
+      {/* Services the customer asks to add while the job is under way */}
+      {selectedJob && ['accepted', 'navigation', 'start', 'wip'].includes(jobFlowStep) && (
+        <JobAddOns bookingId={selectedJob.id} mode="live" onChanged={refreshSelectedJob} />
+      )}
+
       {/* ==========================================
           1. AVAILABLE JOBS LIST SCREEN
           ========================================== */}
+      {jobFlowStep === 'list' && (
+        <Header
+          title={t('jobs_available_jobs')}
+          onBack={() => onNavigateTo('Dashboard')}
+          rightAction={
+            <TouchableOpacity onPress={() => onNavigateTo('Notifications')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <BellIcon color="#FFFFFF" size={22} />
+            </TouchableOpacity>
+          }
+        />
+      )}
       {jobFlowStep === 'list' && (
         <KeyboardAwareScrollView
           style={styles.scroll}
@@ -641,7 +711,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           keyboardShouldPersistTaps="handled"
           extraScrollHeight={20}
         >
-          <Text style={styles.screenHeading}>{t('jobs_available_jobs')}</Text>
           <Text style={styles.screenSub}>{t('jobs_available_jobs_sub')}</Text>
 
           {/* Search Bar with Mic */}
@@ -793,6 +862,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             {/* Service Location Map Preview — real map centered on the
                 customer's actual coordinates, widened to include the
                 worker's last-known position when available. */}
+            {customerLocation ? (
             <View style={styles.mockMapContainer}>
               <MapView
                 style={{ flex: 1 }}
@@ -830,6 +900,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               </MapView>
               <Text style={styles.mapEtaBadge}>{selectedJob.eta} {t('jobs_travel_time_suffix')}</Text>
             </View>
+            ) : null}
 
             {selectedJob.rawBooking?.subServicePreference && (
               <>
@@ -957,28 +1028,22 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 />
               </Marker>
 
+              {customerLocation ? (
               <Marker coordinate={customerLocation} anchor={{ x: 0.5, y: 1.0 }} tracksViewChanges={true}>
                 <MapCustomerMarker label={t('nav_customer_address_label')} type="customer" />
               </Marker>
+              ) : null}
 
               {routeCoordinates.length > 0 ? (
-                <Polyline 
+                <Polyline
                   key="osrm-route"
-                  coordinates={routeCoordinates} 
-                  strokeWidth={5} 
-                  strokeColor={COLORS.primary} 
+                  coordinates={routeCoordinates}
+                  strokeWidth={5}
+                  strokeColor={COLORS.primary}
                 />
               ) : null}
-              
-              {routeCoordinates.length === 0 ? (
-                <Polyline 
-                  key="straight-route"
-                  coordinates={[workerLocation, customerLocation]} 
-                  strokeWidth={5} 
-                  strokeColor={COLORS.primary} 
-                  lineDashPattern={[5, 5]} 
-                />
-              ) : null}
+
+
             </MapView>
           ) : (
             <View style={styles.loadingMapOverlay}>
@@ -995,7 +1060,10 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
           <TouchableOpacity
             style={styles.externalNavBtn}
-            onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${customerLocation.latitude},${customerLocation.longitude}`)}
+            onPress={() => Linking.openURL(customerLocation
+              ? `https://www.google.com/maps/dir/?api=1&destination=${customerLocation.latitude},${customerLocation.longitude}`
+              // No position on the booking: Google Maps finds the way from the address.
+              : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(selectedJob?.address || '')}`)}
           >
             <MapPinIcon color="#fff" size={20} />
             <Text style={styles.externalNavText}>{t('nav_navigate_btn')}</Text>
@@ -1077,7 +1145,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                   </TouchableOpacity>
                 </View>
                 <View style={{ padding: 20 }}>
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.primaryLight, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: COLORS.primaryLightHover, marginBottom: 12 }}
                     onPress={() => {
                       setSupportOptionsVisible(false);
@@ -1093,7 +1161,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     </View>
                   </TouchableOpacity>
 
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.warningLight, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: COLORS.warning, opacity: 0.95 }}
                     onPress={() => {
                       setSupportOptionsVisible(false);
@@ -1489,6 +1557,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               );
             })()}
 
+            <JobAddOns bookingId={selectedJob.id} mode="summary" onChanged={refreshSelectedJob} />
+
             {/* Additional Payout fields */}
             <View style={styles.invoiceInputRow}>
               <Text style={styles.invoiceLabelInput}>{t('invoice_additional_charges')}</Text>
@@ -1552,8 +1622,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <Text style={{ fontSize: 16, fontWeight: '700', color: '#333', marginBottom: 10 }}>{t('invoice_rate_customer')}</Text>
               <View style={{ flexDirection: 'row', gap: 12, marginVertical: 10 }}>
                 {[1, 2, 3, 4, 5].map((star) => (
-                  <TouchableOpacity 
-                    key={star} 
+                  <TouchableOpacity
+                    key={star}
                     onPress={() => setCustomerRating(star)}
                     hitSlop={{ top: 20, bottom: 20, left: 10, right: 10 }}
                     style={{ padding: 4 }}
@@ -1608,7 +1678,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             <View style={styles.successDoublePulse}>
               <CheckCircleIcon color={COLORS.success} size={50} />
             </View>
-            
+
             <Text style={styles.successFlowTitle}>{t('success_title')}</Text>
             <Text style={styles.successFlowSub}>
               {t('success_sub')}
@@ -1640,9 +1710,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               onPress={() => {
                 setActiveJob(null);
                 setJobFlowStep('list');
-              }} 
-              variant="primary" 
-              size="lg" 
+              }}
+              variant="primary"
+              size="lg"
               style={{ width: '100%', marginTop: 24 }}
             />
           </Card>
@@ -1665,7 +1735,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 <Text style={{ fontSize: 18, color: COLORS.textMuted }}>✕</Text>
               </TouchableOpacity>
             </View>
-            
+
             <FlatList
               data={chatMessages}
               keyExtractor={item => item.id || Math.random().toString()}
@@ -1674,9 +1744,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 const isMe = item.senderRole === 'worker';
                 return (
                   <View style={{ alignSelf: isMe ? 'flex-end' : 'flex-start', marginBottom: 12, maxWidth: '80%' }}>
-                    <View style={{ 
-                      backgroundColor: isMe ? COLORS.primary : '#F1F5F9', 
-                      padding: 12, 
+                    <View style={{
+                      backgroundColor: isMe ? COLORS.primary : '#F1F5F9',
+                      padding: 12,
                       borderRadius: 16,
                       borderBottomRightRadius: isMe ? 4 : 16,
                       borderBottomLeftRadius: isMe ? 16 : 4
@@ -1728,8 +1798,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             </View>
             <View style={{ padding: 20 }}>
               {getIssueCategories(selectedJob?.serviceType || '').map((cat, idx) => (
-                <TouchableOpacity 
-                  key={idx} 
+                <TouchableOpacity
+                  key={idx}
                   style={{ padding: 16, backgroundColor: '#f1f5f9', marginBottom: 12, borderRadius: 12 }}
                   onPress={() => handleRaiseIssue(cat)}
                 >
@@ -1740,7 +1810,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           </View>
         </KeyboardAvoidingView>
       </Modal>
-      
+
       <SupportTicketModal
         visible={ticketModalVisible}
         onClose={() => setTicketModalVisible(false)}
@@ -1760,7 +1830,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F6F9FE',
   },
   scroll: {
     flex: 1,

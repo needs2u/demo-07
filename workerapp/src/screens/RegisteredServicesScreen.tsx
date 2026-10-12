@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, RefreshControl, ActivityIndicator } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { COLORS } from '../theme/colors';
-import { Card, Button } from '../components/UI';
+import { Card, Button, SheetTop } from '../components/UI';
 import { ChevronLeftIcon, WrenchIcon, SearchIcon, XCircleIcon, ZapIcon, SnowflakeIcon, HammerIcon, BrushIcon, UserIcon, CheckIcon } from '../components/CustomIcons';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { useWorkerStore } from '../store/workerStore';
@@ -293,11 +293,12 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
       {/* Header */}
       <View style={[styles.header, centerOnTablet]}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack}>
-          <ChevronLeftIcon color={COLORS.textPrimary} size={24} />
+          <ChevronLeftIcon color="#FFFFFF" size={24} strokeWidth={2.5} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>{t('regservices_title')}</Text>
         <View style={{ width: 40 }} />
       </View>
+      <SheetTop />
 
       <KeyboardAwareScrollView
         style={[styles.scroll, centerOnTablet]}
@@ -442,17 +443,15 @@ export const RegisteredServicesScreen: React.FC<RegisteredServicesScreenProps> =
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F6F9FE',
   },
   header: {
+    backgroundColor: '#0B2A6F',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 14,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderColor: COLORS.borderLight,
+    paddingVertical: 12,
   },
   backBtn: {
     padding: 8,
@@ -461,7 +460,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: COLORS.textPrimary,
+    color: '#FFFFFF', flex: 1, marginLeft: 4,
   },
   scroll: {
     flex: 1,

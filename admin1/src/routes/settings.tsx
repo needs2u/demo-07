@@ -142,13 +142,8 @@ function SettingsPage() {
   };
 
   // Was a hardcoded "Connected" badge regardless of actual backend config —
-  // getPayoutSettings already reports whether Razorpay credentials are
-  // actually present in the backend's environment.
-  const [razorpayXConnected, setRazorpayXConnected] = useState(false);
-
   useEffect(() => {
     loadSettings();
-    api.getPayoutSettings().then((s: any) => setRazorpayXConnected(!!s.razorpayXConnected)).catch(() => {});
   }, []);
 
   const rotateKey = () => toast.success("API key rotated", { description: "hk_live_" + Math.random().toString(36).slice(2, 14) });
@@ -460,7 +455,7 @@ function SettingsPage() {
               </div>
             </SectionCard>
 
-            <SectionCard title="Worker Settlement & Bank Payout Controls" desc="Configure settlement holding periods, automated Razorpay X transfers, and minimum withdrawal thresholds for workers.">
+            <SectionCard title="Worker Settlement & Bank Payout Controls" desc="Settlement holding period and the minimum withdrawal for partners.">
               <div className="space-y-5">
                 <div>
                   <div className="flex items-center justify-between text-sm">
@@ -487,32 +482,9 @@ function SettingsPage() {
                   </Field>
                 </div>
 
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="text-sm font-bold text-emerald-800 dark:text-emerald-300">Razorpay X Bank Transfer Engine</div>
-                      <div className="text-xs text-emerald-700 dark:text-emerald-400">Direct IMPS / NEFT / UPI disbursal to worker bank accounts & UPI IDs.</div>
-                    </div>
-                    <StatusBadge value={razorpayXConnected ? "Connected" : "Not Configured"} />
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
-                    <div>
-                      <Label className="text-xs">Razorpay X Account Number / Fund ID</Label>
-                      <Input className="h-8 text-xs font-mono" value={razorpayXConnected ? "•••• configured in backend .env" : "Not set — add RAZORPAY_X_ACCOUNT_NUMBER"} readOnly />
-                    </div>
-                    <div>
-                      <Label className="text-xs">Payout Mode</Label>
-                      <select className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs font-semibold">
-                        <option>Automated Batch (Every 24h)</option>
-                        <option>Manual Admin Approval Required</option>
-                      </select>
-                    </div>
-                  </div>
+                <div className="rounded-lg border border-border bg-muted/40 p-4 text-xs text-muted-foreground">
+                  Payouts are transferred from your bank, not automatically. On the Payments page, download the Excel file for a period, make the transfers, then mark them transferred. Refunds are tracked there in the same way.
                 </div>
-
-                <Row label="Automated Batch Disbursal" desc="Automatically transfer eligible earnings via Razorpay X when 24h holding window expires.">
-                  <Switch checked={true} />
-                </Row>
 
                 <Row label="Auto refund failed bookings" desc="Refund customer wallet within 24h if SLA missed.">
                   <Switch checked={payments.autoRefund} onCheckedChange={(v) => setPayments({ ...payments, autoRefund: v })} />

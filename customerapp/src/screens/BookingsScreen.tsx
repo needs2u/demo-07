@@ -20,6 +20,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import CancelBookingModal from '../components/CancelBookingModal';
 import { BookingDetailsModal, getBookingServiceImage } from '../components/BookingDetailsModal';
 import apiClient from '../api/client';
+import { useAllSubServiceRows } from '../lib/subServiceCatalog';
 import { getPropertyImage } from './rentals/utils/imageUtils';
 import useResponsive from '../lib/useResponsive';
 
@@ -35,6 +36,8 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
       addBookingTip: state.addBookingTip,
     }))
   );
+  // For each booking's photo: a sub-service booking shows its own.
+  const { rows: subServices } = useAllSubServiceRows();
   const [activeTab, setActiveTab] = useState<'all' | 'ongoing' | 'completed' | 'cancelled'>('all');
   const [refreshing, setRefreshing] = useState(false);
   const [tippingBookingId, setTippingBookingId] = useState<string | null>(null);
@@ -325,7 +328,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
       {/* Header info */}
       <View className="flex-row justify-between items-start border-b border-slate-100/60 pb-3 mb-3.5">
         <Image
-          source={getBookingServiceImage(item, 160)}
+          source={getBookingServiceImage(item, 160, subServices)}
           style={{ width: 52, height: 52, borderRadius: 14, marginRight: 12, backgroundColor: '#F1F5F9' }}
           contentFit="cover"
         />

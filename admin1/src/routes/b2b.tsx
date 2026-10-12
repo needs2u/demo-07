@@ -53,6 +53,7 @@ function B2BBusinesses() {
 
   // Setting B2B_REAPPROVE_ON_EDIT: should an owner's change to the name or
   // category of an approved business need approval again?
+  const [tab, setTab] = useState("businesses");
   const { data: settings = [] } = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
   const reapprove = (Array.isArray(settings) ? settings : []).find((s: any) => s.key === "B2B_REAPPROVE_ON_EDIT")?.value === "true";
   const reapproveMutation = useMutation({
@@ -159,6 +160,15 @@ function B2BBusinesses() {
     setEditOpen(true);
   };
 
+  // How many products and services each business has listed. Same data as
+  // the Products & Services tab, so the two always agree.
+  const { data: b2bItems = [] } = useQuery({ queryKey: ["b2b-items"], queryFn: api.getB2BItems });
+  const itemCounts = (b2bItems as any[]).reduce((counts: Record<string, { product: number; service: number }>, item: any) => {
+    const entry = counts[item.b2bBusinessId] || (counts[item.b2bBusinessId] = { product: 0, service: 0 });
+    if (item.type === "service") entry.service += 1; else entry.product += 1;
+    return counts;
+  }, {});
+
   const cols: Column<any>[] = [
     { 
       key: "images", 
@@ -193,6 +203,24 @@ function B2BBusinesses() {
           {r.isVerified ? 'Verified' : 'Pending'}
         </Badge>
       )
+    },
+    {
+      key: "items",
+      label: "Products / Services",
+      render: (r) => {
+        const count = itemCounts[r.id];
+        if (!count) return <span className="text-muted-foreground">None</span>;
+        return (
+          <button
+            type="button"
+            onClick={() => setTab("items")}
+            title="Open Products & Services"
+            className="text-primary hover:underline whitespace-nowrap"
+          >
+            {count.product} / {count.service}
+          </button>
+        );
+      },
     },
     {
       key: "isSponsored",
@@ -513,7 +541,7 @@ function B2BBusinesses() {
           <KpiCard label="Sponsored" value={businesses.filter((c:any) => c.isSponsored).length.toString()} delta="" trend="up" />
         </div>
         
-        <Tabs defaultValue="businesses">
+        <Tabs value={tab} onValueChange={setTab}>
           <TabsList>
             <TabsTrigger value="businesses">Businesses</TabsTrigger>
             <TabsTrigger value="subcategories">Sub-categories</TabsTrigger>

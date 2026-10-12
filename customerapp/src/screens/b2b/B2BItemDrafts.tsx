@@ -51,9 +51,11 @@ export const saveItemDrafts = async (businessId: string, drafts: B2BItemDraft[])
         images: draft.image ? [await uploadImage(draft.image)] : [],
         active: true,
       });
-    } catch (error) {
+    } catch (error: any) {
       console.warn('Failed to save B2B item draft:', error);
-      failed.push(draft.name.trim());
+      // With the server's reason, so a failure can be told apart and fixed.
+      const reason = error?.response?.data?.error || error?.response?.data?.message || error?.message;
+      failed.push(reason ? `${draft.name.trim()} (${String(reason).slice(0, 120)})` : draft.name.trim());
     }
   }
   return failed;

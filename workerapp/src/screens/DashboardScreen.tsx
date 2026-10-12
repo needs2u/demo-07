@@ -583,12 +583,14 @@ const styles = StyleSheet.create({
   contentContainer: {
     paddingBottom: 30,
   },
+  // Just tall enough for the title row and for the profile card below to
+  // overlap its lower edge; it used to carry 60 more of empty colour.
   gradientHeader: {
     paddingTop: 10,
-    paddingBottom: 110,
+    paddingBottom: 62,
     paddingHorizontal: 20,
-    borderBottomLeftRadius: 32,
-    borderBottomRightRadius: 32,
+    borderBottomLeftRadius: 26,
+    borderBottomRightRadius: 26,
   },
   headerSafeArea: {
     width: '100%',
@@ -650,7 +652,7 @@ const styles = StyleSheet.create({
   },
   mainContainer: {
     paddingHorizontal: 20,
-    marginTop: -48,
+    marginTop: -46,
   },
   profileCard: {
     backgroundColor: COLORS.surface,

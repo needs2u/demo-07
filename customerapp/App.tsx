@@ -23,6 +23,7 @@ import AnimatedAppSplash from './src/components/AnimatedAppSplash';
 import ErrorBoundary from './src/components/ErrorBoundary';
 import { useStore } from './src/store/useStore';
 import { setCrashUser } from './src/lib/crashReporting';
+import { standardTextStyle, originalTextStyle, KeepOriginalText } from './src/lib/typography';
 
 // Belt-and-suspenders alongside app.json's top-level "backgroundColor" (which
 // expo-system-ui's config plugin bakes into the native root view/window theme
@@ -70,24 +71,39 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 // to a live property read (`_reactNative.Text`) at render time, not a
 // value captured at import time — so overwriting the property here, before
 // anything actually renders, is what every screen's <Text> resolves to.
-const OriginalText = ReactNative.Text;
-const OriginalTextInput = ReactNative.TextInput;
+// react-native's real exports (see further down for why `require`), and
+// the Text and TextInput it had before this file replaced them. They are
+// remembered outside this file: when the app reloads this file while
+// running, react-native has already been changed, and reading Text from it
+// again would wrap the replacement inside itself.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const realReactNative = require('react-native');
+const originals: { Text: any; TextInput: any } =
+  (globalThis as any).__needs2uOriginalText ||
+  ((globalThis as any).__needs2uOriginalText = { Text: realReactNative.Text, TextInput: realReactNative.TextInput });
+const OriginalText = originals.Text;
+const OriginalTextInput = originals.TextInput;
 
-// Text also follows the phone's "Font size" setting, but only up to this
-// much larger than designed. Screens here are built from fixed-height cards,
-// rows and buttons; at the largest system sizes (1.3x to 2x) their labels
-// outgrew those boxes and were cut off or pushed off-screen. A screen that
-// needs different behaviour can still pass its own maxFontSizeMultiplier.
-const MAX_FONT_SCALE = 1.15;
+// Text does not follow the phone's own text settings. The "Font size"
+// setting is ignored, so every screen is drawn at the sizes it was
+// designed with, the same on every phone; and the typeface is always
+// Inter (below), never the phone's font. A screen that should grow with
+// the phone's setting can still pass allowFontScaling itself.
+const FOLLOW_PHONE_FONT_SIZE = false;
 
-const PatchedText = React.forwardRef<any, any>((props, ref) => (
-  <OriginalText ref={ref} maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} style={[{ fontFamily: 'Inter_400Regular' }, props.style]} />
-));
+// Every Text and TextInput is drawn in Inter, at the weight, size floor and
+// spacing set out in src/lib/typography.ts (see that file for why).
+const PatchedText = React.forwardRef<any, any>((props, ref) => {
+  // A section wrapped in KeepOriginalText is drawn the way it used to be.
+  const keepOriginal = React.useContext(KeepOriginalText);
+  return <OriginalText ref={ref} allowFontScaling={FOLLOW_PHONE_FONT_SIZE} {...props} style={keepOriginal ? originalTextStyle(props.style) : standardTextStyle(props.style)} />;
+});
 PatchedText.displayName = 'Text';
 
-const PatchedTextInput = React.forwardRef<any, any>((props, ref) => (
-  <OriginalTextInput ref={ref} maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} style={[{ fontFamily: 'Inter_400Regular' }, props.style]} />
-));
+const PatchedTextInput = React.forwardRef<any, any>((props, ref) => {
+  const keepOriginal = React.useContext(KeepOriginalText);
+  return <OriginalTextInput ref={ref} allowFontScaling={FOLLOW_PHONE_FONT_SIZE} {...props} style={keepOriginal ? originalTextStyle(props.style) : standardTextStyle(props.style)} />;
+});
 PatchedTextInput.displayName = 'TextInput';
 
 // react-native's own index.js exports these as `get Text() {...}` accessors
@@ -96,8 +112,25 @@ PatchedTextInput.displayName = 'TextInput';
 // 'Text' which has only a getter". Object.defineProperty redefines the
 // property outright instead of writing through the existing accessor,
 // which works because object-literal getters default to configurable:true.
-Object.defineProperty(ReactNative, 'Text', { value: PatchedText, configurable: true, writable: true });
-Object.defineProperty(ReactNative, 'TextInput', { value: PatchedTextInput, configurable: true, writable: true });
+//
+// It has to be done on react-native's real exports, which is what every
+// screen's `_reactNative.Text` reads. `import * as ReactNative` above is not
+// that object: the bundler hands this file a copy of it, so replacing Text
+// on the copy alone changed nothing anywhere else, and every screen kept
+// drawing with the plain Text in the phone's own font. `require` returns
+// the real one.
+// Code that reaches for TextInput.State (focus handling) still finds it.
+(PatchedTextInput as any).State = (OriginalTextInput as any).State;
+for (const target of [realReactNative, ReactNative]) {
+  for (const [name, value] of [['Text', PatchedText], ['TextInput', PatchedTextInput]] as const) {
+    try {
+      Object.defineProperty(target, name, { value, configurable: true, writable: true, enumerable: true });
+    } catch {
+      // This file's own copy cannot be changed again after a reload while
+      // the app is running. Screens read the real exports, set just above.
+    }
+  }
+}
 
 export default function App() {
   // ⚠️ BOOT-BLOCKING FONT LIST — KEEP THIS INTER-ONLY. ⚠️

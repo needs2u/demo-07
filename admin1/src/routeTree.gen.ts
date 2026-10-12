@@ -33,6 +33,7 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SubscriptionsRouteImport } from './routes/subscriptions'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as UsersRouteImport } from './routes/users'
+import { Route as WithdrawRequestsRouteImport } from './routes/withdraw-requests'
 import { Route as WorkersRouteImport } from './routes/workers'
 
 const IndexRoute = IndexRouteImport.update({
@@ -155,6 +156,11 @@ const UsersRoute = UsersRouteImport.update({
   path: '/users',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WithdrawRequestsRoute = WithdrawRequestsRouteImport.update({
+  id: '/withdraw-requests',
+  path: '/withdraw-requests',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WorkersRoute = WorkersRouteImport.update({
   id: '/workers',
   path: '/workers',
@@ -186,6 +192,7 @@ export interface FileRoutesByFullPath {
   '/subscriptions': typeof SubscriptionsRoute
   '/support': typeof SupportRoute
   '/users': typeof UsersRoute
+  '/withdraw-requests': typeof WithdrawRequestsRoute
   '/workers': typeof WorkersRoute
 }
 export interface FileRoutesByTo {
@@ -213,6 +220,7 @@ export interface FileRoutesByTo {
   '/subscriptions': typeof SubscriptionsRoute
   '/support': typeof SupportRoute
   '/users': typeof UsersRoute
+  '/withdraw-requests': typeof WithdrawRequestsRoute
   '/workers': typeof WorkersRoute
 }
 export interface FileRoutesById {
@@ -241,6 +249,7 @@ export interface FileRoutesById {
   '/subscriptions': typeof SubscriptionsRoute
   '/support': typeof SupportRoute
   '/users': typeof UsersRoute
+  '/withdraw-requests': typeof WithdrawRequestsRoute
   '/workers': typeof WorkersRoute
 }
 export interface FileRouteTypes {
@@ -270,6 +279,7 @@ export interface FileRouteTypes {
     | '/subscriptions'
     | '/support'
     | '/users'
+    | '/withdraw-requests'
     | '/workers'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -297,6 +307,7 @@ export interface FileRouteTypes {
     | '/subscriptions'
     | '/support'
     | '/users'
+    | '/withdraw-requests'
     | '/workers'
   id:
     | '__root__'
@@ -324,6 +335,7 @@ export interface FileRouteTypes {
     | '/subscriptions'
     | '/support'
     | '/users'
+    | '/withdraw-requests'
     | '/workers'
   fileRoutesById: FileRoutesById
 }
@@ -352,6 +364,7 @@ export interface RootRouteChildren {
   SubscriptionsRoute: typeof SubscriptionsRoute
   SupportRoute: typeof SupportRoute
   UsersRoute: typeof UsersRoute
+  WithdrawRequestsRoute: typeof WithdrawRequestsRoute
   WorkersRoute: typeof WorkersRoute
 }
 
@@ -525,6 +538,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UsersRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/withdraw-requests': {
+      id: '/withdraw-requests'
+      path: '/withdraw-requests'
+      fullPath: '/withdraw-requests'
+      preLoaderRoute: typeof WithdrawRequestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/workers': {
       id: '/workers'
       path: '/workers'
@@ -560,6 +580,7 @@ const rootRouteChildren: RootRouteChildren = {
   SubscriptionsRoute: SubscriptionsRoute,
   SupportRoute: SupportRoute,
   UsersRoute: UsersRoute,
+  WithdrawRequestsRoute: WithdrawRequestsRoute,
   WorkersRoute: WorkersRoute,
 }
 export const routeTree = rootRouteImport

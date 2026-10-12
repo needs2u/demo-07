@@ -254,7 +254,7 @@ export const api = {
   updateMilestone: (id: string, data: any) => apiClient.put(`/milestones/${id}`, data).then(res => res.data),
   deleteMilestone: (id: string) => apiClient.delete(`/milestones/${id}`).then(res => res.data),
 
-  // Worker Payouts (Razorpay X)
+  // Partner payouts
   // These used to swallow any backend failure and fabricate a fake success
   // object (a made-up UTR, "processedCount: 3", etc.) — a failed or never-
   // attempted payout was indistinguishable from a real one in the UI. Real
@@ -268,4 +268,10 @@ export const api = {
     return apiClient.post('/payouts/disburse', payload).then(res => res.data);
   },
   batchDisbursePayouts: () => apiClient.post('/payouts/batch-disburse').then(res => res.data),
+  // Payouts and refunds for a period (days as YYYY-MM-DD), and marking them
+  // once the bank has been dealt with.
+  getPayouts: (params: { from?: string; to?: string; status?: string; requestedBy?: string }) => apiClient.get('/payouts/list', { params }).then(res => res.data),
+  markPayouts: (data: { ids: string[]; status: string; reference?: string; note?: string; settledAt?: string }) => apiClient.post('/payouts/mark', data).then(res => res.data),
+  getRefunds: (params: { from?: string; to?: string; status?: string }) => apiClient.get('/refunds', { params }).then(res => res.data),
+  markRefunds: (data: { ids: string[]; action: string; reference?: string; note?: string; settledAt?: string }) => apiClient.post('/refunds/mark', data).then(res => res.data),
 };

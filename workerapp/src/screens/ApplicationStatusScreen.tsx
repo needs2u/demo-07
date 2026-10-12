@@ -1,8 +1,9 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
 import { COLORS } from '../theme/colors';
-import { Card, Badge } from '../components/UI';
+import { Card, Badge, SheetTop } from '../components/UI';
 import { ShieldIcon, BuildingIcon, ChevronRightIcon, CheckCircleIcon } from '../components/CustomIcons';
+import { ChevronLeftIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../lib/useResponsive';
@@ -125,11 +126,12 @@ export const ApplicationStatusScreen: React.FC<ApplicationStatusScreenProps> = (
     <View style={styles.container}>
       <View style={[styles.header, centerOnTablet]}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack}>
-          <Text style={{ fontSize: 24, color: COLORS.textPrimary }}>←</Text>
+          <ChevronLeftIcon color="#FFFFFF" size={24} strokeWidth={2.5} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Application Status</Text>
         <View style={{ width: 40 }} />
       </View>
+      <SheetTop />
 
       {loading ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
@@ -194,19 +196,17 @@ export const ApplicationStatusScreen: React.FC<ApplicationStatusScreenProps> = (
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: '#F6F9FE' },
   header: {
+    backgroundColor: '#0B2A6F',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 50,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    paddingVertical: 12,
   },
   backBtn: { width: 40, height: 40, alignItems: 'flex-start', justifyContent: 'center' },
-  headerTitle: { fontSize: 17, fontWeight: '800', color: COLORS.textPrimary },
+  headerTitle: { fontSize: 17, fontWeight: '800', color: '#FFFFFF', flex: 1, marginLeft: 4 },
   scroll: { flex: 1 },
   scrollContent: { padding: 16, paddingBottom: 40 },
   overallBanner: {

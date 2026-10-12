@@ -15,6 +15,10 @@ import { useResponsive } from '../lib/useResponsive';
 import apiClient, { googleLogin } from '../api/client';
 import { signInWithGoogle } from '../lib/googleAuth';
 import { OtpBoxInput } from '../components/OtpBoxInput';
+import { GoogleIcon } from '../components/GoogleIcon';
+
+// The line under the chosen sign-in tab, and its icon.
+const TAB_ACTIVE = '#4F46E5';
 
 export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigation }) => {
   const { width: screenWidth, layout, isTablet } = useResponsive();
@@ -225,6 +229,33 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
               </Text>
             </View>
 
+            {/* How to sign in: plain text tabs with a line under the chosen one,
+                above the fields they decide. */}
+            <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: '#e2e8f0', marginBottom: 4 }}>
+              {([
+                { mode: 'password', label: t('use_password'), icon: 'Lock' },
+                { mode: 'otp', label: t('use_otp_code'), icon: 'Smartphone' },
+              ] as const).map((tab) => {
+                const active = loginMode === tab.mode;
+                return (
+                  <TouchableOpacity
+                    key={tab.mode}
+                    onPress={() => {
+                      setLoginMode(tab.mode);
+                      setErrors({});
+                    }}
+                    activeOpacity={0.7}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 12, marginRight: 20, marginBottom: -1, borderBottomWidth: 2, borderBottomColor: active ? TAB_ACTIVE : 'transparent' }}
+                  >
+                    <LucideIcon name={tab.icon} size={16} color={active ? TAB_ACTIVE : '#64748b'} />
+                    <Text style={{ marginLeft: 7, fontSize: 14, fontWeight: active ? '600' : '500', color: active ? '#0f172a' : '#64748b' }}>{tab.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
             <View>
               <Text className="text-slate-700 font-bold text-sm mb-1.5">{t('email_address') || 'Email Address'}</Text>
               <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-3.5 shadow-sm shadow-slate-100">
@@ -245,40 +276,6 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
               {!!errors.emailAddress && (
                 <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.emailAddress}</Text>
               )}
-            </View>
-
-            <View className="flex-row bg-slate-100/80 p-1.5 rounded-[20px] border border-slate-200/60 mt-2">
-              <TouchableOpacity
-                onPress={() => {
-                  setLoginMode('password');
-                  setErrors({});
-                }}
-                className={`flex-1 py-3 rounded-2xl items-center justify-center ${
-                  loginMode === 'password' ? 'bg-white shadow-sm border border-slate-100/50' : ''
-                }`}
-              >
-                <Text className={`text-xs font-bold ${
-                  loginMode === 'password' ? 'text-[#083281]' : 'text-slate-500'
-                }`}>
-                  {t('use_password')}
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() => {
-                  setLoginMode('otp');
-                  setErrors({});
-                }}
-                className={`flex-1 py-3 rounded-2xl items-center justify-center ${
-                  loginMode === 'otp' ? 'bg-white shadow-sm border border-slate-100/50' : ''
-                }`}
-              >
-                <Text className={`text-xs font-bold ${
-                  loginMode === 'otp' ? 'text-[#083281]' : 'text-slate-500'
-                }`}>
-                  {t('use_otp_code')}
-                </Text>
-              </TouchableOpacity>
             </View>
 
             {loginMode === 'password' && (
@@ -472,7 +469,7 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
 
             <View className="flex-row items-center my-4">
               <View className="flex-grow h-px bg-slate-200/60" />
-              <Text className="text-slate-400 text-[10px] font-extrabold mx-3 uppercase tracking-wider">Or Sign In With</Text>
+              <Text className="text-slate-400 text-[10px] font-extrabold mx-3 tracking-wider">Or</Text>
               <View className="flex-grow h-px bg-slate-200/60" />
             </View>
 
@@ -481,8 +478,9 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
               disabled={isLoading || googleLoading}
               className="flex-row items-center justify-center border border-slate-200/80 rounded-2xl py-4 bg-white shadow-sm shadow-slate-100 active:scale-[0.98] active:bg-slate-50"
             >
-              <Text className="text-slate-600 font-bold text-sm">
-                {googleLoading ? 'Signing in…' : 'Sign in with Google'}
+              <GoogleIcon size={18} />
+              <Text className="text-slate-600 font-bold text-sm ml-2.5">
+                {googleLoading ? 'Signing in…' : 'Continue with Google'}
               </Text>
             </TouchableOpacity>
 

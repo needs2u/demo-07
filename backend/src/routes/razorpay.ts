@@ -11,7 +11,7 @@ const createOrder: RequestHandler = async (req: Request, res: Response): Promise
     const key_secret = process.env.RAZORPAY_KEY_SECRET;
     
     if (!key_id || !key_secret) {
-      res.status(500).json({ message: 'Razorpay credentials missing in environment variables' });
+      res.status(500).json({ message: 'Payment is not configured. Please contact support.' });
       return;
     }
 
@@ -45,7 +45,7 @@ const createOrder: RequestHandler = async (req: Request, res: Response): Promise
     console.error(`[Razorpay Order Creation Failed] Error Code: ${error.code || 'N/A'}, Description: ${error.description || error.message}`);
     if (error.statusCode === 401) {
       console.error('Razorpay Auth Failed with Key ID:', process.env.RAZORPAY_KEY_ID);
-      res.status(401).json({ message: 'Razorpay authentication failed', error: error.message });
+      res.status(401).json({ message: 'Payment could not be started. Please try again.', error: error.message });
       return;
     }
     // Razorpay SDK errors carry the reason in error.error.description, not error.message
@@ -129,7 +129,7 @@ const createQrCode: RequestHandler = async (req: Request, res: Response): Promis
   try {
     const rzp = getRazorpayClient();
     if (!rzp) {
-      res.status(500).json({ message: 'Razorpay credentials missing in environment variables' });
+      res.status(500).json({ message: 'Payment is not configured. Please contact support.' });
       return;
     }
 
@@ -167,7 +167,7 @@ const getQrCodeStatus: RequestHandler = async (req: Request, res: Response): Pro
   try {
     const rzp = getRazorpayClient();
     if (!rzp) {
-      res.status(500).json({ message: 'Razorpay credentials missing in environment variables' });
+      res.status(500).json({ message: 'Payment is not configured. Please contact support.' });
       return;
     }
 

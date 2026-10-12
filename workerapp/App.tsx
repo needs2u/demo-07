@@ -59,24 +59,39 @@ import Constants from 'expo-constants';
 // to a live property read at render time, not a value captured at import
 // time, so overwriting the property here, before anything renders, is
 // what every screen's <Text> (including this file's own) resolves to.
-const OriginalText = ReactNative.Text;
-const OriginalTextInput = ReactNative.TextInput;
+// react-native's real exports (see further down for why `require`), and
+// the Text and TextInput it had before this file replaced them. They are
+// remembered outside this file: when the app reloads this file while
+// running, react-native has already been changed, and reading Text from it
+// again would wrap the replacement inside itself.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const realReactNative = require('react-native');
+const originals: { Text: any; TextInput: any } =
+  (globalThis as any).__needs2uOriginalText ||
+  ((globalThis as any).__needs2uOriginalText = { Text: realReactNative.Text, TextInput: realReactNative.TextInput });
+const OriginalText = originals.Text;
+const OriginalTextInput = originals.TextInput;
 
-// Text also follows the phone's "Font size" setting, but only up to this
-// much larger than designed. Screens here are built from fixed-height cards,
-// rows and buttons; at the largest system sizes (1.3x to 2x) their labels
-// outgrew those boxes and were cut off or pushed off-screen. A screen that
-// needs different behaviour can still pass its own maxFontSizeMultiplier.
-const MAX_FONT_SCALE = 1.15;
+// Text does not follow the phone's own text settings. The "Font size"
+// setting is ignored, so every screen is drawn at the sizes it was
+// designed with, the same on every phone; and the typeface is always
+// Inter (below), never the phone's font. A screen that should grow with
+// the phone's setting can still pass allowFontScaling itself.
+const FOLLOW_PHONE_FONT_SIZE = false;
 
-const PatchedText = React.forwardRef<any, any>((props, ref) => (
-  <OriginalText ref={ref} maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} style={[{ fontFamily: 'Inter_400Regular' }, props.style]} />
-));
+// Every Text and TextInput is drawn in Inter, at the weight, size floor and
+// spacing set out in src/lib/typography.ts (see that file for why).
+const PatchedText = React.forwardRef<any, any>((props, ref) => {
+  // A section wrapped in KeepOriginalText is drawn the way it used to be.
+  const keepOriginal = React.useContext(KeepOriginalText);
+  return <OriginalText ref={ref} allowFontScaling={FOLLOW_PHONE_FONT_SIZE} {...props} style={keepOriginal ? originalTextStyle(props.style) : standardTextStyle(props.style)} />;
+});
 PatchedText.displayName = 'Text';
 
-const PatchedTextInput = React.forwardRef<any, any>((props, ref) => (
-  <OriginalTextInput ref={ref} maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} style={[{ fontFamily: 'Inter_400Regular' }, props.style]} />
-));
+const PatchedTextInput = React.forwardRef<any, any>((props, ref) => {
+  const keepOriginal = React.useContext(KeepOriginalText);
+  return <OriginalTextInput ref={ref} allowFontScaling={FOLLOW_PHONE_FONT_SIZE} {...props} style={keepOriginal ? originalTextStyle(props.style) : standardTextStyle(props.style)} />;
+});
 PatchedTextInput.displayName = 'TextInput';
 
 // react-native's own index.js exports these as `get Text() {...}` accessors
@@ -85,8 +100,25 @@ PatchedTextInput.displayName = 'TextInput';
 // getter". Object.defineProperty redefines the property outright instead
 // of writing through the existing accessor, which works because
 // object-literal getters default to configurable:true.
-Object.defineProperty(ReactNative, 'Text', { value: PatchedText, configurable: true, writable: true });
-Object.defineProperty(ReactNative, 'TextInput', { value: PatchedTextInput, configurable: true, writable: true });
+//
+// It has to be done on react-native's real exports, which is what every
+// screen's `_reactNative.Text` reads. `import * as ReactNative` above is not
+// that object: the bundler hands this file a copy of it, so replacing Text
+// on the copy alone changed nothing anywhere else, and every screen kept
+// drawing with the plain Text in the phone's own font. `require` returns
+// the real one.
+// Code that reaches for TextInput.State (focus handling) still finds it.
+(PatchedTextInput as any).State = (OriginalTextInput as any).State;
+for (const target of [realReactNative, ReactNative]) {
+  for (const [name, value] of [['Text', PatchedText], ['TextInput', PatchedTextInput]] as const) {
+    try {
+      Object.defineProperty(target, name, { value, configurable: true, writable: true, enumerable: true });
+    } catch {
+      // This file's own copy cannot be changed again after a reload while
+      // the app is running. Screens read the real exports, set just above.
+    }
+  }
+}
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -102,7 +134,7 @@ Notifications.setNotificationHandler({
 import {
   ChevronLeftIcon,
   TruckIcon,
-  HelpCircleIcon} from './src/components/CustomIcons';
+  HelpCircleIcon, BellIcon} from './src/components/CustomIcons';
 import { PartnerTabBar } from './src/components/PartnerTabBar';
 
 // Import Screens
@@ -111,6 +143,7 @@ import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { JobScreens } from './src/screens/JobScreens';
 import { EarningsScreen } from './src/screens/EarningsScreen';
+import { SheetTop } from './src/components/UI';
 import { VehicleScreen } from './src/screens/VehicleScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { UtilityScreens } from './src/screens/UtilityScreens';
@@ -126,6 +159,7 @@ import { ActiveJobsScreen } from './src/screens/ActiveJobsScreen';
 import { IncomingJobModal } from './src/components/IncomingJobModal';
 
 import { Job } from './src/screens/JobScreens';
+import { standardTextStyle, originalTextStyle, KeepOriginalText } from './src/lib/typography';
 
 const isWeb = Platform.OS === 'web';
 
@@ -1218,33 +1252,45 @@ export default function App() {
   // the bottom edge like it does on Dashboard.
   const containerProps = isDashboardScreen ? {} : { edges: ['top', 'left', 'right'] as const };
 
+  // Pages whose header is drawn here, and pages that draw the same blue
+  // header themselves. On all of them the blue runs up behind the status bar.
+  const hasShellHeader = ['Wallet', 'Earnings', 'Notifications', 'Profile', 'Support', 'Vehicles'].includes(activeScreen);
+  const hasBlueHeader = hasShellHeader || ['Jobs', 'Kyc', 'BankInfo', 'EditProfile', 'RegisteredServices', 'Settings', 'JobHistory', 'ActiveJobs', 'LoanApplication', 'InsuranceApplication', 'ApplicationStatus'].includes(activeScreen);
+
   const appView = (
-    <AppContainerComponent style={styles.appContainer} {...containerProps}>
+    <AppContainerComponent style={[styles.appContainer, hasBlueHeader && styles.walletContainer]} {...containerProps}>
       <StatusBar 
-        barStyle={activeScreen === 'Dashboard' ? "light-content" : "dark-content"} 
-        backgroundColor={activeScreen === 'Dashboard' ? "transparent" : "#fff"}
+        barStyle={activeScreen === 'Dashboard' || hasBlueHeader ? "light-content" : "dark-content"} 
+        backgroundColor={activeScreen === 'Dashboard' ? "transparent" : hasBlueHeader ? "#0B2A6F" : "#fff"}
         translucent={activeScreen === 'Dashboard'}
       />
       
-      {/* Dynamic Screen Header */}
-      {['Wallet', 'Earnings', 'Notifications', 'Profile', 'Support', 'Vehicles'].includes(activeScreen) && (
-        <View style={styles.appHeader}>
-          {['Earnings', 'Support', 'Vehicles'].includes(activeScreen) ? (
-            <TouchableOpacity style={styles.headerBack} onPress={() => navigateTo(activeScreen === 'Earnings' ? 'Wallet' : activeScreen === 'Vehicles' ? 'Profile' : 'Dashboard')}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <ChevronLeftIcon color={COLORS.textSecondary} size={12} strokeWidth={2.5} />
-                <Text style={[styles.headerBackText, { marginLeft: 2 }]}>Back</Text>
-              </View>
+      {/* Page header: blue, with the page's name */}
+      {hasShellHeader && (
+        <View style={styles.walletHeader}>
+          <TouchableOpacity
+            style={styles.walletHeaderBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            onPress={() => navigateTo(activeScreen === 'Earnings' ? 'Wallet' : activeScreen === 'Vehicles' ? 'Profile' : 'Dashboard')}
+          >
+            <ChevronLeftIcon color="#FFFFFF" size={24} strokeWidth={2.5} />
+          </TouchableOpacity>
+          <Text style={styles.walletHeaderTitle} numberOfLines={1}>{getHeaderTitle()}</Text>
+          {activeScreen === 'Profile' ? (
+            renderHeaderRight()
+          ) : activeScreen === 'Notifications' ? null : (
+            <TouchableOpacity
+              style={styles.walletHeaderBtn}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              onPress={() => navigateTo('Notifications')}
+            >
+              <BellIcon color="#FFFFFF" size={22} />
             </TouchableOpacity>
-          ) : (
-            <View style={styles.headerSpacer} />
           )}
-          <Text style={styles.appHeaderTitle}>{getHeaderTitle()}</Text>
-          <View style={styles.headerRightAction}>
-            {renderHeaderRight()}
-          </View>
         </View>
       )}
+      {/* The wallet page draws its own sheet. */}
+      {hasShellHeader && activeScreen !== 'Wallet' && activeScreen !== 'Earnings' && <SheetTop />}
 
       {/* Screen Body Content */}
       <View style={styles.screenBody}>
@@ -1537,41 +1583,28 @@ const styles = StyleSheet.create({
     display: 'flex',
     flexDirection: 'column',
   },
-  appHeader: {
-    height: 54,
-    backgroundColor: '#fff',
+  walletContainer: {
+    backgroundColor: '#0B2A6F',
+  },
+  walletHeader: {
+    height: 56,
+    backgroundColor: '#0B2A6F',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderColor: COLORS.borderLight,
+    paddingHorizontal: 14,
   },
-  appHeaderTitle: {
-    fontSize: 17,
-    fontWeight: '900',
-    color: COLORS.textPrimary,
-    textAlign: 'center',
+  walletHeaderBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  walletHeaderTitle: {
     flex: 1,
-  },
-  headerBack: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  headerBackText: {
-    fontSize: 11,
+    fontSize: 20,
     fontWeight: '700',
-    color: COLORS.textSecondary,
-  },
-  headerSpacer: {
-    width: 50,
-  },
-  headerRightAction: {
-    alignItems: 'flex-end',
-    width: 80,
+    color: '#FFFFFF',
+    marginLeft: 8,
   },
   headerOptionBtn: {
     backgroundColor: COLORS.primaryLight,
@@ -1586,6 +1619,7 @@ const styles = StyleSheet.create({
   },
   screenBody: {
     flex: 1,
+    backgroundColor: COLORS.background,
   },
   preFontSplash: {
     flex: 1,

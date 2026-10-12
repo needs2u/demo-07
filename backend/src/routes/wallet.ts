@@ -14,7 +14,8 @@ const getTransactions: RequestHandler = async (req: AuthRequest, res: Response):
       return;
     }
     const transactions = await prisma.transaction.findMany({
-      where: { userId: req.user.id },
+      // A refund on its way back to a card or UPI is not a wallet movement.
+      where: { userId: req.user.id, type: { not: 'refund' } },
       orderBy: { createdAt: 'desc' }
     });
     // The Transaction model only has createdAt, but the app's Transaction
@@ -81,7 +82,7 @@ const addFunds: RequestHandler = async (req: AuthRequest, res: Response): Promis
     });
     const orderData: any = await orderRes.json();
     if (!orderRes.ok || typeof orderData?.amount_paid !== 'number' || orderData.amount_paid <= 0) {
-      res.status(400).json({ message: 'Could not verify payment with Razorpay' });
+      res.status(400).json({ message: 'Could not verify the payment' });
       return;
     }
     const amountPaid = orderData.amount_paid / 100; // paise -> rupees

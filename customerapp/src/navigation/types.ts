@@ -56,7 +56,7 @@ export type RootStackParamList = {
   Cart: undefined;
   Subscriptions: undefined;
   Bookings: undefined;
-  Tickets: { initialView?: 'form' | 'list' } | undefined;
+  Tickets: { initialView?: 'form' | 'list'; initialTab?: 'form' | 'list'; categoryId?: string; subcategoryId?: string } | undefined;
   
   // Rentals Flow - Original screens
   RentalsHome: { activeCategory?: string } | undefined;
@@ -91,6 +91,7 @@ export type RootStackParamList = {
   B2BEnquiryDetail: { quote?: any; quoteId?: string; mode?: 'buyer' | 'owner' };
   B2BCollection: { mode: 'saved' | 'recent' | 'myReviews' | 'receivedReviews' };
   B2BManageItems: undefined;
+  BookingAddOns: { bookingId: string };
   B2BItemForm: { item?: any; businessId?: string } | undefined;
   MyB2BBusinesses: undefined;
   EditB2BBusiness: { business: any } | undefined;

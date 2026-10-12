@@ -18,6 +18,21 @@ import { Label } from "@/components/ui/label";
 import { apiClient } from "@/lib/api";
 import { toast } from "sonner";
 
+// Tickets raised by the earlier app carried the category inside the
+// description, as "[Category: X | Subcategory: Y]". Read it back out so
+// those tickets show the same way as new ones.
+const withLegacyCategory = (ticket: any) => {
+  if (ticket.category) return ticket;
+  const match = /^\s*\[Category:\s*([^|\]]+)\|\s*Subcategory:\s*([^\]]+)\]\s*/i.exec(ticket.description || "");
+  if (!match) return ticket;
+  return {
+    ...ticket,
+    category: match[1].trim(),
+    subcategory: match[2].trim(),
+    description: (ticket.description || "").slice(match[0].length),
+  };
+};
+
 export const Route = createFileRoute("/complaints")({
   component: ComplaintsPage,
 });
@@ -27,14 +42,18 @@ function ComplaintsPage() {
   const [selectedTicket, setSelectedTicket] = useState<any | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [statusUpdating, setStatusUpdating] = useState(false);
+  const [reply, setReply] = useState("");
+  const [replySaving, setReplySaving] = useState(false);
 
   const fetchTickets = () => {
     apiClient.get('/tickets')
       .then(({ data }) => {
-        const mappedData = data.map((ticket: any) => ({
+        const mappedData = data.map(withLegacyCategory).map((ticket: any) => ({
           ...ticket,
           displayId: ticket.id.substring(0, 8).toUpperCase(),
-          customerName: ticket.user?.name || 'Unknown',
+          customerName: ticket.user?.name || (ticket.worker?.name ? `${ticket.worker.name} (Partner)` : 'Unknown'),
+          customerPhone: ticket.user?.phone || ticket.worker?.phone || '',
+          service: [ticket.category, ticket.subcategory, ticket.subService].filter(Boolean).join(' / '),
           date: format(new Date(ticket.createdAt), "MMM d, yyyy"),
         }));
         setComplaints(mappedData);
@@ -67,7 +86,22 @@ function ComplaintsPage() {
 
   const openTicketDetails = (ticket: any) => {
     setSelectedTicket(ticket);
+    setReply(ticket.adminResponse || "");
     setIsModalOpen(true);
+  };
+
+  // The reply is what the customer sees on the ticket in the app.
+  const handleSaveReply = () => {
+    if (!selectedTicket) return;
+    setReplySaving(true);
+    apiClient.patch(`/tickets/${selectedTicket.id}`, { adminResponse: reply })
+      .then(() => {
+        setSelectedTicket({ ...selectedTicket, adminResponse: reply.trim() });
+        fetchTickets();
+        toast.success(reply.trim() ? "Reply sent to the customer" : "Reply removed");
+      })
+      .catch((err) => toast.error(err?.response?.data?.message || "Could not save the reply"))
+      .finally(() => setReplySaving(false));
   };
 
   // Was a bare <button> with no onClick at all — the ticket data it needs is
@@ -78,10 +112,10 @@ function ComplaintsPage() {
       toast.error("No tickets to export");
       return;
     }
-    const headers = ["Ticket ID", "Subject", "Category", "Customer", "Priority", "Date Created", "Status", "Description"];
+    const headers = ["Ticket ID", "Subject", "Issue Type", "Category", "Subcategory", "Sub-Service", "Booking ID", "Customer", "Phone", "Priority", "Date Created", "Status", "Description", "Support Reply"];
     const escapeCsv = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const rows = complaints.map((c) => [
-      c.displayId, c.subject, c.issueType, c.customerName, c.priority, c.date, c.status, c.description
+      c.displayId, c.subject, c.issueType, c.category, c.subcategory, c.subService, c.bookingId, c.customerName, c.customerPhone, c.priority, c.date, c.status, c.description, c.adminResponse
     ].map(escapeCsv).join(","));
     const csv = [headers.map(escapeCsv).join(","), ...rows].join("\n");
 
@@ -100,7 +134,8 @@ function ComplaintsPage() {
   const cols: Column<any>[] = [
     { key: "displayId", label: "Ticket ID", mono: true },
     { key: "subject", label: "Subject" },
-    { key: "issueType", label: "Category" },
+    { key: "issueType", label: "Issue Type" },
+    { key: "service", label: "Service", render: (r) => <span className="text-xs">{r.service || "—"}</span> },
     { key: "customerName", label: "Customer" },
     { key: "priority", label: "Priority", render: (r) => <StatusBadge value={r.priority} /> },
     { key: "date", label: "Date Created", mono: true },
@@ -140,6 +175,7 @@ function ComplaintsPage() {
                 <DialogTitle>Ticket #{selectedTicket.displayId}</DialogTitle>
                 <DialogDescription>
                   Submitted on {format(new Date(selectedTicket.createdAt), "MMM d, yyyy h:mm a")} by {selectedTicket.customerName}
+                  {selectedTicket.customerPhone ? ` · ${selectedTicket.customerPhone}` : ""}
                 </DialogDescription>
               </DialogHeader>
               
@@ -150,17 +186,51 @@ function ComplaintsPage() {
                     <p className="text-sm font-medium">{selectedTicket.subject}</p>
                   </div>
                   <div>
-                    <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1 block text-right">Category</Label>
+                    <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1 block text-right">Issue Type</Label>
                     <div className="bg-blue-50 text-blue-700 px-2 py-1 rounded-md text-xs font-semibold inline-block">
                       {selectedTicket.issueType}
                     </div>
                   </div>
                 </div>
                 
-                <div className="mb-6">
+                {(selectedTicket.service || selectedTicket.bookingId) && (
+                  <div className="mb-4 grid grid-cols-2 gap-4">
+                    <div>
+                      <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1 block">Service</Label>
+                      <p className="text-sm">{[selectedTicket.category, selectedTicket.subcategory, selectedTicket.subService].filter(Boolean).join(" > ") || "—"}</p>
+                    </div>
+                    <div>
+                      <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1 block">Related Booking</Label>
+                      <p className="text-sm font-mono">{selectedTicket.bookingId ? `#${String(selectedTicket.bookingId).substring(0, 8).toUpperCase()}` : "—"}</p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="mb-4">
                   <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1 block">Description</Label>
                   <div className="bg-slate-50 border border-slate-100 p-3 rounded-md min-h-[100px]">
                     <p className="text-sm text-slate-700 whitespace-pre-wrap">{selectedTicket.description}</p>
+                  </div>
+                </div>
+
+                <div className="mb-6">
+                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1 block">Reply to customer</Label>
+                  <textarea
+                    value={reply}
+                    onChange={(e) => setReply(e.target.value)}
+                    maxLength={2000}
+                    rows={3}
+                    placeholder="Shown to the customer on this ticket in the app"
+                    className="w-full rounded-md border border-input bg-background p-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                  <div className="mt-2 flex justify-end">
+                    <button
+                      onClick={handleSaveReply}
+                      disabled={replySaving || reply.trim() === (selectedTicket.adminResponse || "")}
+                      className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                    >
+                      {replySaving ? "Saving..." : "Send reply"}
+                    </button>
                   </div>
                 </div>
 

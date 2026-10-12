@@ -121,8 +121,12 @@ let cache: SubServiceRow[] | null = null;
 let lastLoadFailed = false;
 let inFlight: Promise<SubServiceRow[]> | null = null;
 
-const fetchAll = (): Promise<SubServiceRow[]> => {
-  if (cache) return Promise.resolve(cache);
+// `fresh` asks the server again even when a list is already held. The held
+// list stays in place until the new one arrives: screens used to empty it
+// first, so a page opened in the meantime had no sub-services to show and
+// drew the parent service's picture and price until the download finished.
+const fetchAll = (fresh = false): Promise<SubServiceRow[]> => {
+  if (cache && !fresh) return Promise.resolve(cache);
   if (inFlight) return inFlight;
 
   inFlight = apiClient
@@ -167,7 +171,8 @@ const fetchAll = (): Promise<SubServiceRow[]> => {
     .catch((err) => {
       console.warn('Failed to fetch sub-service catalog:', err);
       lastLoadFailed = true;
-      return [];
+      // Keep showing what was already loaded.
+      return cache || [];
     })
     .finally(() => {
       inFlight = null;
@@ -175,6 +180,11 @@ const fetchAll = (): Promise<SubServiceRow[]> => {
 
   return inFlight;
 };
+
+// The sub-services already loaded, for code that is not a component. Empty
+// until the first load finishes; a component that needs it to fill in should
+// also call useAllSubServiceRows().
+export const getLoadedSubServiceRows = (): SubServiceRow[] => cache || [];
 
 // For callers outside React (the store's trending/recommended loaders).
 export const loadSubServiceRows = (): Promise<SubServiceRow[]> => fetchAll();
@@ -224,9 +234,9 @@ export function useAllSubServiceRows(): { rows: SubServiceRow[]; loading: boolea
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
-      cache = null;
-      setLoading(true);
-      fetchAll().then((all) => {
+      // Only "loading" when there is nothing to show yet.
+      setLoading(!cache);
+      fetchAll(true).then((all) => {
         if (!cancelled) {
           setRows(all);
           setLoading(false);
@@ -259,9 +269,9 @@ export function useSubServiceOptions(subcategoryId: string | undefined): SubServ
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
-      cache = null;
-      setLoading(true);
-      fetchAll().then((all) => {
+      // Only "loading" when there is nothing to show yet.
+      setLoading(!cache);
+      fetchAll(true).then((all) => {
         if (!cancelled) {
           setRows(all);
           setLoadFailed(lastLoadFailed);

@@ -18,13 +18,14 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as Linking from 'expo-linking';
 import { downscaleImage } from '../lib/imageUtils';
 import { COLORS } from '../theme/colors';
-import { Card, Input, Button, Badge } from '../components/UI';
+import { Card, Input, Button, Badge, SheetTop } from '../components/UI';
 import {
   CheckCircleIcon,
   ShieldIcon,
   UploadCloudIcon,
   FileTextIcon
 } from '../components/CustomIcons';
+import { ChevronLeftIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getWorkerKyc, updateWorkerKyc, uploadImage, resolveImageUrl } from '../lib/api';
@@ -432,11 +433,12 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
       {/* Custom Header */}
       <View style={[styles.header, centerOnTablet]}>
         <TouchableOpacity style={styles.backBtn} onPress={onBack}>
-          <Text style={{ fontSize: 24, color: COLORS.textPrimary }}>←</Text>
+          <ChevronLeftIcon color="#FFFFFF" size={24} strokeWidth={2.5} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>KYC Verification</Text>
         <View style={{ width: 40 }} />
       </View>
+      <SheetTop />
 
       <ScrollView
         style={[styles.scroll, centerOnTablet]}
@@ -557,18 +559,15 @@ export const KycScreen: React.FC<KycScreenProps> = ({ onBack }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F6F9FE',
   },
   header: {
+    backgroundColor: '#0B2A6F',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 50,
-    paddingBottom: 16,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderColor: COLORS.borderLight,
+    paddingVertical: 12,
   },
   backBtn: {
     width: 40,
@@ -578,7 +577,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: COLORS.textPrimary,
+    color: '#FFFFFF', flex: 1, marginLeft: 4,
   },
   scroll: {
     flex: 1,

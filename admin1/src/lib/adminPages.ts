@@ -4,35 +4,38 @@
 // with backend/src/lib/adminPages.ts.
 export type AdminPage = { key: string; title: string; url: string; group: string };
 
+// Grouped by what each page is for, in the same order as the side menu
+// (components/admin/AppSidebar.tsx). The Dashboard must stay first.
 export const ADMIN_PAGES: AdminPage[] = [
   { key: "page.dashboard", title: "Dashboard", url: "/", group: "Overview" },
   { key: "page.live-ops", title: "Live Operations", url: "/live-ops", group: "Overview" },
   { key: "page.analytics", title: "Analytics", url: "/analytics", group: "Overview" },
-  { key: "page.bookings", title: "Bookings", url: "/bookings", group: "Operations" },
-  { key: "page.category-bookings", title: "Category Bookings", url: "/category-bookings", group: "Operations" },
-  { key: "page.our-team-bookings", title: "Our Team Bookings", url: "/our-team-bookings", group: "Operations" },
-  { key: "page.properties", title: "Properties", url: "/properties", group: "Operations" },
-  { key: "page.b2b", title: "B2B Businesses", url: "/b2b", group: "Operations" },
-  { key: "page.n2u", title: "N2U", url: "/n2u", group: "Operations" },
-  { key: "page.emergency", title: "Emergency", url: "/emergency", group: "Operations" },
-  { key: "page.support", title: "Support Chat", url: "/support", group: "Operations" },
-  { key: "page.complaints", title: "Complaints", url: "/complaints", group: "Operations" },
-  { key: "page.notifications", title: "Notifications", url: "/notifications", group: "Operations" },
+  { key: "page.bookings", title: "All Bookings", url: "/bookings", group: "Bookings" },
+  { key: "page.category-bookings", title: "Category Bookings", url: "/category-bookings", group: "Bookings" },
+  { key: "page.our-team-bookings", title: "Our Team Bookings", url: "/our-team-bookings", group: "Bookings" },
+  { key: "page.catalog", title: "Catalog", url: "/catalog", group: "Services & Listings" },
+  { key: "page.properties", title: "Properties", url: "/properties", group: "Services & Listings" },
+  { key: "page.b2b", title: "B2B Businesses", url: "/b2b", group: "Services & Listings" },
+  { key: "page.n2u", title: "N2U", url: "/n2u", group: "Services & Listings" },
   { key: "page.users", title: "Users", url: "/users", group: "People" },
   { key: "page.partners", title: "Partners", url: "/workers", group: "People" },
   { key: "page.companies", title: "Companies", url: "/companies", group: "People" },
   { key: "page.account-deletions", title: "Account Deletions", url: "/account-deletions", group: "People" },
-  { key: "page.payments", title: "Payments", url: "/payments", group: "Commerce" },
-  { key: "page.loan-insurance", title: "Loan & Insurance", url: "/loan-insurance", group: "Commerce" },
-  { key: "page.rewards", title: "Rewards", url: "/rewards", group: "Commerce" },
-  { key: "page.coupons", title: "Coupons", url: "/coupons", group: "Commerce" },
-  { key: "page.subscriptions", title: "Subscriptions", url: "/subscriptions", group: "Commerce" },
-  { key: "page.catalog", title: "Catalog", url: "/catalog", group: "Commerce" },
-  { key: "page.roles", title: "Roles & Access", url: "/roles", group: "Platform" },
-  { key: "page.settings", title: "Settings", url: "/settings", group: "Platform" },
+  { key: "page.payments", title: "Payments", url: "/payments", group: "Payments & Offers" },
+  { key: "page.withdraw-requests", title: "Withdraw Requests", url: "/withdraw-requests", group: "Payments & Offers" },
+  { key: "page.subscriptions", title: "Subscriptions", url: "/subscriptions", group: "Payments & Offers" },
+  { key: "page.coupons", title: "Coupons", url: "/coupons", group: "Payments & Offers" },
+  { key: "page.rewards", title: "Rewards", url: "/rewards", group: "Payments & Offers" },
+  { key: "page.loan-insurance", title: "Loan & Insurance", url: "/loan-insurance", group: "Payments & Offers" },
+  { key: "page.emergency", title: "Emergency", url: "/emergency", group: "Support" },
+  { key: "page.support", title: "Support Chat", url: "/support", group: "Support" },
+  { key: "page.complaints", title: "Complaints", url: "/complaints", group: "Support" },
+  { key: "page.notifications", title: "Notifications", url: "/notifications", group: "Support" },
+  { key: "page.roles", title: "Roles & Access", url: "/roles", group: "Administration" },
+  { key: "page.settings", title: "Settings", url: "/settings", group: "Administration" },
 ];
 
-export const PAGE_GROUPS = ["Overview", "Operations", "People", "Commerce", "Platform"];
+export const PAGE_GROUPS = ["Overview", "Bookings", "Services & Listings", "People", "Payments & Offers", "Support", "Administration"];
 
 export const ALL_PAGE_KEYS = ADMIN_PAGES.map((p) => p.key);
 

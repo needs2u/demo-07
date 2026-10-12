@@ -13,7 +13,7 @@ import * as Location from 'expo-location';
 import { getDeviceLocation } from '../lib/deviceLocation';
 import { loadAddressesFromStorage, AddressItem, formatGeocodedAddress } from '../utils/addressManager';
 import { SERVICE_IMAGES } from '../constants/mockData';
-import { resolveThumbnailUrl } from '../api/client';
+import { resolveImageUrl, resolveThumbnailUrl } from '../api/client';
 import { isCouponUsable, newCheckoutId } from '../lib/coupons';
 import { useSubServiceOptions, resolveEffectivePricing, normalizeSubServiceName, maxRewardCoins } from '../lib/subServiceCatalog';
 import useResponsive from '../lib/useResponsive';
@@ -794,7 +794,9 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
           {/* Service name with Image (Touches top, bottom, and left sides of the card header zone) */}
           {(() => {
             const subcatId = String(selectedSubcategory?.id || '');
-            const rawImage = (typeof selectedSubcategory?.imageKey === 'string' && selectedSubcategory.imageKey)
+            // The sub-service being booked shows its own photo, not its parent's.
+            const rawImage = (matchedSubServiceRow?.imageUrl && resolveImageUrl(matchedSubServiceRow.imageUrl))
+              || (typeof selectedSubcategory?.imageKey === 'string' && selectedSubcategory.imageKey)
               || (Array.isArray(selectedSubcategory?.images) && selectedSubcategory.images.length > 0 && selectedSubcategory.images[0])
               || '';
             const displayName = worker ? t(worker.profession || '') : (selectedSubcategory?.name || 'General Service');
@@ -1675,13 +1677,13 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                     selectedPaymentMethod === 'COD' ? 'border-[#083281] bg-blue-50/10' : 'border-slate-200'
                   }`}
                 >
-                  <View className="flex-row items-center">
+                  <View className="flex-row items-center flex-1 mr-3">
                     <View className="bg-amber-50/70 p-2.5 rounded-xl mr-3">
                       <LucideIcon name="Banknote" size={20} color="#d97706" />
                     </View>
-                    <View>
-                      <View className="flex-row items-center">
-                        <Text className="text-slate-800 font-extrabold text-sm">Cash on Delivery</Text>
+                    <View className="flex-1">
+                      <View className="flex-row items-center flex-wrap">
+                        <Text className="text-slate-800 font-extrabold text-sm" style={{ flexShrink: 1 }}>Cash on Delivery</Text>
                         <View className="bg-amber-100 px-1.5 py-0.5 rounded ml-2">
                           <Text className="text-amber-800 font-bold text-[9px]">+₹{Number(codFee || 20).toFixed(2)}</Text>
                         </View>
