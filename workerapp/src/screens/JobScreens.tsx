@@ -28,6 +28,7 @@ import { API_URL } from '../lib/api';
 import { useResponsive } from '../lib/useResponsive';
 import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
 import { useRoadDistances, fetchRoadRoute } from '../lib/roadDistance';
+import { JobAddOns } from '../components/JobAddOns';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import { OtpBoxInput } from '../components/OtpBoxInput';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
@@ -255,6 +256,19 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     setRefreshing(true);
     await refreshWorker();
     setRefreshing(false);
+  }, [refreshWorker]);
+
+  // An add-on the partner accepts (or the customer withdraws) changes the
+  // open job's total and earnings on the server. Re-read the job so the
+  // bill and "your earnings" on this screen show the new figures.
+  const refreshSelectedJob = useCallback(async () => {
+    await refreshWorker();
+    const fresh = useWorkerStore.getState().bookings;
+    setSelectedJob((prev: any) => {
+      if (!prev) return prev;
+      const latest = fresh.find((b: any) => b._id === prev.id);
+      return latest ? { ...prev, rawBooking: latest, amount: getNetWorkerPayout(latest) } : prev;
+    });
   }, [refreshWorker]);
 
   // Real-time map tracking states
@@ -667,6 +681,10 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
   return (
     <View style={styles.container}>
+      {/* Services the customer asks to add while the job is under way */}
+      {selectedJob && ['accepted', 'navigation', 'start', 'wip'].includes(jobFlowStep) && (
+        <JobAddOns bookingId={selectedJob.id} mode="live" onChanged={refreshSelectedJob} />
+      )}
 
       {/* ==========================================
           1. AVAILABLE JOBS LIST SCREEN
@@ -1538,6 +1556,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 </>
               );
             })()}
+
+            <JobAddOns bookingId={selectedJob.id} mode="summary" onChanged={refreshSelectedJob} />
 
             {/* Additional Payout fields */}
             <View style={styles.invoiceInputRow}>

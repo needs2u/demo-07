@@ -702,7 +702,7 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
     // settled before the booking's own status changes: ones never answered
     // are closed when the job is finished, and all of them go when the job
     // is cancelled, so the totals below are the right ones.
-    if (status === 'Completed') await closeUnansweredAddOns(bookingRecord.id).catch((e) => console.error('Failed to close add-ons:', e));
+    if (status === 'Completed' || status === 'PaymentPending') await closeUnansweredAddOns(bookingRecord.id).catch((e) => console.error('Failed to close add-ons:', e));
     if (status === 'Cancelled') await cancelAllAddOns(bookingRecord.id).catch((e) => console.error('Failed to cancel add-ons:', e));
 
     const booking = await prisma.booking.update({

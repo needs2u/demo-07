@@ -612,6 +612,16 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
                 </TouchableOpacity>
               </View>
             </View>
+            {/* More services while the partner is on the job (see BookingAddOnsScreen) */}
+            {['Accepted', 'Arrived', 'OnTheWay', 'InProgress'].includes(liveBookingStatus) && !(booking as any)?.propertyId && (
+              <TouchableOpacity
+                className="mt-3 bg-[#083281]/5 py-3 rounded-2xl items-center border border-[#083281]/25 flex-row justify-center active:scale-[0.99]"
+                onPress={() => navigation.navigate('BookingAddOns', { bookingId })}
+              >
+                <LucideIcon name="Plus" size={15} color="#083281" />
+                <Text className="text-[#083281] font-bold text-[13.5px] ml-1.5">Add more services</Text>
+              </TouchableOpacity>
+            )}
             {(liveBookingStatus === 'Completed' || liveBookingStatus === 'Resolved') ? (
               <TouchableOpacity className="mt-3 bg-[#083281] py-3.5 rounded-2xl items-center shadow-sm active:scale-[0.99]" onPress={() => {
                 const subscription = import('react-native').then(({ DeviceEventEmitter }) => {
