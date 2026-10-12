@@ -51,6 +51,60 @@ export const fetchRoadDistanceKm = (from: Point, to: Point): Promise<number | nu
   return request;
 };
 
+export interface RoadRoute {
+  points: Array<{ latitude: number; longitude: number }>;
+  distanceKm: number | null;
+  durationSeconds: number | null;
+}
+
+// Google's "encoded polyline" format: a compact string of the route's points.
+const decodePolyline = (encoded: string): RoadRoute['points'] => {
+  const points: RoadRoute['points'] = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  while (index < encoded.length) {
+    for (const axis of ['lat', 'lng'] as const) {
+      let shift = 0;
+      let result = 0;
+      let byte = 0;
+      do {
+        byte = encoded.charCodeAt(index++) - 63;
+        result |= (byte & 0x1f) << shift;
+        shift += 5;
+      } while (byte >= 0x20 && index < encoded.length);
+      const delta = result & 1 ? ~(result >> 1) : result >> 1;
+      if (axis === 'lat') lat += delta;
+      else lng += delta;
+    }
+    points.push({ latitude: lat / 1e5, longitude: lng / 1e5 });
+  }
+  return points;
+};
+
+const routes = new Map<string, RoadRoute>();
+
+// The way by road to a place, for drawing on the map. null when the server
+// has none to give; the caller then draws no line rather than a straight one.
+export const fetchRoadRoute = async (from: Point, to: Point): Promise<RoadRoute | null> => {
+  const key = keyOf(from, to);
+  const known = routes.get(key);
+  if (known) return known;
+  try {
+    const res = await api.get('/api/maps/road-distance', { params: { fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng, path: 1 }, timeout: 10000 });
+    const encoded = typeof res.data?.polyline === 'string' ? res.data.polyline : '';
+    const points = encoded ? decodePolyline(encoded) : [];
+    if (points.length < 2) return null;
+    const km = Number(res.data?.distanceKm);
+    const seconds = Number(res.data?.durationSeconds);
+    const route: RoadRoute = { points, distanceKm: km > 0 ? km : null, durationSeconds: seconds > 0 ? seconds : null };
+    routes.set(key, route);
+    return route;
+  } catch {
+    return null;
+  }
+};
+
 // Road distance to one place. null until it is known (or when there is none).
 export const useRoadDistanceKm = (from: Partial<Point> | null | undefined, to: Partial<Point> | null | undefined): number | null => {
   const key = isPoint(from) && isPoint(to) ? keyOf(from, to) : '';

@@ -30,6 +30,13 @@ import { useTranslation } from '../constants/translations';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useResponsive } from '../lib/useResponsive';
 import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from 'react-native-maps';
+import { useRoadRoute } from '../lib/roadRoute';
+
+// Where a map opens when no real position is known yet (no pickup, no drop,
+// no GPS): the whole country, rather than a particular place that would be a
+// guess. The customer moves the map to the right spot from there.
+const WHOLE_COUNTRY = { latitude: 22.5, longitude: 79 };
+const WHOLE_COUNTRY_SPAN = 28;
 import { loadAddressesFromStorage, AddressItem, formatGeocodedAddress } from '../utils/addressManager';
 import { resolveFeeAmount } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -476,10 +483,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const [isMapPickerOpen, setIsMapPickerOpen] = useState<boolean>(false);
   const [mapPickerTarget, setMapPickerTarget] = useState<'dropoff' | 'pickup'>('dropoff');
   const [pickerRegion, setPickerRegion] = useState<{ latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number }>({
-    latitude: 17.4483,
-    longitude: 78.3915,
-    latitudeDelta: 0.008,
-    longitudeDelta: 0.008,
+    latitude: userCoordinates?.latitude ?? WHOLE_COUNTRY.latitude,
+    longitude: userCoordinates?.longitude ?? WHOLE_COUNTRY.longitude,
+    latitudeDelta: userCoordinates ? 0.008 : WHOLE_COUNTRY_SPAN,
+    longitudeDelta: userCoordinates ? 0.008 : WHOLE_COUNTRY_SPAN,
   });
   const [pickerAddressText, setPickerAddressText] = useState<string>('');
   const [isGeocodingPin, setIsGeocodingPin] = useState<boolean>(false);
@@ -587,6 +594,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     };
   }, [pickupLat, pickupLng, dropLat, dropLng]);
 
+  // The same trip as a line along the roads, for the map. Null when there
+  // is none; no straight line is drawn in its place.
+  const tripRoute = useRoadRoute(pickupCoords, dropoffCoords);
+
   const straightLineDistanceKm = calculateDistanceKm(pickupLat, pickupLng, dropLat, dropLng);
   const calculatedDistance = roadDistanceKm ?? straightLineDistanceKm;
 
@@ -622,20 +633,22 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   // Open Map Pin Picker Modal
   const openMapPicker = (target: 'dropoff' | 'pickup') => {
     setMapPickerTarget(target);
-    const initialCoords = target === 'dropoff'
-      ? (dropoffCoords || pickupCoords || userCoordinates || { latitude: 17.4583, longitude: 78.4015 })
-      : (pickupCoords || userCoordinates || { latitude: 17.4483, longitude: 78.3915 });
+    const knownCoords = target === 'dropoff'
+      ? (dropoffCoords || pickupCoords || userCoordinates)
+      : (pickupCoords || userCoordinates);
+    const initialCoords = knownCoords || WHOLE_COUNTRY;
 
     setPickerRegion({
       latitude: initialCoords.latitude,
       longitude: initialCoords.longitude,
-      latitudeDelta: 0.008,
-      longitudeDelta: 0.008,
+      latitudeDelta: knownCoords ? 0.008 : WHOLE_COUNTRY_SPAN,
+      longitudeDelta: knownCoords ? 0.008 : WHOLE_COUNTRY_SPAN,
     });
 
     setPickerAddressText(target === 'dropoff' ? (dropAddress || 'Locating address...') : (pickupAddress || 'Locating address...'));
     setIsMapPickerOpen(true);
-    reverseGeocodePickerCoords(initialCoords.latitude, initialCoords.longitude);
+    if (knownCoords) reverseGeocodePickerCoords(initialCoords.latitude, initialCoords.longitude);
+    else setPickerAddressText('Move the map to your location');
   };
 
   // Reverse geocode map pin coordinates as user drags map
@@ -675,21 +688,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     setIsMapPickerOpen(false);
   };
 
-  // Pre-configured popular hubs for instant 0ms matching
-  const POPULAR_HUBS: LocationSuggestion[] = [
-    { id: 'hub-1', title: 'Hitech City', subtitle: 'Cyber Towers, Hitech City, Hyderabad, Telangana', latitude: 17.4504, longitude: 78.3808, type: 'popular' },
-    { id: 'hub-2', title: 'Gachibowli', subtitle: 'Financial District, Gachibowli, Hyderabad, Telangana', latitude: 17.4401, longitude: 78.3489, type: 'popular' },
-    { id: 'hub-3', title: 'Madhapur', subtitle: 'Image Hospitals Rd, Madhapur, Hyderabad, Telangana', latitude: 17.4483, longitude: 78.3915, type: 'popular' },
-    { id: 'hub-4', title: 'Jubilee Hills', subtitle: 'Check Post, Jubilee Hills, Hyderabad, Telangana', latitude: 17.4319, longitude: 78.4073, type: 'popular' },
-    { id: 'hub-5', title: 'Banjara Hills', subtitle: 'Road No 12, Banjara Hills, Hyderabad, Telangana', latitude: 17.4156, longitude: 78.4347, type: 'popular' },
-    { id: 'hub-6', title: 'Kondapur', subtitle: 'RTA Office Rd, Kondapur, Hyderabad, Telangana', latitude: 17.4622, longitude: 78.3568, type: 'popular' },
-    { id: 'hub-7', title: 'Secunderabad', subtitle: 'Secunderabad Railway Station, Hyderabad, Telangana', latitude: 17.4399, longitude: 78.4983, type: 'popular' },
-    { id: 'hub-8', title: 'Kukatpally', subtitle: 'KPBH Phase 1, Kukatpally, Hyderabad, Telangana', latitude: 17.4947, longitude: 78.3996, type: 'popular' },
-    { id: 'hub-9', title: 'Ameerpet', subtitle: 'Metro Station, Ameerpet, Hyderabad, Telangana', latitude: 17.4375, longitude: 78.4482, type: 'popular' },
-    { id: 'hub-10', title: 'Begumpet Airport', subtitle: 'Old Airport Rd, Begumpet, Hyderabad, Telangana', latitude: 17.4452, longitude: 78.4682, type: 'popular' },
-    { id: 'hub-11', title: 'LB Nagar', subtitle: 'LB Nagar Ring Rd, Hyderabad, Telangana', latitude: 17.3457, longitude: 78.5522, type: 'popular' },
-    { id: 'hub-12', title: 'RGIA Airport', subtitle: 'Rajiv Gandhi International Airport, Shamshabad, Hyderabad', latitude: 17.2403, longitude: 78.4294, type: 'popular' },
-  ];
+  // There used to be a fixed list of places in one city here, offered to
+  // every customer as "popular". Suggestions now come only from the
+  // customer's own saved addresses and from the live search.
+  const POPULAR_HUBS: LocationSuggestion[] = [];
 
   // Fetch Google Place Details (Lat/Lng) when user selects a Google suggestion
   const fetchGooglePlaceDetails = async (placeId: string): Promise<{ latitude: number; longitude: number; formattedAddress?: string } | null> => {
@@ -758,17 +760,19 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     // Bias (not restrict) results toward the user's current city — without
     // this, "components=country:in" alone ranks matches across all of India
     // with no sense of distance, so a search like "mall" surfaces malls from
-    // any state. Falls back to the same Hyderabad default used elsewhere in
-    // this screen if GPS hasn't resolved yet.
-    const biasLat = userCoordinates?.latitude || 17.4483;
-    const biasLng = userCoordinates?.longitude || 78.3915;
+    // any state. See hasBias below for when the position is not known yet;
+    // Results lean toward where the customer is. When that is not known yet
+    // the search is simply country-wide; it is not pointed at any one city.
+    const biasLat = userCoordinates?.latitude ?? 0;
+    const biasLng = userCoordinates?.longitude ?? 0;
+    const hasBias = !!userCoordinates;
     const biasRadiusMeters = 50000; // 50km — soft preference, not a hard filter
 
     // 1. Google Places Autocomplete API — primary provider.
     if (googleApiKey && googleApiKey.trim().length > 5) {
       try {
         const response = await fetch(
-          `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(text)}&components=country:in&location=${biasLat},${biasLng}&radius=${biasRadiusMeters}&sessiontoken=${googleSessionTokenRef.current}&key=${googleApiKey}`,
+          `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(text)}&components=country:in${hasBias ? `&location=${biasLat},${biasLng}&radius=${biasRadiusMeters}` : ''}&sessiontoken=${googleSessionTokenRef.current}&key=${googleApiKey}`,
           { headers: GOOGLE_PLACES_HEADERS }
         );
         if (response.ok) {
@@ -779,8 +783,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
               placeId: p.place_id,
               title: p.structured_formatting?.main_text || p.description.split(',')[0],
               subtitle: p.description,
-              latitude: 17.4483,
-              longitude: 78.3915,
+              // Not a position: the real one is looked up when the
+              // suggestion is chosen (resolveCoordsForSuggestion).
+              latitude: 0,
+              longitude: 0,
               type: 'search' as const,
               isGooglePlace: true
             }));
@@ -809,9 +815,9 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       try {
         // ~0.5 degrees (~55km) box around the same bias point used for Google,
         // without &bounded=1 so it's a soft preference, not a hard filter.
-        const viewbox = `${biasLng - 0.5},${biasLat + 0.5},${biasLng + 0.5},${biasLat - 0.5}`;
+        const viewbox = hasBias ? `&viewbox=${biasLng - 0.5},${biasLat + 0.5},${biasLng + 0.5},${biasLat - 0.5}` : '';
         const response = await fetch(
-          `https://api.locationiq.com/v1/autocomplete?key=${locationIqKey}&q=${encodeURIComponent(text)}&countrycodes=in&viewbox=${viewbox}&limit=6`,
+          `https://api.locationiq.com/v1/autocomplete?key=${locationIqKey}&q=${encodeURIComponent(text)}&countrycodes=in${viewbox}&limit=6`,
           { headers: { 'Accept-Language': 'en' } }
         );
         if (response.ok) {
@@ -889,9 +895,12 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         id: `saved-drop-${idx}`,
         title: addr.title || 'Saved Address',
         subtitle: addr.subtitle,
-        latitude: addr.lat || 17.4583,
-        longitude: addr.lng || 78.4015,
-        type: 'saved' as const
+        latitude: addr.lat || 0,
+        longitude: addr.lng || 0,
+        type: 'saved' as const,
+        // A saved address with no position of its own is looked up from its
+        // text when chosen, like a search result; it is not given a made-up one.
+        isGooglePlace: !(addr.lat && addr.lng),
       }));
 
     const hubMatches: LocationSuggestion[] = POPULAR_HUBS.filter(hub =>
@@ -982,9 +991,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         id: `saved-pick-${idx}`,
         title: addr.title || 'Saved Address',
         subtitle: addr.subtitle,
-        latitude: addr.lat || 17.4483,
-        longitude: addr.lng || 78.3915,
-        type: 'saved' as const
+        latitude: addr.lat || 0,
+        longitude: addr.lng || 0,
+        type: 'saved' as const,
+        isGooglePlace: !(addr.lat && addr.lng),
       }));
 
     const hubMatches: LocationSuggestion[] = POPULAR_HUBS.filter(hub =>
@@ -1619,7 +1629,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
             </Text> */}
           </View>
         </View>
-        
+
         <View className="flex-row items-center space-x-2">
           <TouchableOpacity
             className="bg-slate-50 p-2 rounded-full border border-slate-100 active:bg-slate-100"
@@ -1627,7 +1637,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
           >
             <LucideIcon name="HelpCircle" size={20} color="#64748B" />
           </TouchableOpacity>
-          <TouchableOpacity 
+          <TouchableOpacity
             onPress={() => navigation.navigate('Cart')}
             className="p-2 rounded-full relative active:scale-95"
             style={{ backgroundColor: '#1D4ED8' }}
@@ -2237,10 +2247,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     style={StyleSheet.absoluteFill}
                     mapPadding={{ top: 0, right: 0, bottom: 0, left: 0 }}
                     initialRegion={{
-                      latitude: pickupCoords?.latitude || dropoffCoords?.latitude || 17.4483,
-                      longitude: pickupCoords?.longitude || dropoffCoords?.longitude || 78.3915,
-                      latitudeDelta: 0.04,
-                      longitudeDelta: 0.04,
+                      latitude: pickupCoords?.latitude ?? dropoffCoords?.latitude ?? WHOLE_COUNTRY.latitude,
+                      longitude: pickupCoords?.longitude ?? dropoffCoords?.longitude ?? WHOLE_COUNTRY.longitude,
+                      latitudeDelta: pickupCoords || dropoffCoords ? 0.04 : WHOLE_COUNTRY_SPAN,
+                      longitudeDelta: pickupCoords || dropoffCoords ? 0.04 : WHOLE_COUNTRY_SPAN,
                     }}
                   >
                     {pickupCoords && (
@@ -2269,9 +2279,9 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         />
                       </Marker>
                     )}
-                    {pickupCoords && dropoffCoords && (
+                    {pickupCoords && dropoffCoords && tripRoute && (
                       <Polyline
-                        coordinates={[pickupCoords, dropoffCoords]}
+                        coordinates={tripRoute.points}
                         strokeColor="#2CA01C"
                         strokeWidth={4}
                       />

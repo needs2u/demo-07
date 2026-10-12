@@ -23,7 +23,11 @@ router.get('/road-distance', authenticateToken, async (req: AuthRequest, res: Re
 
   const result = await getRoadDistanceKm(origin, destination);
   if (result.ok) {
-    res.json({ distanceKm: result.distanceKm });
+    // ?path=1 also returns the route itself, for drawing it on a map. It is
+    // left out otherwise: the fare only needs the distance.
+    res.json(req.query.path === '1'
+      ? { distanceKm: result.distanceKm, durationSeconds: result.durationSeconds, polyline: result.polyline }
+      : { distanceKm: result.distanceKm });
     return;
   }
   res.json({ distanceKm: null, reason: result.reason });
