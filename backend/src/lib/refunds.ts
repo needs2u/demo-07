@@ -31,8 +31,10 @@ export const refundCancelledBooking = async (bookingId: string): Promise<void> =
   const paidFromWallet = String(booking.paymentMethod || '').toLowerCase() === 'wallet';
 
   const created = await prisma.$transaction(async (tx) => {
-    const already = await tx.transaction.findFirst({ where: { category: 'refund', bookingId: booking.id } });
-    if (already) return null;
+    // The booking's own refund, if it has one already. Refunds of add-ons
+    // on the same booking (they carry an addOnId) are separate and do not count.
+    const earlier = await tx.transaction.findMany({ where: { category: 'refund', bookingId: booking.id } });
+    if (earlier.some((row) => !(row.details as any)?.addOnId)) return null;
 
     if (paidFromWallet) {
       await tx.user.update({ where: { id: booking.userId }, data: { walletBalance: { increment: amount } } });

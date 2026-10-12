@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import fetch from 'node-fetch';
 import prisma from '../prismaClient';
 import { refundCancelledBooking } from '../lib/refunds';
+import { cancelAllAddOns } from '../lib/addons';
 import { claimCouponForBooking, confirmCouponClaim } from '../lib/coupons';
 import { allowedWalletDiscount } from '../lib/walletSettings';
 import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
@@ -162,7 +163,7 @@ const withoutSubServices = <T extends { subServices?: unknown } | null | undefin
   return rest;
 };
 
-const resolveFeeAmount = (rate: number | null | undefined, type: string | null | undefined, base: number): number => {
+export const resolveFeeAmount = (rate: number | null | undefined, type: string | null | undefined, base: number): number => {
   const r = rate || 0;
   return type === 'flat' ? r : base * (r / 100);
 };
@@ -173,7 +174,7 @@ const resolveFeeAmount = (rate: number | null | undefined, type: string | null |
 // "inherit the parent". Mirrors resolveEffectivePricing in the customer
 // app's subServiceCatalog.ts so the two never disagree about which value
 // wins; this is the server-side half of that same fix.
-const resolveEffectivePricing = (subService: any, parent: any): any => {
+export const resolveEffectivePricing = (subService: any, parent: any): any => {
   if (!subService) return parent;
   // An amount and its percent/flat type inherit together — a sub-service
   // with a blank rate but its own saved type used to take the parent's "10"
@@ -206,7 +207,7 @@ const resolveEffectivePricing = (subService: any, parent: any): any => {
 
 // The unit price the apps actually charge: configured price less the
 // service's own discount (not a coupon — that arrives as discountAmount).
-const resolveDiscountedUnitPrice = (pricing: any): number => {
+export const resolveDiscountedUnitPrice = (pricing: any): number => {
   const price = pricing?.price || 0;
   const discount = pricing?.discount
     ? (pricing.discountType === 'flat' ? pricing.discount : (price * pricing.discount) / 100)
@@ -992,6 +993,9 @@ const updateBookingStatus: RequestHandler = async (req: AuthRequest, res: Respon
       // send (Payments > Refunds). It used to stay with the platform. A
       // failure here must not undo the cancellation, so it is only logged.
       try {
+        // Add-ons go first, so the booking's total is back to what was
+        // originally booked before its own refund is worked out.
+        await cancelAllAddOns(booking.id);
         await refundCancelledBooking(booking.id);
       } catch (refundError) {
         console.error(`REFUND NOT RECORDED for cancelled booking ${booking.id}:`, refundError);

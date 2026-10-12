@@ -189,3 +189,29 @@ ALTER TABLE "Transaction" ADD COLUMN IF NOT EXISTS "note" TEXT;
 ALTER TABLE "Transaction" ADD COLUMN IF NOT EXISTS "details" JSONB;
 CREATE INDEX IF NOT EXISTS "Transaction_type_createdAt_idx" ON "Transaction"("type", "createdAt");
 CREATE INDEX IF NOT EXISTS "Transaction_category_createdAt_idx" ON "Transaction"("category", "createdAt");
+
+-- Add-ons: services added to a booking while it is under way.
+CREATE TABLE IF NOT EXISTS "BookingAddOn" (
+    "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    "bookingId" TEXT NOT NULL,
+    "subcategoryId" TEXT NOT NULL,
+    "subService" TEXT,
+    "name" TEXT NOT NULL,
+    "quantity" INTEGER NOT NULL DEFAULT 1,
+    "baseAmount" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "convenienceFee" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "platformFee" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "insuranceFee" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "gstAmount" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "totalAmount" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "paymentMethod" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'Requested',
+    "note" TEXT,
+    "respondedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "BookingAddOn_bookingId_fkey" FOREIGN KEY ("bookingId")
+        REFERENCES "Booking"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE INDEX IF NOT EXISTS "BookingAddOn_bookingId_idx" ON "BookingAddOn"("bookingId");
+ALTER TABLE "BookingAddOn" ENABLE ROW LEVEL SECURITY;

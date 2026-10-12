@@ -19,7 +19,12 @@ const router = express.Router();
 
 const register: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const { name, email, password, phone, role } = req.body;
+    // The role is deliberately NOT read from the request. It used to be
+    // (role || "customer"), which let anyone sign up as "admin" or "agent"
+    // just by adding that field: an admin user's rental listings are
+    // auto-verified, and it passes every check that looks only at the role.
+    // Sign-up always creates a customer; admin promotes from the admin panel.
+    const { name, email, password, phone } = req.body;
     
     let registrationEmail = email;
     let registrationPhone = phone;
@@ -45,7 +50,7 @@ const register: RequestHandler = async (req, res): Promise<void> => {
         email: registrationEmail,
         passwordHash,
         phone: registrationPhone,
-        role: role || 'customer',
+        role: 'customer',
         walletBalance: 0
       }
     });

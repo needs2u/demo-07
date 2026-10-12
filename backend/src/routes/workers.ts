@@ -15,6 +15,8 @@ import { verifySupabaseAccessToken } from '../lib/verifySupabaseUser';
 import { purgeWorkerAccount } from '../utils/accountPurge';
 import { logAudit } from '../utils/auditLog';
 import { getPartnerMinWalletBalance } from '../lib/walletSettings';
+import { closeUnansweredAddOns, cancelAllAddOns } from '../lib/addons';
+import { refundCancelledBooking } from '../lib/refunds';
 import { loadDeliveryPlans, purchaseDeliveryPlan, deliveryPlanStatus, hasActiveDeliveryPlan, isDeliveryServiceName } from '../lib/deliveryPlans';
 
 const router = express.Router();
@@ -696,6 +698,13 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
       ? Math.max(0, Number(additionalCharges) || 0)
       : 0;
 
+    // Add-ons the customer asked for during the job (see lib/addons.ts) are
+    // settled before the booking's own status changes: ones never answered
+    // are closed when the job is finished, and all of them go when the job
+    // is cancelled, so the totals below are the right ones.
+    if (status === 'Completed') await closeUnansweredAddOns(bookingRecord.id).catch((e) => console.error('Failed to close add-ons:', e));
+    if (status === 'Cancelled') await cancelAllAddOns(bookingRecord.id).catch((e) => console.error('Failed to cancel add-ons:', e));
+
     const booking = await prisma.booking.update({
       where: { id: (req.params.bookingId as string) },
       data: {
@@ -718,6 +727,12 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
       },
       include: { worker: true, user: true, subcategory: true }
     });
+
+    // A partner backing out of a job that was already paid for: the
+    // customer gets the money back, the same as when they cancel themselves.
+    if (status === 'Cancelled') {
+      await refundCancelledBooking(booking.id).catch((e) => console.error(`REFUND NOT RECORDED for cancelled booking ${booking.id}:`, e));
+    }
 
     if (status === 'Completed') {
       sendInvoiceToCustomer(booking).catch(console.error);
