@@ -332,14 +332,18 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
   const totalItems = cart.reduce((acc, item) => acc + (item.quantity || 1), 0);
 
-  // Cart items resolving to the same subcategory become one combined
-  // booking at checkout (see executeFinalBooking) — so they share one
-  // visit slot too, instead of each item silently keeping its own pick and
-  // all but the first being discarded when the booking is created.
-  const getSlotKey = (item: any) => getOriginalSubcategoryId(item.id, subcategories);
+  // Every item in the cart has its own time slot. Two options of the same
+  // service ("Adult Care - 2 Hrs" and "Adult Care - 8 Hrs") used to share
+  // one, so choosing a slot for the first set it for the second as well.
+  // At checkout, items of the same service that were given the SAME slot
+  // are still put on one booking (one visit); a different slot makes a
+  // separate booking (see executeFinalBooking).
+  const getSlotKey = (item: any) => String(item.id);
 
-  const selectedCount = Object.keys(selectedSlots).length;
-  const totalCount = new Set(cart.map((item) => getSlotKey(item))).size;
+  // Counted from the cart itself, so a slot left behind by an item that has
+  // since been removed is not counted.
+  const selectedCount = cart.filter((item) => !!selectedSlots[getSlotKey(item)]).length;
+  const totalCount = cart.length;
   const allSlotsSelected = selectedCount === totalCount && totalCount > 0;
   const next7Days = getNext7Days();
 
@@ -531,9 +535,10 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       Alert.alert('Select a Time Slot', 'Please select a time slot for every service before placing the order.');
       return;
     }
-    const staleKey = Object.keys(selectedSlots).find((key) => {
+    // Only the slots of items still in the cart.
+    const staleKey = cart.map((item) => getSlotKey(item)).find((key) => {
       const slot = selectedSlots[key];
-      if (slot.date !== 'Today') return false;
+      if (!slot || slot.date !== 'Today') return false;
       const startTime = slot.time.split(' - ')[0].trim();
       return isTimeInPast(startTime);
     });
@@ -619,16 +624,21 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       // — a plumber accepting it sees and handles every requested task in a
       // single visit rather than the customer's picks being scattered
       // across unrelated jobs that different workers might pick up.
-      const groups = new Map<string, typeof cart>();
+      //
+      // That holds only for picks given the same time slot: the same service
+      // booked for two different times is two visits, so two bookings.
+      const groups = new Map<string, { resolvedSubcategoryId: string; items: typeof cart }>();
       for (const item of cart) {
         const resolvedSubcategoryId = getOriginalSubcategoryId(item.id, subcategories);
-        const group = groups.get(resolvedSubcategoryId);
-        if (group) group.push(item);
-        else groups.set(resolvedSubcategoryId, [item]);
+        const itemSlot = selectedSlots[getSlotKey(item)];
+        const groupKey = `${resolvedSubcategoryId}|${itemSlot?.formattedDate || itemSlot?.date || ''}|${itemSlot?.time || ''}`;
+        const group = groups.get(groupKey);
+        if (group) group.items.push(item);
+        else groups.set(groupKey, { resolvedSubcategoryId, items: [item] });
       }
 
       let isFirstGroup = true;
-      for (const [resolvedSubcategoryId, items] of groups) {
+      for (const { resolvedSubcategoryId, items } of groups.values()) {
         const resolvedSubcat = subcategories.find((s: any) => (s.id || s._id) === resolvedSubcategoryId);
 
         // HouseWorkerDetailsScreen names a cart item for a specific
@@ -683,11 +693,10 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
         const groupWalletDiscount = method === 'Wallet' ? walletDiscountFor(walletOfferFor(resolvedSubcategoryId, groupBill), groupBill) : 0;
         const groupTotal = Math.max(0, Math.round((groupBill - groupWalletDiscount) * 100) / 100);
 
-        // All items in the group share one visit, so one slot/address for
-        // the whole booking — selected under this same subcategory key in
-        // the slot-picker UI above (see getSlotKey), not per individual item.
+        // Every item in the group was given this same slot (that is what
+        // put them in one group), so the first item's is the booking's.
         const firstItem = items[0];
-        const slot = selectedSlots[resolvedSubcategoryId];
+        const slot = selectedSlots[getSlotKey(firstItem)];
         const groupChargesType = resolveItemPricing(firstItem).chargesType;
 
         const bookingData = {
