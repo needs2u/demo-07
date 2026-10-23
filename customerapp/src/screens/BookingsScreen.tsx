@@ -6,6 +6,7 @@ import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
+import { BackButton } from '../components/BackButton';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
@@ -23,6 +24,7 @@ import apiClient from '../api/client';
 import { useAllSubServiceRows } from '../lib/subServiceCatalog';
 import { getPropertyImage } from './rentals/utils/imageUtils';
 import useResponsive from '../lib/useResponsive';
+import { track, trackClick } from '../lib/analytics';
 
 export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ navigation }) => {
   // Had zero tablet handling — the list stretched full-bleed edge to edge
@@ -95,6 +97,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
     setIsCancelling(true);
     try {
       await cancelBooking(bookingToCancel, reason);
+      track('booking_cancelled', 'booking_cancelled', { reason: String(reason || '').slice(0, 60) });
       setCancelModalVisible(false);
       setBookingToCancel(null);
       Alert.alert('Success', 'Booking cancelled successfully.');
@@ -158,8 +161,10 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         ['Reward Coins Discount', booking.coinsUsed, '-'],
         ['Wallet Offer', booking.walletDiscount, '-'],
       ] as [string, number, string][]).forEach(([label, value, sign]) => {
-        if (booking.baseAmount && Number(value) > 0) {
-          rows.push({ label, amount: `${sign}₹${Number(value).toFixed(2)}`, kind: 'minor' });
+        // The platform fee is listed even at ₹0, like on the in-app bill,
+        // so the customer can see none was charged.
+        if (booking.baseAmount && (Number(value) > 0 || label === 'Platform Fee')) {
+          rows.push({ label, amount: `${sign}₹${(Number(value) || 0).toFixed(2)}`, kind: 'minor' });
         }
       });
 
@@ -251,10 +256,55 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
     );
   };
 
+  // Help for one booking: raise a ticket already linked to it (category and
+  // service filled in), chat with support, or call support. `before` closes
+  // the details page first, like the other actions.
+  const openBookingHelp = (item: any, before?: () => void) => {
+    trackClick('booking_help', { status: item.status });
+    const go = (fn: () => void) => () => { before?.(); fn(); };
+    const sub = item.subcategoryId || {};
+    const options: { text: string; style?: 'cancel'; onPress?: () => void }[] = [
+      {
+        text: 'Raise a Ticket',
+        onPress: go(() => navigation.navigate('Tickets', {
+          initialView: 'form',
+          bookingId: item.id,
+          categoryId: sub.categoryId || undefined,
+          subcategoryId: sub.id || sub._id || undefined,
+        })),
+      },
+      { text: 'Chat with Us', onPress: go(() => navigation.navigate('LiveChat')) },
+      { text: 'Call Support', onPress: go(() => navigation.navigate('CallSupport')) },
+    ];
+    // Android shows at most three buttons and closes on an outside tap;
+    // iOS needs its own Cancel.
+    if (Platform.OS === 'ios') options.push({ text: 'Cancel', style: 'cancel' });
+    Alert.alert(
+      'Need help with this booking?',
+      `Booking #${String(item.id).slice(-6).toUpperCase()}`,
+      options,
+      { cancelable: true },
+    );
+  };
+
+  // A full-width "Help" button for one booking.
+  const renderHelpButton = (item: any, before?: () => void, extraClass = '') => (
+    <TouchableOpacity
+      className={`bg-white border border-[#083281]/30 py-3 rounded-2xl flex-row items-center justify-center active:bg-blue-50 active:scale-95 ${extraClass}`}
+      onPress={() => openBookingHelp(item, before)}
+      accessibilityRole="button"
+      accessibilityLabel="Get help with this booking"
+    >
+      <LucideIcon name="HelpCircle" size={14} color="#083281" />
+      <Text className="text-[#083281] font-bold text-[11px] ml-1.5">Help</Text>
+    </TouchableOpacity>
+  );
+
   // The status-dependent buttons of a service booking. Shown on the card and
   // again on its details page; `before` lets the details page close itself
   // first, since it would otherwise stay on top of the screen being opened.
   const renderServiceActions = (item: any, before?: () => void) => (
+    <View>
     <View className="flex-row space-x-2">
       {/* 'Ongoing' is never actually a real booking status — the backend
           only ever sets Accepted/Enroute/Arrived/InProgress once a worker
@@ -317,6 +367,8 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
           <Text className="text-slate-500 font-bold text-[11px]">Waiting for Partner...</Text>
         </View>
       )}
+    </View>
+    {renderHelpButton(item, before, 'mt-2')}
     </View>
   );
 
@@ -389,13 +441,16 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         </View>
       )}
 
-      <TouchableOpacity
-        className="py-1 flex-row items-center justify-center active:opacity-60"
-        onPress={() => setDetailsBooking(item)}
-      >
-        <Text className="text-[#083281] font-extrabold text-[11px] mr-1">View Details</Text>
-        <LucideIcon name="ChevronRight" size={13} color="#083281" />
-      </TouchableOpacity>
+      <View className="flex-row items-center">
+        <TouchableOpacity
+          className="flex-1 py-3 mr-2 rounded-2xl bg-slate-50 border border-slate-200/80 flex-row items-center justify-center active:opacity-60"
+          onPress={() => setDetailsBooking(item)}
+        >
+          <Text className="text-[#083281] font-extrabold text-[11px] mr-1">View Details</Text>
+          <LucideIcon name="ChevronRight" size={13} color="#083281" />
+        </TouchableOpacity>
+        {renderHelpButton(item, undefined, 'flex-1')}
+      </View>
 
       {/* Tip Boost Section for Pending Jobs */}
       {item.status === 'Pending' && (
@@ -650,6 +705,8 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
             <Text className="text-white font-extrabold text-[11px]">Invoice (PDF)</Text>
           </TouchableOpacity>
         )}
+
+        {renderHelpButton(item, undefined, 'mt-2')}
       </View>
     );
   };
@@ -659,7 +716,11 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
       <StatusBar style="dark" />
       
       {/* Header */}
-      <View className="bg-white px-5 py-4 border-b border-slate-100/80" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
+      <View className="bg-white px-5 py-4 border-b border-slate-100/80 flex-row items-center" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
+        <BackButton
+          onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Main', { screen: 'HomeTab' }))}
+          style={{ marginRight: 12 }}
+        />
         <Text className="text-slate-800 font-extrabold text-lg">{t('my_bookings')}</Text>
       </View>
 

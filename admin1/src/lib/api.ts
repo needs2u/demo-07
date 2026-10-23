@@ -188,7 +188,13 @@ export const api = {
   getAdmins: () => apiClient.get('/admins').then(res => res.data),
   createAdmin: (data: any) => apiClient.post('/admins', data).then(res => res.data),
   deleteAdmin: (id: string) => apiClient.delete(`/admins/${id}`).then(res => res.data),
-  getAuditLog: () => apiClient.get('/audit-log').then(res => res.data),
+  // Latest 200 entries as a plain list (Roles & Access page)
+  getAuditLog: () => apiClient.get('/audit-log', { params: { limit: 200 } }).then(res => (Array.isArray(res.data) ? res.data : res.data?.entries || [])),
+  // Audit Log page: paged + filtered → { entries, total, page, limit }
+  getAuditLogPage: (params: Record<string, string | number | undefined>) => apiClient.get('/audit-log', { params }).then(res => res.data),
+  getAuditFilters: () => apiClient.get('/audit-log/filters').then(res => res.data),
+  // App Analytics page (customer app, partner app and admin usage + booking demand)
+  getAppAnalytics: (params: { from?: string; to?: string; app?: string }) => apiClient.get('/analytics/summary', { params }).then(res => res.data),
 
   // Subscriptions
   getSubscriptions: () => apiClient.get('/subscriptions').then(res => res.data),

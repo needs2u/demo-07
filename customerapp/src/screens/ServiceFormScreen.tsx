@@ -14,6 +14,7 @@ import { useResponsive } from '../lib/useResponsive';
 import { useSubServiceOptions, getEffectiveSubServiceCategoryId, resolveEffectivePricing } from '../lib/subServiceCatalog';
 import { resolveThumbnailUrl } from '../api/client';
 import { BackButton } from '../components/BackButton';
+import { track } from '../lib/analytics';
 
 interface CustomFilterOption {
   title: string;
@@ -1008,6 +1009,13 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
 
   // Apartment states
   const [numWorkers, setNumWorkers] = useState<number>(1);
+
+  // App Analytics: someone looked at this service.
+  useEffect(() => {
+    const sub = (subcategories || []).find((s: any) => s.id === subcategoryId);
+    track('service_view', sub?.name || subcategoryId, { subcategoryId, categoryId: sub?.categoryId || null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subcategoryId]);
 
   useEffect(() => {
     if (route.params?.preselectedOption) {

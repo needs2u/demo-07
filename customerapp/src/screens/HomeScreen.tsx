@@ -29,6 +29,7 @@ import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
 import { saveOrUpdateAddress, formatGeocodedAddress } from '../utils/addressManager';
 import { useAllSubServiceRows } from '../lib/subServiceCatalog';
 import { ServiceMiniCard } from '../components/ServiceMiniCard';
+import { useTrackSearch } from '../lib/useTrackSearch';
 
 // Utility to fix localhost image URLs for physical devices
 
@@ -664,6 +665,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
       .slice(0, 10)
       .map((entry) => entry.item);
   }, [searchTokens, searchableItems]);
+  useTrackSearch(searchQuery, filteredItems.length);
 
   // Splits a result name around the first query word found in it, so that
   // word can be shown highlighted.

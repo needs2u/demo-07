@@ -4,7 +4,9 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import fetch from 'node-fetch';
 import prisma from '../prismaClient';
-import { sendTwilioOTP, verifyTwilioOTP } from '../lib/twilioVerify';
+import { sendTwilioOTP, verifyTwilioOTP, sendPhoneCheckOTP, verifyPhoneCheckOTP, phoneCheckOTPSentAt } from '../lib/twilioVerify';
+import { isSmsConfigured, toIndianMobile } from '../lib/sms';
+import { rateLimit } from '../lib/rateLimit';
 import { sendInvoiceToCustomer, sendEarningStatementToWorker } from '../utils/emailService';
 import { sendKycEmail } from '../utils/email';
 import { sanitizeWorker, sanitizeBookingWorker } from '../utils/sanitizeWorker';
@@ -23,6 +25,22 @@ const router = express.Router();
 
 const signWorkerToken = (workerId: string) =>
   jwt.sign({ id: workerId, role: 'worker' }, process.env.JWT_SECRET || 'fallback_secret', { expiresIn: '30d' });
+
+// Proof, handed to /register, that a new partner confirmed their mobile
+// number by SMS code during onboarding. Signed with its own secret so it can
+// never pass as a sign-in token. A day leaves room to finish the remaining
+// onboarding steps (documents, bank details) without confirming again.
+const phoneTokenSecret = () => `${process.env.JWT_SECRET || 'fallback_secret'}:partner-phone`;
+const signPartnerPhoneToken = (mobile: string) =>
+  jwt.sign({ phone: mobile }, phoneTokenSecret(), { expiresIn: '1d' });
+const partnerPhoneTokenMatches = (token: unknown, mobile: string): boolean => {
+  if (typeof token !== 'string') return false;
+  try {
+    return (jwt.verify(token, phoneTokenSecret()) as { phone?: string }).phone === mobile;
+  } catch {
+    return false;
+  }
+};
 
 // GET / and GET /:id are public (customerapp browses workers with no
 // token), but Prisma's `include` on those handlers pulls in KYC documents
@@ -378,87 +396,78 @@ router.delete('/:id', requireWorkersDeletePermission, async (req: AuthRequest, r
 
 
 
-// Send OTP
+// Send OTP — phone-only (SMS). Email is no longer accepted as identifier.
 router.post('/send-otp', async (req, res): Promise<void> => {
   try {
     const { phone } = req.body;
     if (!phone) {
-      res.status(400).json({ message: 'Phone number or email is required' });
+      res.status(400).json({ message: 'Mobile number is required' });
       return;
     }
 
-    let identifier = phone;
-    if (!identifier.includes('@')) {
-      identifier = identifier.replace(/\D/g, '').slice(-10);
-      if (identifier.length !== 10) {
-        res.status(400).json({ message: 'Please enter a valid 10-digit phone number or email address' });
-        return;
-      }
+    // Reject email identifiers — login is phone-only now
+    if (String(phone).includes('@')) {
+      res.status(400).json({ message: 'Please enter your mobile number, not an email address' });
+      return;
     }
 
-    await sendTwilioOTP(identifier);
+    const phoneDigits = String(phone).replace(/\D/g, '').slice(-10);
+    if (phoneDigits.length !== 10) {
+      res.status(400).json({ message: 'Enter a valid 10-digit mobile number' });
+      return;
+    }
+
+    // Existing partner → PARTNER_LOGIN template; new number → PARTNER_SIGNUP template
+    const existingWorker = await prisma.worker.findFirst({
+      where: { phone: { endsWith: phoneDigits } },
+      select: { id: true },
+    });
+    const smsTemplate = existingWorker ? 'PARTNER_LOGIN' : 'PARTNER_SIGNUP';
+    await sendTwilioOTP(phoneDigits, undefined, { smsTemplate, phone: phoneDigits });
 
     res.json({
       success: true,
-      message: `OTP sent successfully to ${identifier}.`
+      message: `OTP sent to +91 ${phoneDigits} via SMS.`
     });
   } catch (error: any) {
     console.error('Error in send-otp:', error);
-    // sendTwilioOTP throws a specific, actionable message (e.g. "No email
-    // address provided or found for <phone>") for a brand-new phone number
-    // with no email on file — this app's real OTP delivery channel is email
-    // only (via Resend), despite the field/file naming saying "phone"/
-    // "twilio" throughout. That was previously always masked as a generic
-    // 500 "Server error generating OTP", giving no indication of what to
-    // actually do about it. Surfaced as a 400 (the caller needs to supply an
-    // email) instead of a 500 (nothing is actually broken server-side).
-    const message = error?.message?.includes('No email address')
-      ? 'No account was found for this number. Please provide an email address, or register first.'
-      : 'Server error generating OTP';
-    res.status(error?.message?.includes('No email address') ? 400 : 500).json({ message });
+    res.status(500).json({ message: error?.message || 'Failed to send OTP' });
   }
 });
 
-// Verify OTP
+// Verify OTP — phone-only identifier
 router.post('/verify-otp', async (req, res): Promise<void> => {
   try {
     const { phone, otp } = req.body;
     if (!phone || !otp) {
-      res.status(400).json({ message: 'Phone/Email and OTP are required' });
+      res.status(400).json({ message: 'Mobile number and OTP are required' });
       return;
     }
 
-    let identifier = phone;
-    if (!identifier.includes('@')) {
-      identifier = identifier.replace(/\D/g, '').slice(-10);
+    const phoneDigits = String(phone).replace(/\D/g, '').slice(-10);
+    if (phoneDigits.length !== 10) {
+      res.status(400).json({ message: 'Enter a valid 10-digit mobile number' });
+      return;
     }
 
-    const verification = await verifyTwilioOTP(identifier, otp);
+    const verification = await verifyTwilioOTP(phoneDigits, otp);
     if (verification.status !== 'approved') {
-      res.status(400).json({ message: 'Invalid OTP code' });
+      res.status(400).json({ message: verification.message || 'Invalid OTP code' });
       return;
     }
 
     const worker = await prisma.worker.findFirst({
-      where: identifier.includes('@')
-        ? { email: identifier }
-        : {
-            OR: [
-              { phone: identifier },
-              { phone: `+91${identifier}` },
-              { phone: `+91 ${identifier.substring(0, 5)} ${identifier.substring(5)}` },
-              { phone: { endsWith: identifier } }
-            ]
-          },
+      where: {
+        OR: [
+          { phone: phoneDigits },
+          { phone: `+91${phoneDigits}` },
+          { phone: `+91 ${phoneDigits.substring(0, 5)} ${phoneDigits.substring(5)}` },
+          { phone: { endsWith: phoneDigits } }
+        ]
+      },
       include: { subcategories: true }
     });
 
-    // Was never checked at all — an admin approving a worker's own
-    // deletion request (isDeleted=true, see accountDeletion.ts) had no
-    // actual effect: the worker could keep logging in and taking jobs
-    // completely normally. Matches the customer app's own login block in
-    // auth.ts, keyed purely on isDeleted (not a merely-Pending request,
-    // which must not block anything — see that file's comment).
     if (worker?.isDeleted) {
       res.status(403).json({ message: 'This account has been deleted.' });
       return;
@@ -486,6 +495,65 @@ router.post('/verify-otp', async (req, res): Promise<void> => {
   } catch (error) {
     console.error('Error in verify-otp:', error);
     res.status(500).json({ message: 'Server error verifying OTP' });
+  }
+});
+
+// Partner sign-up, first onboarding step: texts a code (PARTNER_SIGNUP
+// template) to the mobile number the new partner is registering with, so
+// /register only takes a number its owner has confirmed. While SMS isn't
+// set up on the server there's no way to text it, so there is nothing to
+// confirm: `required: false` tells the app to carry on.
+router.post('/send-phone-otp', rateLimit('partner-phone-otp', 5, 15 * 60 * 1000), async (req, res): Promise<void> => {
+  try {
+    const mobile = toIndianMobile(req.body?.phone);
+    if (!mobile) {
+      res.status(400).json({ message: 'Please enter a valid 10-digit mobile number.' });
+      return;
+    }
+    if (!isSmsConfigured('PARTNER_SIGNUP')) {
+      res.json({ success: true, required: false });
+      return;
+    }
+
+    const existing = await prisma.worker.findFirst({ where: { phone: { endsWith: mobile } }, select: { id: true } });
+    if (existing) {
+      res.status(400).json({ message: 'This phone number already has a partner account. Please log in instead.' });
+      return;
+    }
+
+    // Per number, on top of the per-device limit above: every SMS costs.
+    const sentAt = await phoneCheckOTPSentAt(mobile);
+    if (sentAt && Date.now() - sentAt < 30 * 1000) {
+      res.status(429).json({ message: 'A code was just sent. Please wait 30 seconds before asking for another.' });
+      return;
+    }
+
+    await sendPhoneCheckOTP(mobile, 'PARTNER_SIGNUP');
+    res.json({ success: true, required: true });
+  } catch (error: any) {
+    console.error('Error in send-phone-otp:', error?.message);
+    res.status(502).json({ message: 'Could not send the code by SMS. Please try again in a moment.' });
+  }
+});
+
+router.post('/verify-phone-otp', rateLimit('partner-phone-verify', 10, 15 * 60 * 1000), async (req, res): Promise<void> => {
+  try {
+    const mobile = toIndianMobile(req.body?.phone);
+    const otp = String(req.body?.otp || '').trim();
+    if (!mobile || !otp) {
+      res.status(400).json({ message: 'Phone number and code are required.' });
+      return;
+    }
+
+    const verification = await verifyPhoneCheckOTP(mobile, otp);
+    if (verification.status !== 'approved') {
+      res.status(400).json({ message: verification.message || 'Invalid code.' });
+      return;
+    }
+    res.json({ success: true, phoneToken: signPartnerPhoneToken(mobile) });
+  } catch (error) {
+    console.error('Error in verify-phone-otp:', error);
+    res.status(500).json({ message: 'Server error verifying the code' });
   }
 });
 
@@ -558,7 +626,17 @@ router.post('/register', async (req, res): Promise<void> => {
     
     const cleanPhone = registrationPhone.replace(/\D/g, '').slice(-10);
     const normalizedDbPhone = `+91${cleanPhone}`;
-    
+
+    // Once SMS is set up, the number must have been confirmed with the SMS
+    // code during onboarding (send-phone-otp / verify-phone-otp above).
+    // Older app versions don't have that step, hence the update hint.
+    if (isSmsConfigured('PARTNER_SIGNUP') && !partnerPhoneTokenMatches(req.body.phoneToken, cleanPhone)) {
+      res.status(400).json({
+        message: 'Please verify your mobile number with the SMS code first. If the app does not ask for a code, update Needs2U Partner to the latest version.',
+      });
+      return;
+    }
+
     const existing = await prisma.worker.findFirst({ 
       where: { 
         OR: [
@@ -634,7 +712,7 @@ router.get('/:id/bookings', requireSelfOrAdmin, async (req: AuthRequest, res: Re
 // Update booking status
 router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { status, otp, startedAt, beforeImage, afterImage, customerRating, cancelReason, additionalCharges, additionalChargesNote } = req.body;
+    const { status, otp, startedAt, beforeImage, afterImage, customerRating, cancelReason, additionalCharges, additionalChargesNote, parcelDeclaration } = req.body;
 
     // requireSelfOrAdmin's admin branch only checks `role === 'admin'`, not
     // the admin's assigned Role permissions — an admin scoped to e.g.
@@ -690,6 +768,19 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
       return;
     }
 
+    // Delivery pickup declaration (partner app's start step): the partner
+    // confirms the parcel holds no illegal/prohibited items, the invoice is
+    // with it, and it matches the pickup photo. Stored as given, stamped
+    // with the server's time, only when the ride actually starts.
+    const parsedParcelDeclaration = status === 'InProgress' && parcelDeclaration && typeof parcelDeclaration === 'object'
+      ? {
+          noProhibitedItems: parcelDeclaration.noProhibitedItems === true,
+          invoiceIncluded: parcelDeclaration.invoiceIncluded === true,
+          matchesPhoto: parcelDeclaration.matchesPhoto === true,
+          confirmedAt: new Date().toISOString(),
+        }
+      : null;
+
     // Entered by the worker on the Complete-Job screen ("Additional Material
     // Charges") — previously computed into the invoice shown to the worker
     // but never actually sent to the backend, so it never affected the real
@@ -712,6 +803,7 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
         ...(startedAt && { startedAt }),
         ...(status === 'Completed' && { completedAt: new Date() }),
         ...(beforeImage && { beforeImage }),
+        ...(parsedParcelDeclaration && { parcelDeclaration: parsedParcelDeclaration }),
         ...(afterImage && { afterImage }),
         ...(customerRating !== undefined && { customerRating }),
         ...(status === 'Cancelled' && { cancelReason: cancelReason || null }),

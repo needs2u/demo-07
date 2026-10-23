@@ -28,6 +28,11 @@ import { useResponsive } from '../lib/useResponsive';
 import { resolveThumbnailUrl } from '../api/client';
 import { isCouponUsable, newCheckoutId } from '../lib/coupons';
 import { useAllSubServiceRows, resolveEffectivePricing, resolveFeeAmount, normalizeSubServiceName, resolveDiscountedUnitPrice, maxRewardCoins } from '../lib/subServiceCatalog';
+import { findTimePricingRule, applyTimePricing, TimePricingRule } from '../lib/timePricing';
+
+// "Peak Hours +20%" / "Night -₹50"
+const describeTimeRule = (rule: TimePricingRule) =>
+  `${rule.name} ${rule.adjustValue >= 0 ? '+' : '-'}${rule.adjustType === 'flat' ? `₹${Math.abs(rule.adjustValue)}` : `${Math.abs(rule.adjustValue)}%`}`;
 import { BackButton } from '../components/BackButton';
 import { TaxesAndFees, taxAndFeeLines } from '../components/TaxesAndFees';
 import { useWalletOffers } from '../lib/useWalletOffers';
@@ -299,7 +304,8 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     loadCoupons,
     codFee,
     codEnabled,
-    loadPlatformSettings
+    loadPlatformSettings,
+    timePricingRules
   } = useStore(
     useShallow((state) => ({
       cart: state.cart,
@@ -323,6 +329,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       codFee: state.codFee,
       codEnabled: state.codEnabled,
       loadPlatformSettings: state.loadPlatformSettings,
+      timePricingRules: state.timePricingRules,
     }))
   );
 
@@ -442,8 +449,15 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     // so an admin price change (or any discount) made the cart disagree with
     // "Book Now" and could fail the server's price check. The saved price is
     // only a fallback for an item whose service can no longer be resolved.
+    // Admin's time-based pricing: the period this item's chosen slot falls
+    // in raises or lowers its rate; no slot yet, or a time no period
+    // covers, is the normal price. Same rule the backend checks against.
+    const categoryId = resolvedSubcat?.categoryId as string | undefined;
+    const timeRule = resolvedSubcat
+      ? findTimePricingRule(timePricingRules, selectedSlots[getSlotKey(item)]?.time, categoryId)
+      : null;
     const unitPrice = resolvedSubcat
-      ? resolveDiscountedUnitPrice(pricing, item.price || 299)
+      ? applyTimePricing(resolveDiscountedUnitPrice(pricing, item.price || 299), timeRule)
       : (item.price || 299);
     const itemBase = unitPrice * (item.quantity || 1);
     // Strikethrough "was" price, same rule as the service cards: admin's
@@ -465,7 +479,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     const gst = resolveFeeAmount(pricing?.gstRate ?? 18, pricing?.gstType ?? 'percent', itemBase + convenience + platform + insurance + visitation);
     const chargesType = pricing?.chargesType ?? 'Inclusive';
 
-    return { resolvedSubcategoryId, resolvedSubcat, optionName, unitPrice, originalPrice, itemBase, gst, convenience, platform, insurance, visitation, chargesType };
+    return { resolvedSubcategoryId, resolvedSubcat, optionName, unitPrice, originalPrice, itemBase, gst, convenience, platform, insurance, visitation, chargesType, categoryId, timeRule };
   };
 
   const itemPricings = cart.map(resolveItemPricing);
@@ -1149,6 +1163,11 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                               <Text className="text-[#2CA01C] font-bold text-xs">
                                 Selected: {slot.date}, {slot.time}
                               </Text>
+                              {itemPricings[cart.indexOf(item)]?.timeRule ? (
+                                <Text className="text-amber-600 font-bold text-[10px] ml-2">
+                                  {describeTimeRule(itemPricings[cart.indexOf(item)].timeRule!)}
+                                </Text>
+                              ) : null}
                             </View>
                           ) : (
                             <View className="flex-row items-center">
@@ -1220,6 +1239,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                                     const isChipSelected = slot?.time.startsWith(timeChip);
                                     const isLastInRow = index % timeSlotColumns === timeSlotColumns - 1;
                                     const isDisabled = isToday && isTimeInPast(timeChip);
+                                    const chipRule = findTimePricingRule(timePricingRules, timeChip, itemPricings[cart.indexOf(item)]?.categoryId);
                                     return (
                                       <TouchableOpacity
                                         key={timeChip}
@@ -1246,6 +1266,14 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                                         ]}>
                                           {timeChip}
                                         </Text>
+                                        {chipRule && !isDisabled ? (
+                                          <Text
+                                            numberOfLines={1}
+                                            style={{ fontSize: 8, fontWeight: '700', marginTop: 1, color: isChipSelected ? '#DBEAFE' : chipRule.adjustValue > 0 ? '#D97706' : '#059669' }}
+                                          >
+                                            {describeTimeRule(chipRule)}
+                                          </Text>
+                                        ) : null}
                                       </TouchableOpacity>
                                     );
                                   })}

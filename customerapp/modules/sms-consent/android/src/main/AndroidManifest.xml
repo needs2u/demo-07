@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Lets the module check that the consent screen belongs to Play services -->
+  <queries>
+    <package android:name="com.google.android.gms" />
+  </queries>
+</manifest>

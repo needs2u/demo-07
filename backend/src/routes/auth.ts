@@ -19,27 +19,47 @@ const router = express.Router();
 
 const register: RequestHandler = async (req, res): Promise<void> => {
   try {
-    // The role is deliberately NOT read from the request. It used to be
-    // (role || "customer"), which let anyone sign up as "admin" or "agent"
-    // just by adding that field: an admin user's rental listings are
-    // auto-verified, and it passes every check that looks only at the role.
-    // Sign-up always creates a customer; admin promotes from the admin panel.
     const { name, email, password, phone } = req.body;
     
-    let registrationEmail = email;
-    let registrationPhone = phone;
-    let registrationName = name;
-
-    if (!registrationEmail) {
-      res.status(400).json({ message: 'Email is required' });
+    if (!phone) {
+      res.status(400).json({ message: 'Mobile number is required for registration' });
       return;
     }
     
-    const existingUser = await prisma.user.findUnique({ where: { email: registrationEmail } });
-    if (existingUser) {
-      res.status(400).json({ message: 'User already exists' });
+    const cleanPhone = String(phone).replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      res.status(400).json({ message: 'Enter a valid 10-digit mobile number' });
       return;
     }
+
+    // Check if phone number already registered
+    const existingPhone = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { phone: cleanPhone },
+          { phone: `+91${cleanPhone}` },
+          { phone: { endsWith: cleanPhone } }
+        ]
+      }
+    });
+    if (existingPhone) {
+      res.status(400).json({ message: 'An account with this mobile number already exists. Please log in.' });
+      return;
+    }
+
+    const cleanEmail = email && String(email).trim().length > 0 ? String(email).trim().toLowerCase() : null;
+    if (cleanEmail) {
+      const existingEmail = await prisma.user.findFirst({ where: { email: cleanEmail } });
+      if (existingEmail) {
+        res.status(400).json({ message: 'An account with this email already exists' });
+        return;
+      }
+    }
+
+    // Use user-supplied email or a fallback placeholder to satisfy the unique non-null DB constraint
+    const registrationEmail = cleanEmail || `${cleanPhone}@user.needs2u.com`;
+    const registrationPhone = cleanPhone;
+    const registrationName = name && String(name).trim().length > 0 ? String(name).trim() : 'Customer';
     
     const salt = await bcrypt.genSalt(10);
     const passwordHash = password ? await bcrypt.hash(password, salt) : '';
@@ -65,7 +85,8 @@ const register: RequestHandler = async (req, res): Promise<void> => {
       user: { id: newUser.id, _id: newUser.id, name: newUser.name, email: newUser.email, phone: newUser.phone, role: newUser.role, walletBalance: newUser.walletBalance } 
     });
   } catch (error) {
-    res.status(500).json({ message: 'Server error', error });
+    console.error('Registration error:', error);
+    res.status(500).json({ message: 'Server error during registration', error });
   }
 };
 
@@ -73,18 +94,26 @@ const login: RequestHandler = async (req, res): Promise<void> => {
   try {
     const { email, password, phone, mobileNumber } = req.body;
     
-    const identifier = email || phone || mobileNumber;
+    const rawIdentifier = email || phone || mobileNumber;
     
-    if (!identifier) {
-      res.status(400).json({ message: 'Email or phone is required' });
+    if (!rawIdentifier) {
+      res.status(400).json({ message: 'Mobile number or email is required' });
       return;
     }
+
+    const isEmail = String(rawIdentifier).includes('@');
+    const cleanPhone = String(rawIdentifier).replace(/\D/g, '').slice(-10);
     
     const user = await prisma.user.findFirst({ 
       where: { 
         OR: [
-          { email: identifier },
-          { phone: identifier }
+          ...(isEmail ? [{ email: String(rawIdentifier).trim().toLowerCase() }] : []),
+          ...(cleanPhone.length === 10 ? [
+            { phone: cleanPhone },
+            { phone: `+91${cleanPhone}` },
+            { phone: `+91 ${cleanPhone.substring(0, 5)} ${cleanPhone.substring(5)}` },
+            { phone: { endsWith: cleanPhone } }
+          ] : [])
         ]
       } 
     });
@@ -149,24 +178,38 @@ const getMe = async (req: AuthRequest, res: Response): Promise<void> => {
 const sendOtpHandler: RequestHandler = async (req, res): Promise<void> => {
   try {
     const { phone, email } = req.body;
-    if (!phone && !email) {
-      res.status(400).json({ message: 'Phone or email is required' });
+    // Phone is the primary/required identifier for SMS OTP.
+    // Email is optional — used only for user-lookup (to select CUSTOMER_LOGIN vs
+    // CUSTOMER_SIGNUP template) when the account was registered with an email.
+    if (!phone) {
+      res.status(400).json({ message: 'Mobile number is required to send an OTP' });
       return;
     }
-    const identifier = email || phone;
-    await sendTwilioOTP(identifier, email);
-    res.status(200).json({ success: true, message: 'OTP sent successfully' });
+    const phoneDigits = String(phone).replace(/\D/g, '').slice(-10);
+    if (phoneDigits.length !== 10) {
+      res.status(400).json({ message: 'Enter a valid 10-digit mobile number' });
+      return;
+    }
+    // Pick SMS template based on whether this phone/email is an existing customer
+    const existing = await prisma.user.findFirst({
+      where: {
+        OR: [
+          ...(email ? [{ email: { equals: String(email).trim(), mode: 'insensitive' as const } }] : []),
+          { phone: { endsWith: phoneDigits } },
+        ],
+      },
+      select: { id: true },
+    });
+    // OTP is always sent to phone via SMS; email delivery is a secondary fallback
+    // only if the user already has an email on file and email infra is configured.
+    await sendTwilioOTP(phoneDigits, email || undefined, {
+      smsTemplate: existing ? 'CUSTOMER_LOGIN' : 'CUSTOMER_SIGNUP',
+      phone: phoneDigits,
+    });
+    res.status(200).json({ success: true, message: 'OTP sent to your mobile number via SMS' });
   } catch (error: any) {
     console.error('Error sending OTP:', error);
-    // See the identical note in workers.ts's /send-otp — sendTwilioOTP
-    // throws a specific "No email address provided or found" message for a
-    // phone-only identifier with no email on file (email is this app's only
-    // real delivery channel); that's the caller's fault, not a server error,
-    // so it gets a 400 with real guidance instead of a masked 500.
-    const message = error?.message?.includes('No email address')
-      ? 'Could not send a verification code — no email is on file for this number. Please provide an email address.'
-      : 'Failed to send OTP';
-    res.status(error?.message?.includes('No email address') ? 400 : 500).json({ message });
+    res.status(500).json({ message: error?.message || 'Failed to send OTP' });
   }
 };
 
@@ -289,9 +332,12 @@ const googleLoginHandler: RequestHandler = async (req, res): Promise<void> => {
 const resetPasswordHandler: RequestHandler = async (req, res): Promise<void> => {
   try {
     const { email, phone, otp, newPassword } = req.body;
-    const identifier = email || phone;
+    const cleanPhone = phone ? String(phone).replace(/\D/g, '').slice(-10) : '';
+    const cleanEmail = email ? String(email).trim().toLowerCase() : '';
+    const identifier = cleanPhone || cleanEmail;
+
     if (!identifier || !newPassword) {
-      res.status(400).json({ message: 'Email/Phone and New Password are required' });
+      res.status(400).json({ message: 'Mobile number and new password are required' });
       return;
     }
 
@@ -312,14 +358,19 @@ const resetPasswordHandler: RequestHandler = async (req, res): Promise<void> => 
     const user = await prisma.user.findFirst({
       where: {
         OR: [
-          { email: identifier },
-          { phone: identifier }
+          ...(cleanPhone ? [
+            { phone: cleanPhone },
+            { phone: `+91${cleanPhone}` },
+            { phone: `+91 ${cleanPhone.substring(0, 5)} ${cleanPhone.substring(5)}` },
+            { phone: { endsWith: cleanPhone } }
+          ] : []),
+          ...(cleanEmail ? [{ email: cleanEmail }] : [])
         ]
       }
     });
 
     if (!user) {
-      res.status(404).json({ message: 'User with this email was not found' });
+      res.status(404).json({ message: 'No user account found for this mobile number' });
       return;
     }
 
@@ -351,17 +402,22 @@ const sendChangePasswordOtpHandler = async (req: AuthRequest, res: Response): Pr
       return;
     }
 
-    const identifier = user.email || user.phone;
+    const phoneDigits = user.phone ? user.phone.replace(/\D/g, '').slice(-10) : null;
+    const identifier = phoneDigits || user.email;
     if (!identifier) {
-      res.status(400).json({ message: 'No registered email or phone found for this account' });
+      res.status(400).json({ message: 'No registered mobile or email found for this account' });
       return;
     }
 
-    await sendTwilioOTP(identifier, user.email || undefined);
+    await sendTwilioOTP(identifier, user.email || undefined, { smsTemplate: 'CHANGE_PASSWORD', phone: user.phone });
 
-    const maskedTarget = user.email
-      ? user.email.replace(/^(.)(.*)(@.*)$/, (_m, first, middle, domain) => `${first}${'*'.repeat(Math.max(1, middle.length))}${domain}`)
-      : user.phone;
+    // Prefer to show masked phone; fall back to email if phone not on file
+    const phone = user.phone;
+    const maskedTarget = phone
+      ? `+91 ${phone.replace(/\D/g, '').slice(-10).replace(/^(\d{2})(\d{4})(\d{4})$/, '$1****$3')}`
+      : user.email
+        ? user.email.replace(/^(.)(.*)(@.*)$/, (_m: string, first: string, middle: string, domain: string) => `${first}${'*'.repeat(Math.max(1, middle.length))}${domain}`)
+        : 'your registered contact';
 
     res.status(200).json({
       success: true,
@@ -403,9 +459,10 @@ const changePasswordHandler = async (req: AuthRequest, res: Response): Promise<v
       return;
     }
 
-    const identifier = user.email || user.phone;
+    const phoneDigits = user.phone ? user.phone.replace(/\D/g, '').slice(-10) : null;
+    const identifier = phoneDigits || user.email;
     if (!identifier) {
-      res.status(400).json({ message: 'No registered email or phone found on this account' });
+      res.status(400).json({ message: 'No registered mobile or email found on this account' });
       return;
     }
 

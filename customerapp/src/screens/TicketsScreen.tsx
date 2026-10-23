@@ -117,7 +117,8 @@ export const TicketsScreen: React.FC<RootStackScreenProps<'Tickets'>> = ({ route
 
   const [issueType, setIssueType] = useState<string>('Service Quality');
   const [priority, setPriority] = useState<'Normal' | 'High' | 'Urgent'>('Normal');
-  const [selectedBookingId, setSelectedBookingId] = useState<string>('');
+  // Opened from a booking's Help button: that booking is pre-linked.
+  const [selectedBookingId, setSelectedBookingId] = useState<string>(route.params?.bookingId || '');
   const [subject, setSubject] = useState<string>('');
   const [description, setDescription] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);

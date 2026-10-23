@@ -3,6 +3,7 @@ import { createFileRoute, useSearch, useNavigate } from "@tanstack/react-router"
 import { AdminShell } from "@/components/admin/AdminShell";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
+import { timestampColumn, TimestampDetails } from "@/components/admin/Timestamps";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, resolveImageUrl, downloadImage } from "@/lib/api";
@@ -147,6 +148,7 @@ function Properties() {
     { key: "location", label: "Location", render: (r) => <div className="max-w-[150px] truncate" title={r.location}>{r.location}</div> },
     { key: "price", label: "Price", render: (r) => <span className="font-semibold">₹{r.price.toLocaleString()}</span> },
     { key: "owner", label: "Owner", render: (r) => r.ownerName || r.owner?.name || "Admin/System" },
+    timestampColumn<any>("Posted / Updated"),
     {
       key: "verified",
       label: "Status",
@@ -421,6 +423,7 @@ function Properties() {
                     <DialogDescription className="flex items-center gap-2 mt-1 text-base">
                       <MapPin className="h-4 w-4" /> {selectedProperty.location}
                     </DialogDescription>
+                    <TimestampDetails createdAt={selectedProperty.createdAt} updatedAt={selectedProperty.updatedAt} className="mt-1" />
                   </div>
                   <div className="flex items-center gap-3">
                     <StatusBadge property={selectedProperty} />

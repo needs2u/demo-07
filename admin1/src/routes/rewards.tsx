@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RequirePermission } from "@/components/admin/RequirePermission";
+import { MembershipTiersSettings } from "@/components/admin/MembershipTiersSettings";
 
 export const Route = createFileRoute("/rewards")({
   head: () => ({ meta: [{ title: "Rewards — needs2u Admin" }] }),
@@ -219,6 +220,9 @@ function RewardsPage() {
                 </div>
               </CardContent>
             </Card>
+
+            {/* Membership tiers (Standard, Silver, Gold, Platinum…) */}
+            <MembershipTiersSettings />
 
             {/* Milestones */}
             <Card>

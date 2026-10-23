@@ -59,6 +59,7 @@ import LiveTrackingScreen from '../screens/LiveTrackingScreen';
 import BookingCompletedScreen from '../screens/BookingCompletedScreen';
 
 import EditProfileScreen from '../screens/EditProfileScreen';
+import AccountSettingsScreen from '../screens/AccountSettingsScreen';
 import ChangePasswordScreen from '../screens/ChangePasswordScreen';
 import PrivacySafetyScreen from '../screens/PrivacySafetyScreen';
 import TermsOfServiceScreen from '../screens/TermsOfServiceScreen';
@@ -101,6 +102,7 @@ import B2BCollectionScreen from '../screens/b2b/B2BCollectionScreen';
 import B2BManageItemsScreen from '../screens/b2b/B2BManageItemsScreen';
 import B2BItemFormScreen from '../screens/b2b/B2BItemFormScreen';
 import { B2BTabBar, B2B_TAB_ROUTES } from '../screens/b2b/B2BTabBar';
+import { startAnalytics, trackScreen } from '../lib/analytics';
 
 Notifications?.setNotificationHandler({
   handleNotification: async () => ({
@@ -718,6 +720,10 @@ export const AppNavigator = () => {
     <NavigationContainer
       ref={navigationRef}
       initialState={initialNavState}
+      // Screen + time spent for App Analytics. Reads only the current
+      // route's name — nothing is stored (see NAV_STATE_PERSISTENCE_KEY).
+      onReady={() => { startAnalytics(); trackScreen(navigationRef.getCurrentRoute()?.name); }}
+      onStateChange={() => trackScreen(navigationRef.getCurrentRoute()?.name)}
     >
       <Stack.Navigator
         initialRouteName="Splash"
@@ -749,6 +755,7 @@ export const AppNavigator = () => {
         <Stack.Screen name="RazorpayCheckout" component={RazorpayCheckoutScreen} />
 
         {/* Profile & Legal Pages */}
+        <Stack.Screen name="AccountSettings" component={AccountSettingsScreen} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} />
         <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
         <Stack.Screen name="PrivacySafety" component={PrivacySafetyScreen} />

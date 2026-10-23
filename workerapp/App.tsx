@@ -34,7 +34,7 @@ ExpoSplashScreen.preventAutoHideAsync().catch(() => {});
 // native theme at build time) takes over. This JS-side call is belt-and-
 // suspenders for any later runtime reveal of the root view.
 SystemUI.setBackgroundColorAsync('#ffffff').catch(() => {});
-import { getWorkerById, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs, getNetWorkerPayout } from './src/lib/api';
+import { getWorkerById, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs, getNetWorkerPayout, getCustomerTotal } from './src/lib/api';
 import { socket } from './src/lib/socket';
 import { useWorkerStore } from './src/store/workerStore';
 import { setCrashUser } from './src/lib/crashReporting';
@@ -154,12 +154,14 @@ import { LoanInsuranceScreen } from './src/screens/LoanInsuranceScreen';
 import { EditProfileScreen } from './src/screens/EditProfileScreen';
 import { RegisteredServicesScreen } from './src/screens/RegisteredServicesScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
+import { AccountSettingsScreen } from './src/screens/AccountSettingsScreen';
 import { JobHistoryScreen } from './src/screens/JobHistoryScreen';
 import { ActiveJobsScreen } from './src/screens/ActiveJobsScreen';
 import { IncomingJobModal } from './src/components/IncomingJobModal';
 
 import { Job } from './src/screens/JobScreens';
 import { standardTextStyle, originalTextStyle, KeepOriginalText } from './src/lib/typography';
+import { startAnalytics, trackScreen, track } from './src/lib/analytics';
 
 const isWeb = Platform.OS === 'web';
 
@@ -237,6 +239,7 @@ function buildJobFromSnapshot(bookingId: string, snapshot: any): Job {
     // accepted through this path (manual accept from the incoming popup,
     // or Auto-Accept) showed the wrong, higher amount throughout its flow.
     amount: getNetWorkerPayout(snapshot) || snapshot.subcategory?.price || 500,
+    customerTotal: getCustomerTotal(snapshot) || undefined,
     eta: '10 min',
     distance: '2.5 km',
     tag: 'Assigned',
@@ -260,7 +263,7 @@ export default function App() {
   const { width: windowWidth } = useWindowDimensions();
   // Navigation State
   const [activeScreen, setActiveScreen] = useState<
-    'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory' | 'ActiveJobs' | 'LoanApplication' | 'InsuranceApplication' | 'ApplicationStatus'
+    'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory' | 'ActiveJobs' | 'LoanApplication' | 'InsuranceApplication' | 'ApplicationStatus' | 'AccountSettings'
   >('Splash');
   
   // App Global States
@@ -594,13 +597,9 @@ export default function App() {
                 address: job.address || job.location || 'Customer Location',
                 date: job.scheduledDate ? new Date(job.scheduledDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Today',
                 time: job.scheduledTime || 'ASAP',
-                // Every other screen in the job flow (list, details,
-                // accepted, invoice) shows the NET payout via
-                // getNetWorkerPayout — this popup was showing the gross
-                // booking amount instead, so a worker would see e.g.
-                // "Est. Amount: ₹1000" here and then ₹670 for the same job
-                // one tap later, reading as an unexplained pay cut.
-                totalAmount: getNetWorkerPayout(job) || job.subcategory?.price || '...',
+                // The job's price, as the customer sees it — the popup
+                // shows what the partner receives next to it.
+                totalAmount: getCustomerTotal(job) || job.subcategory?.price,
                 lat: job.lat,
                 lng: job.lng,
                 user: job.user || job.customer,
@@ -676,6 +675,16 @@ export default function App() {
     };
   }, [isOnline, worker?._id]);
 
+  // App Analytics: screens and time spent on each
+  useEffect(() => { startAnalytics(); }, []);
+  useEffect(() => { trackScreen(activeScreen); }, [activeScreen]);
+  // A job request popped up for this partner
+  useEffect(() => {
+    if (incomingJobData?.bookingId) {
+      track('job_request_shown', incomingJobData.serviceName || 'Service', { subcategoryId: incomingJobData.subcategoryId || null });
+    }
+  }, [incomingJobData?.bookingId]);
+
   // Handle Android Hardware Back Button
   useEffect(() => {
     const onBackPress = () => {
@@ -685,7 +694,7 @@ export default function App() {
       }
       
       // Map screens to their back destinations
-      const backMap: Record<string, 'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory' | 'ApplicationStatus'> = {
+      const backMap: Record<string, typeof activeScreen> = {
         'Jobs': 'Dashboard',
         'Wallet': 'Dashboard',
         'Notifications': 'Dashboard',
@@ -695,11 +704,15 @@ export default function App() {
         'Vehicles': 'Profile',
         'Kyc': 'Profile',
         'BankInfo': 'Profile',
-        'EditProfile': 'Profile',
+        'EditProfile': 'AccountSettings',
+        'AccountSettings': 'Profile',
         'RegisteredServices': 'Profile',
         'Settings': 'Profile',
         'JobHistory': 'Profile',
         'ApplicationStatus': 'Profile',
+        'LoanApplication': 'Profile',
+        'InsuranceApplication': 'Profile',
+        'ActiveJobs': 'Dashboard',
         'Login': 'Welcome',
         'OTP': 'Login',
         'Onboarding': 'Welcome'
@@ -736,6 +749,7 @@ export default function App() {
         // 3. Now build the activeJob object and navigate so the Jobs tab
         // opens with the job ready.
         const acceptedJob = buildJobFromSnapshot(bookingId, jobSnapshot);
+        track('job_accepted', jobSnapshot.serviceName || 'Service', { source: 'popup', subcategoryId: jobSnapshot.subcategoryId || null });
         setActiveJob(acceptedJob);
         setLaunchJob(acceptedJob);
         navigateTo('Jobs');
@@ -755,6 +769,7 @@ export default function App() {
   };
 
   const handleToggleOnline = () => {
+    track(isOnline ? 'go_offline' : 'go_online', isOnline ? 'go_offline' : 'go_online');
     setIsOnline(!isOnline);
   };
 
@@ -917,7 +932,10 @@ export default function App() {
                     phone: registrationPhone,
                     name: workerName,
                     email: workerEmail,
-                    idToken: firebaseIdToken
+                    idToken: firebaseIdToken,
+                    // Proof the number was confirmed by SMS on onboarding's
+                    // first step; the server requires it once SMS is set up.
+                    phoneToken: data?.phoneToken
                   }),
                   // 3. Subcategory catalog — independent of everything else
                   // in this batch, only needed once we get to mapping
@@ -1173,7 +1191,9 @@ export default function App() {
       case 'InsuranceApplication':
         return <LoanInsuranceScreen initialTab="insurance" onBack={() => navigateTo('Profile')} />;
       case 'EditProfile':
-        return <EditProfileScreen onBack={() => navigateTo('Profile')} />;
+        return <EditProfileScreen onBack={() => navigateTo('AccountSettings')} />;
+      case 'AccountSettings':
+        return <AccountSettingsScreen onBack={() => navigateTo('Profile')} onNavigateTo={(screen) => navigateTo(screen)} />;
       case 'RegisteredServices':
         return <RegisteredServicesScreen onBack={() => navigateTo('Profile')} />;
       case 'Settings':
@@ -1255,7 +1275,7 @@ export default function App() {
   // Pages whose header is drawn here, and pages that draw the same blue
   // header themselves. On all of them the blue runs up behind the status bar.
   const hasShellHeader = ['Wallet', 'Earnings', 'Notifications', 'Profile', 'Support', 'Vehicles'].includes(activeScreen);
-  const hasBlueHeader = hasShellHeader || ['Jobs', 'Kyc', 'BankInfo', 'EditProfile', 'RegisteredServices', 'Settings', 'JobHistory', 'ActiveJobs', 'LoanApplication', 'InsuranceApplication', 'ApplicationStatus'].includes(activeScreen);
+  const hasBlueHeader = hasShellHeader || ['Jobs', 'Kyc', 'BankInfo', 'EditProfile', 'AccountSettings', 'RegisteredServices', 'Settings', 'JobHistory', 'ActiveJobs', 'LoanApplication', 'InsuranceApplication', 'ApplicationStatus'].includes(activeScreen);
 
   const appView = (
     <AppContainerComponent style={[styles.appContainer, hasBlueHeader && styles.walletContainer]} {...containerProps}>
@@ -1389,7 +1409,10 @@ export default function App() {
       <IncomingJobModal 
         jobData={incomingJobData} 
         onAccept={handleAcceptIncomingJob} 
-        onDecline={() => setIncomingJobData(null)} 
+        onDecline={() => {
+          track('job_declined', incomingJobData?.serviceName || 'Service', { source: 'popup', subcategoryId: incomingJobData?.subcategoryId || null });
+          setIncomingJobData(null);
+        }}
       />
     </SafeAreaProvider>
   );

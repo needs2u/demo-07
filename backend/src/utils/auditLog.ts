@@ -1,5 +1,6 @@
 import prisma from '../prismaClient';
 import { AuthRequest } from '../middleware/auth';
+import { markAuditLogged } from './adminAuditMiddleware';
 
 // Fire-and-forget by design — a logging failure must never block or fail
 // the actual role/admin change it's recording. actorId comes from the
@@ -18,6 +19,8 @@ export const logAudit = async (
   details?: Record<string, unknown>
 ): Promise<void> => {
   const actorId = req.user?.id || null;
+  // This entry replaces the generic one adminAuditMiddleware would write.
+  markAuditLogged(req);
   try {
     const actor = actorId
       ? await prisma.adminUser.findUnique({ where: { id: actorId }, select: { username: true } })

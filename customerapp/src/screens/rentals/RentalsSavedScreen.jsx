@@ -6,6 +6,7 @@ import PropertyListCard from './components/PropertyListCard';
 import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../constants/translations';
+import { BackButton } from '../../components/BackButton';
 
 export default function SavedScreen({ navigation }) {
   const { properties, favoritePropertyIds, toggleFavorite } = useStore(
@@ -23,11 +24,14 @@ export default function SavedScreen({ navigation }) {
 
   return (
     <SafeAreaView style={{ flex: 1 }} className="bg-bg">
-      <View className="px-5 py-3">
-        <Text className="text-2xl font-bold text-text-primary">{t('rentalssaved_title')}</Text>
-        <Text className="text-sm text-text-secondary mt-1">
-          {savedProperties.length} {t('rentalssaved_count_suffix')}
-        </Text>
+      <View className="px-5 py-3 flex-row items-center">
+        <BackButton onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Main', { screen: 'RentalsHome' }))} style={{ marginRight: 12 }} />
+        <View className="flex-1">
+          <Text className="text-2xl font-bold text-text-primary">{t('rentalssaved_title')}</Text>
+          <Text className="text-sm text-text-secondary mt-1">
+            {savedProperties.length} {t('rentalssaved_count_suffix')}
+          </Text>
+        </View>
       </View>
 
       {savedProperties.length > 0 ? (

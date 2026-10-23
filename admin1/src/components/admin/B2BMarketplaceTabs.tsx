@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Star, Paperclip } from "lucide-react";
 import { api, resolveImageUrl } from "@/lib/api";
 import { DataTable, Column } from "@/components/admin/DataTable";
+import { timestampColumn, formatDateTime } from "@/components/admin/Timestamps";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +17,6 @@ import { Switch } from "@/components/ui/switch";
 // themselves stay in routes/b2b.tsx.
 
 const money = (v: any) => (v == null ? "—" : `₹${Number(v).toLocaleString("en-IN")}`);
-const date = (v: any) => (v ? new Date(v).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 
 const QUOTE_STATUS_CLASS: Record<string, string> = {
   Pending: "bg-yellow-500 text-white",
@@ -123,6 +123,7 @@ export function B2BSubCategoriesTab() {
     { key: "categoryId", label: "Category", render: (r) => <Badge variant="outline">{categoryName(r.categoryId)}</Badge> },
     { key: "icon", label: "Icon", render: (r) => <span className="text-muted-foreground">{r.icon || "—"}</span> },
     { key: "sortOrder", label: "Order" },
+    timestampColumn<any>(),
     {
       key: "active", label: "Active",
       render: (r) => <Switch checked={r.active !== false} onCheckedChange={(v) => toggleMutation.mutate({ id: r.id, active: v })} />,
@@ -242,6 +243,7 @@ export function B2BItemsTab() {
     { key: "price", label: "Price", render: (r) => r.price != null ? `${money(r.price)}${r.unit ? ` / ${r.unit}` : ""}` : "On request" },
     { key: "moq", label: "MOQ", render: (r) => r.moq != null ? `${r.moq}${r.moqUnit ? ` ${r.moqUnit}` : ""}` : "—" },
     // Switching an item off hides it from buyers without deleting it.
+    timestampColumn<any>(),
     { key: "active", label: "Visible", render: (r) => <Switch checked={r.active !== false} onCheckedChange={(v) => toggleMutation.mutate({ id: r.id, active: v })} /> },
     {
       key: "actions", label: "", className: "w-[90px]",
@@ -398,7 +400,7 @@ export function B2BQuotesTab() {
   const isOpen = selected && (selected.status === "Pending" || selected.status === "Quote Received" || selected.status === "Replied");
 
   const cols: Column<any>[] = [
-    { key: "createdAt", label: "Date", render: (r) => date(r.createdAt) },
+    timestampColumn<any>("Requested / Updated"),
     { key: "customer", label: "Buyer", render: (r) => <div><div className="font-medium">{r.customer?.name}</div><div className="text-[11px] text-muted-foreground">{r.customer?.phone || r.customer?.email}</div></div> },
     { key: "business", label: "Business", render: (r) => <div className="max-w-[160px] truncate" title={r.business?.name}>{r.business?.name}</div> },
     { key: "itemName", label: "Request", render: (r) => <div className="max-w-[220px] truncate" title={r.itemName || r.message}>{r.itemName || r.message}</div> },
@@ -438,10 +440,11 @@ export function B2BQuotesTab() {
               {row("Attachment", selected.attachment
                 ? <a href={resolveImageUrl(selected.attachment)} target="_blank" rel="noreferrer" className="text-primary hover:underline inline-flex items-center gap-1"><Paperclip className="h-3.5 w-3.5" />Open file</a>
                 : null)}
-              {row("Requested on", date(selected.createdAt))}
+              {row("Requested on", formatDateTime(selected.createdAt))}
+              {row("Last updated", formatDateTime(selected.updatedAt))}
               {row("Quoted price", selected.quotedPrice != null ? money(selected.quotedPrice) : null)}
               {row("Business reply", selected.ownerReply ? <span className="whitespace-pre-wrap">{selected.ownerReply}</span> : null)}
-              {row("Replied on", selected.repliedAt ? date(selected.repliedAt) : null)}
+              {row("Replied on", selected.repliedAt ? formatDateTime(selected.repliedAt) : null)}
               {selected.status === "Confirmed" ? row("Order", selected.orderStatus || "Processing") : null}
             </div>
           )}
@@ -490,7 +493,7 @@ export function B2BReviewsTab() {
   });
 
   const cols: Column<any>[] = [
-    { key: "createdAt", label: "Date", render: (r) => date(r.updatedAt || r.createdAt) },
+    timestampColumn<any>("Posted / Edited"),
     { key: "business", label: "Business", render: (r) => <div className="max-w-[180px] truncate font-medium" title={r.business?.name}>{r.business?.name}</div> },
     { key: "user", label: "Reviewer", render: (r) => <div><div>{r.user?.name}</div><div className="text-[11px] text-muted-foreground">{r.user?.phone}</div></div> },
     { key: "rating", label: "Rating", render: (r) => <span className="inline-flex items-center gap-1"><Star className="h-3.5 w-3.5 text-yellow-500 fill-yellow-500" />{r.rating}</span> },

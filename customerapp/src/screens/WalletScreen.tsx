@@ -6,6 +6,7 @@ import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
+import { BackButton } from '../components/BackButton';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
@@ -89,6 +90,10 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
       {/* Header */}
       <View className="bg-white px-5 py-4 border-b border-slate-100 flex-row justify-between items-center">
         <View className="flex-row items-center">
+          <BackButton
+            onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Main', { screen: 'HomeTab' }))}
+            style={{ marginRight: 12 }}
+          />
           <Text className="text-slate-800 font-extrabold text-lg">{t('my_wallet')}</Text>
         </View>
 

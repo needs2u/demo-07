@@ -15,6 +15,7 @@ import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getPropertyImage } from './utils/imageUtils';
 import { useTranslation } from '../../constants/translations';
+import { BackButton } from '../../components/BackButton';
 
 export default function RentalsChatsScreen({ navigation, route }) {
   const { user, properties, bookings, loadBookings } = useStore(
@@ -176,11 +177,18 @@ export default function RentalsChatsScreen({ navigation, route }) {
     </View>
   );
 
+  const handleBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Main', { screen: 'RentalsHome' }));
+
   if (!user) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' }}>
-        <Ionicons name="person-outline" size={56} color="#CBD5E1" />
-        <Text style={{ color: '#64748B', fontWeight: '600', marginTop: 16, fontSize: 15 }}>{t('rentalschats_login_required')}</Text>
+      <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
+        <View style={{ paddingHorizontal: 20, paddingTop: 8 }}>
+          <BackButton onPress={handleBack} style={{ alignSelf: 'flex-start' }} />
+        </View>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name="person-outline" size={56} color="#CBD5E1" />
+          <Text style={{ color: '#64748B', fontWeight: '600', marginTop: 16, fontSize: 15 }}>{t('rentalschats_login_required')}</Text>
+        </View>
       </SafeAreaView>
     );
   }
@@ -193,15 +201,19 @@ export default function RentalsChatsScreen({ navigation, route }) {
         backgroundColor: '#FFFFFF',
         borderBottomWidth: 1, borderBottomColor: '#F1F5F9',
         shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, elevation: 2,
+        flexDirection: 'row', alignItems: 'center',
       }}>
-        <Text style={{ fontSize: 22, fontWeight: '800', color: '#1E293B' }}>
-          {scopedProperty ? t('rentalschats_leads_title') : t('rentalschats_chats_title')}
-        </Text>
-        <Text style={{ fontSize: 13, color: '#64748B', marginTop: 2 }} numberOfLines={1}>
-          {scopedProperty
-            ? scopedProperty.title
-            : `${chats.length} ${chats.length === 1 ? t('rentalschats_active_conversation') : t('rentalschats_active_conversations')}`}
-        </Text>
+        <BackButton onPress={handleBack} style={{ marginRight: 12 }} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 22, fontWeight: '800', color: '#1E293B' }}>
+            {scopedProperty ? t('rentalschats_leads_title') : t('rentalschats_chats_title')}
+          </Text>
+          <Text style={{ fontSize: 13, color: '#64748B', marginTop: 2 }} numberOfLines={1}>
+            {scopedProperty
+              ? scopedProperty.title
+              : `${chats.length} ${chats.length === 1 ? t('rentalschats_active_conversation') : t('rentalschats_active_conversations')}`}
+          </Text>
+        </View>
       </View>
 
       {loading ? (

@@ -71,7 +71,7 @@ Base path `/api`. Grouped by concern; ⚠ marks routes with **no authentication 
 Full CRUD on categories and `/​:categoryId/subcategories`, plus `GET /subcategories/trending`, `/subcategories/all`.
 
 ### Workers (`/api/workers`) ⚠ — entirely unauthenticated
-`GET /`, `GET/PUT /:id` · `POST /send-otp`, `/verify-otp`, `/register`, `/login` (issues **no JWT**) · `GET /:id/bookings` · `PATCH /:id/bookings/:bookingId/status` (start-with-OTP, before/after images, complete) · `PATCH /:id/availability` · `GET/POST /:id/vehicles`, `PATCH /:id/vehicles/:vehicleId/status` · `GET /:id/earnings` · `GET /:id/jobs/available`, `POST /:id/jobs/:bookingId/accept` · `POST /:id/push-token` · `GET/POST /:id/kyc`, `PATCH /:id/kyc/status` · `GET/POST /:id/bank`, `PATCH /:id/bank/status`
+`GET /`, `GET/PUT /:id` · `POST /send-otp`, `/verify-otp` · `POST /send-phone-otp`, `/verify-phone-otp` (partner sign-up: SMS code for the mobile number; `/register` requires the resulting `phoneToken` once SMS is set up) · `POST /register`, `/login` (issues **no JWT**) · `GET /:id/bookings` · `PATCH /:id/bookings/:bookingId/status` (start-with-OTP, before/after images, complete) · `PATCH /:id/availability` · `GET/POST /:id/vehicles`, `PATCH /:id/vehicles/:vehicleId/status` · `GET /:id/earnings` · `GET /:id/jobs/available`, `POST /:id/jobs/:bookingId/accept` · `POST /:id/push-token` · `GET/POST /:id/kyc`, `PATCH /:id/kyc/status` · `GET/POST /:id/bank`, `PATCH /:id/bank/status`
 
 ### Bookings (`/api/bookings`)
 `GET /all` ⚠ (unauth, dumps every booking) · `GET /` (JWT — own/property-owner bookings) · `POST /` (JWT — create, generates start OTP, emits socket + Expo push to nearby workers) · `PATCH /:id/status`, `/:id/tip`, `/:id/review` (JWT)

@@ -26,6 +26,7 @@ import paymentRoutes from './routes/payments';
 import rolesRoutes from './routes/roles';
 import adminUsersRoutes from './routes/adminUsers';
 import auditLogRoutes from './routes/auditLog';
+import { adminAuditMiddleware } from './utils/adminAuditMiddleware';
 import subscriptionsRoutes from './routes/subscriptions';
 import companiesRoutes from './routes/companies';
 import propertiesRoutes from './routes/properties';
@@ -36,6 +37,8 @@ import razorpayRoutes from './routes/razorpay';
 import couponsRoutes from './routes/coupons';
 import settingsRoutes from './routes/settings';
 import milestonesRoutes from './routes/milestones';
+import membershipRoutes from './routes/membership';
+import analyticsRoutes from './routes/analytics';
 import payoutRoutes from './routes/payouts';
 import refundRoutes from './routes/refunds';
 import cartRoutes from './routes/cart';
@@ -85,6 +88,8 @@ app.set('io', io);
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
+// Every admin create/update/delete and admin sign-in → AuditLog
+app.use(adminAuditMiddleware);
 
 app.use((req, res, next) => {
   // Trigger auto-reload after prisma generation
@@ -123,6 +128,8 @@ app.use('/api/razorpay', razorpayRoutes);
 app.use('/api/coupons', couponsRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/milestones', milestonesRoutes);
+app.use('/api/membership', membershipRoutes);
+app.use('/api/analytics', analyticsRoutes);
 app.use('/api/payouts', payoutRoutes);
 app.use('/api/refunds', refundRoutes);
 app.use('/api/cart', cartRoutes);
@@ -558,6 +565,7 @@ const ensureDatabaseColumns = async () => {
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "priorityFee" DOUBLE PRECISION DEFAULT 0;`,
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "additionalCharges" DOUBLE PRECISION DEFAULT 0;`,
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "additionalChargesNote" TEXT;`,
+    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "parcelDeclaration" JSONB;`,
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "subServicePreference" TEXT;`,
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "qualityStatus" TEXT;`,
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "propertyId" TEXT;`,
@@ -604,6 +612,27 @@ const ensureDatabaseColumns = async () => {
     `ALTER TABLE "Worker" ADD COLUMN IF NOT EXISTS "permanentDeleteAt" TIMESTAMP(3);`,
     `ALTER TABLE "Worker" ADD COLUMN IF NOT EXISTS "prefArea" TEXT DEFAULT '';`,
 
+    // App usage analytics (routes/analytics.ts)
+    `CREATE TABLE IF NOT EXISTS "AnalyticsEvent" (
+      "id" TEXT PRIMARY KEY,
+      "app" TEXT NOT NULL,
+      "type" TEXT NOT NULL,
+      "name" TEXT NOT NULL,
+      "screen" TEXT,
+      "durationMs" INTEGER,
+      "actorId" TEXT,
+      "actorRole" TEXT,
+      "deviceId" TEXT NOT NULL,
+      "sessionId" TEXT NOT NULL,
+      "platform" TEXT,
+      "appVersion" TEXT,
+      "props" JSONB,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );`,
+    `CREATE INDEX IF NOT EXISTS "AnalyticsEvent_app_createdAt_idx" ON "AnalyticsEvent"("app", "createdAt");`,
+    `CREATE INDEX IF NOT EXISTS "AnalyticsEvent_type_createdAt_idx" ON "AnalyticsEvent"("type", "createdAt");`,
+    `CREATE INDEX IF NOT EXISTS "AnalyticsEvent_createdAt_idx" ON "AnalyticsEvent"("createdAt");`,
+
     // Create SubService table if not exists
     `CREATE TABLE IF NOT EXISTS "SubService" (
       "id" TEXT PRIMARY KEY,
@@ -641,6 +670,10 @@ const ensureDatabaseColumns = async () => {
       CONSTRAINT "SubService_subcategoryId_fkey" FOREIGN KEY ("subcategoryId") REFERENCES "Subcategory"("id") ON DELETE CASCADE ON UPDATE CASCADE
     );`,
     `CREATE INDEX IF NOT EXISTS "SubService_subcategoryId_idx" ON "SubService"("subcategoryId");`,
+    // Audit Log page: newest first, filtered by admin or section.
+    `CREATE INDEX IF NOT EXISTS "AuditLog_createdAt_idx" ON "AuditLog"("createdAt");`,
+    `CREATE INDEX IF NOT EXISTS "AuditLog_actorId_createdAt_idx" ON "AuditLog"("actorId", "createdAt");`,
+    `CREATE INDEX IF NOT EXISTS "AuditLog_targetType_createdAt_idx" ON "AuditLog"("targetType", "createdAt");`,
     `ALTER TABLE "SubService" ADD COLUMN IF NOT EXISTS "visitationFee" DOUBLE PRECISION;`
   ];
 

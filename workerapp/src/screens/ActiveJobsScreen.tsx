@@ -12,7 +12,8 @@ import {
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-import { getNetWorkerPayout } from '../lib/api';
+import { getNetWorkerPayout, getCustomerTotal } from '../lib/api';
+import { JobPrice } from '../components/JobPrice';
 import { Job } from './JobScreens';
 import { useResponsive } from '../lib/useResponsive';
 import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
@@ -66,6 +67,7 @@ export const ActiveJobsScreen: React.FC<ActiveJobsScreenProps> = ({ onBack, onSe
       id: booking._id || booking.id,
       tag: 'Assigned',
       amount: getNetWorkerPayout(booking),
+      customerTotal: getCustomerTotal(booking),
       priorityFee: booking.priorityFee || 0,
       serviceType:
         tName(booking.subcategory?.id, booking.subcategory?.name || booking.serviceName || 'General Service') +
@@ -118,7 +120,7 @@ export const ActiveJobsScreen: React.FC<ActiveJobsScreenProps> = ({ onBack, onSe
                   </View>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={styles.amountText}>₹{Number(getNetWorkerPayout(job) || 0).toFixed(2)}</Text>
+                  <JobPrice customerTotal={getCustomerTotal(job)} partnerEarns={getNetWorkerPayout(job)} priceStyle={[styles.amountText, { marginBottom: 0 }]} style={{ marginBottom: 6 }} />
                   <Badge label={job.status} type={badgeTypeForStatus(job.status)} />
                 </View>
               </View>

@@ -2,6 +2,7 @@ import express, { Response, RequestHandler } from 'express';
 import crypto from 'crypto';
 import fetch from 'node-fetch';
 import prisma from '../prismaClient';
+import { loadTimePricingRules, findTimePricingRule, applyTimePricing } from '../lib/timePricing';
 import { refundCancelledBooking } from '../lib/refunds';
 import { cancelAllAddOns } from '../lib/addons';
 import { claimCouponForBooking, confirmCouponClaim } from '../lib/coupons';
@@ -421,6 +422,13 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // "price doesn't match". Summing each matched item's own price gives an
     // honest floor for the bundle instead.
     let combinedSubServicesFloor: number | null = null;
+    // Admin's time-based pricing (Settings > Time-Based Pricing): the period
+    // this booking's start time falls in, if any. Priced at the adjusted
+    // rate in the apps, so the price floor below has to use it too, or an
+    // off-peak discount would be rejected as underpriced.
+    const timePricingRule = subcategory
+      ? findTimePricingRule(await loadTimePricingRules(), time, subcategory.categoryId)
+      : null;
     if (subcategory && subServicePreference) {
       // The whole text is tried as one sub-service name first: several real
       // names contain a comma themselves ("Tap, Mixer Repair"), and splitting
@@ -441,7 +449,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
           // fees of its own and could reject a correctly priced bundle.
           combinedSubServicesFloor = matches.reduce((sum, s) => {
             const itemPricing = resolveEffectivePricing(s, subcategory);
-            return sum + resolveExpectedTotal(itemPricing, resolveDiscountedUnitPrice(itemPricing));
+            return sum + resolveExpectedTotal(itemPricing, applyTimePricing(resolveDiscountedUnitPrice(itemPricing), timePricingRule));
           }, 0);
         }
         matchedSubServicesForRouting = matches;
@@ -475,7 +483,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       // rejected every discounted booking.
       const expectedTotal = combinedSubServicesFloor != null
         ? combinedSubServicesFloor
-        : resolveExpectedTotal(effectivePricing, resolveDiscountedUnitPrice(effectivePricing) * (quantity || 1));
+        : resolveExpectedTotal(effectivePricing, applyTimePricing(resolveDiscountedUnitPrice(effectivePricing), timePricingRule) * (quantity || 1));
       const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0) + finalWalletDiscount;
       const expectedFloor = Math.max(0, expectedTotal - totalDiscounts);
 
@@ -797,6 +805,14 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
               subServicePreference: booking.subServicePreference,
               address: booking.address,
               totalAmount: booking.totalAmount,
+              // The stored fee amounts, so the partner app can show what the
+              // partner receives (getNetWorkerPayout) next to the job price.
+              // Without them it took the whole price as the partner's share.
+              gstAmount: booking.gstAmount,
+              convenienceFee: booking.convenienceFee,
+              insuranceFee: booking.insuranceFee,
+              platformFee: booking.platformFee,
+              priorityFee: booking.priorityFee,
               date: booking.date,
               time: booking.time,
               quantity: booking.quantity,

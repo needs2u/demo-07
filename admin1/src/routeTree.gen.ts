@@ -12,6 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountDeletionsRouteImport } from './routes/account-deletions'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
+import { Route as AppAnalyticsRouteImport } from './routes/app-analytics'
+import { Route as AuditLogRouteImport } from './routes/audit-log'
 import { Route as B2bRouteImport } from './routes/b2b'
 import { Route as BookingsRouteImport } from './routes/bookings'
 import { Route as CatalogRouteImport } from './routes/catalog'
@@ -49,6 +51,16 @@ const AccountDeletionsRoute = AccountDeletionsRouteImport.update({
 const AnalyticsRoute = AnalyticsRouteImport.update({
   id: '/analytics',
   path: '/analytics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppAnalyticsRoute = AppAnalyticsRouteImport.update({
+  id: '/app-analytics',
+  path: '/app-analytics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuditLogRoute = AuditLogRouteImport.update({
+  id: '/audit-log',
+  path: '/audit-log',
   getParentRoute: () => rootRouteImport,
 } as any)
 const B2bRoute = B2bRouteImport.update({
@@ -171,6 +183,8 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account-deletions': typeof AccountDeletionsRoute
   '/analytics': typeof AnalyticsRoute
+  '/app-analytics': typeof AppAnalyticsRoute
+  '/audit-log': typeof AuditLogRoute
   '/b2b': typeof B2bRoute
   '/bookings': typeof BookingsRoute
   '/catalog': typeof CatalogRoute
@@ -199,6 +213,8 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account-deletions': typeof AccountDeletionsRoute
   '/analytics': typeof AnalyticsRoute
+  '/app-analytics': typeof AppAnalyticsRoute
+  '/audit-log': typeof AuditLogRoute
   '/b2b': typeof B2bRoute
   '/bookings': typeof BookingsRoute
   '/catalog': typeof CatalogRoute
@@ -228,6 +244,8 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/account-deletions': typeof AccountDeletionsRoute
   '/analytics': typeof AnalyticsRoute
+  '/app-analytics': typeof AppAnalyticsRoute
+  '/audit-log': typeof AuditLogRoute
   '/b2b': typeof B2bRoute
   '/bookings': typeof BookingsRoute
   '/catalog': typeof CatalogRoute
@@ -258,6 +276,8 @@ export interface FileRouteTypes {
     | '/'
     | '/account-deletions'
     | '/analytics'
+    | '/app-analytics'
+    | '/audit-log'
     | '/b2b'
     | '/bookings'
     | '/catalog'
@@ -286,6 +306,8 @@ export interface FileRouteTypes {
     | '/'
     | '/account-deletions'
     | '/analytics'
+    | '/app-analytics'
+    | '/audit-log'
     | '/b2b'
     | '/bookings'
     | '/catalog'
@@ -314,6 +336,8 @@ export interface FileRouteTypes {
     | '/'
     | '/account-deletions'
     | '/analytics'
+    | '/app-analytics'
+    | '/audit-log'
     | '/b2b'
     | '/bookings'
     | '/catalog'
@@ -343,6 +367,8 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountDeletionsRoute: typeof AccountDeletionsRoute
   AnalyticsRoute: typeof AnalyticsRoute
+  AppAnalyticsRoute: typeof AppAnalyticsRoute
+  AuditLogRoute: typeof AuditLogRoute
   B2bRoute: typeof B2bRoute
   BookingsRoute: typeof BookingsRoute
   CatalogRoute: typeof CatalogRoute
@@ -389,6 +415,20 @@ declare module '@tanstack/react-router' {
       path: '/analytics'
       fullPath: '/analytics'
       preLoaderRoute: typeof AnalyticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/app-analytics': {
+      id: '/app-analytics'
+      path: '/app-analytics'
+      fullPath: '/app-analytics'
+      preLoaderRoute: typeof AppAnalyticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/audit-log': {
+      id: '/audit-log'
+      path: '/audit-log'
+      fullPath: '/audit-log'
+      preLoaderRoute: typeof AuditLogRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/b2b': {
@@ -559,6 +599,8 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountDeletionsRoute: AccountDeletionsRoute,
   AnalyticsRoute: AnalyticsRoute,
+  AppAnalyticsRoute: AppAnalyticsRoute,
+  AuditLogRoute: AuditLogRoute,
   B2bRoute: B2bRoute,
   BookingsRoute: BookingsRoute,
   CatalogRoute: CatalogRoute,

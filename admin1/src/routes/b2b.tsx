@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
+import { timestampColumn, TimestampDetails } from "@/components/admin/Timestamps";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, resolveImageUrl, downloadImage } from "@/lib/api";
@@ -195,6 +196,7 @@ function B2BBusinesses() {
     { key: "category", label: "Category", render: (r) => <Badge variant="outline">{r.category}</Badge> },
     { key: "location", label: "Location", render: (r) => <div className="max-w-[150px] truncate" title={r.location}>{r.location}</div> },
     { key: "email", label: "Email", render: (r) => <div className="max-w-[150px] truncate text-muted-foreground">{r.email}</div> },
+    timestampColumn<any>(),
     {
       key: "isVerified",
       label: "Status",
@@ -587,6 +589,7 @@ function B2BBusinesses() {
                     <DialogDescription className="flex items-center gap-2 mt-1 text-base">
                       <MapPin className="h-4 w-4" /> {selectedBusiness.location}
                     </DialogDescription>
+                    <TimestampDetails createdAt={selectedBusiness.createdAt} updatedAt={selectedBusiness.updatedAt} className="mt-1" />
                   </div>
                   <Badge variant={selectedBusiness.isVerified ? "default" : "secondary"} className={`text-sm px-3 py-1 ${selectedBusiness.isVerified ? 'bg-green-600' : 'bg-yellow-500 text-white'}`}>
                     {selectedBusiness.isVerified ? 'VERIFIED' : 'PENDING REVIEW'}

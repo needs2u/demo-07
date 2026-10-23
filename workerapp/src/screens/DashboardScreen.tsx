@@ -36,7 +36,8 @@ import {
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-import { updateWorkerAvailability, resolveImageUrl, getNetWorkerPayout, getDeliveryPlans } from '../lib/api';
+import { updateWorkerAvailability, resolveImageUrl, getNetWorkerPayout, getCustomerTotal, getDeliveryPlans } from '../lib/api';
+import { JobPrice } from '../components/JobPrice';
 import * as Location from 'expo-location';
 import { useResponsive } from '../lib/useResponsive';
 import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
@@ -383,6 +384,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               id: activeJob._id,
               tag: 'Nearby',
               amount: getNetWorkerPayout(activeJob),
+              customerTotal: getCustomerTotal(activeJob),
               priorityFee: activeJob.priorityFee || 0,
               serviceType: tName(activeJob.subcategory?.id, activeJob.subcategory?.name || activeJob.serviceName || 'General Service') + ((activeJob.quantity || 1) > 1 ? ` × ${activeJob.quantity}` : ''),
               address: activeJob.address,
@@ -490,6 +492,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   id: job._id,
                   tag: 'Nearby',
                   amount: getNetWorkerPayout(job),
+                  customerTotal: getCustomerTotal(job),
                   priorityFee: job.priorityFee || 0,
                   serviceType: tName(job.subcategory?.id, job.subcategory?.name || job.serviceName || 'General Service') + ((job.quantity || 1) > 1 ? ` × ${job.quantity}` : ''),
                   address: job.address,
@@ -515,7 +518,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#5b21b6' }} numberOfLines={1}>⚡ +₹{Number(job.priorityFee || 0).toFixed(2)} Tip</Text>
                       </View>
                     ) : null}
-                    <Text style={styles.jobAmount}>₹{Number(getNetWorkerPayout(job) || 0).toFixed(2)}</Text>
+                    <JobPrice customerTotal={getCustomerTotal(job)} partnerEarns={getNetWorkerPayout(job)} priceStyle={styles.jobAmount} />
                   </View>
                 </View>
                 <Text style={styles.jobServiceTitle} numberOfLines={1}>{tName(job.subcategory?.id, job.subcategory?.name || t('dash_service_fallback'))}</Text>

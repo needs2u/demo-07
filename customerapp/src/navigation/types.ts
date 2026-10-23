@@ -41,6 +41,7 @@ export type RootStackParamList = {
   LiveTracking: { bookingId: string };
   BookingCompleted: { bookingId: string };
   EditProfile: undefined;
+  AccountSettings: undefined;
   ChangePassword: undefined;
   PrivacySafety: undefined;
   TermsOfService: undefined;
@@ -56,7 +57,7 @@ export type RootStackParamList = {
   Cart: undefined;
   Subscriptions: undefined;
   Bookings: undefined;
-  Tickets: { initialView?: 'form' | 'list'; initialTab?: 'form' | 'list'; categoryId?: string; subcategoryId?: string } | undefined;
+  Tickets: { initialView?: 'form' | 'list'; initialTab?: 'form' | 'list'; categoryId?: string; subcategoryId?: string; bookingId?: string } | undefined;
   
   // Rentals Flow - Original screens
   RentalsHome: { activeCategory?: string } | undefined;

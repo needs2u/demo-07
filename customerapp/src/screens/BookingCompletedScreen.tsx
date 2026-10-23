@@ -7,6 +7,7 @@ import { RootStackScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
+import { BackButton } from '../components/BackButton';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
@@ -30,10 +31,18 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
   const [reviewText, setReviewText] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const goBack = () =>
+    navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Main', { screen: 'HomeTab' });
+
   if (!booking) {
     return (
-      <SafeAreaView className="flex-1 bg-white justify-center items-center">
-        <Text className="text-slate-500 font-bold">{t('booking_details_not_found')}</Text>
+      <SafeAreaView className="flex-1 bg-white">
+        <View className="px-5 py-4">
+          <BackButton onPress={goBack} style={{ alignSelf: 'flex-start' }} />
+        </View>
+        <View className="flex-1 justify-center items-center">
+          <Text className="text-slate-500 font-bold">{t('booking_details_not_found')}</Text>
+        </View>
       </SafeAreaView>
     );
   }
@@ -65,6 +74,10 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
   return (
     <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
+
+      <View className="px-5 pt-3" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
+        <BackButton onPress={goBack} style={{ alignSelf: 'flex-start' }} />
+      </View>
 
       <KeyboardAwareScrollView
         showsVerticalScrollIndicator={false}
