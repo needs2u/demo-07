@@ -2,9 +2,11 @@ import { create } from 'zustand';
 import { Category, Subcategory, Worker, Booking, Transaction } from '../types';
 import { Language } from '../constants/translations';
 import apiClient, { setAuthToken, resolveImageUrl } from '../api/client';
+import { TimePricingRule, parseTimePricingRules, TIME_PRICING_KEY } from '../lib/timePricing';
 import { loadSubServiceRows, resolveEffectivePricing } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { parseWalletOffers, WalletOffer } from '../lib/walletOffers';
+import { track } from '../lib/analytics';
 
 // Android can reclaim this app's whole process while a camera/gallery
 // picker is in the foreground (see AppNavigator.tsx's nav-state-restore
@@ -233,7 +235,7 @@ interface AppState {
   isAuthLoading: boolean;
   user: any | null;
   checkAuth: () => Promise<void>;
-  login: (data?: any) => Promise<void>;
+  login: (data?: any) => Promise<any>;
   register: (data: any) => Promise<void>;
   // Persists an already-issued token/user (e.g. from a verify-otp response
   // that came back "this account already exists" — that response already
@@ -355,6 +357,8 @@ interface AppState {
 
   // Platform & Payment Settings
   codFee: number;
+  // Admin's time-based pricing periods (Settings > Time-Based Pricing)
+  timePricingRules: TimePricingRule[];
   codEnabled: boolean;
   // Discounts for paying by wallet (admin: Settings > Wallet).
   walletOffers: WalletOffer[];
@@ -690,6 +694,15 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
   },
   addToCart: async (item) => {
     const state = get();
+    // Cart ids are "<serviceId>-<option>"; service ids have hyphens too, so
+    // the longest known service id the cart id starts with is the service
+    // (same rule as CartScreen's getOriginalSubcategoryId).
+    const cartId = String(item.id);
+    const serviceId = (state.subcategories || [])
+      .map((s: any) => String(s.id || s._id || ''))
+      .filter((id: string) => id && (cartId === id || cartId.startsWith(`${id}-`)))
+      .sort((a: string, b: string) => b.length - a.length)[0] || cartId;
+    track('add_to_cart', item.name || cartId, { subcategoryId: serviceId });
     const existing = state.cart.find((x) => x.id === item.id);
     set({
       cart: existing
@@ -1038,6 +1051,11 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
       set((state) => ({
         bookings: [mapped, ...state.bookings]
       }));
+      track('booking_placed', mapped.serviceName || 'Service', {
+        subcategoryId: res.data?.subcategoryId || null,
+        amount: Number(res.data?.totalAmount) || 0,
+        payment: res.data?.paymentMethod || null,
+      });
       return mapped;
     } catch (err) {
       console.error(err);
@@ -1377,6 +1395,7 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
   // Platform & Payment Settings
   codFee: 20,
   codEnabled: true,
+  timePricingRules: [],
   walletOffers: [],
   loadPlatformSettings: async () => {
     try {
@@ -1388,6 +1407,7 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
           codFee: codFeeSetting && !isNaN(Number(codFeeSetting.value)) ? Number(codFeeSetting.value) : 20,
           codEnabled: codEnabledSetting ? codEnabledSetting.value !== 'false' : true,
           walletOffers: parseWalletOffers(res.data.find((s: any) => s.key === 'WALLET_OFFERS')?.value),
+          timePricingRules: parseTimePricingRules(res.data.find((s: any) => s.key === TIME_PRICING_KEY)?.value),
         });
       }
     } catch (e) {

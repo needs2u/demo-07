@@ -19,9 +19,11 @@ import { useSubServiceOptions, resolveEffectivePricing, normalizeSubServiceName,
 import useResponsive from '../lib/useResponsive';
 import ErrorBoundary from '../components/ErrorBoundary';
 import { BackButton } from '../components/BackButton';
+import { findTimePricingRule, applyTimePricing, TimePricingRule } from '../lib/timePricing';
 import { TaxesAndFees } from '../components/TaxesAndFees';
 import { useWalletOffers } from '../lib/useWalletOffers';
 import { pickWalletOffer, walletDiscountFor, walletOfferLabel, walletOfferTerms } from '../lib/walletOffers';
+import { track } from '../lib/analytics';
 
 const MONTH_NAMES_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -105,7 +107,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const { isTablet, layout } = useResponsive();
   const params = (route.params || {}) as any;
   const { workerId, formRequirements } = params;
-  const { user, selectedWorker, addBooking, deductWalletFunds, revertWalletDeduction, walletBalance, rewardCoins, location, userCoordinates, setUserCoordinates, selectedSubcategory: storeSubcategory, subcategories, cart, coupons, loadCoupons, validateCoupon, codFee, codEnabled, loadPlatformSettings } = useStore(
+  const { user, selectedWorker, addBooking, deductWalletFunds, revertWalletDeduction, walletBalance, rewardCoins, location, userCoordinates, setUserCoordinates, selectedSubcategory: storeSubcategory, subcategories, cart, coupons, loadCoupons, validateCoupon, codFee, codEnabled, loadPlatformSettings, timePricingRules } = useStore(
     useShallow((state) => ({
       user: state.user,
       selectedWorker: state.selectedWorker,
@@ -126,6 +128,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       codFee: state.codFee,
       codEnabled: state.codEnabled,
       loadPlatformSettings: state.loadPlatformSettings,
+      timePricingRules: state.timePricingRules,
     }))
   );
   const { t, tName } = useTranslation();
@@ -262,6 +265,13 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const isSelectedDateToday = date.replace(/,/g, '').trim() === getInitialDateStr().replace(/,/g, '').trim();
   const allTodaySlotsPast = isSelectedDateToday && BOOKING_TIME_SLOTS.every(isTimeInPast);
 
+  // App Analytics: the checkout page for a service was opened.
+  useEffect(() => {
+    const sub = worker?.subcategories?.[0] || selectedSubcategory;
+    track('booking_started', sub?.name || 'Service', { subcategoryId: sub?.id || params.subcategoryId || null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     loadPlatformSettings();
     if (coupons.length === 0) {
@@ -288,7 +298,8 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       const serviceDiscount = pricing?.discount
         ? (pricing.discountType === 'flat' ? pricing.discount : (rate * pricing.discount) / 100)
         : 0;
-      const orderBase = Math.max(0, rate - serviceDiscount) * (formRequirements?.durationValue || 1) * (formRequirements?.numWorkers || 1) * serviceQuantity;
+      const timedRate = applyTimePricing(Math.max(0, rate - serviceDiscount), findTimePricingRule(timePricingRules, time, categoryId));
+      const orderBase = timedRate * (formRequirements?.durationValue || 1) * (formRequirements?.numWorkers || 1) * serviceQuantity;
 
       const res = await validateCoupon(code, orderBase, categoryId, subcategoryId);
       setAppliedCoupon({ ...res, code: code });
@@ -494,7 +505,20 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   }
   const effectiveWorkerRate = Math.max(0, baseWorkerRate - discountAmount);
 
-  const baseAmount = effectiveWorkerRate * durationFactor * workersFactor * serviceQuantity;
+  // Admin's time-based pricing (Settings > Time-Based Pricing): the period
+  // the chosen time slot falls in raises or lowers the rate; a time no
+  // period covers is charged the normal price. The backend checks the
+  // booking against the same rule (backend/src/lib/timePricing.ts).
+  const timePricingCategoryId = (worker?.subcategories?.[0] || selectedSubcategory)?.categoryId;
+  const timePricingRule = findTimePricingRule(timePricingRules, time, timePricingCategoryId);
+  const timedWorkerRate = applyTimePricing(effectiveWorkerRate, timePricingRule);
+  const timePricingAdjustment = (timedWorkerRate - effectiveWorkerRate) * durationFactor * workersFactor * serviceQuantity;
+  const describeTimeRule = (rule: TimePricingRule) =>
+    rule.adjustType === 'flat'
+      ? `${rule.adjustValue >= 0 ? '+' : '-'}₹${Math.abs(rule.adjustValue)}`
+      : `${rule.adjustValue >= 0 ? '+' : '-'}${Math.abs(rule.adjustValue)}%`;
+
+  const baseAmount = timedWorkerRate * durationFactor * workersFactor * serviceQuantity;
   const totalDiscount = discountAmount * durationFactor * workersFactor * serviceQuantity;
 
   const subcategory = worker?.subcategories?.[0] || selectedSubcategory;
@@ -977,6 +1001,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                     const isSelected = hasSelectedTime && time.replace(/^0/, '').trim() === slot.replace(/^0/, '').trim();
                     const isLastInRow = index % 3 === 2;
                     const isDisabled = isSelectedDateToday && isTimeInPast(slot);
+                    const slotRule = findTimePricingRule(timePricingRules, slot, timePricingCategoryId);
 
                     return (
                       <TouchableOpacity
@@ -1003,6 +1028,16 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                         }`}>
                           {slot}
                         </Text>
+                        {slotRule && !isDisabled ? (
+                          <Text
+                            numberOfLines={1}
+                            className={`text-[8px] font-bold mt-0.5 ${
+                              isSelected ? 'text-blue-100' : slotRule.adjustValue > 0 ? 'text-amber-600' : 'text-emerald-600'
+                            }`}
+                          >
+                            {slotRule.name} {describeTimeRule(slotRule)}
+                          </Text>
+                        ) : null}
                       </TouchableOpacity>
                     );
                   })}
@@ -1166,6 +1201,17 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   </View>
                 )}
                 
+                {timePricingRule && Math.abs(timePricingAdjustment) >= 0.01 && (
+                  <View style={styles.priceRow}>
+                    <Text style={[styles.priceLabel, { color: timePricingAdjustment > 0 ? '#B45309' : '#059669' }]}>
+                      {timePricingRule.name} ({describeTimeRule(timePricingRule)})
+                    </Text>
+                    <Text style={[styles.priceValue, { color: timePricingAdjustment > 0 ? '#B45309' : '#059669' }]}>
+                      {timePricingAdjustment > 0 ? '+' : '-'} ₹{Math.abs(timePricingAdjustment).toFixed(2)}
+                    </Text>
+                  </View>
+                )}
+
                 {/* GST and the fees admin configured for this service (Catalog >
                     service > GST / Convenience / Platform Fee / Insurance) as
                     one line, with a link under it that lists each of them. */}

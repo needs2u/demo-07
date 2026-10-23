@@ -52,8 +52,16 @@ export default function ChangePasswordScreen() {
     return () => clearTimeout(timer);
   }, [countdown]);
 
-  // Mask helper for display
+  // Mask helper — prefer phone display since SMS is now the primary channel
   const getMaskedIdentifier = () => {
+    if (user?.phone) {
+      const clean = user.phone.replace(/\D/g, '');
+      if (clean.length >= 10) {
+        const last10 = clean.slice(-10);
+        return `+91 ${last10.slice(0, 2)}****${last10.slice(-4)}`;
+      }
+      return user.phone;
+    }
     if (user?.email) {
       const parts = user.email.split('@');
       if (parts.length === 2) {
@@ -65,44 +73,35 @@ export default function ChangePasswordScreen() {
       }
       return user.email;
     }
-    if (user?.phone) {
-      const clean = user.phone.replace(/\D/g, '');
-      if (clean.length >= 10) {
-        return `+91 ${clean.slice(0, 2)}****${clean.slice(-4)}`;
-      }
-      return user.phone;
-    }
-    return 'registered email/phone';
+    return 'your registered mobile';
   };
 
   const handleSendOtp = async () => {
     if (isSendingOtp) return;
     setIsSendingOtp(true);
     try {
-      // 1. Try authenticated send-change-password-otp
+      // 1. Try authenticated send-change-password-otp (preferred — uses phone SMS)
       const res = await apiClient.post('/auth/send-change-password-otp');
       const target = res.data?.target || getMaskedIdentifier();
       setMaskedDestination(target);
       setOtpSent(true);
       setCountdown(60);
-      Alert.alert('Code Sent', `A 6-digit verification code was sent to ${target}. Please check your inbox (and spam folder).`);
+      Alert.alert('SMS Sent', `A 6-digit verification code was sent to ${target} via SMS.`);
       setTimeout(() => otpInputRef.current?.focus(), 300);
     } catch (err: any) {
-      // Fallback to /auth/send-otp if needed
+      // Fallback to /auth/send-otp using phone number
       try {
-        const identifier = user?.email || user?.phone;
-        if (!identifier) {
-          throw new Error('No registered email or phone found on this account.');
+        const phone = user?.phone;
+        if (!phone) {
+          throw new Error('No registered mobile number found on this account.');
         }
-        await apiClient.post('/auth/send-otp', {
-          email: user?.email || undefined,
-          phone: user?.phone || undefined,
-        });
+        const phoneDigits = phone.replace(/\D/g, '').slice(-10);
+        await apiClient.post('/auth/send-otp', { phone: phoneDigits });
         const target = getMaskedIdentifier();
         setMaskedDestination(target);
         setOtpSent(true);
         setCountdown(60);
-        Alert.alert('Code Sent', `A 6-digit verification code was sent to ${target}.`);
+        Alert.alert('SMS Sent', `A 6-digit verification code was sent to ${target} via SMS.`);
         setTimeout(() => otpInputRef.current?.focus(), 300);
       } catch (fallbackErr: any) {
         console.error('Failed to send OTP:', fallbackErr);
@@ -279,8 +278,8 @@ export default function ChangePasswordScreen() {
                 <ActivityIndicator size="small" color="#ffffff" />
               ) : (
                 <>
-                  <LucideIcon name="Mail" size={16} color="#ffffff" />
-                  <Text style={styles.primaryActionButtonText}>Send Verification Code</Text>
+                  <LucideIcon name="Phone" size={16} color="#ffffff" />
+                  <Text style={styles.primaryActionButtonText}>Send SMS Code</Text>
                 </>
               )}
             </TouchableOpacity>

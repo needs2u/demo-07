@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, TextInput, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, Switch, StyleSheet, Alert, RefreshControl, Modal, KeyboardAvoidingView, Platform } from 'react-native';
 // expo-image instead of RN's plain Image — real disk/memory caching for the
 // remote avatar photo, consistent with the rest of the app's image usage.
 import { Image } from 'expo-image';
@@ -8,20 +8,21 @@ import { MainTabScreenProps } from '../navigation/types';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { LucideIcon } from '../components/LucideIcon';
+import { BackButton } from '../components/BackButton';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { resolveImageUrl } from '../api/client';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
-import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { useBottomTabBarClearance } from '../lib/tabBarShared';
 import { useResponsive } from '../lib/useResponsive';
+import { useMembership } from '../lib/useMembership';
 
 export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navigation }) => {
   const { isTablet, isLargeTablet, layout } = useResponsive();
   const quickActionColumns = isLargeTablet ? 4 : isTablet ? 3 : 2;
   const quickActionWidthPercent = 100 / quickActionColumns - (quickActionColumns > 1 ? 1.5 : 0);
-  const { walletBalance, rewardCoins, logout, user, checkAuth, loadBookings, updateUser, setLanguage, cart, pushNotifications, setPushNotifications } = useStore(
+  const { walletBalance, rewardCoins, logout, user, checkAuth, loadBookings, setLanguage, cart, pushNotifications, setPushNotifications } = useStore(
     useShallow((state) => ({
       walletBalance: state.walletBalance,
       rewardCoins: state.rewardCoins,
@@ -30,7 +31,6 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
       checkAuth: state.checkAuth,
       bookings: state.bookings,
       loadBookings: state.loadBookings,
-      updateUser: state.updateUser,
       setLanguage: state.setLanguage,
       cart: state.cart,
       pushNotifications: state.pushNotifications,
@@ -49,44 +49,8 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
   // Language modal state
   const [langModalVisible, setLangModalVisible] = useState(false);
 
-  // Delete account modal state
-  const [deleteAccountModalVisible, setDeleteAccountModalVisible] = useState(false);
-
-  // Inline editing states
-  const [isEditing, setIsEditing] = useState(false);
-  const [editName, setEditName] = useState('');
-  const [editEmail, setEditEmail] = useState('');
-  const [editPhone, setEditPhone] = useState('');
-  const [isSaveLoading, setIsSaveLoading] = useState(false);
   const handleScroll = useTabBarScrollHandler();
-
-  const handleEditStart = () => {
-    setEditName(user?.name || '');
-    setEditEmail(user?.email || '');
-    setEditPhone(user?.phone || '');
-    setIsEditing(true);
-  };
-
-  const handleCancelEdit = () => {
-    setIsEditing(false);
-  };
-
-  const handleSaveInline = async () => {
-    if (!editName.trim()) {
-      Alert.alert('Error', 'Name cannot be empty');
-      return;
-    }
-    setIsSaveLoading(true);
-    try {
-      await updateUser({ name: editName, email: editEmail, phone: editPhone });
-      Alert.alert('Success', 'Profile updated successfully!');
-      setIsEditing(false);
-    } catch (error: any) {
-      Alert.alert('Update Failed', error.response?.data?.message || 'Something went wrong');
-    } finally {
-      setIsSaveLoading(false);
-    }
-  };
+  const { membership } = useMembership();
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -177,7 +141,10 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
 
       {/* Header */}
       <View className="bg-[#F7F9FC] px-6 py-4 flex-row items-center justify-between" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
-        <Text className="text-slate-800 font-extrabold text-2xl tracking-tight">{t('my_profile')}</Text>
+        <View className="flex-row items-center">
+          <BackButton onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('HomeTab'))} style={{ marginRight: 12 }} />
+          <Text className="text-slate-800 font-extrabold text-2xl tracking-tight">{t('my_profile')}</Text>
+        </View>
         <TouchableOpacity
           onPress={() => navigation.navigate('Cart')}
           className="p-2 rounded-full relative active:scale-95"
@@ -206,142 +173,45 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         <View
           style={[styles.heroCard, { padding: 20, borderRadius: 28, marginBottom: 24, backgroundColor: '#D9FBEA' }]}
         >
-          {/* Edit Profile floating button (hidden while editing — Cancel/Save below take over) */}
-          {!isEditing && (
-            <TouchableOpacity
-              onPress={handleEditStart}
-              className="absolute top-4 right-4 bg-white border border-slate-200 p-2.5 rounded-full active:scale-90 z-20"
-            >
-              <LucideIcon name="Edit3" size={14} color="#0F172A" />
-            </TouchableOpacity>
-          )}
+          {/* Manage account — editing the profile and deleting the account
+              live on the Account Settings sub-page. */}
+          <TouchableOpacity
+            onPress={() => navigation.navigate('AccountSettings')}
+            accessibilityRole="button"
+            accessibilityLabel="Account settings"
+            className="absolute top-4 right-4 bg-white border border-slate-200 p-2.5 rounded-full active:scale-90 z-20"
+          >
+            <LucideIcon name="Settings" size={14} color="#0F172A" />
+          </TouchableOpacity>
 
-          {isEditing ? (
-            <View>
-              <View className="items-center mb-5">
-                <View style={{ padding: 3, borderRadius: 36, backgroundColor: '#5BAF93' }}>
-                  <View className="w-16 h-16 rounded-full bg-white items-center justify-center overflow-hidden">
-                    {user?.avatar ? (
-                      <Image source={{ uri: resolveImageUrl(user.avatar) || undefined }} className="w-16 h-16" contentFit="cover" />
-                    ) : (
-                      <LucideIcon name="User" size={38} color="#5BAF93" />
-                    )}
-                  </View>
-                </View>
-              </View>
-
-              <View style={{ gap: 12 }}>
-                <View>
-                  <Text className="text-slate-500 font-bold text-[10px] uppercase tracking-wider mb-1.5 ml-1">Full Name</Text>
-                  <View className="flex-row items-center bg-white border border-slate-200 rounded-2xl px-4 py-3">
-                    <LucideIcon name="User" size={16} color="#5BAF93" />
-                    <TextInput
-                      value={editName}
-                      onChangeText={setEditName}
-                      placeholder="Full Name"
-                      placeholderTextColor="#94a3b8"
-                      className="flex-1 text-slate-900 font-bold text-sm ml-3 p-0"
-                    />
-                  </View>
-                </View>
-
-                <View>
-                  <Text className="text-slate-500 font-bold text-[10px] uppercase tracking-wider mb-1.5 ml-1">Email Address</Text>
-                  <View className="flex-row items-center bg-white border border-slate-200 rounded-2xl px-4 py-3">
-                    <LucideIcon name="Mail" size={16} color="#5BAF93" />
-                    <TextInput
-                      value={editEmail}
-                      onChangeText={setEditEmail}
-                      placeholder="Email Address"
-                      placeholderTextColor="#94a3b8"
-                      keyboardType="email-address"
-                      autoCapitalize="none"
-                      className="flex-1 text-slate-900 font-bold text-sm ml-3 p-0"
-                    />
-                  </View>
-                </View>
-
-                <View>
-                  <Text className="text-slate-500 font-bold text-[10px] uppercase tracking-wider mb-1.5 ml-1">Phone Number</Text>
-                  <View className="flex-row items-center bg-white border border-slate-200 rounded-2xl px-4 py-3">
-                    <LucideIcon name="Phone" size={16} color="#5BAF93" />
-                    <TextInput
-                      value={editPhone}
-                      onChangeText={setEditPhone}
-                      placeholder="Phone Number"
-                      placeholderTextColor="#94a3b8"
-                      keyboardType="phone-pad"
-                      className="flex-1 text-slate-900 font-bold text-sm ml-3 p-0"
-                    />
-                  </View>
-                </View>
-              </View>
-
-              <View className="flex-row mt-5" style={{ gap: 10 }}>
-                <TouchableOpacity
-                  onPress={handleCancelEdit}
-                  disabled={isSaveLoading}
-                  className="flex-1 bg-white border border-slate-200 py-3 rounded-2xl items-center active:scale-[0.98]"
-                >
-                  <Text className="text-slate-700 font-bold text-sm">Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={handleSaveInline}
-                  disabled={isSaveLoading}
-                  className="flex-1 bg-[#5BAF93] py-3 rounded-2xl items-center justify-center flex-row active:scale-[0.98]"
-                >
-                  {isSaveLoading ? (
-                    <ActivityIndicator size="small" color="#ffffff" />
+          <View className="flex-row items-center">
+            {/* Circular Profile Photo — solid border in the app's accent green */}
+            <View className="relative">
+              <View style={{ padding: 3, borderRadius: 36, backgroundColor: '#5BAF93' }}>
+                <View className="w-16 h-16 rounded-full bg-white items-center justify-center overflow-hidden">
+                  {user?.avatar ? (
+                    <Image source={{ uri: resolveImageUrl(user.avatar) || undefined }} className="w-16 h-16" contentFit="cover" />
                   ) : (
-                    <>
-                      <LucideIcon name="Check" size={16} color="#ffffff" />
-                      <Text className="text-white font-extrabold text-sm ml-1.5">Save Changes</Text>
-                    </>
+                    <LucideIcon name="User" size={38} color="#5BAF93" />
                   )}
-                </TouchableOpacity>
-              </View>
-
-              {/* Delete Account — lives with the other account edits rather
-                  than at the bottom of the page next to Log Out. */}
-              <TouchableOpacity
-                className="py-3 mt-2 flex-row items-center justify-center active:opacity-60"
-                disabled={isSaveLoading}
-                onPress={() => setDeleteAccountModalVisible(true)}
-              >
-                <LucideIcon name="Trash2" size={13} color="#ef4444" className="mr-1.5" />
-                <Text className="text-red-500 font-bold text-xs">Delete Account</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <View className="flex-row items-center">
-              {/* Circular Profile Photo — solid border in the app's accent green */}
-              <View className="relative">
-                <View style={{ padding: 3, borderRadius: 36, backgroundColor: '#5BAF93' }}>
-                  <View className="w-16 h-16 rounded-full bg-white items-center justify-center overflow-hidden">
-                    {user?.avatar ? (
-                      <Image source={{ uri: resolveImageUrl(user.avatar) || undefined }} className="w-16 h-16" contentFit="cover" />
-                    ) : (
-                      <LucideIcon name="User" size={38} color="#5BAF93" />
-                    )}
-                  </View>
-                </View>
-                {/* Verified badge absolute on photo */}
-                <View className="absolute bottom-0 right-0 bg-[#059669] border-2 border-white rounded-full p-0.5 items-center justify-center">
-                  <LucideIcon name="Check" size={8} color="#ffffff" />
                 </View>
               </View>
-
-              {/* User Details */}
-              <View className="ml-4 flex-1">
-                <Text className="text-slate-900 font-extrabold text-lg tracking-tight">
-                  {user?.name ? `Hi, ${user.name.split(' ')[0]} 👋` : ''}
-                </Text>
-
-                <Text className="text-slate-600 font-bold text-xs mt-1.5" numberOfLines={1}>{user?.email || 'N/A'}</Text>
-                <Text className="text-slate-600 font-bold text-xs mt-0.5">{user?.phone || 'No phone number'}</Text>
+              {/* Verified badge absolute on photo */}
+              <View className="absolute bottom-0 right-0 bg-[#059669] border-2 border-white rounded-full p-0.5 items-center justify-center">
+                <LucideIcon name="Check" size={8} color="#ffffff" />
               </View>
             </View>
-          )}
+
+            {/* User Details */}
+            <View className="ml-4 flex-1 pr-8">
+              <Text className="text-slate-900 font-extrabold text-lg tracking-tight">
+                {user?.name ? `Hi, ${user.name.split(' ')[0]} 👋` : ''}
+              </Text>
+
+              <Text className="text-slate-600 font-bold text-xs mt-1.5" numberOfLines={1}>{user?.email || 'N/A'}</Text>
+              <Text className="text-slate-600 font-bold text-xs mt-0.5">{user?.phone || 'No phone number'}</Text>
+            </View>
+          </View>
 
           {/* Balance Chips */}
           <View className="flex-row justify-between items-center mt-5 pt-4 border-t border-black/10 w-full">
@@ -366,10 +236,28 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
               <Text className="text-slate-500 font-bold text-[9px] uppercase tracking-wider">Rewards</Text>
               <Text className="text-slate-900 font-bold text-sm mt-0.5">{rewardCoins} pts</Text>
             </TouchableOpacity>
-            <View className="bg-white border border-slate-200 rounded-2xl p-2.5 items-center flex-1">
+            {/* Tier from completed bookings (admin: Rewards > Membership Tiers) */}
+            <TouchableOpacity
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Open membership tier"
+              onPress={() => navigation.navigate('Rewards')}
+              className="bg-white border border-slate-200 rounded-2xl p-2.5 items-center flex-1"
+            >
               <Text className="text-slate-500 font-bold text-[9px] uppercase tracking-wider">Tier</Text>
-              <Text className="text-slate-900 font-bold text-[12px] mt-0.5">Gold Member</Text>
-            </View>
+              <Text
+                className="font-bold text-[12px] mt-0.5"
+                style={{ color: membership?.tier.color || '#0F172A' }}
+                numberOfLines={1}
+              >
+                {membership ? `${membership.tier.name} Member` : '—'}
+              </Text>
+              {membership?.nextTier ? (
+                <Text className="text-slate-400 font-semibold text-[8px] mt-0.5" numberOfLines={1}>
+                  {membership.bookingsToNext} to {membership.nextTier.name}
+                </Text>
+              ) : null}
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -412,7 +300,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
               repeated here. */}
           {renderProfileCard('Home', 'My Rental Properties', 'Manage your posted properties & tenant leads', 'bg-blue-50/50', '#083281', () => navigation.navigate('RentalsMyProperties'))}
           {renderProfileCard('Repeat', 'Subscriptions', 'Manage active membership subscriptions', 'bg-violet-50/50', '#7c3aed', () => navigation.navigate('Subscriptions'))}
-          {renderProfileCard('Lock', 'Change Password', 'Update password with OTP verification', 'bg-purple-50/50', '#7c3aed', () => navigation.navigate('ChangePassword'))}
+          {renderProfileCard('Settings', 'Account Settings', 'Edit profile, password & account deletion', 'bg-purple-50/50', '#7c3aed', () => navigation.navigate('AccountSettings'))}
         </View>
 
         {/* App Preferences Settings */}
@@ -463,11 +351,6 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
         </TouchableOpacity>
       </ReanimatedAnimated.ScrollView>
       </KeyboardAvoidingView>
-
-      <DeleteAccountModal
-        visible={deleteAccountModalVisible}
-        onClose={() => setDeleteAccountModalVisible(false)}
-      />
 
       {/* Language Selection Modal */}
       <Modal

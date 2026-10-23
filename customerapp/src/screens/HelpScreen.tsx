@@ -3,6 +3,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MainTabScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
+import { BackButton } from '../components/BackButton';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTranslation } from '../constants/translations';
@@ -78,7 +79,8 @@ export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation
       <StatusBar style="dark" />
 
       {/* Header */}
-      <View style={[{ backgroundColor: '#ffffff', paddingHorizontal: 22, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: '#EEF0F4' }, isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : null]}>
+      <View style={[{ backgroundColor: '#ffffff', paddingHorizontal: 22, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: '#EEF0F4', flexDirection: 'row', alignItems: 'center' }, isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : null]}>
+        <BackButton onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('HomeTab'))} style={{ marginRight: 12 }} />
         <Text style={{ color: HELP.text, fontSize: 20, fontWeight: '500' }}>{t('help_support')}</Text>
       </View>
 

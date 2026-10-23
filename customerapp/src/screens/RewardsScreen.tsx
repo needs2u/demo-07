@@ -9,6 +9,8 @@ import apiClient from '../api/client';
 import { RootStackScreenProps } from '../navigation/types';
 import { useResponsive } from '../lib/useResponsive';
 import { BackButton } from '../components/BackButton';
+import { MembershipTierCard } from '../components/MembershipTierCard';
+import { useMembership } from '../lib/useMembership';
 
 export default function RewardsScreen() {
   const { isTablet, layout } = useResponsive();
@@ -44,6 +46,8 @@ export default function RewardsScreen() {
     return userMilestones.some(um => um.milestoneId === milestoneId);
   };
 
+  const { membership } = useMembership();
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
@@ -61,6 +65,14 @@ export default function RewardsScreen() {
           <Text style={styles.coinAmount}>{user?.rewardCoins || 0}</Text>
           <Text style={styles.coinSubtitle}>You can use these coins to get discounts on your next bookings.</Text>
         </View>
+
+        {membership ? (
+          <>
+            <Text style={styles.sectionTitle}>Membership Tier</Text>
+            <Text style={styles.sectionSubtitle}>Complete more bookings to move up to the next tier.</Text>
+            <MembershipTierCard membership={membership} />
+          </>
+        ) : null}
 
         <Text style={styles.sectionTitle}>Achievement Milestones</Text>
         <Text style={styles.sectionSubtitle}>Complete these milestones to earn massive coin rewards!</Text>

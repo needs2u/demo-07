@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, HardHat, ClipboardList, Radio, Siren,
   CreditCard, Repeat, Building2, LifeBuoy, Bell, Boxes,
   BarChart3, ShieldCheck, Settings, ChevronDown, Home, Briefcase, UserX,
-  LogOut, Wallet, Lock, Layers, UserCheck, Store, Tag, Gift, MessageSquare, Landmark,
+  LogOut, Wallet, Lock, Layers, UserCheck, Store, Tag, Gift, MessageSquare, Landmark, History, Activity,
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
@@ -27,6 +27,7 @@ const groups = [
       { title: "Dashboard", url: "/", icon: LayoutDashboard, permission: "page.dashboard" },
       { title: "Live Operations", url: "/live-ops", icon: Radio, permission: "page.live-ops" },
       { title: "Analytics", url: "/analytics", icon: BarChart3, permission: "page.analytics" },
+      { title: "App Analytics", url: "/app-analytics", icon: Activity, permission: "page.analytics" },
     ],
   },
   {
@@ -79,6 +80,7 @@ const groups = [
     label: "Administration",
     items: [
       { title: "Roles & Access", url: "/roles", icon: ShieldCheck, permission: "page.roles" },
+      { title: "Audit Log", url: "/audit-log", icon: History, permission: "page.roles" },
       { title: "Settings", url: "/settings", icon: Settings, permission: "page.settings" },
     ],
   },

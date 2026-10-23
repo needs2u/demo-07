@@ -1,12 +1,16 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { View, TextInput, StyleSheet, NativeSyntheticEvent, TextInputKeyPressEventData } from 'react-native';
 import { COLORS } from '../theme/colors';
+import { listenForSmsCode } from '../../modules/sms-consent';
 
 interface OtpBoxInputProps {
   length: number;
   value: string;
   onChangeText: (value: string) => void;
   editable?: boolean;
+  // Offer the code from an incoming SMS (iOS keyboard suggestion, Android
+  // autofill). Off for codes that don't arrive by SMS, e.g. job-start OTPs.
+  smsAutofill?: boolean;
   autoFocus?: boolean;
 }
 
@@ -21,13 +25,36 @@ export const OtpBoxInput: React.FC<OtpBoxInputProps> = ({
   value,
   onChangeText,
   editable = true,
+  smsAutofill = true,
   autoFocus = false,
 }) => {
   const inputRefs = useRef<Array<TextInput | null>>([]);
   const digits = Array.from({ length }, (_, i) => value[i] || '');
 
+  // Android: fill the boxes from the OTP SMS once the user taps Allow.
+  const onChangeTextRef = useRef(onChangeText);
+  onChangeTextRef.current = onChangeText;
+  useEffect(() => {
+    if (!smsAutofill || !editable) return;
+    return listenForSmsCode(length, (code) => onChangeTextRef.current(code));
+  }, [smsAutofill, editable, length]);
+
   const handleChange = (val: string, index: number) => {
-    const cleaned = val.replace(/\D/g, '');
+    let cleaned = val.replace(/\D/g, '');
+    // Typing into a box that already holds a digit gives both; keep the new one.
+    if (cleaned.length === 2 && digits[index]) {
+      cleaned = cleaned[0] === digits[index] ? cleaned[1] : cleaned[0];
+    }
+    if (cleaned.length > 1) {
+      // A pasted or SMS-autofilled code: spread it over the boxes, from the
+      // first box when it is the whole code, otherwise from this one.
+      const start = cleaned.length >= length ? 0 : index;
+      const next = digits.slice();
+      cleaned.slice(0, length - start).split('').forEach((d, i) => { next[start + i] = d; });
+      onChangeText(next.join('').slice(0, length));
+      inputRefs.current[Math.min(start + cleaned.length, length) - 1]?.focus();
+      return;
+    }
     const chars = value.split('');
     chars[index] = cleaned;
     const newValue = chars.join('').slice(0, length);
@@ -64,7 +91,10 @@ export const OtpBoxInput: React.FC<OtpBoxInputProps> = ({
           ref={(ref) => { inputRefs.current[idx] = ref; }}
           style={[styles.otpBox, digit ? styles.otpBoxFilled : null]}
           keyboardType="number-pad"
-          maxLength={1}
+          // Room for a whole pasted/autofilled code; handleChange spreads it.
+          maxLength={length}
+          textContentType={smsAutofill ? 'oneTimeCode' : 'none'}
+          autoComplete={smsAutofill ? 'sms-otp' : 'off'}
           value={digit}
           editable={editable}
           onChangeText={(val) => handleChange(val, idx)}

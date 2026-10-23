@@ -177,25 +177,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onBack
 }) => {
   const insets = useSafeAreaInsets();
-  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
+  // Validate 10-digit Indian mobile (starts with 6-9)
+  const isValidPhone = (p: string) => /^[6-9]\d{9}$/.test(p.trim());
+
   const handleLogin = async () => {
-    if (!email.includes('@') || email.trim().length < 5) {
-      setError('Please enter a valid email address');
+    if (!isValidPhone(phone)) {
+      setError('Enter a valid 10-digit mobile number (starts with 6–9)');
       return;
     }
     setError('');
     setLoading(true);
 
     try {
-      const response = await sendOtp(email);
+      const response = await sendOtp(phone.trim());
       setLoading(false);
       if (response.success) {
-        alert("Verification code has been sent.");
-        onLoginSuccess(email, false, null); // false to enforce 6 digits in OTPScreen
+        Alert.alert('OTP Sent', `Verification code sent to +91 ${phone.trim()} via SMS.`);
+        onLoginSuccess(phone.trim(), false, null);
       } else {
         setError(response.message || 'Failed to send OTP');
       }
@@ -248,17 +251,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
       <View style={styles.authHeader}>
         <Text style={styles.authTitle}>Welcome Back!</Text>
-        <Text style={styles.authSub}>Enter your email address to sign in or register</Text>
+        <Text style={styles.authSub}>Enter your mobile number to receive an SMS OTP</Text>
       </View>
 
       <Card style={styles.authCard}>
         <Input 
-          label="Email Address" 
-          placeholder="Enter your registered email" 
-          value={email}
-          onChangeText={(val) => setEmail(val.trim())}
-          keyboardType="email-address"
-          autoCapitalize="none"
+          label="Mobile Number" 
+          placeholder="10-digit mobile number" 
+          value={phone}
+          onChangeText={(val) => {
+            const cleaned = val.replace(/[^0-9]/g, '');
+            setPhone(cleaned);
+            setError('');
+          }}
+          keyboardType="phone-pad"
+          maxLength={10}
           icon={<UserIcon color={COLORS.textMuted} size={20} />}
         />
 
@@ -410,7 +417,7 @@ export const OTPScreen: React.FC<OTPScreenProps> = ({
 
       <View style={styles.authHeader}>
         <Text style={styles.authTitle}>Verify OTP</Text>
-        <Text style={styles.authSub}>Sent a {digitCount}-digit code to {mobile || 'test@needs2u.com'}</Text>
+        <Text style={styles.authSub}>Sent a {digitCount}-digit SMS code to +91 {mobile || '—'}</Text>
       </View>
 
       <Card style={styles.authCard}>

@@ -23,7 +23,8 @@ import {
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-import { getNetWorkerPayout } from '../lib/api';
+import { getNetWorkerPayout, getCustomerTotal } from '../lib/api';
+import { JobPrice } from '../components/JobPrice';
 import { useResponsive } from '../lib/useResponsive';
 
 interface JobHistoryScreenProps {
@@ -87,9 +88,11 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
         { label: 'Base Rate (Amount Collected from Customer)', amount: `₹${Number(total || 0).toFixed(2)}` },
         { label: 'Convenience Fee & GST', amount: `- ₹${(Number(convenienceAmount) + Number(gstAmount)).toFixed(2)}`, kind: 'deduction' },
       ];
-      if (Number(platformFeeAmount) > 0) {
-        rows.push({ label: 'Platform Fee', amount: `- ₹${platformFeeAmount}`, kind: 'deduction' });
-      }
+      // Always listed, ₹0.00 included, so the statement shows no platform
+      // fee was taken.
+      rows.push(Number(platformFeeAmount) > 0
+        ? { label: 'Platform Fee', amount: `- ₹${platformFeeAmount}`, kind: 'deduction' }
+        : { label: 'Platform Fee', amount: '₹0.00' });
       if (Number(insuranceAmount) > 0) {
         rows.push({ label: 'Insurance Fee Deduction', amount: `- ₹${insuranceAmount}`, kind: 'deduction' });
       }
@@ -195,10 +198,7 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
                   </View>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={styles.amountText}>₹{Number(getNetWorkerPayout(job) || 0).toFixed(2)}</Text>
-                  <Text style={{ fontSize: 10, color: COLORS.textMuted, fontWeight: '600', marginBottom: 2 }}>
-                    Gross Total: ₹{Number(job.totalAmount || job.amount || 0).toFixed(2)}
-                  </Text>
+                  <JobPrice customerTotal={getCustomerTotal(job)} partnerEarns={getNetWorkerPayout(job)} priceStyle={[styles.amountText, { marginBottom: 0 }]} style={{ marginBottom: 6 }} />
                   <Badge 
                     label={job.status} 
                     type={job.status === 'Completed' ? 'success' : 'danger'} 

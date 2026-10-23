@@ -357,6 +357,9 @@ model Booking {
   workerStartLng Float?
   workerStartAddress String?
   beforeImage    String?
+  // Delivery pickup declaration the partner confirms before starting the
+  // ride: { noProhibitedItems, invoiceIncluded, matchesPhoto, confirmedAt }
+  parcelDeclaration Json?
   afterImage     String?
   quantity       Int?     @default(1)
   createdAt      DateTime @default(now())
@@ -1112,3 +1115,29 @@ model DeletedAccount {
   @@index([originalAccountId])
   @@index([permanentDeleteAt])
 }
+
+// App usage events from the customer app, partner app and admin panel
+// (screen views with time spent, button taps, searches, service views…),
+// sent in batches to POST /api/analytics/events. Who it was comes from the
+// request's token, never from the event itself. Admin: App Analytics.
+model AnalyticsEvent {
+  id         String   @id @default(uuid())
+  app        String   // customer | partner | admin
+  type       String   // screen_view | click | search | service_view | add_to_cart | booking_started | booking_placed | …
+  name       String
+  screen     String?
+  durationMs Int?
+  actorId    String?
+  actorRole  String?
+  deviceId   String
+  sessionId  String
+  platform   String?
+  appVersion String?
+  props      Json?
+  createdAt  DateTime @default(now())
+
+  @@index([app, createdAt])
+  @@index([type, createdAt])
+  @@index([createdAt])
+}
+

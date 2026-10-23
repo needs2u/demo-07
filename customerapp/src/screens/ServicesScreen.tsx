@@ -34,6 +34,7 @@ import { ServiceImageCarousel } from '../components/ServiceImageCarousel';
 import { BackButton } from '../components/BackButton';
 import { CardRating, hasCardRating } from '../components/CardRating';
 import { ServiceMiniCard } from '../components/ServiceMiniCard';
+import { useTrackSearch } from '../lib/useTrackSearch';
 
 // contentFit="cover" only avoids both cropping AND letterbox gaps when the
 // container's own aspect ratio exactly matches the image's real aspect
@@ -752,6 +753,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       );
     })
     : [];
+  useTrackSearch(searchQuery, searchResults.length);
 
   return (
     <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>

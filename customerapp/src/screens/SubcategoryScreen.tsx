@@ -18,6 +18,7 @@ import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { BackButton } from '../components/BackButton';
 import { CardRating, hasCardRating } from '../components/CardRating';
 import { packageTierRank } from '../lib/packageTiers';
+import { track } from '../lib/analytics';
 
 
 export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = ({ route, navigation }) => {
@@ -46,6 +47,10 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
     categoryId?.toLowerCase().includes('b2b') || 
     currentCategory?.title?.toLowerCase().includes('b2b') || 
     (currentCategory as any)?.name?.toLowerCase().includes('b2b');
+
+  useEffect(() => {
+    track('category_view', categoryId, { categoryId });
+  }, [categoryId]);
 
   useEffect(() => {
     if (isB2BCategory) {

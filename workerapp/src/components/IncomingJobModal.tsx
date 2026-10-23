@@ -8,6 +8,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { calculateDistance as calculateDistanceKm } from '../lib/distance';
 import { useRoadDistanceKm } from '../lib/roadDistance';
+import { getNetWorkerPayout } from '../lib/api';
 
 interface IncomingJobModalProps {
   jobData: any;
@@ -136,7 +137,14 @@ export const IncomingJobModal: React.FC<IncomingJobModalProps> = ({ jobData, onA
 
             <View style={styles.detailRow}>
               <WalletIcon color={COLORS.primary} size={20} />
-              <Text style={styles.detailText}>Est. Amount: ₹{jobData.totalAmount != null ? Number(jobData.totalAmount).toFixed(2) : '...'}</Text>
+              <Text style={styles.detailText}>
+                Job Price: ₹{jobData.totalAmount != null ? Number(jobData.totalAmount).toFixed(2) : '...'}
+                {jobData.totalAmount != null ? (
+                  <Text style={{ color: COLORS.success, fontWeight: '800' }}>
+                    {'  ·  '}You earn ₹{getNetWorkerPayout(jobData.rawBooking || jobData).toFixed(2)}
+                  </Text>
+                ) : null}
+              </Text>
             </View>
           </View>
 

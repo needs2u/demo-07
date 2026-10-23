@@ -7,7 +7,9 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Platform,
-  Alert
+  Alert,
+  Modal,
+  KeyboardAvoidingView
 } from 'react-native';
 // expo-image instead of RN's plain Image — real disk/memory caching and
 // lazy/progressive loading, which matters here since the document review
@@ -167,7 +169,8 @@ const pickPdfWeb = (callback: (uri: string) => void) => {
 
 import { Card, Button, Input, ProgressBar } from '../components/UI';
 import { CategorySvgIcon, getCategoryIconType } from '../components/CategorySvgIcon';
-import { getCategories, getSubcategories, resolveImageUrl, checkWorkerExists } from '../lib/api';
+import { getCategories, getSubcategories, resolveImageUrl, checkWorkerExists, sendPartnerPhoneOtp, verifyPartnerPhoneOtp } from '../lib/api';
+import { OtpBoxInput } from '../components/OtpBoxInput';
 interface ServiceCategory {
   id: string;
   name: string;
@@ -406,6 +409,17 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   const [profilePic, setProfilePic] = useState<string | null>(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [isCheckingStep1, setIsCheckingStep1] = useState(false);
+  // The mobile number is confirmed with an SMS code before leaving step 1
+  // (the partner sign-up SMS). `verifiedPhone` is the number confirmed, so
+  // changing it afterwards means confirming the new one; `phoneToken` is the
+  // server's proof of it, sent along with registration.
+  const [verifiedPhone, setVerifiedPhone] = useState('');
+  const [phoneToken, setPhoneToken] = useState<string | null>(null);
+  const [phoneOtpVisible, setPhoneOtpVisible] = useState(false);
+  const [phoneOtp, setPhoneOtp] = useState('');
+  const [phoneOtpError, setPhoneOtpError] = useState('');
+  const [isVerifyingPhone, setIsVerifyingPhone] = useState(false);
+  const [phoneOtpResendIn, setPhoneOtpResendIn] = useState(0);
   // "Enter App Sandbox Dashboard" had no loading/disabled state at all —
   // nothing stopped a worker from tapping it more than once while the
   // registration+upload flow was still running, firing a second concurrent
@@ -534,6 +548,62 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     }
   };
 
+  // Texts a code to the step-1 number and opens the dialog for it.
+  // 'not-required': the server has no SMS set up, so the number counts as
+  // confirmed. 'failed': an alert, or the open dialog, says why.
+  const sendPhoneCode = async (): Promise<'sent' | 'not-required' | 'failed'> => {
+    const phone = phoneNumber.trim();
+    try {
+      const { required } = await sendPartnerPhoneOtp(phone);
+      if (!required) {
+        setVerifiedPhone(phone);
+        setPhoneToken(null);
+        return 'not-required';
+      }
+      setPhoneOtp('');
+      setPhoneOtpError('');
+      setPhoneOtpResendIn(30);
+      setPhoneOtpVisible(true);
+      return 'sent';
+    } catch (err: any) {
+      const message = err?.response?.data?.message || 'Could not send the code. Please check your connection and try again.';
+      if (phoneOtpVisible) {
+        setPhoneOtpError(message);
+      } else {
+        Alert.alert('Could Not Send Code', message);
+      }
+      return 'failed';
+    }
+  };
+
+  const verifyPhoneCode = async () => {
+    if (phoneOtp.length !== 6) {
+      setPhoneOtpError('Enter the 6-digit code.');
+      return;
+    }
+    const phone = phoneNumber.trim();
+    setIsVerifyingPhone(true);
+    setPhoneOtpError('');
+    try {
+      const result = await verifyPartnerPhoneOtp(phone, phoneOtp);
+      setVerifiedPhone(phone);
+      setPhoneToken(result.phoneToken);
+      setPhoneOtpVisible(false);
+      setCurrentStep(2);
+    } catch (err: any) {
+      setPhoneOtpError(err?.response?.data?.message || 'Could not check the code. Please try again.');
+    } finally {
+      setIsVerifyingPhone(false);
+    }
+  };
+
+  // "Resend code" countdown while the dialog is open.
+  useEffect(() => {
+    if (!phoneOtpVisible || phoneOtpResendIn <= 0) return;
+    const timer = setTimeout(() => setPhoneOtpResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [phoneOtpVisible, phoneOtpResendIn]);
+
   const handleNextStep = async () => {
     if (currentStep === 1) {
       if (!fullName.trim() || !email.trim() || !phoneNumber.trim() || !dob || !gender) {
@@ -544,6 +614,10 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
       // registration with no format validation at all.
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
         alert('Please enter a valid email address.');
+        return;
+      }
+      if (!/^[6-9]\d{9}$/.test(phoneNumber.trim())) {
+        alert('Please enter a valid 10-digit mobile number.');
         return;
       }
       // The photo circle is labelled "required" but nothing here ever
@@ -579,6 +653,15 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         console.log('Error checking existing worker:', err);
       } finally {
         setIsCheckingStep1(false);
+      }
+
+      // Not yet confirmed (or changed since): text the code and wait for it
+      // in the dialog, which moves on to step 2 once it's right.
+      if (phoneNumber.trim() !== verifiedPhone) {
+        setIsCheckingStep1(true);
+        const sent = await sendPhoneCode();
+        setIsCheckingStep1(false);
+        if (sent !== 'not-required') return;
       }
     }
     if (currentStep === 2) {
@@ -1557,6 +1640,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                     fullName,
                     email,
                     phoneNumber,
+                    phoneToken,
                     dob,
                     gender,
                     profilePic,
@@ -1614,6 +1698,54 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         )}
 
       </KeyboardAwareScrollView>
+
+      {/* Step 1: the SMS code for the mobile number (partner sign-up SMS). */}
+      <Modal
+        visible={phoneOtpVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPhoneOtpVisible(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.phoneOtpOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Card style={styles.phoneOtpCard}>
+            <Text style={styles.phoneOtpTitle}>Verify your mobile number</Text>
+            <Text style={styles.phoneOtpSub}>Enter the 6-digit code sent by SMS to +91 {phoneNumber.trim()}</Text>
+            <OtpBoxInput
+              length={6}
+              value={phoneOtp}
+              onChangeText={(value) => {
+                setPhoneOtp(value);
+                setPhoneOtpError('');
+              }}
+              editable={!isVerifyingPhone}
+              autoFocus
+            />
+            {phoneOtpError ? <Text style={styles.phoneOtpError}>{phoneOtpError}</Text> : null}
+            <Button
+              title="Verify & Continue"
+              onPress={verifyPhoneCode}
+              variant="primary"
+              size="lg"
+              loading={isVerifyingPhone}
+              disabled={isVerifyingPhone}
+              style={{ width: '100%', marginTop: 16 }}
+            />
+            <View style={styles.phoneOtpLinks}>
+              <TouchableOpacity onPress={() => setPhoneOtpVisible(false)} disabled={isVerifyingPhone}>
+                <Text style={styles.phoneOtpLink}>Change number</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={sendPhoneCode} disabled={phoneOtpResendIn > 0 || isVerifyingPhone}>
+                <Text style={[styles.phoneOtpLink, phoneOtpResendIn > 0 ? styles.phoneOtpLinkDisabled : null]}>
+                  {phoneOtpResendIn > 0 ? `Resend code in ${phoneOtpResendIn}s` : 'Resend code'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </Card>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
     </View>
   );
@@ -2362,6 +2494,50 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   // Date Picker Styles
+  phoneOtpOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  phoneOtpCard: {
+    padding: 20,
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+  },
+  phoneOtpTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    textAlign: 'center',
+  },
+  phoneOtpSub: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginTop: 6,
+    marginBottom: 18,
+  },
+  phoneOtpError: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.danger,
+    marginTop: 10,
+    textAlign: 'center',
+  },
+  phoneOtpLinks: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 14,
+  },
+  phoneOtpLink: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  phoneOtpLinkDisabled: {
+    color: COLORS.textMuted,
+  },
   datePickerContainer: {
     marginVertical: 12,
     borderWidth: 1.5,

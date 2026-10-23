@@ -4,7 +4,6 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view
 import { COLORS } from '../theme/colors';
 import { Card, Button, SheetTop } from '../components/UI';
 import { ChevronLeftIcon, SettingsIcon, GlobeIcon, BellIcon, LockIcon, ShieldIcon } from '../components/CustomIcons';
-import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
@@ -50,7 +49,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
 
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
 
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -71,7 +69,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
   const handlePasswordSubmit = () => {
     Alert.alert(
       t('settings_change_password'),
-      'This app signs you in with a one-time code sent to your email — there\'s no password to change. If you\'re having trouble signing in, use "Send Verification Code" on the login screen.',
+      'This app signs you in with a one-time code sent by SMS and email — there\'s no password to change. If you\'re having trouble signing in, use "Send Verification Code" on the login screen.',
     );
     setShowPasswordModal(false);
     setOldPassword('');
@@ -183,11 +181,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
           <TouchableOpacity style={[styles.row, styles.borderBottom]} onPress={() => setShowPasswordModal(true)}>
             <Text style={[styles.rowText, { color: COLORS.textPrimary }]}>{t('settings_change_password')}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.row, styles.borderBottom]} onPress={() => setShowPrivacyModal(true)}>
+          <TouchableOpacity style={styles.row} onPress={() => setShowPrivacyModal(true)}>
             <Text style={[styles.rowText, { color: COLORS.textPrimary }]}>{t('settings_privacy_policy')}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.row} onPress={() => setShowDeleteModal(true)}>
-            <Text style={[styles.rowText, { color: COLORS.danger }]}>{t('settings_delete_account')}</Text>
           </TouchableOpacity>
         </Card>
 
@@ -249,13 +244,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onNaviga
           </View>
         </View>
       </Modal>
-
-      {/* Delete Account Modal — was a local fake confirm that just logged
-          out (leaving the full worker record — profile, KYC, bank info,
-          bookings — untouched in the database, reappearing on next login).
-          Uses the same real deletion-request flow (admin approval, 30-day
-          window) that ProfileScreen already wires up correctly. */}
-      <DeleteAccountModal visible={showDeleteModal} onClose={() => setShowDeleteModal(false)} />
 
     </View>
   );

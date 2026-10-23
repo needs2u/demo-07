@@ -122,6 +122,20 @@ export const registerWorker = async (data: any) => {
   return response.data;
 };
 
+// Partner sign-up: texts a code to the number being registered.
+// `required: false` means the server has no SMS set up, so there is nothing
+// to confirm.
+export const sendPartnerPhoneOtp = async (phone: string): Promise<{ required: boolean }> => {
+  const response = await api.post('/api/workers/send-phone-otp', { phone });
+  return response.data;
+};
+
+// Returns the proof to send along with registerWorker().
+export const verifyPartnerPhoneOtp = async (phone: string, otp: string): Promise<{ phoneToken: string }> => {
+  const response = await api.post('/api/workers/verify-phone-otp', { phone, otp });
+  return response.data;
+};
+
 export const checkWorkerExists = async (email: string, phone: string): Promise<{ emailExists: boolean; phoneExists: boolean }> => {
   const response = await api.get('/api/workers/check-exists', { params: { email, phone } });
   return response.data;
@@ -137,8 +151,14 @@ export const getWorkerBookings = async (workerId: string) => {
   return response.data;
 };
 
-export const updateBookingStatus = async (workerId: string, bookingId: string, status: string, otp?: string, startedAt?: string, beforeImage?: string, afterImage?: string, customerRating?: number, additionalCharges?: number, additionalChargesNote?: string) => {
-  const response = await api.patch(`/api/workers/${workerId}/bookings/${bookingId}/status`, { status, otp, startedAt, beforeImage, afterImage, customerRating, additionalCharges, additionalChargesNote });
+export interface ParcelDeclaration {
+  noProhibitedItems: boolean;
+  invoiceIncluded: boolean;
+  matchesPhoto: boolean;
+}
+
+export const updateBookingStatus = async (workerId: string, bookingId: string, status: string, otp?: string, startedAt?: string, beforeImage?: string, afterImage?: string, customerRating?: number, additionalCharges?: number, additionalChargesNote?: string, parcelDeclaration?: ParcelDeclaration) => {
+  const response = await api.patch(`/api/workers/${workerId}/bookings/${bookingId}/status`, { status, otp, startedAt, beforeImage, afterImage, customerRating, additionalCharges, additionalChargesNote, parcelDeclaration });
   return response.data;
 };
 
@@ -396,6 +416,20 @@ const isDeliveryJob = (b: any): boolean => {
   return DELIVERY_SERVICE_NAMES.includes(name);
 };
 
+// Any parcel delivery booking: one of the delivery vehicles, or anything
+// under the Delivery & Logistics category.
+export const isParcelDelivery = (b: any): boolean =>
+  isDeliveryJob(b) || b?.subcategory?.categoryId === 'delivery-logistics';
+
+// What the customer pays for the booking — the same price the customer app
+// shows. Partner screens show this next to getNetWorkerPayout (what the
+// partner receives) so both apps agree on the job's price.
+export const getCustomerTotal = (b: any): number => {
+  if (!b) return 0;
+  const raw = b.totalAmount !== undefined ? b.totalAmount : (b.amount !== undefined ? b.amount : (b.subcategory?.price || 0));
+  return Math.max(0, Number(toFiniteNumber(raw, 0).toFixed(2)));
+};
+
 export const getNetWorkerPayout = (b: any): number => {
   if (!b) return 0;
   // A delivery job on a recharge plan pays the whole fare. A finished job
@@ -427,11 +461,12 @@ export const getNetWorkerPayout = (b: any): number => {
   // recalculated, dropping priorityFee, for the much narrower property-
   // visit path). So `gross` here already includes the tip for the common
   // case; adding it again would double-count it and overpay the worker.
-  // additionalCharges (material costs entered at job completion) is
-  // genuinely new — nothing includes it anywhere else, so it's safe to add.
-  const additionalCharges = toFiniteNumber(b.additionalCharges, 0);
-
-  const net = gross - gst - conv - ins - platform + additionalCharges;
+  // additionalCharges (material costs entered at job completion) is NOT
+  // added either: the backend adds it into totalAmount when the job is
+  // completed, and credits the wallet with totalAmount minus fees (see
+  // backend/src/routes/workers.ts). Adding it here again overstated every
+  // finished job that had material charges.
+  const net = gross - gst - conv - ins - platform;
   const safeNet = Number.isFinite(net) ? net : gross;
   return Math.max(0, Number(safeNet.toFixed(2)));
 };

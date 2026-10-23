@@ -49,7 +49,6 @@ import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { resolveImageUrl, getWorkerTickets, createWorkerTicket, getNetWorkerPayout } from '../lib/api';
-import { DeleteAccountModal } from '../components/DeleteAccountModal';
 import { useResponsive } from '../lib/useResponsive';
 
 interface ProfileScreenProps {
@@ -71,7 +70,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
   );
   const { t, tName } = useTranslation();
   const [activeTab, setActiveTab] = useState<'menu' | 'reviews' | 'performance'>('menu');
-  const [deleteAccountModalVisible, setDeleteAccountModalVisible] = useState(false);
 
   // My Tickets modal state — starts on the raise-ticket form; "View All Tickets"
   // inside it switches to the tickets list without closing the modal.
@@ -205,7 +203,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
   const menuItems: Array<{ id: string; label: string; sub: string; icon: React.ReactNode; iconBg: string; screen?: string; action?: () => void; pill?: { label: string; color: string; bg: string } }> = [
     { id: 'applicationStatus', label: 'Application Status',  sub: worker?.isVerified ? 'All sections verified' : 'Track your KYC, bank & vehicle review', icon: <ShieldIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'ApplicationStatus', pill: statusPill(worker?.isVerified ? 'Verified' : 'Pending') },
     { id: 'history',      label: t('menu_service_history'),  sub: t('menu_service_history_sub'),                    icon: <FileTextIcon color="#2E63E7" size={19} />,      iconBg: '#EEF3FE', screen: 'JobHistory' },
-    { id: 'editProfile',  label: t('menu_edit_profile'),      sub: t('menu_edit_profile_sub'),                       icon: <UserIcon color="#7C3AED" size={19} />,          iconBg: '#F3EEFF', screen: 'EditProfile' },
+    { id: 'account',      label: 'Manage Account',            sub: 'Edit profile, sign-in & account deletion',       icon: <UserIcon color="#7C3AED" size={19} />,          iconBg: '#F3EEFF', screen: 'AccountSettings' },
     { id: 'kyc',          label: t('menu_kyc'),               sub: worker?.isVerified ? t('menu_kyc_verified') : (worker?.kyc?.status === 'Rejected' ? t('menu_kyc_rejected') : t('menu_kyc_pending')), icon: <FileTextIcon color="#16A34A" size={19} />, iconBg: '#ECFDF5', screen: 'Kyc', pill: statusPill(kycStatus) },
     { id: 'bank',         label: t('menu_bank'),              sub: !worker?.bankInfo ? t('menu_bank_sub') : worker.bankInfo.status === 'Verified' ? t('menu_bank_verified') : worker.bankInfo.status === 'Rejected' ? t('menu_bank_rejected') : t('menu_bank_pending'), icon: <BuildingIcon color={COLORS.primary} size={19} />, iconBg: '#DCE5F4', screen: 'BankInfo', pill: statusPill(worker?.bankInfo?.status) },
     { id: 'services',     label: t('menu_services'),          sub: servicesSub,                                      icon: <WrenchIcon color="#D97706" size={19} />,        iconBg: '#FFFBEB', screen: 'RegisteredServices' },
@@ -325,7 +323,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
             <View style={styles.pfHeroDeco} />
             <View style={styles.pfHeroRow}>
               <TouchableOpacity
-                onPress={() => onNavigateTo('EditProfile')}
+                onPress={() => onNavigateTo('AccountSettings')}
                 style={styles.pfAvatarWrap}
                 activeOpacity={0.85}
               >
@@ -345,8 +343,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
               <View style={styles.pfInfo}>
                 <View style={styles.pfNameRow}>
                   <Text style={styles.pfName} numberOfLines={1}>{worker?.name || t('profile_worker_name_fallback')}</Text>
-                  <TouchableOpacity style={styles.pfEditBtn} onPress={() => onNavigateTo('EditProfile')} activeOpacity={0.8}>
-                    <Text style={styles.pfEditText}>Edit</Text>
+                  <TouchableOpacity style={styles.pfEditBtn} onPress={() => onNavigateTo('AccountSettings')} activeOpacity={0.8}>
+                    <Text style={styles.pfEditText}>Manage</Text>
                   </TouchableOpacity>
                 </View>
                 {/* Only shown once KYC is actually verified */}
@@ -418,22 +416,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateTo }) =>
             <Text style={styles.logoutText}>{t('profile_logout')}</Text>
           </TouchableOpacity>
 
-          {/* ── Delete Account ── */}
-          <TouchableOpacity
-            style={styles.deleteAccountBtn}
-            onPress={() => setDeleteAccountModalVisible(true)}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.deleteAccountText}>Delete Account</Text>
-          </TouchableOpacity>
-
         </ScrollView>
       )}
-
-      <DeleteAccountModal
-        visible={deleteAccountModalVisible}
-        onClose={() => setDeleteAccountModalVisible(false)}
-      />
 
       {/* My Tickets Modal — raise-ticket form, with a "View All Tickets" button
           that switches to the tickets list in place, without closing the modal. */}
@@ -1008,17 +992,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#DC2626',
     letterSpacing: 0.2,
-  },
-  deleteAccountBtn: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    marginBottom: 20,
-  },
-  deleteAccountText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textMuted,
   },
   starsRowCompact: {
     flexDirection: 'row',

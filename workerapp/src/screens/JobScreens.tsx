@@ -45,21 +45,28 @@ import {
   LockIcon,
   StarIcon,
   XCircleIcon,
-  ClockIcon
+  ClockIcon,
+  CheckIcon,
+  AlertTriangleIcon
 } from '../components/CustomIcons';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-import { updateBookingStatus, acceptJob, cancelJob, uploadImage, getNetWorkerPayout, toFiniteNumber } from '../lib/api';
+import { updateBookingStatus, acceptJob, cancelJob, uploadImage, getNetWorkerPayout, getCustomerTotal, toFiniteNumber, isParcelDelivery, ParcelDeclaration } from '../lib/api';
+import { JobPrice } from '../components/JobPrice';
 import SupportTicketModal from '../components/SupportTicketModal';
 import { CancelJobModal } from '../components/CancelJobModal';
+import { track } from '../lib/analytics';
 
 // Temporary mock type for Job backwards compatibility
 export interface Job {
   id: string;
   tag: 'Urgent' | 'Highest Pay' | 'Nearby' | 'Latest' | 'Assigned';
+  // What the partner receives after fees (getNetWorkerPayout)
   amount: number;
+  // What the customer pays — the same price the customer app shows
+  customerTotal?: number;
   priorityFee?: number;
   serviceType: string;
   address: string;
@@ -142,6 +149,13 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [routeDuration, setRouteDuration] = useState<number | null>(null);
 
   const [beforePhoto, setBeforePhoto] = useState<string | null>(null);
+  // Parcel pickup declaration — delivery jobs only, confirmed on the start
+  // step before the ride can begin. Cleared whenever a different job opens.
+  const EMPTY_DECLARATION: ParcelDeclaration = { noProhibitedItems: false, invoiceIncluded: false, matchesPhoto: false };
+  const [parcelDeclaration, setParcelDeclaration] = useState<ParcelDeclaration>(EMPTY_DECLARATION);
+  useEffect(() => {
+    setParcelDeclaration(EMPTY_DECLARATION);
+  }, [selectedJob?.id]);
   const [afterPhoto, setAfterPhoto] = useState<string | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [addNotes, setAddNotes] = useState('');
@@ -267,28 +281,65 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     setSelectedJob((prev: any) => {
       if (!prev) return prev;
       const latest = fresh.find((b: any) => b._id === prev.id);
-      return latest ? { ...prev, rawBooking: latest, amount: getNetWorkerPayout(latest) } : prev;
+      return latest ? { ...prev, rawBooking: latest, amount: getNetWorkerPayout(latest), customerTotal: getCustomerTotal(latest) } : prev;
     });
   }, [refreshWorker]);
 
   // Real-time map tracking states
   const [workerLocation, setWorkerLocation] = useState<any>(null);
+  // Why the partner's own position can't be read right now. The navigation
+  // screen shows it (with the button that fixes it) instead of spinning on
+  // "Acquiring GPS" forever. Cleared by the next good fix.
+  const [locationIssue, setLocationIssue] = useState<'permission' | 'services' | 'unavailable' | null>(null);
+  // One location ping, run now. Set by the tracking effect below, so the
+  // buttons that fix a location problem don't wait for the next 10 s tick.
+  const locationPingRef = React.useRef<(() => void) | null>(null);
   // Where the customer is, from the booking. null when the booking has no
   // position: no pin is shown then, never a made-up one (this used to start
   // at a fixed spot in Hyderabad, and kept the previous job's position when
   // the next job had none).
   const [customerLocation, setCustomerLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  // True when customerLocation was looked up from the booking's address
+  // because the booking itself had no position. That is good to street level
+  // at best, so the map says so, and Google Maps is handed the address.
+  const [customerLocationFromAddress, setCustomerLocationFromAddress] = useState(false);
 
+  const bookingLat = selectedJob?.rawBooking?.lat;
+  const bookingLng = selectedJob?.rawBooking?.lng;
+  const bookingAddress: string = selectedJob?.rawBooking?.address || selectedJob?.address || '';
   useEffect(() => {
-    if (selectedJob?.rawBooking?.lat && selectedJob?.rawBooking?.lng) {
-      setCustomerLocation({
-        latitude: selectedJob.rawBooking.lat,
-        longitude: selectedJob.rawBooking.lng,
-      });
-    } else {
-      setCustomerLocation(null);
+    setCustomerLocationFromAddress(false);
+    if (bookingLat && bookingLng) {
+      setCustomerLocation({ latitude: bookingLat, longitude: bookingLng });
+      return;
     }
-  }, [selectedJob]);
+    setCustomerLocation(null);
+
+    // A booking made while the customer's GPS position was unknown carries
+    // only the address, so look that up instead. These are what the customer
+    // app saves when no address was given at all; looking them up would put
+    // the pin somewhere random.
+    const address = bookingAddress.trim();
+    if (!address || ['select location', 'current location', 'service location'].includes(address.toLowerCase())) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        // Android's geocoder needs location permission.
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted' || cancelled) return;
+        const [found] = await Location.geocodeAsync(address);
+        if (found && !cancelled) {
+          setCustomerLocation({ latitude: found.latitude, longitude: found.longitude });
+          setCustomerLocationFromAddress(true);
+        }
+      } catch (e) {
+        console.warn('Geocoding failed for booking address');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedJob?.id, bookingLat, bookingLng, bookingAddress]);
 
   const [isStartingService, setIsStartingService] = useState(false);
   // Every one of these calls a network endpoint and then transitions the
@@ -349,16 +400,28 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     const socket = socketRef.current;
 
     let pollInterval: ReturnType<typeof setInterval> | null = null;
+    let stopped = false;
 
     const sendLocationUpdate = async () => {
       try {
+        // Checked on every ping, not only at the start, so permission given
+        // in Settings partway through the job is picked up on the next tick.
+        const { status } = await Location.getForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          setLocationIssue('permission');
+          return;
+        }
         let loc;
         try {
           // GPS-grade: this is the position the customer watches on the live
           // tracking map during the job. It was read at "Low" accuracy, which
           // is only good to within a few kilometres, so the partner appeared
-          // in the wrong place.
-          loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+          // in the wrong place. Capped at 10 s: indoors a GPS-grade fix can
+          // take minutes or never come, and the map waited on it.
+          loc = await Promise.race([
+            Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+            new Promise<never>((_, reject) => setTimeout(() => reject(new Error('GPS fix timed out')), 10000)),
+          ]);
         } catch (e) {
           loc = await Location.getLastKnownPositionAsync({});
         }
@@ -380,8 +443,10 @@ export const JobScreens: React.FC<JobScreensProps> = ({
         // made-up coordinate would show up on their screen as if it were real.
         if (!loc) {
           console.warn('No real location available for this ping — skipping broadcast.');
+          setLocationIssue((await Location.hasServicesEnabledAsync()) ? 'unavailable' : 'services');
           return;
         }
+        setLocationIssue(null);
         setWorkerLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
         socket.emit('worker_location_update', {
           workerId: worker?._id,
@@ -397,16 +462,33 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     const startTracking = async () => {
       let { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
+        // Pinging carries on anyway: each ping reports what is missing, and
+        // starts sending once permission is given.
         console.warn('Worker location permission denied');
-        return;
+      } else {
+        // Puts the map up straight away from the phone's recent position.
+        // Shown only, not sent: the first ping replaces it with a fresh fix.
+        try {
+          const recent = await Location.getLastKnownPositionAsync({ maxAge: 5 * 60 * 1000 });
+          if (recent && !stopped) {
+            setWorkerLocation((prev: any) => prev ?? { latitude: recent.coords.latitude, longitude: recent.coords.longitude });
+          }
+        } catch (e) {
+          // The first ping below will try again.
+        }
       }
+      if (stopped) return;
 
       // Immediate first ping
       await sendLocationUpdate();
+      // This effect may have been cleaned up while the ping was waiting on
+      // GPS; an interval set after that would never be cleared.
+      if (stopped) return;
 
       // Poll exactly every 10 seconds
       pollInterval = setInterval(sendLocationUpdate, 10000);
     };
+    locationPingRef.current = sendLocationUpdate;
 
     // Start tracking immediately
     startTracking();
@@ -452,6 +534,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     });
 
     return () => {
+      stopped = true;
+      if (locationPingRef.current === sendLocationUpdate) locationPingRef.current = null;
       if (pollInterval) clearInterval(pollInterval);
       socket.disconnect();
     };
@@ -534,6 +618,40 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     return selectedJob?.eta || '---';
   }, [workerLocation, customerLocation, selectedJob, routeDuration]);
 
+  // What the navigation screen says when the partner's position can't be
+  // read. A position that just can't be refreshed for a moment is not worth
+  // a notice once one is already on the map.
+  const locationNotice = locationIssue === 'permission'
+    ? { title: t('nav_location_permission_title'), body: t('nav_location_permission_body'), action: t('nav_location_permission_btn') }
+    : locationIssue === 'services'
+      ? { title: t('nav_location_off_title'), body: t('nav_location_off_body'), action: t('nav_location_off_btn') }
+      : locationIssue === 'unavailable' && !workerLocation
+        ? { title: t('nav_location_unavailable_title'), body: t('nav_location_unavailable_body'), action: null }
+        : null;
+
+  const fixLocationIssue = async () => {
+    try {
+      if (locationIssue === 'permission') {
+        const { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
+        // Android stops showing the prompt after it has been turned down twice.
+        if (status !== 'granted' && !canAskAgain) {
+          Linking.openSettings();
+          return;
+        }
+      } else if (locationIssue === 'services') {
+        if (Platform.OS !== 'android') {
+          Linking.openSettings();
+          return;
+        }
+        // Google's "turn on location" dialog; throws if it is turned down.
+        await Location.enableNetworkProviderAsync();
+      }
+    } catch (e) {
+      return;
+    }
+    locationPingRef.current?.();
+  };
+
   // Distance to each waiting job by road; the direct distance stands in
   // until it arrives, and where there is none.
   const pendingBookings = bookings.filter(b => b.status === 'Pending');
@@ -551,6 +669,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
       // regardless of actual distance or priority.
       tag: (b.priorityFee && b.priorityFee > 0) ? 'Urgent' : 'Nearby',
       amount: getNetWorkerPayout(b),
+      customerTotal: getCustomerTotal(b),
       priorityFee: b.priorityFee || 0,
       serviceType: tName(b.subcategory?.id, b.subcategory?.name || b.serviceName || 'General Service') + (b.subServicePreference ? ` - ${b.subServicePreference}` : '') + ((b.quantity || 1) > 1 ? ` × ${b.quantity}` : ''),
       address: b.address,
@@ -613,6 +732,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     setAcceptingJobId(job.id);
     try {
       await acceptJob(worker._id, job.id);
+      track('job_accepted', job.serviceType, { source: 'list', subcategoryId: job.rawBooking?.subcategoryId || null });
       setActiveJob(job);
       setSelectedJob(job);
       setJobFlowStep('accepted');
@@ -630,6 +750,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   };
 
   const handleRejectJob = (jobId: string) => {
+    track('job_declined', bookings.find((b) => b._id === jobId)?.subcategory?.name || 'Service', { source: 'list' });
     // Remove the rejected job from the local store so it disappears from the list
     const updatedBookings = bookings.filter(b => b._id !== jobId);
     setBookings(updatedBookings);
@@ -681,6 +802,22 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
   return (
     <View style={styles.container}>
+      {/* Back header on every job step past the list. Details and the
+          finished screen go back to the list; mid-job steps leave to the
+          Dashboard — the job stays active and reopens from Active Jobs. */}
+      {jobFlowStep !== 'list' && selectedJob && (
+        <Header
+          title={selectedJob.serviceType}
+          onBack={() => {
+            if (jobFlowStep === 'details' || jobFlowStep === 'success') {
+              setJobFlowStep('list');
+            } else {
+              onNavigateTo('Dashboard');
+            }
+          }}
+        />
+      )}
+
       {/* Services the customer asks to add while the job is under way */}
       {selectedJob && ['accepted', 'navigation', 'start', 'wip'].includes(jobFlowStep) && (
         <JobAddOns bookingId={selectedJob.id} mode="live" onChanged={refreshSelectedJob} />
@@ -757,7 +894,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                           <Text style={{ fontSize: 10, fontWeight: 'bold', color: '#B45309' }} numberOfLines={1}>⚡ +₹{Number(job.priorityFee || 0).toFixed(2)} {t('jobs_tip_suffix')}</Text>
                         </View>
                       ) : null}
-                      <Text style={styles.jobListAmount}>₹{Number(job.amount || 0).toFixed(2)}</Text>
+                      <JobPrice customerTotal={job.customerTotal ?? job.amount} partnerEarns={job.amount} priceStyle={styles.jobListAmount} />
                     </View>
                   </View>
                   <Text style={styles.jobListService} numberOfLines={1}>{job.serviceType}</Text>
@@ -814,14 +951,10 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           ========================================== */}
       {jobFlowStep === 'details' && selectedJob && (
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => setJobFlowStep('list')}>
-            <Text style={styles.backBtnText}>{t('jobs_back_to_list')}</Text>
-          </TouchableOpacity>
-
           <Card style={styles.detailCard}>
             <View style={styles.detailHeader}>
               <Badge label={tagLabel(selectedJob.tag)} type={selectedJob.tag === 'Urgent' ? 'danger' : 'success'} />
-              <Text style={styles.detailAmount}>₹{Number(selectedJob.amount || 0).toFixed(2)}</Text>
+              <JobPrice customerTotal={selectedJob.customerTotal ?? selectedJob.amount} partnerEarns={selectedJob.amount} priceStyle={styles.detailAmount} />
             </View>
 
             <Text style={styles.detailTitle}>{selectedJob.serviceType}</Text>
@@ -899,6 +1032,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 )}
               </MapView>
               <Text style={styles.mapEtaBadge}>{selectedJob.eta} {t('jobs_travel_time_suffix')}</Text>
+              {customerLocationFromAddress ? (
+                <Text style={styles.mapApproxBadge}>{t('jobs_location_from_address')}</Text>
+              ) : null}
             </View>
             ) : null}
 
@@ -963,8 +1099,12 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <Text style={styles.compactJobAddress}>{selectedJob.address}</Text>
               <View style={styles.compactJobGrid}>
                 <View>
+                  <Text style={styles.compactGridTitle}>Job Price</Text>
+                  <Text style={styles.compactGridVal}>₹{Number(selectedJob.customerTotal ?? selectedJob.amount ?? 0).toFixed(2)}</Text>
+                </View>
+                <View>
                   <Text style={styles.compactGridTitle}>{t('accepted_earnings_label')}</Text>
-                  <Text style={styles.compactGridVal}>₹{Number(selectedJob.amount || 0).toFixed(2)}</Text>
+                  <Text style={[styles.compactGridVal, { color: COLORS.success }]}>₹{Number(selectedJob.amount || 0).toFixed(2)}</Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
                   <Text style={styles.compactGridTitle}>{t('accepted_travel_eta_label')}</Text>
@@ -1010,16 +1150,20 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           ========================================== */}
       {jobFlowStep === 'navigation' && selectedJob && (
         <View style={styles.navigationFullContainer}>
-          {workerLocation ? (
+          {workerLocation || customerLocation ? (
             <MapView
+              // Opens on the partner. Until their position is known it opens
+              // on the customer instead, and reopens on the partner once it is.
+              key={workerLocation ? 'worker' : 'customer'}
               style={StyleSheet.absoluteFill}
               initialRegion={{
-                latitude: workerLocation.latitude,
-                longitude: workerLocation.longitude,
+                latitude: (workerLocation || customerLocation).latitude,
+                longitude: (workerLocation || customerLocation).longitude,
                 latitudeDelta: 0.02,
                 longitudeDelta: 0.02,
               }}
             >
+              {workerLocation ? (
               <Marker coordinate={workerLocation} anchor={{ x: 0.5, y: 1.0 }} tracksViewChanges={true}>
                 <MapWorkerMarker
                   serviceName={selectedJob.serviceType}
@@ -1027,6 +1171,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                   workerName={t('nav_worker_location_label')}
                 />
               </Marker>
+              ) : null}
 
               {customerLocation ? (
               <Marker coordinate={customerLocation} anchor={{ x: 0.5, y: 1.0 }} tracksViewChanges={true}>
@@ -1047,22 +1192,58 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             </MapView>
           ) : (
             <View style={styles.loadingMapOverlay}>
-              <View style={styles.loadingRadar}>
-                <View style={styles.loadingRadarCircle1} />
-                <View style={styles.loadingRadarCircle2} />
-                <ActivityIndicator size="large" color={COLORS.primary} style={{ zIndex: 10 }} />
-                <View style={styles.radarCenterDot} />
-              </View>
-              <Text style={styles.loadingMapText}>{t('nav_acquiring_gps')}</Text>
-              <Text style={styles.loadingMapSubText}>{t('nav_plotting_route')}</Text>
+              {locationNotice ? (
+                <View style={styles.locationNoticeFull}>
+                  <AlertTriangleIcon color={COLORS.danger} size={40} />
+                  <Text style={[styles.loadingMapText, { textAlign: 'center', marginTop: 16 }]}>{locationNotice.title}</Text>
+                  <Text style={[styles.loadingMapSubText, { textAlign: 'center' }]}>{locationNotice.body}</Text>
+                  {locationNotice.action ? (
+                    <Button title={locationNotice.action} onPress={fixLocationIssue} variant="primary" size="md" style={{ marginTop: 20 }} />
+                  ) : null}
+                </View>
+              ) : (
+                <>
+                  <View style={styles.loadingRadar}>
+                    <View style={styles.loadingRadarCircle1} />
+                    <View style={styles.loadingRadarCircle2} />
+                    <ActivityIndicator size="large" color={COLORS.primary} style={{ zIndex: 10 }} />
+                    <View style={styles.radarCenterDot} />
+                  </View>
+                  <Text style={styles.loadingMapText}>{t('nav_acquiring_gps')}</Text>
+                  <Text style={styles.loadingMapSubText}>{t('nav_plotting_route')}</Text>
+                </>
+              )}
             </View>
           )}
 
+          {/* Over the map: why the partner's own pin is missing or not moving. */}
+          {(workerLocation || customerLocation) && (locationNotice || !workerLocation) ? (
+            <View style={[styles.mapFloatHeader, styles.navLocationNotice]}>
+              {locationNotice ? (
+                <>
+                  <Text style={styles.mapFloatHeaderTitle}>{locationNotice.title}</Text>
+                  <Text style={styles.mapFloatHeaderSub}>{locationNotice.body}</Text>
+                  {locationNotice.action ? (
+                    <TouchableOpacity style={styles.navLocationNoticeBtn} onPress={fixLocationIssue}>
+                      <Text style={styles.navLocationNoticeBtnText}>{locationNotice.action}</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </>
+              ) : (
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <ActivityIndicator size="small" color={COLORS.primary} />
+                  <Text style={[styles.mapFloatHeaderTitle, { marginLeft: 8 }]}>{t('nav_acquiring_gps')}</Text>
+                </View>
+              )}
+            </View>
+          ) : null}
+
           <TouchableOpacity
             style={styles.externalNavBtn}
-            onPress={() => Linking.openURL(customerLocation
+            onPress={() => Linking.openURL(customerLocation && !customerLocationFromAddress
               ? `https://www.google.com/maps/dir/?api=1&destination=${customerLocation.latitude},${customerLocation.longitude}`
-              // No position on the booking: Google Maps finds the way from the address.
+              // No position on the booking: Google Maps finds the way from the
+              // address, and does that better than the phone's own lookup.
               : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(selectedJob?.address || '')}`)}
           >
             <MapPinIcon color="#fff" size={20} />
@@ -1224,6 +1405,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 length={4}
                 value={otpValue}
                 onChangeText={setOtpValue}
+                smsAutofill={false}
               />
             </View>
             {otpError ? <Text style={styles.otpErrorMsg}>{otpError}</Text> : null}
@@ -1252,6 +1434,63 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               )}
             </TouchableOpacity>
 
+            {isParcelDelivery(selectedJob.rawBooking) && (
+              <View style={styles.declarationCard}>
+                <View style={styles.declarationHead}>
+                  <AlertTriangleIcon color="#B45309" size={18} />
+                  <Text style={styles.declarationTitle}>Parcel Pickup Declaration</Text>
+                </View>
+                <Text style={styles.declarationIntro}>
+                  Check the parcel with the sender before you pick it up. Do not carry it if any of these is not true.
+                </Text>
+
+                {([
+                  {
+                    key: 'noProhibitedItems',
+                    label: 'No illegal or prohibited items',
+                    sub: 'No drugs, weapons, explosives, fuel or gas, hazardous chemicals, live animals, cash or jewellery.',
+                  },
+                  {
+                    key: 'invoiceIncluded',
+                    label: 'Invoice / bill is included',
+                    sub: 'The sender has given the invoice or bill for the goods, and it travels with the parcel.',
+                  },
+                  {
+                    key: 'matchesPhoto',
+                    label: 'Parcel matches the photo',
+                    sub: 'It is packed and sealed, and it is the same parcel shown in the pickup photo above.',
+                  },
+                ] as const).map((item) => {
+                  const checked = parcelDeclaration[item.key];
+                  return (
+                    <TouchableOpacity
+                      key={item.key}
+                      style={[styles.declarationRow, checked && styles.declarationRowChecked]}
+                      onPress={() => {
+                        setParcelDeclaration((prev) => ({ ...prev, [item.key]: !prev[item.key] }));
+                        setOtpError('');
+                      }}
+                      activeOpacity={0.8}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked }}
+                    >
+                      <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
+                        {checked ? <CheckIcon color="#FFFFFF" size={14} /> : null}
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.declarationLabel}>{item.label}</Text>
+                        <Text style={styles.declarationSub}>{item.sub}</Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+
+                <Text style={styles.declarationFootnote}>
+                  By starting the ride you confirm the above. It is saved with this booking.
+                </Text>
+              </View>
+            )}
+
             <Button
               title={isStartingService ? t('start_starting_service') : t('start_service_now')}
               loading={isStartingService}
@@ -1259,6 +1498,11 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               onPress={async () => {
                 if (!beforePhoto) {
                   setOtpError(t('start_photo_required_error'));
+                  return;
+                }
+                const isDelivery = isParcelDelivery(selectedJob?.rawBooking);
+                if (isDelivery && !(parcelDeclaration.noProhibitedItems && parcelDeclaration.invoiceIncluded && parcelDeclaration.matchesPhoto)) {
+                  setOtpError('Confirm all three points of the Parcel Pickup Declaration before starting the ride.');
                   return;
                 }
                 if (!otpValue || otpValue.trim().length !== 4) {
@@ -1280,7 +1524,12 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     // right or wrong, looked like it "worked" from the
                     // worker's side even when the backend silently rejected
                     // it in the background.
-                    await updateBookingStatus(worker._id, selectedJob.id, 'InProgress', otpValue, nowIso, beforePhoto || undefined);
+                    await updateBookingStatus(
+                      worker._id, selectedJob.id, 'InProgress', otpValue, nowIso, beforePhoto || undefined,
+                      undefined, undefined, undefined, undefined,
+                      isDelivery ? parcelDeclaration : undefined,
+                    );
+                    track('job_started', selectedJob.serviceType, { delivery: isDelivery });
 
                     setSelectedJob((prev: any) => prev ? {
                       ...prev,
@@ -1540,12 +1789,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     </View>
                   )}
 
-                  {platformFeeAmount > 0 && (
-                    <View style={styles.invoiceRow}>
-                      <Text style={styles.invoiceLabel}>Platform Fee</Text>
-                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{platformFeeAmount.toFixed(2)}</Text>
-                    </View>
-                  )}
+                  {/* Always listed, ₹0.00 included, so the partner can see no
+                      platform fee was taken — same as the customer's bill. */}
+                  <View style={styles.invoiceRow}>
+                    <Text style={styles.invoiceLabel}>Platform Fee</Text>
+                    <Text style={{ ...styles.invoiceVal, color: platformFeeAmount > 0 ? '#ef4444' : COLORS.textSecondary }}>
+                      {platformFeeAmount > 0 ? `-₹${platformFeeAmount.toFixed(2)}` : '₹0.00'}
+                    </Text>
+                  </View>
 
                   {insuranceAmount > 0 && (
                     <View style={styles.invoiceRow}>
@@ -1647,6 +1898,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     // worker saw a bigger "Total Earnings" number on this
                     // screen than what the backend ever recorded.
                     await updateBookingStatus(worker._id, selectedJob.id, 'Completed', undefined, undefined, undefined, undefined, customerRating, parseInt(addCharges, 10) || 0, addNotes.trim() || undefined);
+                    track('job_completed', selectedJob.serviceType, { amount: selectedJob.customerTotal ?? null });
                     if (socketRef.current) {
                       socketRef.current.emit('update_booking_status', { bookingId: selectedJob.id, status: 'Completed', customerRating });
                     }
@@ -2000,21 +2252,6 @@ const styles = StyleSheet.create({
   },
 
   // 2. Job Details Screen
-  backBtn: {
-    alignSelf: 'flex-start',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    marginBottom: 16,
-  },
-  backBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-  },
   detailCard: {
     padding: 20,
     borderRadius: 18,
@@ -2097,6 +2334,19 @@ const styles = StyleSheet.create({
     color: COLORS.textOnPrimary,
     fontSize: 10,
     fontWeight: '700',
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 6,
+  },
+  mapApproxBadge: {
+    position: 'absolute',
+    bottom: 8,
+    left: 8,
+    right: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.8)',
+    color: COLORS.textOnPrimary,
+    fontSize: 10,
+    fontWeight: '600',
     paddingVertical: 3,
     paddingHorizontal: 8,
     borderRadius: 6,
@@ -2345,6 +2595,28 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     marginTop: 2,
   },
+  // Clear of the Support button in the top-right corner.
+  navLocationNotice: {
+    top: 96,
+    elevation: 6,
+  },
+  navLocationNoticeBtn: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 16,
+  },
+  navLocationNoticeBtnText: {
+    color: COLORS.textOnPrimary,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  locationNoticeFull: {
+    alignItems: 'center',
+    paddingHorizontal: 32,
+  },
   mapNavigationTray: {
     position: 'absolute',
     bottom: 0,
@@ -2408,6 +2680,78 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     marginTop: 2,
     marginBottom: 8,
+  },
+  declarationCard: {
+    alignSelf: 'stretch',
+    marginTop: 18,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  declarationHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  declarationTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  declarationIntro: {
+    fontSize: 11.5,
+    color: COLORS.textSecondary,
+    marginTop: 4,
+    marginBottom: 10,
+    lineHeight: 16,
+  },
+  declarationRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 8,
+  },
+  declarationRowChecked: {
+    borderColor: COLORS.success,
+    backgroundColor: '#F0FDF4',
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: COLORS.textMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  checkboxChecked: {
+    backgroundColor: COLORS.success,
+    borderColor: COLORS.success,
+  },
+  declarationLabel: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  declarationSub: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+    lineHeight: 15,
+  },
+  declarationFootnote: {
+    fontSize: 10.5,
+    color: '#92400E',
+    fontWeight: '600',
+    marginTop: 2,
   },
   otpVerifyContainer: {
     flexDirection: 'row',
