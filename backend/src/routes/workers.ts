@@ -19,6 +19,7 @@ import { logAudit } from '../utils/auditLog';
 import { getPartnerMinWalletBalance } from '../lib/walletSettings';
 import { closeUnansweredAddOns, cancelAllAddOns } from '../lib/addons';
 import { refundCancelledBooking } from '../lib/refunds';
+import { withPayAfterService } from '../lib/advancePayment';
 import { loadDeliveryPlans, purchaseDeliveryPlan, deliveryPlanStatus, hasActiveDeliveryPlan, isDeliveryServiceName } from '../lib/deliveryPlans';
 
 const router = express.Router();
@@ -698,11 +699,13 @@ router.post('/register', async (req, res): Promise<void> => {
 // Get assigned bookings
 router.get('/:id/bookings', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const bookings = await prisma.booking.findMany({
+    // payAfterService: what to collect from the customer for a booking whose
+    // advance was paid online (see lib/advancePayment.ts).
+    const bookings = await withPayAfterService(await prisma.booking.findMany({
       where: { workerId: (req.params.id as string) },
       include: { user: true, subcategory: true },
       orderBy: { createdAt: 'desc' }
-    });
+    }));
     res.json(bookings.map(b => ({ ...b, _id: b.id })));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
@@ -843,12 +846,16 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
         const conv = booking.convenienceFee || 0;
         const ins = booking.insuranceFee || 0;
         const platform = booking.platformFee || 0;
+        // The charge for the customer's payment method (admin: Settings >
+        // Payments) is on top of the price and stays with the platform.
+        const paymentCharge = booking.paymentFee || 0;
         // A delivery job finished by a partner on a recharge plan (admin:
-        // Settings > Delivery Plans) is paid out whole: nothing is taken.
+        // Settings > Delivery Plans) is paid out whole: nothing is taken
+        // from the fare.
         const zeroCommission = isDeliveryServiceName(booking.subcategory?.name) && hasActiveDeliveryPlan(booking.worker);
         const netPayout = zeroCommission
-          ? Math.max(0, Math.round(gross * 100) / 100)
-          : Math.max(0, Math.round((gross - gst - conv - ins - platform) * 100) / 100);
+          ? Math.max(0, Math.round((gross - paymentCharge) * 100) / 100)
+          : Math.max(0, Math.round((gross - gst - conv - ins - platform - paymentCharge) * 100) / 100);
         if (zeroCommission) {
           // Kept on the booking so the partner app shows the same amount later,
           // after the plan has ended.

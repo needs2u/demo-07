@@ -139,6 +139,12 @@ model Subcategory {
   platformFeeType String? @default("flat") // percent or flat
   visitationFee   Float?  @default(0)
   chargesType   String?  @default("Inclusive") // Inclusive or Exclusive
+  // Advance payment (admin: Catalog > service). When on, a customer paying
+  // by Cash on Delivery pays advanceAmount online while booking and the
+  // rest in cash after the service; paying online already covers it. Off
+  // for every service unless admin turns it on. See lib/advancePayment.ts.
+  advanceRequired Boolean @default(false)
+  advanceAmount   Float   @default(0)
   platformCommission Float? @default(18)
   freeVisitsPerUser  Int?   @default(0)
   isTrending    Boolean  @default(false)
@@ -188,6 +194,10 @@ model SubService {
   platformFeeType String? // percent or flat
   visitationFee   Float?  // inherits parent Subcategory visitationFee if null
   chargesType   String?  // Inclusive or Exclusive
+  // Advance payment, as on Subcategory. advanceRequired null = do what the
+  // parent service does (its amount too); advanceAmount null = the parent's amount.
+  advanceRequired Boolean?
+  advanceAmount   Float?
   estimatedTime String?
   serviceCode   String?  @unique
   isTrending    Boolean  @default(false)
@@ -319,8 +329,14 @@ model Booking {
   paymentMethod  String   @default("UPI")
   // paymentMethod records intent at booking time (chosen before an online
   // payment is even attempted); paymentStatus is the only field that reflects
-  // whether money was actually collected. "Pending" | "Paid" | "Failed".
+  // whether money was actually collected. "Pending" | "Paid" | "Failed" |
+  // "Advance Paid" (advanceAmount below was paid online; the rest is paid
+  // to the partner after the service).
   paymentStatus     String   @default("Pending")
+  // Paid online while booking, for a service that needs an advance and is
+  // paid by Cash on Delivery. razorpayOrderId/razorpayPaymentId are that
+  // payment's. 0 for every other booking.
+  advanceAmount     Float?   @default(0)
   razorpayOrderId   String?
   razorpayPaymentId String?
   couponCode     String?
@@ -330,6 +346,14 @@ model Booking {
   priorityFee    Float?   @default(0)
   // Cash-on-delivery surcharge included in totalAmount (0 for other methods).
   codFee         Float?   @default(0)
+  // The charge admin set for the other payment methods (Settings >
+  // Payments: wallet, UPI / online, card), included in totalAmount. Kept by
+  // the platform, not paid out to the partner. 0 for Cash on Delivery,
+  // whose charge is codFee above.
+  paymentFee     Float?   @default(0)
+  // The checkout this booking was made in: a cart's bookings share one, and
+  // a flat payment charge is paid once per checkout (lib/paymentCharges.ts).
+  checkoutId     String?
   // Discount for paying by wallet (admin: Settings > Wallet). Already taken off totalAmount.
   walletDiscount Float?   @default(0)
   // Completed by a partner on a delivery recharge plan: the whole fare was paid out.
@@ -367,6 +391,8 @@ model Booking {
   messages       BookingMessage[]
   callLogs       CallLog[]
   addOns         BookingAddOn[]
+
+  @@index([userId, checkoutId])
 }
 
 // A service the customer adds while the booking is under way, done by the

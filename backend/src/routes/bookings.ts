@@ -7,6 +7,8 @@ import { refundCancelledBooking } from '../lib/refunds';
 import { cancelAllAddOns } from '../lib/addons';
 import { claimCouponForBooking, confirmCouponClaim } from '../lib/coupons';
 import { allowedWalletDiscount } from '../lib/walletSettings';
+import { ADVANCE_PAID, resolveAdvanceAmount, payAfterServiceFor, withPayAfterService } from '../lib/advancePayment';
+import { loadPaymentCharges, expectedPaymentCharge, isFlatPaymentCharge, CHECKOUT_WINDOW_MS } from '../lib/paymentCharges';
 import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
 import { BOOKING_PAGES } from '../lib/adminPages';
 import { getDistanceFromLatLonInKm } from '../utils/geo';
@@ -59,7 +61,7 @@ const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): P
       res.status(403).json({ message: 'Access denied. Your role does not have access to this page.' });
       return;
     }
-    const bookings = await prisma.booking.findMany({
+    const bookings = await withPayAfterService(await prisma.booking.findMany({
       where: req.user?.role === 'admin' ? undefined : {
         OR: [
           { userId: req.user?.id },
@@ -79,7 +81,7 @@ const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): P
         callLogs: true
       },
       orderBy: { createdAt: 'desc' }
-    });
+    }));
     // map id to _id for frontend backward compatibility
     const mapped = bookings.map(b => ({
       ...b,
@@ -111,7 +113,7 @@ const getMyBookings: RequestHandler = async (req: AuthRequest, res: Response): P
 const getAllBookings: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const categoryId = req.user?.categoryId;
-    const bookings = await prisma.booking.findMany({
+    const bookings = await withPayAfterService(await prisma.booking.findMany({
       where: categoryId ? {
         OR: [
           { subcategory: { categoryId } },
@@ -128,7 +130,7 @@ const getAllBookings: RequestHandler = async (req: AuthRequest, res: Response): 
         callLogs: true
       },
       orderBy: { createdAt: 'desc' }
-    });
+    }));
     const mapped = bookings.map(b => ({
       ...b,
       _id: b.id,
@@ -203,6 +205,10 @@ export const resolveEffectivePricing = (subService: any, parent: any): any => {
     platformFeeType,
     visitationFee: subService.visitationFee ?? parent?.visitationFee,
     chargesType: subService.chargesType ?? parent?.chargesType,
+    // A sub-service that does not say whether it needs an advance does what
+    // its parent does, amount included (see lib/advancePayment.ts).
+    advanceRequired: subService.advanceRequired ?? parent?.advanceRequired,
+    advanceAmount: subService.advanceRequired == null ? parent?.advanceAmount : (subService.advanceAmount ?? parent?.advanceAmount),
   };
 };
 
@@ -242,9 +248,66 @@ const DELIVERY_VEHICLE_RATE_KEYS: Record<string, { baseKey: string; perKmKey: st
   '20ft container (max)': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
 };
 
+// Checks a Razorpay payment the app says it made for `amount` rupees of this
+// booking: a full UPI/Card payment, or the advance of a Cash on Delivery one.
+// Returns why it fails, or null when it is good.
+//
+// The signature is re-verified here, independently, so a booking can only
+// ever be marked paid off a genuine, cryptographically-confirmed payment
+// rather than trusting whatever the client claims — the same HMAC check
+// /api/razorpay/verify-payment does.
+//
+// The signature only proves this orderId/paymentId pair is genuinely from
+// Razorpay — it says nothing about the AMOUNT actually paid, and CartScreen's
+// multi-group checkout pays for the whole cart ONCE via Razorpay but then
+// forwards that same proof to N separate booking-creation calls (one per
+// group). Without the amount check, every group independently passes
+// verification and gets marked paid, with nothing stopping the sum of what
+// they claim from exceeding what was actually charged once. Fetching the
+// order directly from Razorpay (not trusting anything client-supplied) gives
+// the real amount_paid; summing what this order's already-created bookings
+// took from it (the whole total of a paid booking, the advance of an
+// advance-paid one) catches an over-claim regardless of how many calls split it.
+const verifyRazorpayPayment = async (orderId: any, paymentId: any, signature: any, amount: number): Promise<string | null> => {
+  if (!orderId || !paymentId || !signature) return 'Missing payment verification details.';
+  const expectedSignature = crypto
+    .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || '')
+    .update(`${orderId}|${paymentId}`)
+    .digest('hex');
+  if (expectedSignature !== signature) return 'Payment verification failed.';
+
+  const keyId = process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY;
+  const keySecret = process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET;
+  if (keyId && keySecret) {
+    try {
+      const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
+      const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${orderId}`, {
+        headers: { Authorization: authHeader }
+      });
+      const orderData: any = await orderRes.json();
+      if (orderRes.ok && typeof orderData?.amount_paid === 'number') {
+        const amountPaidRupees = orderData.amount_paid / 100;
+        const [paidAgg, advanceAgg] = await Promise.all([
+          prisma.booking.aggregate({ where: { razorpayOrderId: orderId, paymentStatus: 'Paid' }, _sum: { totalAmount: true } }),
+          prisma.booking.aggregate({ where: { razorpayOrderId: orderId, paymentStatus: ADVANCE_PAID }, _sum: { advanceAmount: true } }),
+        ]);
+        const alreadyApplied = (paidAgg._sum.totalAmount || 0) + (advanceAgg._sum.advanceAmount || 0);
+        if (alreadyApplied + amount > amountPaidRupees + 5) return 'This payment has already been fully applied to a booking.';
+      }
+    } catch (rzpLookupErr) {
+      // Can't reach Razorpay to double-check the amount — the HMAC
+      // signature above is still a genuine cryptographic guarantee this
+      // payment is real, so proceed rather than block a legitimate
+      // booking over a network hiccup on this secondary check.
+      console.error('Razorpay order amount verification failed (proceeding on signature alone):', rzpLookupErr);
+    }
+  }
+  return null;
+};
+
 const createBooking: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, notes, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, visitationFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, codFee, checkoutId, razorpayOrderId, razorpayPaymentId, razorpaySignature, walletDiscount } = req.body;
+    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, notes, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, visitationFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, codFee, checkoutId, razorpayOrderId, razorpayPaymentId, razorpaySignature, walletDiscount, advanceAmount, paymentFee } = req.body;
 
     // Ensure user exists before connecting
     if (!req.user?.id) {
@@ -396,7 +459,40 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       }
     }
 
-    const isDeliveryVehicle = !!(subcategory && DELIVERY_VEHICLE_RATE_KEYS[subcategory.name.trim().toLowerCase()]);
+    // The payment method's charge (admin: Settings > Payments; see
+    // lib/paymentCharges.ts). The app works it out and adds it to the
+    // total; it is checked here against the settings, so it can be neither
+    // left out nor changed, and it goes into the price floors below, so the
+    // total really has to include it. A flat charge is paid once per
+    // checkout: a later booking of the same cart order carries none.
+    const isCod = String(paymentMethod || '').toUpperCase() === 'COD';
+    const cleanCheckoutId = typeof checkoutId === 'string' ? checkoutId.trim().slice(0, 64) : '';
+    const claimedCharge = Math.round(Math.max(0, Number(isCod ? codFee : paymentFee) || 0) * 100) / 100;
+    let paymentCharge = 0;
+    if (!propertyId) {
+      const charges = await loadPaymentCharges();
+      const checkoutPaidFlat = isFlatPaymentCharge(charges, paymentMethod) && !!cleanCheckoutId && !!(await prisma.booking.findFirst({
+        where: {
+          userId: user.id,
+          checkoutId: cleanCheckoutId,
+          createdAt: { gte: new Date(Date.now() - CHECKOUT_WINDOW_MS) },
+          OR: [{ codFee: { gt: 0 } }, { paymentFee: { gt: 0 } }],
+        },
+        select: { id: true },
+      }));
+      const expectedCharge = expectedPaymentCharge(charges, paymentMethod, {
+        total: Number(finalTotalAmount) || 0,
+        claimed: claimedCharge,
+        discounts: (Number(discountAmount) || 0) + (Number(coinsUsed) || 0) + finalWalletDiscount,
+      }, checkoutPaidFlat);
+      if (Math.abs(claimedCharge - expectedCharge) > 0.5) {
+        res.status(400).json({ message: 'The charge for this payment method has changed. Please check the price and try again, or update the Needs2U app.' });
+        return;
+      }
+      paymentCharge = claimedCharge;
+    }
+
+    const isDeliveryVehicle =!!(subcategory && DELIVERY_VEHICLE_RATE_KEYS[subcategory.name.trim().toLowerCase()]);
 
     // subServicePreference is only ever a display name (no real sub-service
     // id is threaded through the booking flow), so this is a best-effort
@@ -422,6 +518,8 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // "price doesn't match". Summing each matched item's own price gives an
     // honest floor for the bundle instead.
     let combinedSubServicesFloor: number | null = null;
+    // The sub-services of a bundle, each needing its own advance (below).
+    let bundleMatches: any[] = [];
     // Admin's time-based pricing (Settings > Time-Based Pricing): the period
     // this booking's start time falls in, if any. Priced at the adjusted
     // rate in the apps, so the price floor below has to use it too, or an
@@ -453,6 +551,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
           }, 0);
         }
         matchedSubServicesForRouting = matches;
+        bundleMatches = matches;
       } else if (prefNames.length === 1) {
         matchedSubService = await prisma.subService.findFirst({
           where: { subcategoryId: subcategory.id, name: { equals: prefNames[0], mode: 'insensitive' } }
@@ -461,6 +560,15 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       }
     }
     const effectivePricing = resolveEffectivePricing(matchedSubService, subcategory);
+
+    // The advance admin set for this booking's service (Catalog), owed by a
+    // Cash on Delivery booking — see lib/advancePayment.ts. A bundle needs
+    // each of its sub-services' advance. Property visits never need one.
+    const requiredAdvance = !subcategory || propertyId
+      ? 0
+      : bundleMatches.length > 0
+        ? bundleMatches.reduce((sum, s) => sum + resolveAdvanceAmount(resolveEffectivePricing(s, subcategory)), 0)
+        : resolveAdvanceAmount(effectivePricing);
 
     // Secure calculation for regular service bookings (not a property visit,
     // not delivery — that has its own distance-based floor check below,
@@ -485,7 +593,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         ? combinedSubServicesFloor
         : resolveExpectedTotal(effectivePricing, applyTimePricing(resolveDiscountedUnitPrice(effectivePricing), timePricingRule) * (quantity || 1));
       const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0) + finalWalletDiscount;
-      const expectedFloor = Math.max(0, expectedTotal - totalDiscounts);
+      const expectedFloor = Math.max(0, expectedTotal - totalDiscounts) + paymentCharge;
 
       if (finalTotalAmount > 0 && finalTotalAmount < expectedFloor - 5) {
         res.status(400).json({ message: 'The submitted price does not match this service\'s configured rate. Please try booking again.' });
@@ -525,7 +633,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         const extraKm = Math.max(0, distanceKm - baseKmAllowance);
         const distanceCharge = Math.round(extraKm * perKmRate);
         const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0) + finalWalletDiscount;
-        const expectedBaseFare = Math.max(0, basePrice + distanceCharge - totalDiscounts);
+        const expectedBaseFare = Math.max(0, basePrice + distanceCharge - totalDiscounts) + paymentCharge;
 
         if (finalTotalAmount > 0 && finalTotalAmount < expectedBaseFare - 5) {
           res.status(400).json({ message: 'The submitted price does not match the expected fare for this trip. Please try booking again.' });
@@ -537,11 +645,9 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // A UPI booking is only ever created by the app AFTER Razorpay's own
     // checkout reports success (see RazorpayCheckoutScreen.tsx / the
     // PAYMENT_SUCCESS_ listeners) — nothing creates one on cancel/failure.
-    // The signature is re-verified here, independently, so a booking can
-    // only ever be marked Paid off a genuine, cryptographically-confirmed
-    // payment rather than trusting whatever the client claims — the same
-    // HMAC check /api/razorpay/verify-payment does. If the amount is 0
-    // (a free visit) there's nothing to have paid for, so this is skipped.
+    // The payment is re-checked here (see verifyRazorpayPayment above). If
+    // the amount is 0 (a free visit) there's nothing to have paid for, so
+    // this is skipped.
     // DeliveryFlowScreen also offers a Card option, uppercased to 'CARD'
     // before it reaches here — same Razorpay checkout, same proof shape,
     // so it needs the exact same verification UPI gets. Previously only
@@ -549,61 +655,35 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // left at paymentStatus 'Pending' forever with no razorpay ids stored.
     let upiPaymentVerified = false;
     if ((paymentMethod === 'UPI' || paymentMethod === 'CARD') && finalTotalAmount > 0) {
-      if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
-        res.status(400).json({ message: 'Missing payment verification details.' });
+      const paymentError = await verifyRazorpayPayment(razorpayOrderId, razorpayPaymentId, razorpaySignature, finalTotalAmount);
+      if (paymentError) {
+        res.status(400).json({ message: paymentError });
         return;
       }
-      const expectedSignature = crypto
-        .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || '')
-        .update(`${razorpayOrderId}|${razorpayPaymentId}`)
-        .digest('hex');
-      if (expectedSignature !== razorpaySignature) {
-        res.status(400).json({ message: 'Payment verification failed.' });
-        return;
-      }
-
-      // The signature only proves this orderId/paymentId pair is genuinely
-      // from Razorpay — it says nothing about the AMOUNT actually paid, and
-      // CartScreen's multi-group checkout pays for the whole cart ONCE via
-      // Razorpay but then forwards that same proof to N separate booking-
-      // creation calls (one per subcategory group). Without this check,
-      // every group independently passes verification and gets marked
-      // Paid, with nothing stopping the sum of their totals from exceeding
-      // what was actually charged once. Fetching the order directly from
-      // Razorpay (not trusting anything client-supplied) gives the real
-      // amount_paid; summing this order's already-created bookings against
-      // it catches an over-claim regardless of how many calls split it.
-      const keyId = process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY;
-      const keySecret = process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET;
-      if (keyId && keySecret) {
-        try {
-          const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
-          const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpayOrderId}`, {
-            headers: { Authorization: authHeader }
-          });
-          const orderData: any = await orderRes.json();
-          if (orderRes.ok && typeof orderData?.amount_paid === 'number') {
-            const amountPaidRupees = orderData.amount_paid / 100;
-            const alreadyBookedAgg = await prisma.booking.aggregate({
-              where: { razorpayOrderId, paymentStatus: 'Paid' },
-              _sum: { totalAmount: true }
-            });
-            const alreadyBooked = alreadyBookedAgg._sum.totalAmount || 0;
-            if (alreadyBooked + finalTotalAmount > amountPaidRupees + 5) {
-              res.status(400).json({ message: 'This payment has already been fully applied to a booking.' });
-              return;
-            }
-          }
-        } catch (rzpLookupErr) {
-          // Can't reach Razorpay to double-check the amount — the HMAC
-          // signature above is still a genuine cryptographic guarantee this
-          // payment is real, so proceed rather than block a legitimate
-          // booking over a network hiccup on this secondary check.
-          console.error('Razorpay order amount verification failed (proceeding on signature alone):', rzpLookupErr);
-        }
-      }
-
       upiPaymentVerified = true;
+    }
+
+    // Cash on Delivery for a service that needs an advance: the app takes
+    // the advance through the same online checkout before booking, and the
+    // rest is paid to the partner after the service. A booking that comes
+    // without it (an app from before advances, say) is refused rather than
+    // booked with nothing paid. An advance the app paid when none is needed
+    // any more (admin turned it off meanwhile) is still recorded as paid.
+    const bookingTotal = Number(finalTotalAmount) || 0;
+    const advanceDue = isCod ? Math.min(requiredAdvance, bookingTotal) : 0;
+    const claimedAdvance = isCod ? Math.round(Math.min(Math.max(0, Number(advanceAmount) || 0), bookingTotal) * 100) / 100 : 0;
+    if (advanceDue > 0 && claimedAdvance < advanceDue - 0.5) {
+      res.status(400).json({ message: `This service needs an advance of ₹${advanceDue.toFixed(2)}, paid online when you book. Please pay online, or update the Needs2U app.` });
+      return;
+    }
+    let advancePaid = 0;
+    if (claimedAdvance > 0) {
+      const paymentError = await verifyRazorpayPayment(razorpayOrderId, razorpayPaymentId, razorpaySignature, claimedAdvance);
+      if (paymentError) {
+        res.status(400).json({ message: paymentError });
+        return;
+      }
+      advancePaid = claimedAdvance;
     }
 
     // A coupon discount is honoured only for a real, usable coupon, within
@@ -696,7 +776,12 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         paymentMethod: paymentMethod || 'UPI',
         priorityFee: priorityFee || 0,
         // Part of totalAmount, saved on its own so receipts can list it.
-        codFee: String(paymentMethod || '').toUpperCase() === 'COD' ? Math.max(0, Number(codFee) || 0) : 0,
+        codFee: isCod ? paymentCharge : 0,
+        // The charge for paying by wallet / UPI / card (admin: Settings >
+        // Payments), checked above like codFee and part of totalAmount.
+        // Property visits are priced here and carry none.
+        paymentFee: isCod ? 0 : paymentCharge,
+        checkoutId: cleanCheckoutId || null,
         quantity: quantity || 1,
         subServicePreference,
         lat,
@@ -714,11 +799,18 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         // Wallet is deducted in the same transaction just above, so it's
         // genuinely paid the moment the row is created. UPI is marked Paid
         // here only once its Razorpay signature has been independently
-        // re-verified above (upiPaymentVerified) — Cash, and any unverified
-        // UPI amount > 0, stays Pending.
-        paymentStatus: (paymentMethod === 'Wallet' || upiPaymentVerified) ? 'Paid' : 'Pending',
-        razorpayOrderId: upiPaymentVerified ? razorpayOrderId : undefined,
-        razorpayPaymentId: upiPaymentVerified ? razorpayPaymentId : undefined,
+        // re-verified above (upiPaymentVerified). Cash with a verified
+        // advance is 'Advance Paid' (just 'Paid' if the advance covered the
+        // whole bill) — Cash with none, and any unverified UPI amount > 0,
+        // stays Pending.
+        paymentStatus: (paymentMethod === 'Wallet' || upiPaymentVerified)
+          ? 'Paid'
+          : advancePaid > 0
+            ? (advancePaid >= bookingTotal - 0.005 ? 'Paid' : ADVANCE_PAID)
+            : 'Pending',
+        advanceAmount: advancePaid,
+        razorpayOrderId: (upiPaymentVerified || advancePaid > 0) ? razorpayOrderId : undefined,
+        razorpayPaymentId: (upiPaymentVerified || advancePaid > 0) ? razorpayPaymentId : undefined,
         startOtp
       },
         include: {
@@ -732,6 +824,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     res.status(201).json({
       ...booking,
       _id: booking.id,
+      payAfterService: payAfterServiceFor(booking),
       worker: booking.worker ? sanitizeWorker(booking.worker) : null,
       workerId: booking.worker ? { ...sanitizeWorker(booking.worker), _id: booking.worker.id } : null,
       subcategoryId: booking.subcategory ? { ...booking.subcategory, _id: booking.subcategory.id } : null
@@ -812,6 +905,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
               convenienceFee: booking.convenienceFee,
               insuranceFee: booking.insuranceFee,
               platformFee: booking.platformFee,
+              paymentFee: booking.paymentFee,
               priorityFee: booking.priorityFee,
               date: booking.date,
               time: booking.time,
