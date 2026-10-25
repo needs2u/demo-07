@@ -49,6 +49,8 @@ import { BackButton } from '../components/BackButton';
 import { ProhibitedItemsSlider } from '../components/ProhibitedItemsSlider';
 import { useWalletOffers } from '../lib/useWalletOffers';
 import { pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../lib/walletOffers';
+import { resolveAdvanceAmount } from '../lib/advancePayment';
+import { paymentChargeFor, paymentChargeBadge, paymentChargeLabel } from '../lib/paymentCharges';
 import { GOOGLE_PLACES_API_KEY, GOOGLE_PLACES_HEADERS } from '../lib/googlePlaces';
 
 function calculateDistanceKm(
@@ -199,7 +201,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const { layout, isTablet } = useResponsive();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const { cart, user, location: storeLocation, userCoordinates, addBooking, walletBalance, subcategories, codFee, codEnabled } = useStore(
+  const { cart, user, location: storeLocation, userCoordinates, addBooking, walletBalance, subcategories, paymentCharges, codEnabled } = useStore(
     useShallow((state) => ({
       cart: state.cart,
       user: state.user,
@@ -208,7 +210,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       addBooking: state.addBooking,
       walletBalance: state.walletBalance,
       subcategories: state.subcategories,
-      codFee: state.codFee,
+      paymentCharges: state.paymentCharges,
       codEnabled: state.codEnabled,
     }))
   );
@@ -261,10 +263,6 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
   const [deliveryTimeSlot, setDeliveryTimeSlot] = useState<string>('Immediate (10-15 mins)');
   const [paymentMethod, setPaymentMethod] = useState<string>('wallet');
   const walletOffers = useWalletOffers();
-  // Cash on Delivery carries a handling fee on top of the fare — the same
-  // admin setting (COD_FEE, ₹20 unless changed) every other booking uses.
-  const codFeeAmount = codFee !== undefined ? codFee : 20;
-  const codFeeApplied = paymentMethod === 'cod' ? codFeeAmount : 0;
   const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
   const [paymentStep, setPaymentStep] = useState<'init' | 'processing' | 'success' | ''>('');
 
@@ -1239,6 +1237,24 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     : null;
   const walletOfferSaving = walletDiscountFor(walletOffer, walletOfferFare);
   const walletDiscount = paymentMethod === 'wallet' ? walletOfferSaving : 0;
+  // Admin's charge for the payment method chosen (Settings > Payments), on
+  // top of the fare — the same setting every other booking uses. Cash on
+  // Delivery's is its COD fee (₹20 unless changed).
+  const methodCharge = paymentChargeFor(paymentCharges, paymentMethod, walletOfferFare);
+  // A payment option's line, with its charge when admin set one.
+  const withCharge = (method: string, line: string) => {
+    const badge = paymentChargeBadge(paymentCharges, method);
+    return badge ? `${line} · ${badge} charge` : line;
+  };
+
+  // The advance admin set for this vehicle (Catalog). With Cash on Delivery
+  // it is paid online now and the rest in cash on delivery; the other
+  // methods pay the whole fare now, which covers it.
+  const vehicleAdvance = resolveAdvanceAmount(walletOfferSubcat);
+  const codAdvance = paymentMethod === 'cod'
+    ? Math.min(vehicleAdvance, Math.round((walletOfferFare + methodCharge) * 100) / 100)
+    : 0;
+  const codAfterDelivery = Math.max(0, Math.round((walletOfferFare + methodCharge - codAdvance) * 100) / 100);
 
   // The weight entered against the vehicle chosen. When it is too much, the
   // smallest vehicle that can carry it is suggested.
@@ -1290,10 +1306,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
     // Wallet balance must be checked client-side too: the backend only rejects
     // insufficient balance when paymentMethod is exactly 'Wallet' (see mapping below).
-    if (paymentMethod === 'wallet' && walletBalance < calculatePrice() - walletDiscount) {
+    if (paymentMethod === 'wallet' && walletBalance < calculatePrice() + methodCharge - walletDiscount) {
       Alert.alert(
         'Insufficient Wallet Balance',
-        `Your wallet balance (₹${Number(walletBalance || 0).toFixed(2)}) is less than the booking amount (₹${(Number(calculatePrice() || 0) - walletDiscount).toFixed(2)}). Please add funds or choose another payment method.`
+        `Your wallet balance (₹${Number(walletBalance || 0).toFixed(2)}) is less than the booking amount (₹${(Number(calculatePrice() || 0) + methodCharge - walletDiscount).toFixed(2)}). Please add funds or choose another payment method.`
       );
       return;
     }
@@ -1358,9 +1374,9 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         date: deliveryDate,
         time: deliveryTimeSlot,
         address: pickupAddress,
-        // The COD fee is added on top of the fare, not carved out of it —
-        // same as BookingScreen's Cash on Delivery total.
-        totalAmount: Math.round((totalPrice + codFeeApplied - walletDiscount) * 100) / 100,
+        // The payment method's charge is added on top of the fare, not
+        // carved out of it — same as BookingScreen's total.
+        totalAmount: Math.round((totalPrice + methodCharge - walletDiscount) * 100) / 100,
         walletDiscount,
         baseAmount: totalPrice - gstAmount - convenienceFee - platformFee,
         gstAmount,
@@ -1369,7 +1385,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         insuranceFee: 0,
         chargesType: 'Inclusive',
         priorityFee: 0,
-        codFee: codFeeApplied,
+        codFee: paymentMethod === 'cod' ? methodCharge : 0,
+        paymentFee: paymentMethod === 'cod' ? 0 : methodCharge,
         lat: resolvedPickupCoords.latitude,
         lng: resolvedPickupCoords.longitude,
         dropAddress: dropAddress || undefined,
@@ -1377,6 +1394,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         dropLng: dropoffCoords.longitude,
         notes: 'Customer declared: no illegal or prohibited items in this consignment.',
         paymentMethod: backendPaymentMethod,
+        // Cash on Delivery only: the part paid online now (proof is its payment).
+        advanceAmount: codAdvance,
         razorpayOrderId: proof?.orderId,
         razorpayPaymentId: proof?.paymentId,
         razorpaySignature: proof?.signature,
@@ -1402,7 +1421,9 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
      }
     };
 
-    if (paymentMethod === 'upi' || paymentMethod === 'card') {
+    // Cash on Delivery for a vehicle that needs an advance pays that part
+    // online first, through the same checkout as UPI/Card.
+    if (paymentMethod === 'upi' || paymentMethod === 'card' || codAdvance > 0) {
       // Booking is only ever created AFTER Razorpay reports a real success
       // (see the listener below) — the order id here is purely a
       // client-side correlation id for the checkout session, not a real
@@ -1435,7 +1456,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       });
 
       navigation.navigate('RazorpayCheckout', {
-        amount: calculatePrice() * 100,
+        amount: Math.round((codAdvance > 0 ? codAdvance : calculatePrice() + methodCharge) * 100),
         bookingId: orderId,
       });
     } else {
@@ -2842,11 +2863,19 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
 
                   <View className="space-y-3">
                     {[
-                      { key: 'wallet', title: 'Needs2U Wallet', sub: walletOfferSaving > 0 ? `Save ₹${walletOfferSaving.toFixed(2)} on this delivery` : 'Instant payment deduction', icon: 'Wallet', badge: walletOffer ? walletOfferLabel(walletOffer) : 'Popular' },
-                      { key: 'upi', title: 'UPI / NetBanking', sub: 'Pay securely via UPI apps', icon: 'Smartphone' },
-                      { key: 'card', title: 'Credit / Debit Cards', sub: 'Visa, MasterCard, RuPay cards', icon: 'CreditCard' },
+                      { key: 'wallet', title: 'Needs2U Wallet', sub: withCharge('wallet', walletOfferSaving > 0 ? `Save ₹${walletOfferSaving.toFixed(2)} on this delivery` : 'Instant payment deduction'), icon: 'Wallet', badge: walletOffer ? walletOfferLabel(walletOffer) : 'Popular' },
+                      { key: 'upi', title: 'UPI / NetBanking', sub: withCharge('upi', 'Pay securely via UPI apps'), icon: 'Smartphone' },
+                      { key: 'card', title: 'Credit / Debit Cards', sub: withCharge('card', 'Visa, MasterCard, RuPay cards'), icon: 'CreditCard' },
                       ...(codEnabled
-                        ? [{ key: 'cod', title: 'Cash on Delivery', sub: 'Pay in cash when your goods are delivered', icon: 'Banknote', badge: `+₹${codFeeAmount}` }]
+                        ? [{
+                            key: 'cod',
+                            title: 'Cash on Delivery',
+                            sub: vehicleAdvance > 0
+                              ? `Pay ₹${vehicleAdvance.toFixed(2)} advance online now, the rest in cash on delivery`
+                              : 'Pay in cash when your goods are delivered',
+                            icon: 'Banknote',
+                            badge: paymentChargeBadge(paymentCharges, 'cod') || undefined,
+                          }]
                         : []),
                     ].map((p: { key: string; title: string; sub: string; icon: string; badge?: string }) => {
                       const isSelected = paymentMethod === p.key;
@@ -2894,10 +2923,10 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                       <Text className="text-slate-500 font-semibold text-xs">Delivery fare</Text>
                       <Text className="text-slate-800 font-bold text-xs">₹{Number(calculatePrice() || 0).toFixed(2)}</Text>
                     </View>
-                    {codFeeApplied > 0 && (
+                    {methodCharge > 0 && (
                       <View className="flex-row justify-between items-center mt-2">
-                        <Text className="text-slate-500 font-semibold text-xs">Cash on Delivery fee</Text>
-                        <Text className="text-amber-600 font-bold text-xs">+₹{codFeeApplied.toFixed(2)}</Text>
+                        <Text className="text-slate-500 font-semibold text-xs">{paymentChargeLabel(paymentMethod)}</Text>
+                        <Text className="text-amber-600 font-bold text-xs">+₹{methodCharge.toFixed(2)}</Text>
                       </View>
                     )}
                     {walletDiscount > 0 && (
@@ -2908,8 +2937,20 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                     )}
                     <View className="flex-row justify-between items-center mt-3">
                       <Text className="text-slate-800 font-extrabold text-sm">Total</Text>
-                      <Text className="text-[#2CA01C] font-extrabold text-base">₹{(Number(calculatePrice() || 0) + codFeeApplied - walletDiscount).toFixed(2)}</Text>
+                      <Text className="text-[#2CA01C] font-extrabold text-base">₹{(Number(calculatePrice() || 0) + methodCharge - walletDiscount).toFixed(2)}</Text>
                     </View>
+                    {codAdvance > 0 && (
+                      <>
+                        <View className="flex-row justify-between items-center mt-2">
+                          <Text className="text-slate-700 font-semibold text-xs">Advance (pay online now)</Text>
+                          <Text className="text-slate-800 font-bold text-xs">₹{codAdvance.toFixed(2)}</Text>
+                        </View>
+                        <View className="flex-row justify-between items-center mt-2">
+                          <Text className="text-slate-500 font-semibold text-xs">Pay in cash on delivery</Text>
+                          <Text className="text-slate-600 font-bold text-xs">₹{codAfterDelivery.toFixed(2)}</Text>
+                        </View>
+                      </>
+                    )}
                   </View>
                 </View>
               </View>

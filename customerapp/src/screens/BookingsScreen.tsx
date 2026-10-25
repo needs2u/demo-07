@@ -13,6 +13,8 @@ import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
 import * as Print from 'expo-print';
 import { renderPrintDocument, PrintRow } from '../lib/printDocument';
+import { bookingAdvance } from '../lib/advancePayment';
+import { paymentChargeLabel } from '../lib/paymentCharges';
 import * as Sharing from 'expo-sharing';
 // SDK 57's main 'expo-file-system' export is the newer File/Directory/Paths
 // class API — cacheDirectory/copyAsync only exist on this explicit legacy
@@ -157,6 +159,7 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         ['Visitation Charges', booking.visitationFee, ''],
         ['Priority Tip', booking.priorityFee, ''],
         ['Cash on Delivery Fee', booking.codFee, ''],
+        [paymentChargeLabel(booking.paymentMethod), booking.paymentFee, ''],
         ['Coupon Discount', booking.discountAmount, '-'],
         ['Reward Coins Discount', booking.coinsUsed, '-'],
         ['Wallet Offer', booking.walletDiscount, '-'],
@@ -167,6 +170,12 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
           rows.push({ label, amount: `${sign}₹${(Number(value) || 0).toFixed(2)}`, kind: 'minor' });
         }
       });
+      // Cash on Delivery with an advance: how the total was paid.
+      const { advance, afterService } = bookingAdvance(booking);
+      if (advance > 0) {
+        rows.push({ label: 'Advance paid online', amount: `₹${advance.toFixed(2)}`, kind: 'minor' });
+        rows.push({ label: 'Paid in cash after the service', amount: `₹${afterService.toFixed(2)}`, kind: 'minor' });
+      }
 
       const bookingRef = String(booking.id).slice(-6).toUpperCase();
       const htmlContent = renderPrintDocument({

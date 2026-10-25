@@ -6,6 +6,7 @@ import { TimePricingRule, parseTimePricingRules, TIME_PRICING_KEY } from '../lib
 import { loadSubServiceRows, resolveEffectivePricing } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { parseWalletOffers, WalletOffer } from '../lib/walletOffers';
+import { parsePaymentCharges, PaymentCharges, DEFAULT_PAYMENT_CHARGES } from '../lib/paymentCharges';
 import { track } from '../lib/analytics';
 
 // Android can reclaim this app's whole process while a camera/gallery
@@ -208,8 +209,12 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
     chargesType: b.chargesType || 'Inclusive',
     priorityFee: b.priorityFee || 0,
     codFee: b.codFee || 0,
+    paymentFee: b.paymentFee || 0,
     walletDiscount: b.walletDiscount || 0,
     paymentMethod: b.paymentMethod || 'UPI',
+    paymentStatus: b.paymentStatus,
+    advanceAmount: b.advanceAmount || 0,
+    payAfterService: b.payAfterService,
     status: b.status || 'Pending',
     etaMinutes: b.etaMinutes || 12,
     rating: b.rating,
@@ -357,6 +362,8 @@ interface AppState {
 
   // Platform & Payment Settings
   codFee: number;
+  // Admin's charge for each payment method (Settings > Payments); COD's is codFee.
+  paymentCharges: PaymentCharges;
   // Admin's time-based pricing periods (Settings > Time-Based Pricing)
   timePricingRules: TimePricingRule[];
   codEnabled: boolean;
@@ -1394,6 +1401,7 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
 
   // Platform & Payment Settings
   codFee: 20,
+  paymentCharges: DEFAULT_PAYMENT_CHARGES,
   codEnabled: true,
   timePricingRules: [],
   walletOffers: [],
@@ -1406,6 +1414,7 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
         set({
           codFee: codFeeSetting && !isNaN(Number(codFeeSetting.value)) ? Number(codFeeSetting.value) : 20,
           codEnabled: codEnabledSetting ? codEnabledSetting.value !== 'false' : true,
+          paymentCharges: parsePaymentCharges(res.data),
           walletOffers: parseWalletOffers(res.data.find((s: any) => s.key === 'WALLET_OFFERS')?.value),
           timePricingRules: parseTimePricingRules(res.data.find((s: any) => s.key === TIME_PRICING_KEY)?.value),
         });

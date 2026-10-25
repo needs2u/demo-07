@@ -1721,6 +1721,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     const updatedBookings = bookings.map(b => b._id === selectedJob.id ? { ...b, status: 'PaymentPending' } : b);
                     setBookings(updatedBookings);
                     setJobFlowStep('complete');
+                    // The final bill: the job's figures as the server has
+                    // them now (accepted add-ons, what is left to collect).
+                    refreshSelectedJob().catch(() => {});
                   } catch (e: any) {
                     console.error('Failed to update status', e);
                     Alert.alert(t('error'), e?.response?.data?.message || t('status_update_failed'));
@@ -1774,6 +1777,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               const convenienceAmount = toFiniteNumber(bookingObj.convenienceFee, 0);
               const insuranceAmount = toFiniteNumber(bookingObj.insuranceFee, 0);
               const platformFeeAmount = toFiniteNumber(bookingObj.platformFee, 0);
+              const paymentChargeAmount = toFiniteNumber(bookingObj.paymentFee, 0);
 
               return (
                 <>
@@ -1802,6 +1806,14 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     <View style={styles.invoiceRow}>
                       <Text style={styles.invoiceLabel}>{t('invoice_insurance_label')}</Text>
                       <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{insuranceAmount.toFixed(2)}</Text>
+                    </View>
+                  )}
+
+                  {/* The customer's payment-method charge, kept by Needs2U. */}
+                  {paymentChargeAmount > 0 && (
+                    <View style={styles.invoiceRow}>
+                      <Text style={styles.invoiceLabel}>Payment Charges</Text>
+                      <Text style={{...styles.invoiceVal, color: '#ef4444'}}>-₹{paymentChargeAmount.toFixed(2)}</Text>
                     </View>
                   )}
                 </>
@@ -1852,6 +1864,32 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               // trusting it alone let any UPI/Card booking skip cash/QR
               // collection whether or not it was ever actually paid.
               const isPaidOnline = pStatus === 'PAID' || pStatus === 'SUCCESS';
+
+              // Cash on Delivery for a service that needs an advance: the
+              // customer paid the advance online while booking, and the
+              // rest of this booking is collected now. Add-ons have their
+              // own "collect" line above; material charges typed here are
+              // collected too.
+              if (pStatus === 'ADVANCE PAID') {
+                const advancePaid = toFiniteNumber(bookingObj.advanceAmount, 0);
+                // payAfterService comes from the server with the partner's
+                // own bookings; a job opened from the offers list has only
+                // its totals, which have no add-ons in them yet.
+                const bookingBalance = bookingObj.payAfterService != null
+                  ? toFiniteNumber(bookingObj.payAfterService, 0)
+                  : toFiniteNumber(bookingObj.totalAmount, 0) - advancePaid;
+                const toCollect = Math.max(0, bookingBalance + (parseInt(addCharges, 10) || 0));
+                return (
+                  <View style={{ backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#F59E0B', padding: 14, borderRadius: 12, alignItems: 'center', marginTop: 16, marginBottom: 12 }}>
+                    <Text style={{ color: '#92400E', fontWeight: '800', fontSize: 14, textAlign: 'center' }}>
+                      Collect ₹{toCollect.toFixed(2)} from the customer
+                    </Text>
+                    <Text style={{ color: '#B45309', fontSize: 12, marginTop: 2, textAlign: 'center' }}>
+                      ₹{advancePaid.toFixed(2)} was paid online as an advance. Collect the rest in cash or by UPI.
+                    </Text>
+                  </View>
+                );
+              }
 
               if (!isPaidOnline) {
                 return null;

@@ -215,3 +215,20 @@ CREATE TABLE IF NOT EXISTS "BookingAddOn" (
 );
 CREATE INDEX IF NOT EXISTS "BookingAddOn_bookingId_idx" ON "BookingAddOn"("bookingId");
 ALTER TABLE "BookingAddOn" ENABLE ROW LEVEL SECURITY;
+
+-- Advance payment per service (admin: Catalog). Off for every service until
+-- admin turns it on. A sub-service left blank follows its service.
+ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "advanceRequired" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "Subcategory" ADD COLUMN IF NOT EXISTS "advanceAmount" DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE "SubService" ADD COLUMN IF NOT EXISTS "advanceRequired" BOOLEAN;
+ALTER TABLE "SubService" ADD COLUMN IF NOT EXISTS "advanceAmount" DOUBLE PRECISION;
+-- The advance a Cash on Delivery booking paid online while booking.
+ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "advanceAmount" DOUBLE PRECISION DEFAULT 0;
+
+-- Charges for paying by wallet, UPI / online or card (admin: Settings >
+-- Payments), like the Cash on Delivery fee. Kept on each booking.
+ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "paymentFee" DOUBLE PRECISION DEFAULT 0;
+-- The checkout a booking was made in (a cart's bookings share one), so a
+-- flat payment charge is checked as paid once per checkout.
+ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "checkoutId" TEXT;
+CREATE INDEX IF NOT EXISTS "Booking_userId_checkoutId_idx" ON "Booking"("userId", "checkoutId");

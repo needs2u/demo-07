@@ -437,8 +437,12 @@ export const getNetWorkerPayout = (b: any): number => {
   // the plan is running now.
   const onPlan = b.zeroCommission === true ||
     (b.status !== 'Completed' && b.status !== 'Cancelled' && isDeliveryJob(b) && deliveryPlanActiveUntil > Date.now());
+  // The charge for the customer's payment method (admin: Settings >
+  // Payments) is on top of the price and stays with Needs2U, as the server
+  // pays out (backend/src/routes/workers.ts).
+  const paymentCharge = toFiniteNumber(b.paymentFee, 0);
   if (onPlan) {
-    const fare = toFiniteNumber(b.totalAmount !== undefined ? b.totalAmount : b.amount, 0);
+    const fare = toFiniteNumber(b.totalAmount !== undefined ? b.totalAmount : b.amount, 0) - paymentCharge;
     return Math.max(0, Number(fare.toFixed(2)));
   }
   const rawAmt = b.totalAmount !== undefined ? b.totalAmount : (b.amount !== undefined ? b.amount : (b.subcategory?.price || 0));
@@ -466,7 +470,7 @@ export const getNetWorkerPayout = (b: any): number => {
   // completed, and credits the wallet with totalAmount minus fees (see
   // backend/src/routes/workers.ts). Adding it here again overstated every
   // finished job that had material charges.
-  const net = gross - gst - conv - ins - platform;
+  const net = gross - gst - conv - ins - platform - paymentCharge;
   const safeNet = Number.isFinite(net) ? net : gross;
   return Math.max(0, Number(safeNet.toFixed(2)));
 };

@@ -96,9 +96,16 @@ export interface Booking {
   chargesType?: 'Inclusive' | 'Exclusive';
   priorityFee?: number;
   codFee?: number;
+  // Charge for paying by wallet / UPI / card (admin: Settings > Payments).
+  paymentFee?: number;
   // Discount for paying by wallet; already taken off the total.
   walletDiscount?: number;
   paymentMethod: string;
+  // 'Advance Paid' when advanceAmount was paid online while booking and
+  // payAfterService is paid to the partner after the service.
+  paymentStatus?: string;
+  advanceAmount?: number;
+  payAfterService?: number;
   status: 'Pending' | 'Assigned' | 'Accepted' | 'Enroute' | 'Arrived' | 'InProgress' | 'Ongoing' | 'PaymentPending' | 'Completed' | 'Cancelled' | 'Expired';
   rating?: number;
   review?: string;

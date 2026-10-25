@@ -1,5 +1,6 @@
 import prisma from '../prismaClient';
 import { notifyUser } from './b2b';
+import { ADVANCE_PAID } from './advancePayment';
 
 // Refunds.
 //
@@ -15,7 +16,9 @@ import { notifyUser } from './b2b';
 //                           list) until admin marks it refunded, or chooses
 //                           to put it in the customer's wallet instead.
 //
-// A booking paid in cash, or not paid at all, has nothing to refund.
+// A booking paid in cash, or not paid at all, has nothing to refund. One
+// paid by cash with an advance paid online gets the advance back, the same
+// way as any online payment (see lib/advancePayment.ts).
 export const REFUND_STATUSES = ['Pending', 'Processing', 'Refunded', 'Rejected'];
 
 // Called when a booking is cancelled. Safe to call more than once for the
@@ -23,8 +26,9 @@ export const REFUND_STATUSES = ['Pending', 'Processing', 'Refunded', 'Rejected']
 export const refundCancelledBooking = async (bookingId: string): Promise<void> => {
   const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
   if (!booking || booking.status !== 'Cancelled') return;
-  if (booking.paymentStatus !== 'Paid') return;
-  const amount = Math.round(Number(booking.totalAmount || 0) * 100) / 100;
+  const advanceOnly = booking.paymentStatus === ADVANCE_PAID;
+  if (booking.paymentStatus !== 'Paid' && !advanceOnly) return;
+  const amount = Math.round(Number((advanceOnly ? booking.advanceAmount : booking.totalAmount) || 0) * 100) / 100;
   if (!(amount > 0)) return;
 
   const ref = `#${booking.id.slice(-6).toUpperCase()}`;
@@ -56,7 +60,7 @@ export const refundCancelledBooking = async (bookingId: string): Promise<void> =
     return tx.transaction.create({
       data: {
         userId: booking.userId,
-        title: `Refund for cancelled booking ${ref}`,
+        title: advanceOnly ? `Refund of advance for cancelled booking ${ref}` : `Refund for cancelled booking ${ref}`,
         amount,
         type: 'refund',
         status: 'Pending',

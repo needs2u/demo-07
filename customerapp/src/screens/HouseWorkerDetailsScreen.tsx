@@ -12,6 +12,7 @@ import { useTranslation } from '../constants/translations';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
 import { useSubServiceOptions, getEffectiveSubServiceCategoryId, resolveEffectivePricing } from '../lib/subServiceCatalog';
+import { resolveAdvanceAmount } from '../lib/advancePayment';
 import { resolveThumbnailUrl } from '../api/client';
 import { useDynamicText, useDynamicTexts } from '../lib/useDynamicTranslation';
 import { BackButton } from '../components/BackButton';
@@ -142,6 +143,9 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   // their end) takes priority over the discount-derived one when set.
   const originalPrice = (effectivePricing?.strikeoutPrice && effectivePricing.strikeoutPrice > currentPrice) ? effectivePricing.strikeoutPrice : basePrice;
   const hasDiscount = originalPrice > currentPrice;
+  // The advance the selected sub-service needs with Cash on Delivery (its
+  // own setting, else its parent service's) — told before booking.
+  const advanceAmount = resolveAdvanceAmount(effectivePricing);
 
   // The four detail sections show exactly what admin entered for this
   // sub-service (or, failing that, its parent service) and nothing else. A
@@ -536,10 +540,15 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
       {/* Fixed Sticky Footer Navigation Booking Bar */}
       <View style={[styles.bookingFooter, { paddingBottom: 14 + Math.max(insets.bottom, 20) }]} className="border-t border-slate-100 bg-white">
         <View style={styles.footerContent}>
-          <View className="flex-row items-baseline">
-            <Text className="text-2xl font-bold text-slate-800">₹{Number(currentPrice || 0).toFixed(2)}</Text>
-            {hasDiscount && (
-              <Text className="text-sm font-semibold text-slate-400 line-through ml-2">₹{Number(originalPrice || 0).toFixed(2)}</Text>
+          <View>
+            <View className="flex-row items-baseline">
+              <Text className="text-2xl font-bold text-slate-800">₹{Number(currentPrice || 0).toFixed(2)}</Text>
+              {hasDiscount && (
+                <Text className="text-sm font-semibold text-slate-400 line-through ml-2">₹{Number(originalPrice || 0).toFixed(2)}</Text>
+              )}
+            </View>
+            {advanceAmount > 0 && (
+              <Text className="text-amber-700 text-[10px] font-bold mt-0.5">₹{advanceAmount.toFixed(2)} advance online for cash payment</Text>
             )}
           </View>
 

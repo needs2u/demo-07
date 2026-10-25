@@ -62,8 +62,11 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
       const convenienceAmount = job.convenienceFee !== undefined ? job.convenienceFee.toFixed(2) : (total * (convenienceRate / 100)).toFixed(2);
       const insuranceAmount = job.insuranceFee !== undefined ? job.insuranceFee.toFixed(2) : "0.00";
       const platformFeeAmount = job.platformFee !== undefined ? job.platformFee.toFixed(2) : (total * (platformFeeRate / 100)).toFixed(2);
-      const totalDeductions = (Number(gstAmount) + Number(convenienceAmount) + Number(insuranceAmount) + Number(platformFeeAmount)).toFixed(2);
-      const finalPayout = (total - Number(gstAmount) - Number(convenienceAmount) - Number(insuranceAmount) - Number(platformFeeAmount)).toFixed(2);
+      // The customer's payment-method charge (admin: Settings > Payments)
+      // is kept by Needs2U.
+      const paymentChargeAmount = (Number(job.paymentFee) || 0).toFixed(2);
+      const totalDeductions = (Number(gstAmount) + Number(convenienceAmount) + Number(insuranceAmount) + Number(platformFeeAmount) + Number(paymentChargeAmount)).toFixed(2);
+      const finalPayout = (total - Number(gstAmount) - Number(convenienceAmount) - Number(insuranceAmount) - Number(platformFeeAmount) - Number(paymentChargeAmount)).toFixed(2);
       
       const hasTracking = job.workerStartLat && job.lat;
       const tracking = hasTracking
@@ -83,6 +86,14 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
         : null;
 
       const isCash = !job.paymentMethod || job.paymentMethod === 'Cash' || job.paymentMethod === 'COD';
+      // Cash with an advance the customer paid online while booking: only
+      // the rest was collected in cash, and the advance is already with
+      // Needs2U, so it comes off what is to be remitted.
+      const advancePaid = job.paymentStatus === 'Advance Paid' ? Number(job.advanceAmount) || 0 : 0;
+      const cashCollected = advancePaid > 0
+        ? (job.payAfterService != null ? Number(job.payAfterService) || 0 : Math.max(0, total - advancePaid))
+        : total;
+      const toRemit = Math.max(0, Number(totalDeductions) - advancePaid).toFixed(2);
 
       const rows: PrintRow[] = [
         { label: 'Base Rate (Amount Collected from Customer)', amount: `₹${Number(total || 0).toFixed(2)}` },
@@ -95,6 +106,9 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
         : { label: 'Platform Fee', amount: '₹0.00' });
       if (Number(insuranceAmount) > 0) {
         rows.push({ label: 'Insurance Fee Deduction', amount: `- ₹${insuranceAmount}`, kind: 'deduction' });
+      }
+      if (Number(paymentChargeAmount) > 0) {
+        rows.push({ label: 'Payment Charges', amount: `- ₹${paymentChargeAmount}`, kind: 'deduction' });
       }
 
       const jobRef = job._id.substring(0,8).toUpperCase();
@@ -116,7 +130,9 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
         total: { label: 'Net Earnings', amount: `₹${finalPayout}` },
         note: {
           text: isCash
-            ? `Partner collected ₹${Number(total || 0).toFixed(2)} in cash. Please remit ₹${totalDeductions} to Needs2U.`
+            ? advancePaid > 0
+              ? `Customer paid ₹${advancePaid.toFixed(2)} online as an advance. Partner collected ₹${cashCollected.toFixed(2)} in cash. ${Number(toRemit) > 0 ? `Please remit ₹${toRemit} to Needs2U.` : 'Nothing to remit to Needs2U.'}`
+              : `Partner collected ₹${Number(total || 0).toFixed(2)} in cash. Please remit ₹${totalDeductions} to Needs2U.`
             : `Amount of ₹${finalPayout} has been credited to your wallet.`,
           tone: isCash ? 'negative' : 'positive',
         },

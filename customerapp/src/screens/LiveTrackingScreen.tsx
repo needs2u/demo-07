@@ -21,6 +21,7 @@ import { getDeviceLocation } from '../lib/deviceLocation';
 import CancelBookingModal from '../components/CancelBookingModal';
 import SupportTicketModal from '../components/SupportTicketModal';
 import { useResponsive } from '../lib/useResponsive';
+import { bookingAdvance } from '../lib/advancePayment';
 import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
 import { BackButton } from '../components/BackButton';
@@ -371,6 +372,8 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
   const paymentMethod =
     booking?.paymentMethod || 'Online Payment';
+  // Cash on Delivery with an advance paid online while booking.
+  const { advance, afterService } = bookingAdvance(booking);
 
   const serviceAddress =
     booking?.address ||
@@ -672,6 +675,12 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
                   {paymentMethod.toUpperCase().includes('CASH') || paymentMethod.toUpperCase().includes('COD') ? 'Cash on Delivery' : paymentMethod}
                 </Text>
               </View>
+              {/* An advance paid online: what is left to pay the partner. */}
+              {advance > 0 && (
+                <Text className="text-slate-500 font-semibold text-[10px] mt-1">
+                  ₹{advance.toFixed(2)} paid · ₹{afterService.toFixed(2)} in cash after
+                </Text>
+              )}
             </View>
           </View>
 

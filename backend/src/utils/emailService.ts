@@ -1,5 +1,6 @@
 import { Resend } from 'resend';
 import { generatePdfFromHtml } from './pdfGenerator';
+import { ADVANCE_PAID, withPayAfterService } from '../lib/advancePayment';
 import {
   renderEmail,
   getLogoAttachments,
@@ -29,6 +30,10 @@ export const sendInvoiceToCustomer = async (booking: any) => {
 
     const { user, subcategory, totalAmount, baseAmount, gstAmount, convenienceFee, date, time, address } = booking;
     const serviceName = subcategory ? subcategory.name : 'Service';
+    // Cash on Delivery with an advance paid online: what was paid when.
+    const advance = booking.paymentStatus === ADVANCE_PAID ? Number(booking.advanceAmount || 0) : 0;
+    const [{ payAfterService }] = await withPayAfterService([booking]);
+    const money = (n: number) => `Rs. ${(Math.round(n * 100) / 100).toFixed(2)}`;
 
     const bodyHtml = [
       greeting(user.name),
@@ -44,6 +49,8 @@ export const sendInvoiceToCustomer = async (booking: any) => {
         ['Address', address],
         ['Service partner', booking.worker?.name],
         ['Payment method', booking.paymentMethod],
+        ['Advance paid online', advance > 0 ? money(advance) : null],
+        ['Paid after the service', advance > 0 ? money(payAfterService) : null],
       ]),
       sectionTitle('Payment summary'),
       amountTable(
@@ -52,6 +59,8 @@ export const sendInvoiceToCustomer = async (booking: any) => {
           ['Taxes and Fees', (gstAmount || 0) + (convenienceFee || 0)],
           ['Insurance Fee', booking.insuranceFee],
           ['Visitation Charges', booking.visitationFee],
+          // The charge for the payment method used (admin: Settings > Payments).
+          [String(booking.paymentMethod || '').toUpperCase() === 'COD' ? 'Cash on Delivery Fee' : 'Payment Charges', (booking.codFee || 0) + (booking.paymentFee || 0)],
         ],
         { label: 'Total Paid', amount: totalAmount }
       ),
