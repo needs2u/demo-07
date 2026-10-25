@@ -23,6 +23,8 @@ import { findTimePricingRule, applyTimePricing, TimePricingRule } from '../lib/t
 import { TaxesAndFees } from '../components/TaxesAndFees';
 import { useWalletOffers } from '../lib/useWalletOffers';
 import { pickWalletOffer, walletDiscountFor, walletOfferLabel, walletOfferTerms } from '../lib/walletOffers';
+import { resolveAdvanceAmount } from '../lib/advancePayment';
+import { paymentChargeFor, paymentChargeBadge, paymentChargeLabel } from '../lib/paymentCharges';
 import { track } from '../lib/analytics';
 
 const MONTH_NAMES_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -107,7 +109,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const { isTablet, layout } = useResponsive();
   const params = (route.params || {}) as any;
   const { workerId, formRequirements } = params;
-  const { user, selectedWorker, addBooking, deductWalletFunds, revertWalletDeduction, walletBalance, rewardCoins, location, userCoordinates, setUserCoordinates, selectedSubcategory: storeSubcategory, subcategories, cart, coupons, loadCoupons, validateCoupon, codFee, codEnabled, loadPlatformSettings, timePricingRules } = useStore(
+  const { user, selectedWorker, addBooking, deductWalletFunds, revertWalletDeduction, walletBalance, rewardCoins, location, userCoordinates, setUserCoordinates, selectedSubcategory: storeSubcategory, subcategories, cart, coupons, loadCoupons, validateCoupon, paymentCharges, codEnabled, loadPlatformSettings, timePricingRules } = useStore(
     useShallow((state) => ({
       user: state.user,
       selectedWorker: state.selectedWorker,
@@ -125,7 +127,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       coupons: state.coupons,
       loadCoupons: state.loadCoupons,
       validateCoupon: state.validateCoupon,
-      codFee: state.codFee,
+      paymentCharges: state.paymentCharges,
       codEnabled: state.codEnabled,
       loadPlatformSettings: state.loadPlatformSettings,
       timePricingRules: state.timePricingRules,
@@ -556,9 +558,10 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const visitationFeeAmount = Number(visitationFeeVal || 0);
   const subtotal = baseAmount + convenienceFeeAmount + insuranceFeeAmount + platformFeeAmount + visitationFeeAmount;
   const gstAmount = resolveFee(gstRate, gstType, subtotal);
-  const isCodActive = selectedPaymentMethod === 'COD' || paymentMethod === 'COD';
-  const effectiveCodFee = isCodActive ? (codFee !== undefined ? codFee : 20) : 0;
-  let finalAmount = subtotal + gstAmount + priorityFee + effectiveCodFee;
+  // Admin's charge for the payment method chosen (Settings > Payments), on
+  // the bill before coupons and offers. Cash on Delivery's is its COD fee.
+  const methodCharge = paymentChargeFor(paymentCharges, selectedPaymentMethod, subtotal + gstAmount + priorityFee);
+  let finalAmount = subtotal + gstAmount + priorityFee + methodCharge;
 
   const couponDiscountAmount = appliedCoupon?.discountAmount || 0;
   // Deduct coins if toggled
@@ -571,9 +574,9 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
   // The offer admin set for paying this service by wallet (Settings >
   // Wallet). It is always shown next to Wallet in the payment list, and
-  // comes off the bill once Wallet is the method chosen. A cash-on-delivery
-  // fee is not part of what it is worked out on.
-  const walletOfferBill = Math.max(0, finalAmount - effectiveCodFee);
+  // comes off the bill once Wallet is the method chosen. The payment
+  // method's own charge is not part of what it is worked out on.
+  const walletOfferBill = Math.max(0, finalAmount - methodCharge);
   const walletOffer = pickWalletOffer(
     walletOffers,
     {
@@ -585,6 +588,14 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   const walletOfferSaving = walletDiscountFor(walletOffer, walletOfferBill);
   const walletDiscount = selectedPaymentMethod === 'Wallet' ? walletOfferSaving : 0;
   finalAmount = Math.max(0, Math.round((finalAmount - walletDiscount) * 100) / 100);
+
+  // The advance admin set for this service (Catalog), once per booking. With
+  // Cash on Delivery it is paid online now and the rest in cash after the
+  // service; paying online or by wallet pays everything now, which covers
+  // it. The backend refuses a Cash booking of this service without it.
+  const serviceAdvance = resolveAdvanceAmount(pricing);
+  const codAdvance = selectedPaymentMethod === 'COD' ? Math.min(serviceAdvance, finalAmount) : 0;
+  const codAfterService = Math.max(0, Math.round((finalAmount - codAdvance) * 100) / 100);
 
   // Calendar Math Helpers
   const year = currentMonthDate.getFullYear();
@@ -665,17 +676,53 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
       visitationFee: visitationFeeAmount,
       chargesType: chargesType,
       priorityFee: priorityFee,
-      codFee: effectiveCodFee,
+      codFee: method === 'COD' ? methodCharge : 0,
+      paymentFee: method === 'COD' ? 0 : methodCharge,
       checkoutId: newCheckoutId(),
       quantity: serviceQuantity,
       lat: userCoordinates?.latitude,
       lng: userCoordinates?.longitude,
       subServicePreference: formRequirements?.subServicePreference || null,
       paymentMethod: method,
+      // Cash on Delivery only: the part paid online now (razorpayProof is its payment).
+      advanceAmount: method === 'COD' ? codAdvance : 0,
       razorpayOrderId: razorpayProof?.orderId,
       razorpayPaymentId: razorpayProof?.paymentId,
       razorpaySignature: razorpayProof?.signature,
     };
+  };
+
+  // The booking is only ever created AFTER Razorpay reports a real success,
+  // so cancelling or failing the payment never books anything. The signed
+  // proof is forwarded to the create call, which independently re-verifies
+  // it server-side. Used for a UPI payment of the whole bill, and for the
+  // advance of a Cash on Delivery booking.
+  const payOnlineThenBook = (amount: number, method: 'UPI' | 'COD') => {
+    const orderId = `order_${Date.now()}`;
+    const cleanup = () => {
+      successSub.remove();
+      failSub.remove();
+      cancelSub.remove();
+    };
+    const successSub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${orderId}`, async (proof: any) => {
+      cleanup();
+      await executeFinalBooking(method, proof);
+    });
+    const failSub = DeviceEventEmitter.addListener(`PAYMENT_FAILED_${orderId}`, () => {
+      cleanup();
+      setIsProcessingPayment(false);
+    });
+    const cancelSub = DeviceEventEmitter.addListener(`PAYMENT_CANCELLED_${orderId}`, () => {
+      cleanup();
+      setIsProcessingPayment(false);
+    });
+
+    setIsProcessingPayment(false);
+
+    navigation.navigate('RazorpayCheckout', {
+      amount: Math.round(amount * 100),
+      bookingId: orderId,
+    });
   };
 
   const handleProceedPayment = async () => {
@@ -685,6 +732,11 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
     if (selectedPaymentMethod === 'COD') {
       setIsPaymentModalOpen(false);
+      // A service that needs an advance: that part is paid online first.
+      if (codAdvance > 0) {
+        payOnlineThenBook(codAdvance, 'COD');
+        return;
+      }
       await executeFinalBooking('COD');
       return;
     }
@@ -709,35 +761,8 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
     setIsPaymentModalOpen(false);
 
-    // UPI — the booking is only ever created AFTER Razorpay reports a real
-    // success, so cancelling or failing the payment never books anything.
-    // The signed proof is forwarded to the create call, which independently
-    // re-verifies it server-side and marks the booking Paid right there.
-    const orderId = `order_${Date.now()}`;
-    const cleanup = () => {
-      successSub.remove();
-      failSub.remove();
-      cancelSub.remove();
-    };
-    const successSub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${orderId}`, async (proof: any) => {
-      cleanup();
-      await executeFinalBooking('UPI', proof);
-    });
-    const failSub = DeviceEventEmitter.addListener(`PAYMENT_FAILED_${orderId}`, () => {
-      cleanup();
-      setIsProcessingPayment(false);
-    });
-    const cancelSub = DeviceEventEmitter.addListener(`PAYMENT_CANCELLED_${orderId}`, () => {
-      cleanup();
-      setIsProcessingPayment(false);
-    });
-
-    setIsProcessingPayment(false);
-
-    navigation.navigate('RazorpayCheckout', {
-      amount: finalAmount * 100,
-      bookingId: orderId,
-    });
+    // UPI — the whole bill, marked Paid by the server once it re-verifies it.
+    payOnlineThenBook(finalAmount, 'UPI');
   };
 
   const executeFinalBooking = async (method: 'UPI' | 'Wallet' | 'COD', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }, walletTxId?: string) => {
@@ -1241,10 +1266,10 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   </View>
                 )}
 
-                {isCodActive && effectiveCodFee > 0 && (
+                {methodCharge > 0 && (
                   <View style={styles.priceRow}>
-                    <Text style={styles.priceLabel}>Cash on Delivery Fee</Text>
-                    <Text style={[styles.priceValue, { color: '#d97706' }]}>+₹{Number(effectiveCodFee || 0).toFixed(2)}</Text>
+                    <Text style={styles.priceLabel}>{paymentChargeLabel(selectedPaymentMethod)}</Text>
+                    <Text style={[styles.priceValue, { color: '#d97706' }]}>+₹{Number(methodCharge || 0).toFixed(2)}</Text>
                   </View>
                 )}
 
@@ -1275,6 +1300,19 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   <Text style={[styles.priceLabel, { fontWeight: '900', color: '#1e293b' }]}>{t('total') || 'Total Amount'}</Text>
                   <Text style={[styles.priceValue, { fontWeight: '900', color: '#083281', fontSize: 18 }]}>₹{Number(finalAmount || 0).toFixed(2)}</Text>
                 </View>
+
+                {codAdvance > 0 && (
+                  <>
+                    <View style={styles.priceRow}>
+                      <Text style={[styles.priceLabel, { color: '#083281' }]}>Advance (pay online now)</Text>
+                      <Text style={[styles.priceValue, { color: '#083281' }]}>₹{codAdvance.toFixed(2)}</Text>
+                    </View>
+                    <View style={styles.priceRow}>
+                      <Text style={styles.priceLabel}>Pay in cash after the service</Text>
+                      <Text style={styles.priceValue}>₹{codAfterService.toFixed(2)}</Text>
+                    </View>
+                  </>
+                )}
               </View>
               )}
             </View>
@@ -1441,9 +1479,13 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   <Text className="text-slate-800 font-extrabold text-sm">
                     {paymentMethod === 'Wallet' 
                       ? `${t('Wallet')} (₹${Number(walletBalance || 0).toFixed(2)})` 
-                      : (paymentMethod === 'COD' ? `Cash on Delivery (+₹${Number(codFee || 20).toFixed(2)})` : (t(paymentMethod) || paymentMethod))}
+                      : (paymentMethod === 'COD' ? 'Cash on Delivery' : (t(paymentMethod) || paymentMethod))}
+                    {paymentChargeBadge(paymentCharges, paymentMethod) ? ` (${paymentChargeBadge(paymentCharges, paymentMethod)})` : ''}
                   </Text>
                 </View>
+                {paymentMethod === 'COD' && codAdvance > 0 && (
+                  <Text className="text-slate-500 text-[11px] font-semibold mt-1">₹{codAdvance.toFixed(2)} advance online, rest in cash</Text>
+                )}
               </View>
 
               {/* Simulated Toggle Payment Method */}
@@ -1673,6 +1715,11 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                   <View>
                     <View className="flex-row items-center">
                       <Text className="text-slate-800 font-extrabold text-sm">Wallet Balance</Text>
+                      {paymentChargeBadge(paymentCharges, 'Wallet') && (
+                        <View className="bg-amber-100 px-1.5 py-0.5 rounded ml-2">
+                          <Text className="text-amber-800 font-bold text-[9px]">{paymentChargeBadge(paymentCharges, 'Wallet')}</Text>
+                        </View>
+                      )}
                       {walletOffer && (
                         <View className="bg-emerald-100 px-1.5 py-0.5 rounded ml-2">
                           <Text className="text-emerald-800 font-bold text-[9px]">{walletOfferLabel(walletOffer)}</Text>
@@ -1706,7 +1753,14 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                     <LucideIcon name="QrCode" size={20} color="#083281" />
                   </View>
                   <View>
-                    <Text className="text-slate-800 font-extrabold text-sm">UPI / Online Pay</Text>
+                    <View className="flex-row items-center">
+                      <Text className="text-slate-800 font-extrabold text-sm">UPI / Online Pay</Text>
+                      {paymentChargeBadge(paymentCharges, 'UPI') && (
+                        <View className="bg-amber-100 px-1.5 py-0.5 rounded ml-2">
+                          <Text className="text-amber-800 font-bold text-[9px]">{paymentChargeBadge(paymentCharges, 'UPI')}</Text>
+                        </View>
+                      )}
+                    </View>
                     <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Google Pay, PhonePe, Cards</Text>
                   </View>
                 </View>
@@ -1730,11 +1784,17 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                     <View className="flex-1">
                       <View className="flex-row items-center flex-wrap">
                         <Text className="text-slate-800 font-extrabold text-sm" style={{ flexShrink: 1 }}>Cash on Delivery</Text>
-                        <View className="bg-amber-100 px-1.5 py-0.5 rounded ml-2">
-                          <Text className="text-amber-800 font-bold text-[9px]">+₹{Number(codFee || 20).toFixed(2)}</Text>
-                        </View>
+                        {paymentChargeBadge(paymentCharges, 'COD') && (
+                          <View className="bg-amber-100 px-1.5 py-0.5 rounded ml-2">
+                            <Text className="text-amber-800 font-bold text-[9px]">{paymentChargeBadge(paymentCharges, 'COD')}</Text>
+                          </View>
+                        )}
                       </View>
-                      <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Pay in cash when service is delivered</Text>
+                      <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">
+                        {serviceAdvance > 0
+                          ? `Pay ₹${serviceAdvance.toFixed(2)} advance online now, the rest in cash after the service`
+                          : 'Pay in cash when service is delivered'}
+                      </Text>
                     </View>
                   </View>
                   <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'COD' ? 'border-[#083281]' : 'border-slate-300'}`}>
@@ -1745,10 +1805,23 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
             </View>
 
             {/* Total Pay Info */}
-            <View className="flex-row justify-between items-center w-full mb-6 bg-white/50 p-4 rounded-2xl border border-slate-100">
-              <Text className="text-slate-500 font-bold text-xs">Total Amount:</Text>
-              <Text className="text-[#083281] font-extrabold text-lg">₹{Number(finalAmount || 0).toFixed(2)}</Text>
-            </View>
+            {codAdvance > 0 ? (
+              <View className="w-full mb-6 bg-white/50 p-4 rounded-2xl border border-slate-100">
+                <View className="flex-row justify-between items-center">
+                  <Text className="text-slate-500 font-bold text-xs">Advance to pay now:</Text>
+                  <Text className="text-[#083281] font-extrabold text-lg">₹{codAdvance.toFixed(2)}</Text>
+                </View>
+                <View className="flex-row justify-between items-center mt-1">
+                  <Text className="text-slate-400 font-semibold text-[11px]">In cash after the service:</Text>
+                  <Text className="text-slate-600 font-bold text-xs">₹{codAfterService.toFixed(2)}</Text>
+                </View>
+              </View>
+            ) : (
+              <View className="flex-row justify-between items-center w-full mb-6 bg-white/50 p-4 rounded-2xl border border-slate-100">
+                <Text className="text-slate-500 font-bold text-xs">Total Amount:</Text>
+                <Text className="text-[#083281] font-extrabold text-lg">₹{Number(finalAmount || 0).toFixed(2)}</Text>
+              </View>
+            )}
 
             {/* Action Buttons */}
             <View className="w-full gap-3">

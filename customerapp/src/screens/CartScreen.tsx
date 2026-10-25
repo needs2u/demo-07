@@ -37,6 +37,8 @@ import { BackButton } from '../components/BackButton';
 import { TaxesAndFees, taxAndFeeLines } from '../components/TaxesAndFees';
 import { useWalletOffers } from '../lib/useWalletOffers';
 import { pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../lib/walletOffers';
+import { resolveAdvanceAmount } from '../lib/advancePayment';
+import { paymentChargeFor, paymentChargeIsFlat, paymentChargeBadge, paymentChargeLabel } from '../lib/paymentCharges';
 
 
 
@@ -302,7 +304,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     revertWalletDeduction,
     coupons,
     loadCoupons,
-    codFee,
+    paymentCharges,
     codEnabled,
     loadPlatformSettings,
     timePricingRules
@@ -326,7 +328,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       revertWalletDeduction: state.revertWalletDeduction,
       coupons: state.coupons,
       loadCoupons: state.loadCoupons,
-      codFee: state.codFee,
+      paymentCharges: state.paymentCharges,
       codEnabled: state.codEnabled,
       loadPlatformSettings: state.loadPlatformSettings,
       timePricingRules: state.timePricingRules,
@@ -479,7 +481,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     const gst = resolveFeeAmount(pricing?.gstRate ?? 18, pricing?.gstType ?? 'percent', itemBase + convenience + platform + insurance + visitation);
     const chargesType = pricing?.chargesType ?? 'Inclusive';
 
-    return { resolvedSubcategoryId, resolvedSubcat, optionName, unitPrice, originalPrice, itemBase, gst, convenience, platform, insurance, visitation, chargesType, categoryId, timeRule };
+    return { resolvedSubcategoryId, resolvedSubcat, optionName, pricing, unitPrice, originalPrice, itemBase, gst, convenience, platform, insurance, visitation, chargesType, categoryId, timeRule };
   };
 
   const itemPricings = cart.map(resolveItemPricing);
@@ -495,8 +497,12 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
 
   // Dynamic coins usage
   const isCodSelected = selectedPaymentMethod === 'COD';
-  const activeCodFee = isCodSelected ? (codFee !== undefined ? codFee : 20) : 0;
-  const totalBeforeCoins = Math.max(0, totalAmount + gstAmount + platformFee + convenienceFeeTotal + insuranceFeeTotal + visitationFeeTotal + activeCodFee - discountAmount);
+  // Admin's charge for the payment method chosen (Settings > Payments), on
+  // the bill before coupons and offers: a flat one once for the whole
+  // order, a % of each booking's own bill (see buildCheckoutBookings).
+  const cartGross = totalAmount + gstAmount + platformFee + convenienceFeeTotal + insuranceFeeTotal + visitationFeeTotal;
+  const activeMethodCharge = paymentChargeFor(paymentCharges, selectedPaymentMethod, cartGross);
+  const totalBeforeCoins = Math.max(0, cartGross + activeMethodCharge - discountAmount);
   // Each service in the cart becomes its own booking, and the server applies
   // the 10% coin limit to every booking separately. Coins and the coupon are
   // split between them by price share, so the limit is taken from the
@@ -618,10 +624,44 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     setIsPaymentModalOpen(true);
   };
 
+  // The booking(s) are only ever created AFTER Razorpay reports a real
+  // success (see executeFinalBooking below) — cancelling or failing the
+  // payment never books anything. The signed proof is forwarded to each
+  // booking's create call, which independently re-verifies it server-side.
+  // Used for a UPI payment of the whole cart, and for the advance of a Cash
+  // on Delivery order.
+  const payOnlineThenBook = (amount: number, method: 'UPI' | 'COD') => {
+    const orderId = `order_${Date.now()}`;
+    const cleanup = () => {
+      successSub.remove();
+      failSub.remove();
+      cancelSub.remove();
+    };
+    const successSub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${orderId}`, async (proof: any) => {
+      cleanup();
+      await executeFinalBooking(method, proof);
+    });
+    const failSub = DeviceEventEmitter.addListener(`PAYMENT_FAILED_${orderId}`, () => {
+      cleanup();
+    });
+    const cancelSub = DeviceEventEmitter.addListener(`PAYMENT_CANCELLED_${orderId}`, () => {
+      cleanup();
+    });
+    navigation.navigate('RazorpayCheckout', {
+      amount: Math.round(amount * 100),
+      bookingId: orderId,
+    });
+  };
+
   const handleProceedPayment = async () => {
     setIsPaymentModalOpen(false);
 
     if (selectedPaymentMethod === 'COD') {
+      // Services that need an advance: that part is paid online first.
+      if (codAdvanceTotal > 0) {
+        payOnlineThenBook(codAdvanceTotal, 'COD');
+        return;
+      }
       await executeFinalBooking('COD');
       return;
     }
@@ -638,32 +678,160 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
       }
       await executeFinalBooking(selectedPaymentMethod, undefined, walletTxId);
     } else if (selectedPaymentMethod === 'UPI') {
-      // The booking(s) are only ever created AFTER Razorpay reports a real
-      // success (see executeFinalBooking below) — cancelling or failing the
-      // payment never books anything. The signed proof is forwarded to each
-      // booking's create call, which independently re-verifies it
-      // server-side and marks it Paid right there.
-      const orderId = `order_${Date.now()}`;
-      const cleanup = () => {
-        successSub.remove();
-        failSub.remove();
-        cancelSub.remove();
-      };
-      const successSub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${orderId}`, async (proof: any) => {
-        cleanup();
-        await executeFinalBooking('UPI', proof);
-      });
-      const failSub = DeviceEventEmitter.addListener(`PAYMENT_FAILED_${orderId}`, () => {
-        cleanup();
-      });
-      const cancelSub = DeviceEventEmitter.addListener(`PAYMENT_CANCELLED_${orderId}`, () => {
-        cleanup();
-      });
-      navigation.navigate('RazorpayCheckout', {
-        amount: grandTotal * 100,
-        bookingId: orderId,
-      });
+      payOnlineThenBook(grandTotal, 'UPI');
     }
+  };
+
+  // The bookings a checkout makes, each with its own amounts. Worked out the
+  // same way for the bill (the advance a Cash on Delivery order pays now)
+  // and when the order is placed, so the two never disagree.
+  const buildCheckoutBookings = (method: 'UPI' | 'Wallet' | 'COD') => {
+    // Cart items that resolve to the same subcategory (e.g. "Tap Repair",
+    // "Flush Tank Repair", "Pipe Leakage Repair" all under Plumber) become
+    // ONE combined booking/job for that visit instead of one job per pick
+    // — a plumber accepting it sees and handles every requested task in a
+    // single visit rather than the customer's picks being scattered
+    // across unrelated jobs that different workers might pick up.
+    //
+    // That holds only for picks given the same time slot: the same service
+    // booked for two different times is two visits, so two bookings.
+    const groups = new Map<string, { resolvedSubcategoryId: string; items: typeof cart }>();
+    for (const item of cart) {
+      const resolvedSubcategoryId = getOriginalSubcategoryId(item.id, subcategories);
+      const itemSlot = selectedSlots[getSlotKey(item)];
+      const groupKey = `${resolvedSubcategoryId}|${itemSlot?.formattedDate || itemSlot?.date || ''}|${itemSlot?.time || ''}`;
+      const group = groups.get(groupKey);
+      if (group) group.items.push(item);
+      else groups.set(groupKey, { resolvedSubcategoryId, items: [item] });
+    }
+
+    const checkoutBookings: { resolvedSubcategoryId: string; resolvedSubcat: any; items: typeof cart; advanceAmount: number; bookingData: any }[] = [];
+    let isFirstGroup = true;
+    for (const { resolvedSubcategoryId, items } of groups.values()) {
+      const resolvedSubcat = subcategories.find((s: any) => (s.id || s._id) === resolvedSubcategoryId);
+
+      // HouseWorkerDetailsScreen names a cart item for a specific
+      // sub-service pick as "<subcategory name> - <option>" (e.g. "Plumber
+      // - Tap Repair"). Recovering that bare option per item and joining
+      // them is what lets the worker see every requested task on this one
+      // combined booking (see subServicePreference below and the comma-
+      // separated chip rendering in JobScreens.tsx).
+      const subcatPrefix = resolvedSubcat ? `${resolvedSubcat.name} - ` : null;
+      const specificOptions = items
+        .map((item) => (subcatPrefix && item.name?.startsWith(subcatPrefix) ? item.name.slice(subcatPrefix.length) : null))
+        .filter((opt): opt is string => !!opt);
+
+      // Each group becomes its own Booking row, so it needs its own GST/
+      // convenience/platform/insurance fee — resolved per item from real
+      // admin-configured rates (subcategory, or its own sub-service
+      // override when the item picked one) rather than the flat 5% GST +
+      // ₹49 "platform fee" split by price-share this used to use
+      // regardless of what any rate was actually configured to. Discount/
+      // coins-used still split by price-share, same as before — those are
+      // cart-wide amounts (a coupon, reward coins) with no per-item rate
+      // of their own to resolve.
+      let groupBase = 0;
+      let groupGst = 0;
+      let groupConvenienceFee = 0;
+      let groupPlatformFee = 0;
+      let groupInsuranceFee = 0;
+      let groupVisitationFee = 0;
+      let groupQuantity = 0;
+      for (const item of items) {
+        const p = resolveItemPricing(item);
+        groupBase += p.itemBase;
+        groupGst += p.gst;
+        groupConvenienceFee += p.convenience;
+        groupPlatformFee += p.platform;
+        groupInsuranceFee += p.insurance;
+        groupVisitationFee += (p.visitation || 0);
+        groupQuantity += item.quantity || 1;
+      }
+      groupGst = Number(groupGst.toFixed(2));
+      groupConvenienceFee = Number(groupConvenienceFee.toFixed(2));
+      groupPlatformFee = Number(groupPlatformFee.toFixed(2));
+      groupInsuranceFee = Number(groupInsuranceFee.toFixed(2));
+      groupVisitationFee = Number(groupVisitationFee.toFixed(2));
+      const groupShare = totalAmount > 0 ? groupBase / totalAmount : items.length / cart.length;
+      const groupDiscount = Number((discountAmount * groupShare).toFixed(2));
+      const groupCoinsUsed = Number(((useCoins ? coinsUsed : 0) * groupShare).toFixed(2));
+      // This booking's part of the payment method's charge: a flat charge
+      // goes on the first booking only, a % on each booking's own bill.
+      const groupGross = groupBase + groupGst + groupConvenienceFee + groupPlatformFee + groupInsuranceFee + groupVisitationFee;
+      const groupMethodCharge = (!paymentChargeIsFlat(paymentCharges, method) || isFirstGroup) ? paymentChargeFor(paymentCharges, method, groupGross) : 0;
+      isFirstGroup = false;
+      const groupBill = Math.max(0, groupGross + groupMethodCharge - groupDiscount - groupCoinsUsed);
+      // This booking's own wallet offer, on this booking's own bill (not on
+      // the wallet's own charge).
+      const groupOfferBill = Math.max(0, groupBill - groupMethodCharge);
+      const groupWalletDiscount = method === 'Wallet' ? walletDiscountFor(walletOfferFor(resolvedSubcategoryId, groupOfferBill), groupOfferBill) : 0;
+      const groupTotal = Math.max(0, Math.round((groupBill - groupWalletDiscount) * 100) / 100);
+
+      // Every item in the group was given this same slot (that is what
+      // put them in one group), so the first item's is the booking's.
+      const firstItem = items[0];
+      const slot = selectedSlots[getSlotKey(firstItem)];
+      // The visit lasts as long as everything on it. One item: its own
+      // time, which is what its slot already shows. Several items at the
+      // same slot: their times added up, from the same start.
+      const groupDurations = items.map((item) => getItemDuration(item).minutes);
+      const groupMinutes = groupDurations.every((m) => m != null) ? (groupDurations as number[]).reduce((sum, m) => sum + m, 0) : null;
+      const slotStart = slot?.time ? slot.time.split(' - ')[0].trim() : '';
+      const bookingTime = slot?.time && items.length > 1 && groupMinutes != null && slotStart
+        ? getSlotRange(slotStart, groupMinutes)
+        : slot?.time;
+      const groupChargesType = resolveItemPricing(firstItem).chargesType;
+
+      const bookingData = {
+        subcategoryId: resolvedSubcategoryId,
+        workerId: null, // Broadcast assignment
+        date: slot?.formattedDate || slot?.date || 'Tomorrow',
+        time: bookingTime || '9:00 AM - 11:00 AM',
+        address: location || 'Current Location',
+        notes: notes.trim() || undefined,
+        lat: userCoordinates?.latitude,
+        lng: userCoordinates?.longitude,
+        duration: groupMinutes != null ? formatDuration(groupMinutes) : getItemDuration(firstItem).label,
+        paymentMethod: method,
+        totalAmount: groupTotal,
+        finalAmount: groupTotal,
+        baseAmount: groupBase,
+        gstAmount: groupGst,
+        convenienceFee: groupConvenienceFee,
+        platformFee: groupPlatformFee,
+        insuranceFee: groupInsuranceFee,
+        visitationFee: groupVisitationFee,
+        chargesType: groupChargesType,
+        priorityFee: 0,
+        codFee: method === 'COD' ? groupMethodCharge : 0,
+        paymentFee: method === 'COD' ? 0 : groupMethodCharge,
+        quantity: groupQuantity,
+        couponCode: appliedCoupon?.code,
+        discountAmount: groupDiscount,
+        coinsUsed: groupCoinsUsed,
+        walletDiscount: groupWalletDiscount,
+        flatType: undefined,
+        rooms: undefined,
+        bathrooms: undefined,
+        familyMembers: undefined,
+        pets: undefined,
+        durationType: undefined,
+        durationValue: undefined,
+        subServicePreference: specificOptions.length > 0 ? specificOptions.join(', ') : undefined,
+        packages: undefined,
+        weight: undefined,
+        numWorkers: undefined,
+      };
+
+      // The advance the services on this booking need (admin: Catalog),
+      // paid online now when the order is Cash on Delivery. Once per item,
+      // as the server counts it, and never more than this booking's total.
+      const groupAdvance = method === 'COD'
+        ? Math.round(Math.min(items.reduce((sum, item) => sum + resolveAdvanceAmount(resolveItemPricing(item).pricing), 0), groupTotal) * 100) / 100
+        : 0;
+      checkoutBookings.push({ resolvedSubcategoryId, resolvedSubcat, items, advanceAmount: groupAdvance, bookingData });
+    }
+    return checkoutBookings;
   };
 
   const executeFinalBooking = async (method: 'UPI' | 'Wallet' | 'COD', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }, walletTxId?: string) => {
@@ -681,143 +849,39 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     const succeededItemIds: string[] = [];
     const failedGroupNames: string[] = [];
     try {
-      // Cart items that resolve to the same subcategory (e.g. "Tap Repair",
-      // "Flush Tank Repair", "Pipe Leakage Repair" all under Plumber) become
-      // ONE combined booking/job for that visit instead of one job per pick
-      // — a plumber accepting it sees and handles every requested task in a
-      // single visit rather than the customer's picks being scattered
-      // across unrelated jobs that different workers might pick up.
-      //
-      // That holds only for picks given the same time slot: the same service
-      // booked for two different times is two visits, so two bookings.
-      const groups = new Map<string, { resolvedSubcategoryId: string; items: typeof cart }>();
-      for (const item of cart) {
-        const resolvedSubcategoryId = getOriginalSubcategoryId(item.id, subcategories);
-        const itemSlot = selectedSlots[getSlotKey(item)];
-        const groupKey = `${resolvedSubcategoryId}|${itemSlot?.formattedDate || itemSlot?.date || ''}|${itemSlot?.time || ''}`;
-        const group = groups.get(groupKey);
-        if (group) group.items.push(item);
-        else groups.set(groupKey, { resolvedSubcategoryId, items: [item] });
-      }
-
-      let isFirstGroup = true;
-      for (const { resolvedSubcategoryId, items } of groups.values()) {
-        const resolvedSubcat = subcategories.find((s: any) => (s.id || s._id) === resolvedSubcategoryId);
-
-        // HouseWorkerDetailsScreen names a cart item for a specific
-        // sub-service pick as "<subcategory name> - <option>" (e.g. "Plumber
-        // - Tap Repair"). Recovering that bare option per item and joining
-        // them is what lets the worker see every requested task on this one
-        // combined booking (see subServicePreference below and the comma-
-        // separated chip rendering in JobScreens.tsx).
-        const subcatPrefix = resolvedSubcat ? `${resolvedSubcat.name} - ` : null;
-        const specificOptions = items
-          .map((item) => (subcatPrefix && item.name?.startsWith(subcatPrefix) ? item.name.slice(subcatPrefix.length) : null))
-          .filter((opt): opt is string => !!opt);
-
-        // Each group becomes its own Booking row, so it needs its own GST/
-        // convenience/platform/insurance fee — resolved per item from real
-        // admin-configured rates (subcategory, or its own sub-service
-        // override when the item picked one) rather than the flat 5% GST +
-        // ₹49 "platform fee" split by price-share this used to use
-        // regardless of what any rate was actually configured to. Discount/
-        // coins-used still split by price-share, same as before — those are
-        // cart-wide amounts (a coupon, reward coins) with no per-item rate
-        // of their own to resolve.
-        let groupBase = 0;
-        let groupGst = 0;
-        let groupConvenienceFee = 0;
-        let groupPlatformFee = 0;
-        let groupInsuranceFee = 0;
-        let groupVisitationFee = 0;
-        let groupQuantity = 0;
-        for (const item of items) {
-          const p = resolveItemPricing(item);
-          groupBase += p.itemBase;
-          groupGst += p.gst;
-          groupConvenienceFee += p.convenience;
-          groupPlatformFee += p.platform;
-          groupInsuranceFee += p.insurance;
-          groupVisitationFee += (p.visitation || 0);
-          groupQuantity += item.quantity || 1;
-        }
-        groupGst = Number(groupGst.toFixed(2));
-        groupConvenienceFee = Number(groupConvenienceFee.toFixed(2));
-        groupPlatformFee = Number(groupPlatformFee.toFixed(2));
-        groupInsuranceFee = Number(groupInsuranceFee.toFixed(2));
-        groupVisitationFee = Number(groupVisitationFee.toFixed(2));
-        const groupShare = totalAmount > 0 ? groupBase / totalAmount : items.length / cart.length;
-        const groupDiscount = Number((discountAmount * groupShare).toFixed(2));
-        const groupCoinsUsed = Number(((useCoins ? coinsUsed : 0) * groupShare).toFixed(2));
-        const groupCodFee = (method === 'COD' && isFirstGroup) ? activeCodFee : 0;
-        isFirstGroup = false;
-        const groupBill = Math.max(0, groupBase + groupGst + groupConvenienceFee + groupPlatformFee + groupInsuranceFee + groupVisitationFee + groupCodFee - groupDiscount - groupCoinsUsed);
-        // This booking's own wallet offer, on this booking's own bill.
-        const groupWalletDiscount = method === 'Wallet' ? walletDiscountFor(walletOfferFor(resolvedSubcategoryId, groupBill), groupBill) : 0;
-        const groupTotal = Math.max(0, Math.round((groupBill - groupWalletDiscount) * 100) / 100);
-
-        // Every item in the group was given this same slot (that is what
-        // put them in one group), so the first item's is the booking's.
+      // A flat payment charge is on the order's first booking, and the
+      // server takes it once per checkout. When the booking carrying it is
+      // not made, the next one carries it instead (the server would refuse
+      // that one without it, and an online payment already covered it once).
+      const flatCharge = paymentChargeIsFlat(paymentCharges, method);
+      let carriedCharge = 0;
+      for (const { resolvedSubcategoryId, resolvedSubcat, items, advanceAmount, bookingData } of buildCheckoutBookings(method)) {
         const firstItem = items[0];
-        const slot = selectedSlots[getSlotKey(firstItem)];
-        // The visit lasts as long as everything on it. One item: its own
-        // time, which is what its slot already shows. Several items at the
-        // same slot: their times added up, from the same start.
-        const groupDurations = items.map((item) => getItemDuration(item).minutes);
-        const groupMinutes = groupDurations.every((m) => m != null) ? (groupDurations as number[]).reduce((sum, m) => sum + m, 0) : null;
-        const slotStart = slot?.time ? slot.time.split(' - ')[0].trim() : '';
-        const bookingTime = slot?.time && items.length > 1 && groupMinutes != null && slotStart
-          ? getSlotRange(slotStart, groupMinutes)
-          : slot?.time;
-        const groupChargesType = resolveItemPricing(firstItem).chargesType;
-
-        const bookingData = {
-          subcategoryId: resolvedSubcategoryId,
-          workerId: null, // Broadcast assignment
-          date: slot?.formattedDate || slot?.date || 'Tomorrow',
-          time: bookingTime || '9:00 AM - 11:00 AM',
-          address: location || 'Current Location',
-          notes: notes.trim() || undefined,
-          lat: userCoordinates?.latitude,
-          lng: userCoordinates?.longitude,
-          duration: groupMinutes != null ? formatDuration(groupMinutes) : getItemDuration(firstItem).label,
-          paymentMethod: method,
-          totalAmount: groupTotal,
-          finalAmount: groupTotal,
-          baseAmount: groupBase,
-          gstAmount: groupGst,
-          convenienceFee: groupConvenienceFee,
-          platformFee: groupPlatformFee,
-          insuranceFee: groupInsuranceFee,
-          visitationFee: groupVisitationFee,
-          chargesType: groupChargesType,
-          priorityFee: 0,
-          codFee: groupCodFee,
-          checkoutId,
-          quantity: groupQuantity,
-          couponCode: appliedCoupon?.code,
-          discountAmount: groupDiscount,
-          coinsUsed: groupCoinsUsed,
-          walletDiscount: groupWalletDiscount,
-          razorpayOrderId: razorpayProof?.orderId,
-          razorpayPaymentId: razorpayProof?.paymentId,
-          razorpaySignature: razorpayProof?.signature,
-          flatType: undefined,
-          rooms: undefined,
-          bathrooms: undefined,
-          familyMembers: undefined,
-          pets: undefined,
-          durationType: undefined,
-          durationValue: undefined,
-          subServicePreference: specificOptions.length > 0 ? specificOptions.join(', ') : undefined,
-          packages: undefined,
-          weight: undefined,
-          numWorkers: undefined,
-        };
-
+        // A Cash on Delivery order paid online only for the bookings that
+        // needed an advance; the others go without the payment.
+        const proof = method !== 'COD' || advanceAmount > 0 ? razorpayProof : undefined;
+        const data = carriedCharge > 0
+          ? {
+              ...bookingData,
+              totalAmount: Math.round((bookingData.totalAmount + carriedCharge) * 100) / 100,
+              finalAmount: Math.round((bookingData.finalAmount + carriedCharge) * 100) / 100,
+              codFee: method === 'COD' ? Math.round((bookingData.codFee + carriedCharge) * 100) / 100 : 0,
+              paymentFee: method === 'COD' ? 0 : Math.round((bookingData.paymentFee + carriedCharge) * 100) / 100,
+            }
+          : bookingData;
+        const ownFlatCharge = flatCharge ? (data.codFee || 0) + (data.paymentFee || 0) : 0;
+        let booked = false;
         try {
-          const created = await addBooking(bookingData);
+          const created = await addBooking({
+            ...data,
+            checkoutId,
+            advanceAmount,
+            razorpayOrderId: proof?.orderId,
+            razorpayPaymentId: proof?.paymentId,
+            razorpaySignature: proof?.signature,
+          });
           if (created) {
+            booked = true;
             if (!firstBookingId) firstBookingId = created.id;
             succeededItemIds.push(...items.map((it) => it.id));
           } else {
@@ -827,6 +891,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
           console.error('Error placing booking for group', resolvedSubcategoryId, groupErr?.response?.data || groupErr?.message || groupErr);
           failedGroupNames.push(resolvedSubcat?.name || firstItem.name || 'a service');
         }
+        carriedCharge = booked ? 0 : ownFlatCharge;
       }
 
       // Only remove what actually got booked — a failed group's items stay
@@ -930,6 +995,14 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setExpandedServiceId(prev => (prev === itemId ? null : itemId));
   };
+
+  // Cash on Delivery: the advance the services in the cart need (admin:
+  // Catalog), paid online now, booking by booking as the order will be
+  // placed. Worked out here, after everything buildCheckoutBookings uses.
+  const codCheckoutBookings = buildCheckoutBookings('COD');
+  const codAdvanceTotal = Math.round(codCheckoutBookings.reduce((sum, b) => sum + b.advanceAmount, 0) * 100) / 100;
+  const showCodAdvance = isCodSelected && codAdvanceTotal > 0;
+  const codAfterService = Math.max(0, Math.round(codCheckoutBookings.reduce((sum, b) => sum + b.bookingData.totalAmount - b.advanceAmount, 0) * 100) / 100);
 
   return (
     <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
@@ -1543,10 +1616,10 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                       </View>
                     )}
 
-                    {isCodSelected && activeCodFee > 0 && (
+                    {activeMethodCharge > 0 && (
                       <View className="flex-row justify-between items-center mb-2.5">
-                        <Text className="text-slate-500 font-semibold text-xs">Cash on Delivery Fee</Text>
-                        <Text className="text-amber-600 font-bold text-xs">+₹{Number(activeCodFee || 0).toFixed(2)}</Text>
+                        <Text className="text-slate-500 font-semibold text-xs">{paymentChargeLabel(selectedPaymentMethod)}</Text>
+                        <Text className="text-amber-600 font-bold text-xs">+₹{Number(activeMethodCharge || 0).toFixed(2)}</Text>
                       </View>
                     )}
 
@@ -1558,6 +1631,19 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                         ₹{Number(grandTotal || 0).toFixed(2)}
                       </Text>
                     </View>
+
+                    {showCodAdvance && (
+                      <>
+                        <View className="flex-row justify-between items-center mt-2.5">
+                          <Text className="text-[#083281] font-semibold text-xs">Advance (pay online now)</Text>
+                          <Text className="text-[#083281] font-bold text-xs">₹{codAdvanceTotal.toFixed(2)}</Text>
+                        </View>
+                        <View className="flex-row justify-between items-center mt-1.5">
+                          <Text className="text-slate-500 font-semibold text-xs">Pay in cash after the service</Text>
+                          <Text className="text-slate-600 font-bold text-xs">₹{codAfterService.toFixed(2)}</Text>
+                        </View>
+                      </>
+                    )}
                     </View>
                     )}
                   </View>
@@ -1638,6 +1724,11 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                   <View>
                     <View className="flex-row items-center">
                       <Text className="text-slate-800 font-extrabold text-sm">Wallet Balance</Text>
+                      {paymentChargeBadge(paymentCharges, 'Wallet') && (
+                        <View className="bg-amber-100 px-1.5 py-0.5 rounded ml-2">
+                          <Text className="text-amber-800 font-bold text-[9px]">{paymentChargeBadge(paymentCharges, 'Wallet')}</Text>
+                        </View>
+                      )}
                       {!!walletOfferTag && (
                         <View className="bg-emerald-100 px-1.5 py-0.5 rounded ml-2">
                           <Text className="text-emerald-800 font-bold text-[9px]">{walletOfferTag}</Text>
@@ -1667,7 +1758,14 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                     <LucideIcon name="QrCode" size={20} color="#083281" />
                   </View>
                   <View>
-                    <Text className="text-slate-800 font-extrabold text-sm">UPI / Online Pay</Text>
+                    <View className="flex-row items-center">
+                      <Text className="text-slate-800 font-extrabold text-sm">UPI / Online Pay</Text>
+                      {paymentChargeBadge(paymentCharges, 'UPI') && (
+                        <View className="bg-amber-100 px-1.5 py-0.5 rounded ml-2">
+                          <Text className="text-amber-800 font-bold text-[9px]">{paymentChargeBadge(paymentCharges, 'UPI')}</Text>
+                        </View>
+                      )}
+                    </View>
                     <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Google Pay, PhonePe, Cards</Text>
                   </View>
                 </View>
@@ -1691,11 +1789,17 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
                     <View className="flex-1">
                       <View className="flex-row items-center flex-wrap">
                         <Text className="text-slate-800 font-extrabold text-sm" style={{ flexShrink: 1 }}>Cash on Delivery</Text>
-                        <View className="bg-amber-100 px-1.5 py-0.5 rounded ml-2">
-                          <Text className="text-amber-800 font-bold text-[9px]">+₹{Number(codFee || 20).toFixed(2)}</Text>
-                        </View>
+                        {paymentChargeBadge(paymentCharges, 'COD') && (
+                          <View className="bg-amber-100 px-1.5 py-0.5 rounded ml-2">
+                            <Text className="text-amber-800 font-bold text-[9px]">{paymentChargeBadge(paymentCharges, 'COD')}</Text>
+                          </View>
+                        )}
                       </View>
-                      <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Pay in cash when service is delivered</Text>
+                      <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">
+                        {codAdvanceTotal > 0
+                          ? `Pay ₹${codAdvanceTotal.toFixed(2)} advance online now, the rest in cash after the service`
+                          : 'Pay in cash when service is delivered'}
+                      </Text>
                     </View>
                   </View>
                   <View className={`w-5 h-5 rounded-full border-2 items-center justify-center ${selectedPaymentMethod === 'COD' ? 'border-[#083281]' : 'border-slate-350'}`}>
@@ -1706,10 +1810,23 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
             </View>
 
             {/* Total Pay Info */}
-            <View className="flex-row justify-between items-center w-full mb-6 bg-slate-50/50 p-4 rounded-2xl border border-slate-100">
-              <Text className="text-slate-500 font-bold text-xs">Total Amount:</Text>
-              <Text className="text-[#083281] font-extrabold text-lg">₹{Number(grandTotal || 0).toFixed(2)}</Text>
-            </View>
+            {showCodAdvance ? (
+              <View className="w-full mb-6 bg-slate-50/50 p-4 rounded-2xl border border-slate-100">
+                <View className="flex-row justify-between items-center">
+                  <Text className="text-slate-500 font-bold text-xs">Advance to pay now:</Text>
+                  <Text className="text-[#083281] font-extrabold text-lg">₹{codAdvanceTotal.toFixed(2)}</Text>
+                </View>
+                <View className="flex-row justify-between items-center mt-1">
+                  <Text className="text-slate-400 font-semibold text-[11px]">In cash after the service:</Text>
+                  <Text className="text-slate-600 font-bold text-xs">₹{codAfterService.toFixed(2)}</Text>
+                </View>
+              </View>
+            ) : (
+              <View className="flex-row justify-between items-center w-full mb-6 bg-slate-50/50 p-4 rounded-2xl border border-slate-100">
+                <Text className="text-slate-500 font-bold text-xs">Total Amount:</Text>
+                <Text className="text-[#083281] font-extrabold text-lg">₹{Number(grandTotal || 0).toFixed(2)}</Text>
+              </View>
+            )}
 
             {/* Action Buttons */}
             <View className="w-full gap-3">

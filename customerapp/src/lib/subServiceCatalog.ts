@@ -38,6 +38,10 @@ export interface SubServiceRow {
   platformFeeType: 'percent' | 'flat' | null;
   visitationFee: number | null;
   chargesType: 'Inclusive' | 'Exclusive' | null;
+  // Advance payment (see lib/advancePayment.ts). advanceRequired null =
+  // do what the parent does; advanceAmount null = the parent's amount.
+  advanceRequired: boolean | null;
+  advanceAmount: number | null;
   // Detail-page sections. Empty means admin entered nothing for this
   // sub-service, in which case the parent Subcategory's list is shown.
   whatsIncluded: string[];
@@ -84,6 +88,10 @@ export function resolveEffectivePricing(subService: SubServiceRow | undefined, p
     platformFeeType,
     visitationFee: subService.visitationFee ?? parent?.visitationFee,
     chargesType: subService.chargesType ?? parent?.chargesType,
+    // Same rule as the backend: a sub-service that does not say whether it
+    // needs an advance does what its parent does, amount included.
+    advanceRequired: subService.advanceRequired ?? parent?.advanceRequired,
+    advanceAmount: subService.advanceRequired == null ? parent?.advanceAmount : (subService.advanceAmount ?? parent?.advanceAmount),
   };
 }
 
@@ -157,6 +165,8 @@ const fetchAll = (fresh = false): Promise<SubServiceRow[]> => {
         platformFeeType: s.platformFeeType ?? null,
         visitationFee: s.visitationFee ?? null,
         chargesType: s.chargesType ?? null,
+        advanceRequired: s.advanceRequired ?? null,
+        advanceAmount: s.advanceAmount ?? null,
         whatsIncluded: s.whatsIncluded || [],
         whatsNotIncluded: s.whatsNotIncluded || [],
         whyChooseUs: s.whyChooseUs || [],

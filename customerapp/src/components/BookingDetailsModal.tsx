@@ -8,6 +8,8 @@ import { useTranslation } from '../constants/translations';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { resolveImageUrl, resolveThumbnailUrl } from '../api/client';
 import { getLoadedSubServiceRows, normalizeSubServiceName, useAllSubServiceRows, SubServiceRow } from '../lib/subServiceCatalog';
+import { bookingAdvance } from '../lib/advancePayment';
+import { paymentChargeLabel } from '../lib/paymentCharges';
 
 // The photo for the service a booking was made for. A booking for a
 // sub-service (say "2BHK Cleaning" under "Full House Cleaning") shows that
@@ -84,6 +86,7 @@ export const BookingDetailsModal: React.FC<Props> = ({ booking, onClose, actions
     [t('visitation_charges') || 'Visitation Charges', booking.visitationFee, '+'],
     [t('Priority Fee') || 'Priority Tip', booking.priorityFee, '+'],
     ['Cash on Delivery Fee', booking.codFee, '+'],
+    [paymentChargeLabel(booking.paymentMethod), booking.paymentFee, '+'],
   ] as [string, number, string][])
     .filter(([, amount]) => Number(amount) > 0)
     .map(([label, amount, sign]) => [label, `${sign}${money(amount)}`]);
@@ -92,6 +95,8 @@ export const BookingDetailsModal: React.FC<Props> = ({ booking, onClose, actions
   const discount = Number(booking.discountAmount) || 0;
   const coins = Number(booking.coinsUsed) || 0;
   const walletOffer = Number(booking.walletDiscount) || 0;
+  // Cash on Delivery with an advance paid online while booking.
+  const { advance, afterService } = bookingAdvance(booking);
 
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
@@ -165,6 +170,10 @@ export const BookingDetailsModal: React.FC<Props> = ({ booking, onClose, actions
             {coins > 0 ? <Row label="Reward Coins Discount" value={`-${money(coins)}`} valueClassName="text-[#d97706]" /> : null}
             {walletOffer > 0 ? <Row label="Wallet Offer" value={`-${money(walletOffer)}`} valueClassName="text-[#2CA01C]" /> : null}
             <Row label={t('total') || 'Total Amount'} value={money(booking.amount)} valueClassName="text-[#083281]" />
+            {advance > 0 ? <Row label="Advance paid online" value={money(advance)} valueClassName="text-[#2CA01C]" /> : null}
+            {advance > 0 ? (
+              <Row label={status === 'Completed' ? 'Paid in cash after the service' : 'Pay in cash after the service'} value={money(afterService)} />
+            ) : null}
             <Row label="Payment method" value={payment} last />
           </Section>
 

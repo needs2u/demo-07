@@ -12,6 +12,7 @@ import { useTranslation } from '../constants/translations';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
 import { useSubServiceOptions, getEffectiveSubServiceCategoryId, resolveEffectivePricing } from '../lib/subServiceCatalog';
+import { resolveAdvanceAmount } from '../lib/advancePayment';
 import { resolveThumbnailUrl } from '../api/client';
 import { BackButton } from '../components/BackButton';
 import { track } from '../lib/analytics';
@@ -1443,6 +1444,9 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                     // discount-derived one when set.
                     const cardOriginalPrice = (optPricing?.strikeoutPrice && optPricing.strikeoutPrice > cardCurrentPrice) ? optPricing.strikeoutPrice : cardBasePrice;
                     const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
+                    // The advance this sub-service needs with Cash on
+                    // Delivery (its own setting, else its parent's).
+                    const cardAdvance = resolveAdvanceAmount(optPricing);
 
                     const metadata = {
                       duration: subcat?.estimatedTime || '1 - 2 Hours',
@@ -1521,6 +1525,12 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                                   <LucideIcon name="Award" size={11} color="#3B82F6" className="mr-1" />
                                   <Text className="text-blue-700 font-extrabold text-[9px]">Experts</Text>
                                 </View>
+                                {cardAdvance > 0 && (
+                                  <View className="bg-amber-50 rounded-md px-1.5 py-0.5 flex-row items-center border border-amber-100 ml-1 mb-1">
+                                    <LucideIcon name="Banknote" size={11} color="#d97706" className="mr-1" />
+                                    <Text className="text-amber-800 font-extrabold text-[9px]">₹{Number.isInteger(cardAdvance) ? cardAdvance : cardAdvance.toFixed(2)} advance</Text>
+                                  </View>
+                                )}
                               </View>
                             </View>
 

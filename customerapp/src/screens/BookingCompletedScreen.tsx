@@ -11,6 +11,8 @@ import { BackButton } from '../components/BackButton';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { useResponsive } from '../lib/useResponsive';
+import { bookingAdvance } from '../lib/advancePayment';
+import { paymentChargeLabel } from '../lib/paymentCharges';
 import { TaxesAndFees, taxAndFeeLines } from '../components/TaxesAndFees';
 
 export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompleted'>> = ({ route, navigation }) => {
@@ -46,6 +48,9 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
       </SafeAreaView>
     );
   }
+
+  // Cash on Delivery with an advance paid online while booking.
+  const { advance, afterService } = bookingAdvance(booking);
 
   const handleFinishFlow = async (targetScreen: 'Home' | 'Bookings') => {
     if (isSubmitting) return;
@@ -157,6 +162,7 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
             ['Visitation Charges', booking.visitationFee, ''],
             ['Priority Tip', booking.priorityFee, ''],
             ['Cash on Delivery Fee', booking.codFee, ''],
+            [paymentChargeLabel(booking.paymentMethod), booking.paymentFee, ''],
             ['Coupon Discount', booking.discountAmount, '-'],
             ['Reward Coins Discount', booking.coinsUsed, '-'],
             ['Wallet Offer', booking.walletDiscount, '-'],
@@ -166,6 +172,16 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
               <Text className="text-slate-500 font-semibold text-xs">{sign}₹{Number(value).toFixed(2)}</Text>
             </View>
           )) : null}
+          {/* Cash on Delivery with an advance: how the amount was paid. */}
+          {advance > 0 && ([
+            ['Advance paid online', advance],
+            ['Paid in cash after the service', afterService],
+          ] as [string, number][]).map(([label, value]) => (
+            <View key={label} className="flex-row justify-between items-center border-b border-slate-50 pb-3 mt-3">
+              <Text className="text-slate-400 text-xs font-semibold">{label}</Text>
+              <Text className="text-slate-500 font-semibold text-xs">₹{Number(value).toFixed(2)}</Text>
+            </View>
+          ))}
         </View>
 
         {/* Interactive Feedback Review Form */}
