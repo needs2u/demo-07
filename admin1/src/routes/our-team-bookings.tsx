@@ -3,6 +3,7 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
 import { StatusBadge } from "@/components/admin/StatusBadge";
+import { AdvancePaymentNote } from "@/components/admin/AdvancePaymentNote";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, resolveImageUrl } from "@/lib/api";
@@ -160,6 +161,7 @@ function OurTeamBookingsPage() {
         <span className="text-[10px] text-muted-foreground whitespace-nowrap">
           (Taxes & Fees: {(r.subcategoryId?.gstRate ?? 18) + (r.subcategoryId?.convenienceRate ?? 10)}%)
         </span>
+        <AdvancePaymentNote booking={r} />
       </div>
     ) },
     { key: "createdAt", label: "Created At", mono: true, render: (r) => new Date(r.createdAt).toLocaleString() },
@@ -398,6 +400,7 @@ function OurTeamBookingsPage() {
                   <div className="space-y-2 text-sm">
                     <p><span className="text-muted-foreground inline-block w-24">Service:</span> <span className="font-medium">{selectedBooking.serviceName}</span></p>
                     <p><span className="text-muted-foreground inline-block w-24">Amount:</span> <span className="font-medium">₹{selectedBooking.totalAmount}</span></p>
+                    <AdvancePaymentNote booking={selectedBooking} row />
                     <p><span className="text-muted-foreground inline-block w-24">Date/Time:</span> <span className="font-medium">{selectedBooking.date} at {selectedBooking.time}</span></p>
                     <p><span className="text-muted-foreground inline-block w-24">Address:</span> <span className="font-medium">{typeof selectedBooking.address === 'object' ? `${selectedBooking.address.street || ''}, ${selectedBooking.address.city || ''}` : selectedBooking.address}</span></p>
                     {selectedBooking.dropAddress && (
@@ -620,8 +623,10 @@ function OurTeamBookingsPage() {
                   const insuranceAmount = selectedBooking.insuranceFee !== undefined ? selectedBooking.insuranceFee.toFixed(2) : "0.00";
                   const platformFeeRate = selectedBooking.subcategoryId?.platformFee ?? 0;
                   const platformFeeAmount = selectedBooking.platformFee !== undefined ? selectedBooking.platformFee.toFixed(2) : (total * (platformFeeRate / 100)).toFixed(2);
-                  const net = (total - Number(gstAmount) - Number(convenienceAmount) - Number(insuranceAmount) - Number(platformFeeAmount)).toFixed(2);
-                  const totalDeductions = (Number(gstAmount) + Number(convenienceAmount) + Number(insuranceAmount) + Number(platformFeeAmount)).toFixed(2);
+                  // The customer's payment-method charge is kept by Needs2U.
+                  const paymentChargeAmount = (Number(selectedBooking.paymentFee) || 0).toFixed(2);
+                  const net = (total - Number(gstAmount) - Number(convenienceAmount) - Number(insuranceAmount) - Number(platformFeeAmount) - Number(paymentChargeAmount)).toFixed(2);
+                  const totalDeductions = (Number(gstAmount) + Number(convenienceAmount) + Number(insuranceAmount) + Number(platformFeeAmount) + Number(paymentChargeAmount)).toFixed(2);
                   const isCash = !selectedBooking.paymentMethod || selectedBooking.paymentMethod === 'Cash' || selectedBooking.paymentMethod === 'COD';
 
                   // Map and Tracking
@@ -653,6 +658,9 @@ function OurTeamBookingsPage() {
                   ];
                   if (Number(insuranceAmount) > 0) {
                     statementRows.push({ label: 'Insurance Fee Deduction', amount: `- ₹${insuranceAmount}`, kind: 'deduction' });
+                  }
+                  if (Number(paymentChargeAmount) > 0) {
+                    statementRows.push({ label: 'Payment Charges', amount: `- ₹${paymentChargeAmount}`, kind: 'deduction' });
                   }
                   if (Number(platformFeeAmount) > 0) {
                     statementRows.push({ label: 'Platform Fee', amount: `- ₹${platformFeeAmount}`, kind: 'deduction' });

@@ -45,8 +45,18 @@ function SettingsPage() {
   // Cash on Delivery
   const [codSettings, setCodSettings] = useState({
     enabled: true,
-    fee: 20,
   });
+
+  // The charge for each payment method (see PAYMENT_CHARGE_METHODS below).
+  // Cash on Delivery's is the COD_FEE it always had; the others start at none.
+  const [paymentCharges, setPaymentCharges] = useState<Record<PaymentChargeMethod, PaymentCharge>>({
+    Wallet: { value: 0, type: "flat" },
+    UPI: { value: 0, type: "flat" },
+    CARD: { value: 0, type: "flat" },
+    COD: { value: 20, type: "flat" },
+  });
+  const setPaymentCharge = (method: PaymentChargeMethod, change: Partial<PaymentCharge>) =>
+    setPaymentCharges((prev) => ({ ...prev, [method]: { ...prev[method], ...change } }));
 
   // Rewards
   const [rewards, setRewards] = useState({
@@ -121,9 +131,14 @@ function SettingsPage() {
       if (mapped.REWARD_MAX_BURN_LIMIT) {
         setRewards(prev => ({ ...prev, maxBurn: Number(mapped.REWARD_MAX_BURN_LIMIT) }));
       }
-      if (mapped.COD_FEE !== undefined) {
-        setCodSettings(prev => ({ ...prev, fee: Number(mapped.COD_FEE) || 0 }));
-      }
+      PAYMENT_CHARGE_METHODS.forEach(({ method, key }) => {
+        if (mapped[key] !== undefined || mapped[`${key}_TYPE`] !== undefined) {
+          setPaymentCharge(method, {
+            ...(mapped[key] !== undefined && { value: Math.max(0, Number(mapped[key]) || 0) }),
+            type: mapped[`${key}_TYPE`] === "percent" ? "percent" : "flat",
+          });
+        }
+      });
       if (mapped.COD_ENABLED !== undefined) {
         setCodSettings(prev => ({ ...prev, enabled: mapped.COD_ENABLED !== 'false' }));
       }
@@ -171,6 +186,11 @@ function SettingsPage() {
       }
     }
     if (section === "Payments" || section === "All") {
+      const tooHigh = PAYMENT_CHARGE_METHODS.find(({ method }) => paymentCharges[method].type === "percent" && paymentCharges[method].value > 100);
+      if (tooHigh) {
+        toast.error(`${tooHigh.label}: a % charge can be at most 100%`);
+        return;
+      }
       try {
         localStorage.setItem('SETTLEMENT_HOLD_HOURS', settlementHoldHours.toString());
         localStorage.setItem('MIN_PAYOUT_AMOUNT', payments.minPayout.toString());
@@ -178,10 +198,13 @@ function SettingsPage() {
           { key: "SETTLEMENT_HOLD_HOURS", value: settlementHoldHours.toString() },
           { key: "MIN_PAYOUT_AMOUNT", value: payments.minPayout.toString() },
           { key: "PLATFORM_COMMISSION_PERCENT", value: payments.commission.toString() },
-          { key: "COD_FEE", value: codSettings.fee.toString(), description: "Cash on delivery extra fee in INR" },
+          ...PAYMENT_CHARGE_METHODS.flatMap(({ method, key, label }) => [
+            { key, value: paymentCharges[method].value.toString(), description: `${label} payment charge (${paymentCharges[method].type === "percent" ? "% of the bill" : "INR"})` },
+            { key: `${key}_TYPE`, value: paymentCharges[method].type, description: `${label} payment charge: flat or percent` },
+          ]),
           { key: "COD_ENABLED", value: codSettings.enabled ? "true" : "false", description: "Enable or disable Cash on Delivery" }
         ]).catch(() => {});
-        toast.success("Payment & COD Settings Saved", { description: `COD Extra Fee: ₹${codSettings.fee} • Settlement Hold: ${settlementHoldHours} Hours • Min Payout: ₹${payments.minPayout}` });
+        toast.success("Payment Settings Saved", { description: `Charges: ${PAYMENT_CHARGE_METHODS.map(({ method, label }) => `${label} ${chargeText(paymentCharges[method])}`).join(" • ")} • Settlement Hold: ${settlementHoldHours} Hours • Min Payout: ₹${payments.minPayout}` });
       } catch (error) {
         toast.error(`Error saving Payments settings`);
       }
@@ -433,30 +456,45 @@ function SettingsPage() {
               </Row>
             </SectionCard>
 
-            <SectionCard title="Cash on Delivery (COD)" desc="Configure universal flat COD extra charge and availability across all services.">
+            <SectionCard title="Payment Method Charges" desc="An extra charge added to the customer's bill for each way of paying. 0 = no charge.">
               <div className="space-y-4">
                 <Row label="Enable Cash on Delivery" desc="Allow customers to select Cash on Delivery at checkout for bookings">
                   <Switch checked={codSettings.enabled} onCheckedChange={(v) => setCodSettings({ ...codSettings, enabled: v })} />
                 </Row>
-                <div className="pt-2">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <Field label="COD Charge / Extra Fee (₹)">
-                      <div className="relative">
+                <div className="rounded-md border border-border divide-y divide-border">
+                  {PAYMENT_CHARGE_METHODS.map(({ method, label, desc }) => (
+                    <div key={method} className="flex flex-col md:flex-row md:items-center gap-3 p-3">
+                      <div className="flex-1">
+                        <div className="text-sm font-medium">{label}</div>
+                        <div className="text-[11px] text-muted-foreground">{desc}</div>
+                      </div>
+                      <div className="flex gap-2 md:w-72">
                         <Input
                           type="number"
                           min={0}
-                          className="font-bold text-base"
-                          value={codSettings.fee}
-                          onChange={(e) => setCodSettings({ ...codSettings, fee: Math.max(0, Number(e.target.value)) })}
+                          max={paymentCharges[method].type === "percent" ? 100 : undefined}
+                          className="flex-1 font-bold"
+                          value={paymentCharges[method].value}
+                          onChange={(e) => setPaymentCharge(method, { value: Math.max(0, Number(e.target.value) || 0) })}
                         />
+                        <select
+                          className="w-32 h-9 rounded-md border border-input bg-background px-2 text-sm"
+                          value={paymentCharges[method].type}
+                          onChange={(e) => setPaymentCharge(method, { type: e.target.value === "percent" ? "percent" : "flat" })}
+                        >
+                          <option value="flat">₹ Flat</option>
+                          <option value="percent">% of bill</option>
+                        </select>
                       </div>
-                      <p className="text-[11px] text-muted-foreground mt-1">One universal flat charge added to all Cash on Delivery orders (Default: ₹20).</p>
-                    </Field>
-                  </div>
+                    </div>
+                  ))}
                 </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Shown to the customer next to each payment option and on the bill. A % is worked out on the bill before coupons and offers; in the cart a flat charge is added once per order. Wallet, UPI / online and card charges are kept by Needs2U and not paid out to the partner; the Cash on Delivery fee stays part of the partner's earnings, as it is today. Not charged on property visits or on add-ons.
+                </p>
                 <div className="flex justify-end pt-2">
                   <Button size="sm" onClick={() => save("Payments")}>
-                    <Save className="h-4 w-4 mr-1.5" />Save COD Settings
+                    <Save className="h-4 w-4 mr-1.5" />Save Payment Charges
                   </Button>
                 </div>
               </div>
@@ -628,6 +666,22 @@ function SettingsPage() {
     </RequirePermission>
   );
 }
+
+type PaymentChargeMethod = "Wallet" | "UPI" | "CARD" | "COD";
+type PaymentCharge = { value: number; type: "flat" | "percent" };
+
+// The ways customers can pay, and the Setting key for each one's charge
+// (<KEY> the amount, <KEY>_TYPE "flat" or "percent"). Read by the customer
+// app (customerapp/src/lib/paymentCharges.ts).
+const PAYMENT_CHARGE_METHODS: { method: PaymentChargeMethod; key: string; label: string; desc: string }[] = [
+  { method: "Wallet", key: "WALLET_FEE", label: "Wallet", desc: "Paying from the Needs2U wallet" },
+  { method: "UPI", key: "UPI_FEE", label: "UPI / Online", desc: "UPI and net banking; on service bookings also cards, which are paid through the same online checkout" },
+  { method: "CARD", key: "CARD_FEE", label: "Card", desc: "Credit / debit cards, offered as their own option on delivery bookings" },
+  { method: "COD", key: "COD_FEE", label: "Cash on Delivery", desc: "Paying in cash to the partner" },
+];
+
+const chargeText = (charge: PaymentCharge) =>
+  !(charge.value > 0) ? "none" : charge.type === "percent" ? `${charge.value}%` : `₹${charge.value}`;
 
 function SectionCard({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
   return (

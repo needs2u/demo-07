@@ -83,6 +83,10 @@ type Service = {
   platformFeeType?: "percent" | "flat";
   visitationFee?: number;
   chargesType?: "Inclusive" | "Exclusive";
+  // Advance payment: when on, Cash on Delivery bookings pay advanceAmount
+  // online while booking and the rest after the service. Off by default.
+  advanceRequired?: boolean;
+  advanceAmount?: number | string;
   freeVisitsPerUser?: number;
   // Edit-form only: these hold the input's text while it is being typed
   // (so they can be ""), and are converted to numbers on save.
@@ -244,6 +248,8 @@ function Catalog() {
         platformFeeType: s.platformFeeType || "flat",
         visitationFee: s.visitationFee !== undefined ? Number(s.visitationFee) : 0,
         chargesType: s.chargesType || "Inclusive",
+        advanceRequired: !!s.advanceRequired,
+        advanceAmount: s.advanceAmount ? Number(s.advanceAmount) : 0,
         freeVisitsPerUser: s.freeVisitsPerUser || 0,
         estimatedTime: s.estimatedTime || "1 hr",
         active: s.active !== undefined ? s.active : true,
@@ -324,6 +330,7 @@ function Catalog() {
       visitationFee: "",
       chargesType: "Inclusive", estimatedTime: "", serviceCode: "", isTrending: false, isRecommended: false,
       serviceRequestType: "Direct Worker",
+      advanceMode: "inherit", advanceAmount: "",
       whatsIncludedStr: "", whatsNotIncludedStr: "", whyChooseUsStr: "", trustSafetyStr: "",
     });
     setSubServiceFormOpen(true);
@@ -341,6 +348,9 @@ function Catalog() {
       chargesType: ss.chargesType || "Inclusive", estimatedTime: ss.estimatedTime || "",
       serviceCode: ss.serviceCode || "", isTrending: !!ss.isTrending, isRecommended: !!ss.isRecommended,
       serviceRequestType: ss.serviceRequestType || "Direct Worker",
+      // Blank on the sub-service = do what the parent service does.
+      advanceMode: ss.advanceRequired == null ? "inherit" : ss.advanceRequired ? "on" : "off",
+      advanceAmount: ss.advanceAmount ?? "",
       whatsIncludedStr: (ss.whatsIncluded || []).join('\n'),
       whatsNotIncludedStr: (ss.whatsNotIncluded || []).join('\n'),
       whyChooseUsStr: (ss.whyChooseUs || []).join('\n'),
@@ -371,6 +381,12 @@ function Catalog() {
   const handleSaveSubService = async () => {
     if (!activeSubServiceParent) return;
     if (!editingSubService.name?.trim()) return toast.error("Name is required");
+    // "Required" with a blank amount uses the parent service's amount.
+    const advanceMode = editingSubService.advanceMode || "inherit";
+    const ownAdvance = numOrNull(editingSubService.advanceAmount);
+    if (advanceMode === "on" && (ownAdvance ?? Number(activeSubServiceParent.advanceAmount || 0)) < 1) {
+      return toast.error("Enter the advance amount (at least ₹1)");
+    }
     setSavingSubService(true);
     try {
       const payload = {
@@ -398,6 +414,8 @@ function Catalog() {
         isTrending: Boolean(editingSubService.isTrending),
         isRecommended: Boolean(editingSubService.isRecommended),
         serviceRequestType: editingSubService.serviceRequestType || "Direct Worker",
+        advanceRequired: advanceMode === "inherit" ? null : advanceMode === "on",
+        advanceAmount: advanceMode === "on" ? ownAdvance : null,
         whatsIncluded: (editingSubService.whatsIncludedStr || '').split('\n').map((s: string) => s.trim()).filter(Boolean),
         whatsNotIncluded: (editingSubService.whatsNotIncludedStr || '').split('\n').map((s: string) => s.trim()).filter(Boolean),
         whyChooseUs: (editingSubService.whyChooseUsStr || '').split('\n').map((s: string) => s.trim()).filter(Boolean),
@@ -417,6 +435,16 @@ function Catalog() {
     } finally {
       setSavingSubService(false);
     }
+  };
+
+  // What a sub-service's advance comes to, for its row in the list: its own
+  // setting, or the service's when left blank. null = no advance.
+  const subServiceAdvanceLabel = (ss: any): string | null => {
+    const parentAmount = activeSubServiceParent?.advanceRequired ? Number(activeSubServiceParent.advanceAmount) || 0 : 0;
+    if (ss.advanceRequired == null) return parentAmount > 0 ? `Advance ₹${parentAmount} (from service)` : null;
+    if (!ss.advanceRequired) return parentAmount > 0 ? "No advance" : null;
+    const amount = ss.advanceAmount != null ? Number(ss.advanceAmount) : Number(activeSubServiceParent?.advanceAmount) || 0;
+    return amount > 0 ? `Advance ₹${amount}` : null;
   };
 
   const handleDeleteSubService = async (id: string) => {
@@ -497,6 +525,9 @@ function Catalog() {
   const handleSaveService = async () => {
     if (!editingSrv.name?.trim()) return toast.error("Name is required");
     if (!editingSrv.categoryId) return toast.error("Category is required");
+    if (editingSrv.advanceRequired && numOrZero(editingSrv.advanceAmount) < 1) {
+      return toast.error("Enter the advance amount (at least ₹1), or turn the advance off");
+    }
     setSavingService(true);
     try {
       const payload: any = {
@@ -520,6 +551,10 @@ function Catalog() {
         platformFeeType: editingSrv.platformFeeType || "flat",
         visitationFee: numOrZero(editingSrv.visitationFee),
         chargesType: editingSrv.chargesType || "Inclusive",
+        // The amount is kept when the advance is turned off, so turning it
+        // back on brings it back.
+        advanceRequired: Boolean(editingSrv.advanceRequired),
+        advanceAmount: numOrZero(editingSrv.advanceAmount),
         freeVisitsPerUser: numOrZero(editingSrv.freeVisitsPerUser),
         estimatedTime: editingSrv.estimatedTime || "1 hr",
         isTrending: Boolean(editingSrv.isTrending),
@@ -646,6 +681,7 @@ function Catalog() {
       insuranceFee: "" as any, insuranceType: "flat", platformFee: "" as any, platformFeeType: "flat",
       visitationFee: "" as any,
       chargesType: "Inclusive", freeVisitsPerUser: "" as any, estimatedTime: "1 hr",
+      advanceRequired: false, advanceAmount: "",
       cities: [], isTrending: false, isRecommended: false, serviceRequestType: "Direct Worker", serviceCode: "",
       whatsIncludedStr: "",
       whatsNotIncludedStr: "",
@@ -668,6 +704,7 @@ function Catalog() {
       platformFee: srv.platformFee ?? ("" as any),
       visitationFee: srv.visitationFee ?? ("" as any),
       freeVisitsPerUser: srv.freeVisitsPerUser ?? ("" as any),
+      advanceAmount: srv.advanceAmount ? srv.advanceAmount : "",
       deliveryBasePrice: (pricing.basePrice ?? "") as any,
       deliveryPerKmRate: (pricing.perKm ?? "") as any,
       deliveryBaseKm: (pricing.baseKm ?? "") as any,
@@ -805,6 +842,11 @@ function Catalog() {
                                   {srv.isRecommended && (
                                     <span className="inline-flex items-center text-[9px] bg-indigo-100 text-indigo-700 font-medium px-1.5 py-0.5 rounded-sm">
                                       ⭐ Recommended
+                                    </span>
+                                  )}
+                                  {srv.advanceRequired && Number(srv.advanceAmount) > 0 && (
+                                    <span className="inline-flex items-center text-[9px] bg-emerald-100 text-emerald-700 font-medium px-1.5 py-0.5 rounded-sm">
+                                      Advance ₹{srv.advanceAmount}
                                     </span>
                                   )}
                                 </div>
@@ -1271,6 +1313,31 @@ function Catalog() {
               </div>
             )}
 
+            {!isB2BCategory && !isRentalsCategory && (
+              <div className="rounded-lg border border-border p-4 space-y-3">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <Label>Advance Payment</Label>
+                    <p className="text-[11px] text-muted-foreground mt-1">
+                      {editingSrv.advanceRequired
+                        ? "Customers who choose Cash on Delivery pay this advance online when booking, and the rest in cash after the service. Paying online or by wallet already covers it."
+                        : "Not required. Customers can book with Cash on Delivery and pay everything after the service."}
+                    </p>
+                  </div>
+                  <Switch checked={!!editingSrv.advanceRequired} onCheckedChange={v => setEditingSrv(s => ({ ...s, advanceRequired: v }))} />
+                </div>
+                {editingSrv.advanceRequired && (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Advance Amount (₹)</Label>
+                    <Input type="number" min={1} value={editingSrv.advanceAmount ?? ""} onChange={e => setEditingSrv(s => ({ ...s, advanceAmount: e.target.value }))} placeholder="e.g. 200" />
+                    <p className="text-[11px] text-muted-foreground">
+                      Once per booking of this service, never more than the booking's total. Its sub-services do the same unless set on their own.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="space-y-1.5 mt-2">
               <Label>{isB2BCategory || isRentalsCategory ? "Icon / Image" : "Service Image"}</Label>
               <div className="space-y-2">
@@ -1400,6 +1467,12 @@ function Catalog() {
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-medium truncate">{ss.name}</div>
                       <div className="text-[11px] text-muted-foreground">{ss.price != null ? `₹${ss.price}` : `Inherits ₹${activeSubServiceParent?.price}`}</div>
+                      {(() => {
+                        const label = subServiceAdvanceLabel(ss);
+                        return label ? (
+                          <span className="inline-flex items-center text-[9px] bg-emerald-100 text-emerald-700 font-medium px-1.5 py-0.5 rounded-sm mt-1">{label}</span>
+                        ) : null;
+                      })()}
                     </div>
                     {/* The customer app drops any sub-service with active=false, but
                         nothing here showed or could change that flag. */}
@@ -1571,6 +1644,41 @@ function Catalog() {
                   ? "New requests go to admin first (call the customer, then assign a worker)."
                   : "New requests broadcast directly to matching workers, as today."}
               </p>
+            </div>
+
+            <div className="rounded-lg border border-border p-4 space-y-3">
+              <div>
+                <Label>Advance Payment</Label>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  Customers who choose Cash on Delivery for this sub-service pay the advance online when booking, and the rest in cash after the service. Paying online or by wallet already covers it.
+                </p>
+              </div>
+              <select
+                className="w-full h-9 rounded-md border border-input bg-background px-2 text-sm"
+                value={editingSubService.advanceMode || "inherit"}
+                onChange={e => setEditingSubService((s: any) => ({ ...s, advanceMode: e.target.value }))}
+              >
+                <option value="inherit">
+                  Same as {activeSubServiceParent?.name || "the service"} ({activeSubServiceParent?.advanceRequired && Number(activeSubServiceParent?.advanceAmount) > 0 ? `₹${activeSubServiceParent.advanceAmount}` : "not required"})
+                </option>
+                <option value="off">Not required for this sub-service</option>
+                <option value="on">Required for this sub-service</option>
+              </select>
+              {editingSubService.advanceMode === "on" && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Advance Amount (₹)</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    value={editingSubService.advanceAmount ?? ""}
+                    onChange={e => setEditingSubService((s: any) => ({ ...s, advanceAmount: e.target.value }))}
+                    placeholder={Number(activeSubServiceParent?.advanceAmount) > 0 ? `Blank = same as the service (₹${activeSubServiceParent?.advanceAmount})` : "e.g. 200"}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Once per booking of this sub-service, never more than the booking's total. Booked together in the cart, each sub-service's advance is added up.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5 flex flex-col justify-center">
