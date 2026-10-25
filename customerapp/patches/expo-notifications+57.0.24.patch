@@ -1,0 +1,24 @@
+diff --git a/node_modules/expo-notifications/build/TopicSubscriptionModule.android.js b/node_modules/expo-notifications/build/TopicSubscriptionModule.android.js
+index 644a8bb..511ee9e 100644
+--- a/node_modules/expo-notifications/build/TopicSubscriptionModule.android.js
++++ b/node_modules/expo-notifications/build/TopicSubscriptionModule.android.js
+@@ -1,3 +1,17 @@
+ import { requireNativeModule } from 'expo-modules-core';
+-export default requireNativeModule('ExpoTopicSubscriptionModule');
++import { isRunningInExpoGo } from 'expo';
++// Expo Go's Android build doesn't include this native module (topic
++// subscription was never shipped there) — requireNativeModule throws
++// immediately at import time otherwise, crashing the app the instant
++// expo-notifications is imported at all, regardless of whether the app
++// ever calls subscribeToTopicAsync/unsubscribeFromTopicAsync. Same
++// no-op-stub strategy as the generic (non-Android) TopicSubscriptionModule.js.
++export default isRunningInExpoGo()
++    ? {
++        addListener: () => { },
++        removeListeners: () => { },
++        subscribeToTopicAsync: () => Promise.resolve(null),
++        unsubscribeFromTopicAsync: () => Promise.resolve(null),
++    }
++    : requireNativeModule('ExpoTopicSubscriptionModule');
+ //# sourceMappingURL=TopicSubscriptionModule.android.js.map
+\ No newline at end of file
