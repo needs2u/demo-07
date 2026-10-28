@@ -10,7 +10,7 @@ import { Maximize2, MapPin, Radio } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 
-import { SOCKET_URL, api } from "@/lib/api";
+import { SOCKET_URL, api, socketAuth } from "@/lib/api";
 import { averageResolutionTime } from "@/lib/utils";
 
 export const Route = createFileRoute("/live-ops")({
@@ -35,7 +35,7 @@ function LiveOps() {
   });
 
   useEffect(() => {
-    const socket = io(SOCKET_URL);
+    const socket = io(SOCKET_URL, { auth: socketAuth });
 
     socket.on('connect', () => {
       setIsConnected(true);

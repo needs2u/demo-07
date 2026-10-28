@@ -624,7 +624,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     setIsPaymentModalOpen(true);
   };
 
-  // The booking(s) are only ever created AFTER Razorpay reports a real
+  // The booking(s) are only ever created AFTER the online checkout reports a real
   // success (see executeFinalBooking below) — cancelling or failing the
   // payment never books anything. The signed proof is forwarded to each
   // booking's create call, which independently re-verifies it server-side.
@@ -647,7 +647,7 @@ export const CartScreen: React.FC<any> = ({ navigation }) => {
     const cancelSub = DeviceEventEmitter.addListener(`PAYMENT_CANCELLED_${orderId}`, () => {
       cleanup();
     });
-    navigation.navigate('RazorpayCheckout', {
+    navigation.navigate('PaymentCheckout', {
       amount: Math.round(amount * 100),
       bookingId: orderId,
     });

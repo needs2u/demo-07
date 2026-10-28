@@ -29,7 +29,7 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
     fetchTransactions();
   }, [fetchTransactions]);
 
-  // Opens a real Razorpay checkout for the amount and only credits the
+  // Opens a real online checkout for the amount and only credits the
   // wallet after that payment is verified server-side — this used to credit
   // the wallet directly with no payment collected at all.
   const handleAddFunds = (amount: number) => {
@@ -59,9 +59,10 @@ export const WalletScreen: React.FC<RootStackScreenProps<'Wallet'>> = ({ navigat
     const cancelSub = DeviceEventEmitter.addListener(`PAYMENT_CANCELLED_${rechargeRef}`, () => {
       cleanup();
     });
-    navigation.navigate('RazorpayCheckout', {
-      amount: amount * 100,
+    navigation.navigate('PaymentCheckout', {
+      amount: Math.round(amount * 100),
       bookingId: rechargeRef,
+      purpose: 'wallet',
     });
   };
 

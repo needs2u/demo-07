@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, Alert, ActivityIndicator, Platform } from 'react-native';
 // expo-image instead of RN's plain Image — real disk/memory caching for the
 // remote avatar photo, consistent with the rest of the app's image usage.
@@ -18,10 +18,12 @@ import { BackButton } from '../components/BackButton';
 
 export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = ({ navigation }) => {
   const { isTablet, layout } = useResponsive();
-  const { user, updateUser } = useStore(
+  const { user, updateUser, sendPhoneChangeOtp, confirmPhoneChange } = useStore(
     useShallow((state) => ({
       user: state.user,
       updateUser: state.updateUser,
+      sendPhoneChangeOtp: state.sendPhoneChangeOtp,
+      confirmPhoneChange: state.confirmPhoneChange,
       language: state.language,
     }))
   );
@@ -34,6 +36,62 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
   const [avatar, setAvatar] = useState(user?.avatar || '');
   const [isLoading, setIsLoading] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+
+  // A new mobile number is changed only with the code sent to it by SMS: it
+  // is the number the account signs in with.
+  const digitsOf = (value: string | null | undefined) => String(value || '').replace(/\D/g, '').slice(-10);
+  const phoneChanged = digitsOf(phone) !== digitsOf(user?.phone);
+  const [phoneCode, setPhoneCode] = useState('');
+  const [phoneCodeSentTo, setPhoneCodeSentTo] = useState<string | null>(null);
+  const [isSendingPhoneCode, setIsSendingPhoneCode] = useState(false);
+  const [isVerifyingPhoneCode, setIsVerifyingPhoneCode] = useState(false);
+  const [phoneCodeResendIn, setPhoneCodeResendIn] = useState(0);
+  const [phoneCodeError, setPhoneCodeError] = useState('');
+  const codeSentForThisNumber = !!phoneCodeSentTo && phoneCodeSentTo === digitsOf(phone);
+
+  useEffect(() => {
+    if (phoneCodeResendIn <= 0) return;
+    const timer = setTimeout(() => setPhoneCodeResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [phoneCodeResendIn]);
+
+  const handleSendPhoneCode = async () => {
+    if (digitsOf(phone).length !== 10) {
+      setPhoneCodeError('Enter a valid 10-digit mobile number.');
+      return;
+    }
+    setIsSendingPhoneCode(true);
+    setPhoneCodeError('');
+    try {
+      await sendPhoneChangeOtp(phone);
+      setPhoneCodeSentTo(digitsOf(phone));
+      setPhoneCode('');
+      setPhoneCodeResendIn(30);
+    } catch (error: any) {
+      setPhoneCodeError(error.response?.data?.message || 'Could not send the code. Please try again.');
+    } finally {
+      setIsSendingPhoneCode(false);
+    }
+  };
+
+  const handleVerifyPhoneCode = async () => {
+    if (phoneCode.trim().length !== 6) {
+      setPhoneCodeError('Enter the 6-digit code.');
+      return;
+    }
+    setIsVerifyingPhoneCode(true);
+    setPhoneCodeError('');
+    try {
+      await confirmPhoneChange(phone, phoneCode.trim());
+      setPhoneCodeSentTo(null);
+      setPhoneCode('');
+      Alert.alert('Number Changed', `Your mobile number is now +91 ${digitsOf(phone)}.`);
+    } catch (error: any) {
+      setPhoneCodeError(error.response?.data?.message || 'Could not check the code. Please try again.');
+    } finally {
+      setIsVerifyingPhoneCode(false);
+    }
+  };
 
   const handlePickAvatar = async () => {
     const pickFromGallery = async () => {
@@ -111,6 +169,14 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
   const handleSave = async () => {
     if (!name.trim()) {
       Alert.alert('Error', 'Name cannot be empty');
+      return;
+    }
+
+    if (phoneChanged) {
+      Alert.alert(
+        'Verify Your New Number',
+        'Send a code to your new mobile number and enter it to change your number, or put back your current number.'
+      );
       return;
     }
 
@@ -207,9 +273,65 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
                 className="flex-1 text-slate-800 font-semibold text-sm p-0"
               />
             </View>
-            <Text className="text-slate-400 text-[10px] ml-1 mt-1 font-medium">
-              We may need to verify this number via OTP if you change it.
-            </Text>
+            {!phoneChanged ? (
+              <Text className="text-slate-400 text-[10px] ml-1 mt-1 font-medium">
+                To change your number, type the new one. We'll send it a code to verify it.
+              </Text>
+            ) : !codeSentForThisNumber ? (
+              <TouchableOpacity
+                onPress={handleSendPhoneCode}
+                disabled={isSendingPhoneCode}
+                className="mt-2 bg-[#083281]/5 border border-[#083281]/25 rounded-xl py-2.5 items-center active:scale-[0.99]"
+              >
+                {isSendingPhoneCode ? (
+                  <ActivityIndicator color="#083281" size="small" />
+                ) : (
+                  <Text className="text-[#083281] font-bold text-xs">Send code to verify this number</Text>
+                )}
+              </TouchableOpacity>
+            ) : (
+              <View className="mt-2">
+                <Text className="text-slate-500 text-[11px] ml-1 mb-1.5 font-medium">
+                  Enter the 6-digit code sent by SMS to +91 {digitsOf(phone)}
+                </Text>
+                <View className="flex-row items-center">
+                  <View className="flex-1 flex-row items-center bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 mr-2">
+                    <LucideIcon name="ShieldCheck" size={18} color="#94a3b8" className="mr-3" />
+                    <TextInput
+                      value={phoneCode}
+                      onChangeText={(value) => {
+                        setPhoneCode(value.replace(/\D/g, '').slice(0, 6));
+                        setPhoneCodeError('');
+                      }}
+                      placeholder="6-digit code"
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      editable={!isVerifyingPhoneCode}
+                      className="flex-1 text-slate-800 font-semibold text-sm p-0"
+                    />
+                  </View>
+                  <TouchableOpacity
+                    onPress={handleVerifyPhoneCode}
+                    disabled={isVerifyingPhoneCode}
+                    className="bg-primary-brand rounded-2xl px-4 py-3 items-center justify-center active:bg-primary-700"
+                  >
+                    {isVerifyingPhoneCode ? (
+                      <ActivityIndicator color="#ffffff" size="small" />
+                    ) : (
+                      <Text className="text-white font-bold text-xs">Verify</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+                <TouchableOpacity onPress={handleSendPhoneCode} disabled={phoneCodeResendIn > 0 || isSendingPhoneCode} className="mt-1.5 ml-1 self-start">
+                  <Text className={`text-[11px] font-bold ${phoneCodeResendIn > 0 ? 'text-slate-400' : 'text-[#083281]'}`}>
+                    {phoneCodeResendIn > 0 ? `Resend code in ${phoneCodeResendIn}s` : 'Resend code'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+            {phoneCodeError ? (
+              <Text className="text-red-500 text-[11px] ml-1 mt-1 font-semibold">{phoneCodeError}</Text>
+            ) : null}
           </View>
         </View>
 

@@ -39,7 +39,7 @@ function SettingsPage() {
     return Number(localStorage.getItem('SETTLEMENT_HOLD_HOURS') || 24);
   });
   const [payments, setPayments] = useState({
-    razorpay: true, stripe: false, commission: 18, payoutCycle: "daily", minPayout: 500, autoRefund: true,
+    hdfc: true, stripe: false, commission: 18, payoutCycle: "daily", minPayout: 500, autoRefund: true,
   });
 
   // Cash on Delivery
@@ -448,8 +448,8 @@ function SettingsPage() {
           {/* PAYMENTS */}
           <TabsContent value="payments">
             <SectionCard title="Gateways" desc="Active payment processors.">
-              <Row label="Razorpay" desc="Primary gateway · UPI, cards, netbanking">
-                <Switch checked={payments.razorpay} onCheckedChange={(v) => setPayments({ ...payments, razorpay: v })} />
+              <Row label="HDFC SmartGateway" desc="Primary gateway · UPI, cards, netbanking">
+                <Switch checked={payments.hdfc} onCheckedChange={(v) => setPayments({ ...payments, hdfc: v })} />
               </Row>
               <Row label="Stripe" desc="International cards (USD, AED)">
                 <Switch checked={payments.stripe} onCheckedChange={(v) => setPayments({ ...payments, stripe: v })} />

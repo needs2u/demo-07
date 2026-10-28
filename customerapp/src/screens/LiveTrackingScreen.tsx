@@ -12,7 +12,7 @@ import { useRoadRoute } from '../lib/roadRoute';
 // Shown only when neither the customer's nor the partner's position is known
 // yet: the whole country, rather than a particular place that would be a guess.
 const WHOLE_COUNTRY_VIEW = { latitude: 22.5, longitude: 79, latitudeDelta: 28, longitudeDelta: 28 };
-import { SOCKET_URL } from '../api/client';
+import { SOCKET_URL, socketAuth } from '../api/client';
 import io from 'socket.io-client';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
@@ -164,7 +164,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
     if (!initialBooking) return;
     const workerId = initialBooking.workerId?._id || initialBooking.workerId || initialBooking.worker?.id;
     // Connect to Socket.IO using the exact same API base URL
-    const socket = io(SOCKET_URL, { transports: ['polling', 'websocket'] });
+    const socket = io(SOCKET_URL, { transports: ['polling', 'websocket'], auth: socketAuth });
     socketRef.current = socket;
     let locationSubscription: any = null;
 
@@ -627,13 +627,15 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             )}
             {(liveBookingStatus === 'Completed' || liveBookingStatus === 'Resolved') ? (
               <TouchableOpacity className="mt-3 bg-[#083281] py-3.5 rounded-2xl items-center shadow-sm active:scale-[0.99]" onPress={() => {
-                const subscription = import('react-native').then(({ DeviceEventEmitter }) => {
-                  const sub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${bookingId}`, (paymentId: string) => {
-                    setLiveBookingStatus('Completed'); Alert.alert('Success', 'Payment completed: ' + paymentId);
+                import('react-native').then(({ DeviceEventEmitter }) => {
+                  const sub = DeviceEventEmitter.addListener(`PAYMENT_SUCCESS_${bookingId}`, (proof: { paymentId?: string }) => {
+                    setLiveBookingStatus('Completed'); Alert.alert('Success', 'Payment completed: ' + (proof?.paymentId || ''));
                     sub.remove();
                   });
                 });
-                navigation.navigate('RazorpayCheckout', { amount: (booking?.totalAmount || booking?.estimatedPrice || 150) * 100, bookingId });
+                // The server charges what the booking still owes and marks
+                // it paid once HDFC confirms the payment (see /api/pay).
+                navigation.navigate('PaymentCheckout', { bookingId, billBookingId: bookingId });
               }}><Text className="text-white font-bold text-[14px]">Pay through app</Text></TouchableOpacity>
             ) : (
               <TouchableOpacity className="mt-3 bg-white py-3 rounded-2xl items-center border border-red-200 shadow-sm active:scale-[0.99] active:bg-slate-50" onPress={() => setCancelModalVisible(true)}>

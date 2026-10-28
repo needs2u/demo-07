@@ -332,7 +332,7 @@ export const OTPScreen: React.FC<OTPScreenProps> = ({
   const [timer, setTimer] = useState(30);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const inputRefs = useRef<Array<TextInput | null>>([]);
+  const inputRefs = useRef<Array<any>>([]);
 
   useEffect(() => {
     setOtp(Array(digitCount).fill(''));

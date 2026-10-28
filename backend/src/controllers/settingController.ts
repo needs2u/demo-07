@@ -61,23 +61,33 @@ export const getSettings = async (req: Request, res: Response) => {
 export const updateSettings = async (req: Request, res: Response) => {
   try {
     const updates = req.body; // Expecting array of { key, value }
-    const updatedSettings = [];
-    
-    for (const update of updates) {
-      const setting = await prisma.setting.upsert({
-        where: { key: update.key.toUpperCase() },
-        update: { value: update.value, description: update.description },
-        create: {
-          key: update.key.toUpperCase(),
-          value: update.value,
-          description: update.description
-        }
-      });
-      updatedSettings.push(setting);
+    const upsert = (update: any) => prisma.setting.upsert({
+      where: { key: update.key.toUpperCase() },
+      update: { value: update.value, description: update.description },
+      create: {
+        key: update.key.toUpperCase(),
+        value: update.value,
+        description: update.description
+      }
+    });
+
+    // All at once: each one is a round trip to the database, and the
+    // Payments tab saves 11 together. If a key is sent twice, one after
+    // another as before, so the last one wins.
+    const keys = updates.map((update: any) => String(update?.key).toUpperCase());
+    let updatedSettings;
+    if (new Set(keys).size === keys.length) {
+      updatedSettings = await Promise.all(updates.map(upsert));
+    } else {
+      updatedSettings = [];
+      for (const update of updates) updatedSettings.push(await upsert(update));
     }
-    
+
     res.status(200).json(updatedSettings);
   } catch (error: any) {
-    res.status(400).json({ error: error.message });
+    // Not the raw database error: it named tables and columns (and, with the
+    // database down, its address), and the admin shows this text.
+    console.error('Settings save failed:', error?.message);
+    res.status(400).json({ error: 'The settings could not be saved. Please check the values and try again.' });
   }
 };

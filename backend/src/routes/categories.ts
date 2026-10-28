@@ -3,27 +3,28 @@ import prisma from '../prismaClient';
 import { authenticateToken, requirePermission } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 import { renameB2BCategoryEverywhere } from '../lib/b2b';
+import { sendCatalog, invalidateCatalogCache } from '../lib/catalogCache';
 
 
 const router = express.Router();
 
 const getCategories: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const categories = await prisma.category.findMany();
     // Map id to _id for backward compatibility with frontend
-    res.json(categories.map((c: any) => ({ ...c, _id: c.id })));
+    await sendCatalog(req, res, 'categories', async () =>
+      (await prisma.category.findMany()).map((c: any) => ({ ...c, _id: c.id })));
   } catch (error: any) {
-    console.error('[DB ERROR] categories fail. DATABASE_URL:', process.env.DATABASE_URL, 'Error:', error.message);
+    // Used to print the whole DATABASE_URL — its password included — into the logs.
+    console.error('[DB ERROR] categories fail:', error.message);
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 };
 
 const getSubcategories: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const subcategories = await prisma.subcategory.findMany({
-      where: { categoryId: req.params.categoryId as string }
-    });
-    res.json(subcategories.map((c: any) => ({ ...c, _id: c.id })));
+    const categoryId = req.params.categoryId as string;
+    await sendCatalog(req, res, `subcategories:${categoryId}`, async () =>
+      (await prisma.subcategory.findMany({ where: { categoryId } })).map((c: any) => ({ ...c, _id: c.id })));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -31,8 +32,8 @@ const getSubcategories: RequestHandler = async (req, res): Promise<void> => {
 
 const getAllSubcategories: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const subcategories = await prisma.subcategory.findMany();
-    res.json(subcategories.map((c: any) => ({ ...c, _id: c.id })));
+    await sendCatalog(req, res, 'subcategories:all', async () =>
+      (await prisma.subcategory.findMany()).map((c: any) => ({ ...c, _id: c.id })));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -41,6 +42,7 @@ const getAllSubcategories: RequestHandler = async (req, res): Promise<void> => {
 const createCategory: RequestHandler = async (req, res): Promise<void> => {
   try {
     const category = await prisma.category.create({ data: req.body });
+    invalidateCatalogCache();
     res.status(201).json({ ...category, _id: category.id });
   } catch (error) { res.status(500).json({ message: 'Error creating category' }); }
 };
@@ -48,6 +50,7 @@ const createCategory: RequestHandler = async (req, res): Promise<void> => {
 const updateCategory: RequestHandler = async (req, res): Promise<void> => {
   try {
     const category = await prisma.category.update({ where: { id: req.params.id as string }, data: req.body });
+    invalidateCatalogCache();
     res.json({ ...category, _id: category.id });
   } catch (error) { res.status(500).json({ message: 'Error updating category' }); }
 };
@@ -55,6 +58,7 @@ const updateCategory: RequestHandler = async (req, res): Promise<void> => {
 const deleteCategory: RequestHandler = async (req, res): Promise<void> => {
   try {
     await prisma.category.delete({ where: { id: req.params.id as string } });
+    invalidateCatalogCache();
     res.json({ message: 'Deleted' });
   } catch (error) { res.status(500).json({ message: 'Error deleting category' }); }
 };
@@ -64,6 +68,7 @@ const createSubcategory: RequestHandler = async (req, res): Promise<void> => {
     const data = { ...req.body, categoryId: req.params.categoryId as string };
     if (typeof data.serviceCode === 'string' && data.serviceCode.trim() === '') data.serviceCode = null;
     const subcategory = await prisma.subcategory.create({ data });
+    invalidateCatalogCache();
     res.status(201).json({ ...subcategory, _id: subcategory.id });
   } catch (error: any) {
     if (error?.code === 'P2002' && error?.meta?.target?.includes?.('serviceCode')) {
@@ -80,6 +85,7 @@ const updateSubcategory: RequestHandler = async (req, res): Promise<void> => {
     if (typeof data.serviceCode === 'string' && data.serviceCode.trim() === '') data.serviceCode = null;
     const before = await prisma.subcategory.findUnique({ where: { id: req.params.subId as string }, select: { name: true, categoryId: true } });
     const subcategory = await prisma.subcategory.update({ where: { id: req.params.subId as string }, data });
+    invalidateCatalogCache();
     // The entries under the "B2B" category are the B2B marketplace's
     // categories; renaming one moves its businesses and items with it.
     if (before && subcategory.categoryId === 'b2b' && before.name !== subcategory.name) {
@@ -98,17 +104,16 @@ const updateSubcategory: RequestHandler = async (req, res): Promise<void> => {
 const deleteSubcategory: RequestHandler = async (req, res): Promise<void> => {
   try {
     await prisma.subcategory.delete({ where: { id: req.params.subId as string } });
+    invalidateCatalogCache();
     res.json({ message: 'Deleted' });
   } catch (error) { res.status(500).json({ message: 'Error deleting subcategory' }); }
 };
 
 const getSubServices: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const subServices = await prisma.subService.findMany({
-      where: { subcategoryId: req.params.subId as string },
-      orderBy: { sortOrder: 'asc' }
-    });
-    res.json(subServices.map((s: any) => ({ ...s, _id: s.id })));
+    const subcategoryId = req.params.subId as string;
+    await sendCatalog(req, res, `subservices:${subcategoryId}`, async () =>
+      (await prisma.subService.findMany({ where: { subcategoryId }, orderBy: { sortOrder: 'asc' } })).map((s: any) => ({ ...s, _id: s.id })));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -123,6 +128,7 @@ const createSubService: RequestHandler = async (req, res): Promise<void> => {
     delete data.updatedAt;
     if (typeof data.serviceCode === 'string' && data.serviceCode.trim() === '') data.serviceCode = null;
     const subService = await prisma.subService.create({ data });
+    invalidateCatalogCache();
     res.status(201).json({ ...subService, _id: subService.id });
   } catch (error: any) {
     if (error?.code === 'P2002' && error?.meta?.target?.includes?.('serviceCode')) {
@@ -144,6 +150,7 @@ const updateSubService: RequestHandler = async (req, res): Promise<void> => {
     delete data.updatedAt;
     if (typeof data.serviceCode === 'string' && data.serviceCode.trim() === '') data.serviceCode = null;
     const subService = await prisma.subService.update({ where: { id: req.params.serviceId as string }, data });
+    invalidateCatalogCache();
     res.json({ ...subService, _id: subService.id });
   } catch (error: any) {
     if (error?.code === 'P2002' && error?.meta?.target?.includes?.('serviceCode')) {
@@ -158,6 +165,7 @@ const updateSubService: RequestHandler = async (req, res): Promise<void> => {
 const deleteSubService: RequestHandler = async (req, res): Promise<void> => {
   try {
     await prisma.subService.delete({ where: { id: req.params.serviceId as string } });
+    invalidateCatalogCache();
     res.json({ message: 'Deleted' });
   } catch (error) {
     res.status(500).json({ message: 'Error deleting sub-service' });
@@ -186,10 +194,8 @@ router.delete('/:categoryId/subcategories/:subId/services/:serviceId', authentic
 
 const getTrendingSubcategories: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const subcategories = await prisma.subcategory.findMany({
-      where: { isTrending: true }
-    });
-    res.json(subcategories.map((c: any) => ({ ...c, _id: c.id })));
+    await sendCatalog(req, res, 'subcategories:trending', async () =>
+      (await prisma.subcategory.findMany({ where: { isTrending: true } })).map((c: any) => ({ ...c, _id: c.id })));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -197,10 +203,8 @@ const getTrendingSubcategories: RequestHandler = async (req, res): Promise<void>
 
 const getRecommendedSubcategories: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const subcategories = await prisma.subcategory.findMany({
-      where: { isRecommended: true }
-    });
-    res.json(subcategories.map((c: any) => ({ ...c, _id: c.id })));
+    await sendCatalog(req, res, 'subcategories:recommended', async () =>
+      (await prisma.subcategory.findMany({ where: { isRecommended: true } })).map((c: any) => ({ ...c, _id: c.id })));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -208,8 +212,8 @@ const getRecommendedSubcategories: RequestHandler = async (req, res): Promise<vo
 
 const getAllSubServices: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const subServices = await prisma.subService.findMany({ orderBy: { sortOrder: 'asc' } });
-    res.json(subServices.map((s: any) => ({ ...s, _id: s.id })));
+    await sendCatalog(req, res, 'subservices:all', async () =>
+      (await prisma.subService.findMany({ orderBy: { sortOrder: 'asc' } })).map((s: any) => ({ ...s, _id: s.id })));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }

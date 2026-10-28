@@ -5,7 +5,7 @@ import {
   View,
   Image,
   TouchableOpacity,
-  StatusBar,
+  StatusBar as RNStatusBar,
   Platform,
   useWindowDimensions,
   Alert,
@@ -18,6 +18,8 @@ import * as ReactNative from 'react-native';
 import * as ExpoSplashScreen from 'expo-splash-screen';
 import * as SystemUI from 'expo-system-ui';
 import { COLORS } from './src/theme/colors';
+
+const StatusBar: any = RNStatusBar;
 
 // The native splash previously had no preventAutoHideAsync() protection at
 // all here — it auto-hid the instant the native view was ready, which in a

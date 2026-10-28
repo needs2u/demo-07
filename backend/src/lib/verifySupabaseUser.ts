@@ -25,7 +25,10 @@ export const verifySupabaseAccessToken = async (accessToken: string): Promise<Su
       apikey: SUPABASE_ANON_KEY,
     },
   });
-  if (!data?.email) {
+  // Only a confirmed email. If the Supabase project lets anyone sign up with
+  // an email and password without confirming it, an unconfirmed account
+  // for someone else's email would otherwise sign in as them here.
+  if (!data?.email || !(data.email_confirmed_at || data.confirmed_at)) {
     throw new Error('Google account has no verified email on file');
   }
   return {

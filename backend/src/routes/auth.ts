@@ -3,11 +3,47 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import prisma from '../prismaClient';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
-import { sendTwilioOTP, verifyTwilioOTP } from '../lib/twilioVerify';
+import { sendTwilioOTP, verifyTwilioOTP, sendPhoneChangeOTP, verifyPhoneChangeOTP, OtpTooSoon } from '../lib/twilioVerify';
+import { isSmsConfigured, toIndianMobile } from '../lib/sms';
 import { verifySupabaseAccessToken } from '../lib/verifySupabaseUser';
+import { rateLimit, tooOften } from '../lib/rateLimit';
+import { allowOldAppBuilds } from '../lib/appCompat';
+import { jwtSecret } from '../lib/jwtSecret';
 
 
 const router = express.Router();
+
+// Proof, handed to /register, that the new customer confirmed the mobile
+// number with an OTP (see verify-otp). /register used to take any number, so
+// anyone could open an account on someone else's number before its owner
+// did, set its password, and share the account once the owner signed in.
+// Signed with its own secret, so it can never pass as a sign-in token.
+const signupTokenSecret = () => `${jwtSecret()}:customer-signup`;
+const signSignupToken = (phone: string) => jwt.sign({ phone }, signupTokenSecret(), { expiresIn: '30m' });
+const signupTokenMatches = (token: unknown, phone: string): boolean => {
+  if (typeof token !== 'string') return false;
+  try {
+    return (jwt.verify(token, signupTokenSecret()) as { phone?: string }).phone === phone;
+  } catch {
+    return false;
+  }
+};
+
+const otpTooSoon = (res: Response, error: unknown): boolean => {
+  if (!(error instanceof OtpTooSoon)) return false;
+  res.setHeader('Retry-After', String(error.retryAfterSeconds));
+  res.status(429).json({ message: error.message });
+  return true;
+};
+
+// Password sign-ins for one account (by number or email): 10 per 15 minutes.
+const tooManySignIns = async (res: Response, key: string): Promise<boolean> => {
+  const wait = await tooOften(`sign-in:${key}`, 10, 15 * 60 * 1000);
+  if (wait === null) return false;
+  res.setHeader('Retry-After', String(wait));
+  res.status(429).json({ message: 'Too many sign-in attempts. Please wait a few minutes and try again.' });
+  return true;
+};
 
 // Login/session blocking is keyed purely on isDeleted — set only once an
 // admin actually approves a deletion request (see accountDeletion.ts). A
@@ -29,6 +65,11 @@ const register: RequestHandler = async (req, res): Promise<void> => {
     const cleanPhone = String(phone).replace(/\D/g, '').slice(-10);
     if (cleanPhone.length !== 10) {
       res.status(400).json({ message: 'Enter a valid 10-digit mobile number' });
+      return;
+    }
+
+    if (!allowOldAppBuilds() && !signupTokenMatches(req.body.signupToken, cleanPhone)) {
+      res.status(400).json({ message: 'Please verify your mobile number with the OTP first. If the app does not ask for an OTP, update Needs2U to the latest version.' });
       return;
     }
 
@@ -77,7 +118,7 @@ const register: RequestHandler = async (req, res): Promise<void> => {
     
     const token = jwt.sign(
       { id: newUser.id, role: newUser.role }, 
-      process.env.JWT_SECRET || 'fallback_secret', 
+      jwtSecret(), 
       { expiresIn: '30d' }
     );
     res.status(201).json({ 
@@ -86,7 +127,7 @@ const register: RequestHandler = async (req, res): Promise<void> => {
     });
   } catch (error) {
     console.error('Registration error:', error);
-    res.status(500).json({ message: 'Server error during registration', error });
+    res.status(500).json({ message: 'Server error during registration' });
   }
 };
 
@@ -103,6 +144,11 @@ const login: RequestHandler = async (req, res): Promise<void> => {
 
     const isEmail = String(rawIdentifier).includes('@');
     const cleanPhone = String(rawIdentifier).replace(/\D/g, '').slice(-10);
+    if (await tooManySignIns(res, isEmail ? String(rawIdentifier).trim().toLowerCase() : cleanPhone)) return;
+    if (typeof password !== 'string' || !password) {
+      res.status(400).json({ message: 'Invalid credentials' });
+      return;
+    }
     
     const user = await prisma.user.findFirst({ 
       where: { 
@@ -134,7 +180,7 @@ const login: RequestHandler = async (req, res): Promise<void> => {
     
     const token = jwt.sign(
       { id: user.id, role: user.role }, 
-      process.env.JWT_SECRET || 'fallback_secret', 
+      jwtSecret(), 
       { expiresIn: '30d' }
     );
     res.status(200).json({ 
@@ -142,7 +188,7 @@ const login: RequestHandler = async (req, res): Promise<void> => {
       user: { id: user.id, _id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role, walletBalance: user.walletBalance } 
     });
   } catch (error) {
-    res.status(500).json({ message: 'Server error', error });
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -171,7 +217,7 @@ const getMe = async (req: AuthRequest, res: Response): Promise<void> => {
     const { passwordHash, ...safeUser } = user;
     res.status(200).json({ ...safeUser, _id: safeUser.id });
   } catch (error) {
-    res.status(500).json({ message: 'Server error', error });
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -191,23 +237,25 @@ const sendOtpHandler: RequestHandler = async (req, res): Promise<void> => {
       return;
     }
     // Pick SMS template based on whether this phone/email is an existing customer
-    const existing = await prisma.user.findFirst({
-      where: {
-        OR: [
-          ...(email ? [{ email: { equals: String(email).trim(), mode: 'insensitive' as const } }] : []),
-          { phone: { endsWith: phoneDigits } },
-        ],
-      },
-      select: { id: true },
+    const accountForPhone = await prisma.user.findFirst({
+      where: { phone: { endsWith: phoneDigits } },
+      select: { id: true, email: true },
     });
-    // OTP is always sent to phone via SMS; email delivery is a secondary fallback
-    // only if the user already has an email on file and email infra is configured.
-    await sendTwilioOTP(phoneDigits, email || undefined, {
+    const existing = accountForPhone || (email
+      ? await prisma.user.findFirst({ where: { email: { equals: String(email).trim(), mode: 'insensitive' as const } }, select: { id: true } })
+      : null);
+    // OTP is always sent to phone via SMS; email is the fallback when the SMS
+    // cannot go out. For a number that already has an account, that is the
+    // account's own email, never one typed in the request: the code signs in
+    // to that account, so anyone could have had it sent to them.
+    const deliveryEmail = accountForPhone ? (accountForPhone.email || undefined) : (email ? String(email).trim() : undefined);
+    await sendTwilioOTP(phoneDigits, deliveryEmail, {
       smsTemplate: existing ? 'CUSTOMER_LOGIN' : 'CUSTOMER_SIGNUP',
       phone: phoneDigits,
     });
     res.status(200).json({ success: true, message: 'OTP sent to your mobile number via SMS' });
   } catch (error: any) {
+    if (otpTooSoon(res, error)) return;
     console.error('Error sending OTP:', error);
     res.status(500).json({ message: error?.message || 'Failed to send OTP' });
   }
@@ -216,7 +264,9 @@ const sendOtpHandler: RequestHandler = async (req, res): Promise<void> => {
 const verifyOtpHandler: RequestHandler = async (req, res): Promise<void> => {
   try {
     const { phone, email, otp } = req.body;
-    const identifier = email || phone;
+    // The number first: send-otp always stores the code under it, so a
+    // sign-up that also gave an email was checked against the wrong key.
+    const identifier = String(phone || email || '');
     if (!identifier || !otp) {
       res.status(400).json({ message: 'Email/Phone and OTP are required' });
       return;
@@ -259,7 +309,7 @@ const verifyOtpHandler: RequestHandler = async (req, res): Promise<void> => {
     if (user) {
       const token = jwt.sign(
         { id: user.id, role: user.role },
-        process.env.JWT_SECRET || 'fallback_secret',
+        jwtSecret(),
         { expiresIn: '30d' }
       );
       res.status(200).json({
@@ -269,16 +319,18 @@ const verifyOtpHandler: RequestHandler = async (req, res): Promise<void> => {
         user: { id: user.id, _id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role, walletBalance: user.walletBalance }
       });
     } else {
+      const verifiedPhone = isEmail ? null : identifier.replace(/\D/g, '').slice(-10);
       res.status(200).json({
         success: true,
         exists: false,
         identifier: identifier,
+        ...(verifiedPhone && { signupToken: signSignupToken(verifiedPhone) }),
         message: 'OTP verified. Redirecting to register.'
       });
     }
   } catch (error) {
     console.error('Error verifying OTP:', error);
-    res.status(500).json({ message: 'Verification failed', error });
+    res.status(500).json({ message: 'Verification failed' });
   }
 };
 
@@ -305,7 +357,7 @@ const googleLoginHandler: RequestHandler = async (req, res): Promise<void> => {
     if (user) {
       const token = jwt.sign(
         { id: user.id, role: user.role },
-        process.env.JWT_SECRET || 'fallback_secret',
+        jwtSecret(),
         { expiresIn: '30d' }
       );
       res.status(200).json({
@@ -355,18 +407,20 @@ const resetPasswordHandler: RequestHandler = async (req, res): Promise<void> => 
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(newPassword, salt);
 
+    // Only the account the code was checked for: the number when one was
+    // sent, else the email. Matching either one let a code for your own
+    // number reset the password of whoever owns the email you also sent.
     const user = await prisma.user.findFirst({
-      where: {
-        OR: [
-          ...(cleanPhone ? [
-            { phone: cleanPhone },
-            { phone: `+91${cleanPhone}` },
-            { phone: `+91 ${cleanPhone.substring(0, 5)} ${cleanPhone.substring(5)}` },
-            { phone: { endsWith: cleanPhone } }
-          ] : []),
-          ...(cleanEmail ? [{ email: cleanEmail }] : [])
-        ]
-      }
+      where: cleanPhone
+        ? {
+            OR: [
+              { phone: cleanPhone },
+              { phone: `+91${cleanPhone}` },
+              { phone: `+91 ${cleanPhone.substring(0, 5)} ${cleanPhone.substring(5)}` },
+              { phone: { endsWith: cleanPhone } }
+            ]
+          }
+        : { email: cleanEmail }
     });
 
     if (!user) {
@@ -382,7 +436,7 @@ const resetPasswordHandler: RequestHandler = async (req, res): Promise<void> => 
     res.status(200).json({ success: true, message: 'Password reset successfully! Please login.' });
   } catch (error) {
     console.error('Error resetting password:', error);
-    res.status(500).json({ message: 'Failed to reset password', error });
+    res.status(500).json({ message: 'Failed to reset password' });
   }
 };
 
@@ -427,6 +481,7 @@ const sendChangePasswordOtpHandler = async (req: AuthRequest, res: Response): Pr
       phone: user.phone || null
     });
   } catch (error: any) {
+    if (otpTooSoon(res, error)) return;
     console.error('Error sending change password OTP:', error);
     res.status(500).json({ message: error?.message || 'Failed to send OTP' });
   }
@@ -487,12 +542,14 @@ const changePasswordHandler = async (req: AuthRequest, res: Response): Promise<v
   }
 };
 
-router.post('/register', register);
-router.post('/login', login);
-router.post('/send-otp', sendOtpHandler);
-router.post('/verify-otp', verifyOtpHandler);
-router.post('/google-login', googleLoginHandler);
-router.post('/reset-password', resetPasswordHandler);
+// Per address, on top of the per-number and per-code limits above. Kept
+// generous: many mobile users share one address.
+router.post('/register', rateLimit('register', 20, 60 * 60 * 1000), register);
+router.post('/login', rateLimit('login', 50, 15 * 60 * 1000), login);
+router.post('/send-otp', rateLimit('send-otp', 30, 15 * 60 * 1000), sendOtpHandler);
+router.post('/verify-otp', rateLimit('verify-otp', 60, 15 * 60 * 1000), verifyOtpHandler);
+router.post('/google-login', rateLimit('google-login', 50, 15 * 60 * 1000), googleLoginHandler);
+router.post('/reset-password', rateLimit('reset-password', 30, 15 * 60 * 1000), resetPasswordHandler);
 router.post('/send-change-password-otp', authenticateToken, sendChangePasswordOtpHandler as RequestHandler);
 router.post('/change-password', authenticateToken, changePasswordHandler as RequestHandler);
 router.get('/me', authenticateToken, getMe as RequestHandler);
@@ -503,32 +560,57 @@ const updateMe = async (req: AuthRequest, res: Response): Promise<void> => {
       res.status(401).json({ message: 'Unauthorized' });
       return;
     }
-    const { name, email, phone, avatar, password, newPassword, expoPushToken } = req.body;
-    
+    // The password is no longer changed here: this needed no OTP and no
+    // current password, so a stolen session could lock the owner out. The
+    // app changes it through /change-password (with an OTP).
+    const { name, email, phone, avatar, expoPushToken } = req.body;
+    const cleanEmail = typeof email === 'string' && email.trim() ? email.trim().toLowerCase() : null;
+
     // Check if email is being updated to an existing one
-    if (email) {
-      const existing = await prisma.user.findUnique({ where: { email } });
+    if (cleanEmail) {
+      const existing = await prisma.user.findFirst({ where: { email: { equals: cleanEmail, mode: 'insensitive' } }, select: { id: true } });
       if (existing && existing.id !== req.user.id) {
         res.status(400).json({ message: 'Email already in use' });
         return;
       }
     }
 
-    const pwdToUpdate = password || newPassword;
-    let passwordHash: string | undefined = undefined;
-    if (pwdToUpdate) {
-      const salt = await bcrypt.genSalt(10);
-      passwordHash = await bcrypt.hash(pwdToUpdate, salt);
+    // The number is how the account signs in (OTP), so a new one must be
+    // confirmed with a code sent to it: /phone-change/send-otp and
+    // /phone-change/verify. It used to change here with no check, so a
+    // stolen session could move the account to another number for good.
+    // Sending the current number again changes nothing.
+    let newPhone: string | undefined;
+    if (phone) {
+      const digits = String(phone).replace(/\D/g, '').slice(-10);
+      if (digits.length !== 10) {
+        res.status(400).json({ message: 'Enter a valid 10-digit mobile number' });
+        return;
+      }
+      const current = await prisma.user.findUnique({ where: { id: req.user.id }, select: { phone: true } });
+      if (digits !== String(current?.phone || '').replace(/\D/g, '').slice(-10)) {
+        if (!allowOldAppBuilds()) {
+          res.status(400).json({ message: 'Please verify your new mobile number with the OTP sent to it. If the app does not ask for one, update Needs2U to the latest version.' });
+          return;
+        }
+        // A number already on another account would make OTP sign-in for
+        // that number pick either account.
+        const existing = await prisma.user.findFirst({ where: { phone: { endsWith: digits }, NOT: { id: req.user.id } }, select: { id: true } });
+        if (existing) {
+          res.status(400).json({ message: 'This mobile number is already used by another account' });
+          return;
+        }
+        newPhone = String(phone);
+      }
     }
 
     const updatedUser = await prisma.user.update({
       where: { id: req.user.id },
       data: {
         ...(name && { name }),
-        ...(email && { email }),
-        ...(phone && { phone }),
+        ...(cleanEmail && { email: cleanEmail }),
+        ...(newPhone && { phone: newPhone }),
         ...(avatar && { avatar }),
-        ...(passwordHash && { passwordHash }),
         ...(expoPushToken !== undefined && { expoPushToken }),
       }
     });
@@ -536,22 +618,34 @@ const updateMe = async (req: AuthRequest, res: Response): Promise<void> => {
     const { passwordHash: _, ...safeUser } = updatedUser;
     res.status(200).json({ ...safeUser, _id: safeUser.id });
   } catch (error) {
-    res.status(500).json({ message: 'Server error', error });
+    res.status(500).json({ message: 'Server error' });
   }
+};
+
+// An admin with their role and category. `include` read those one after the
+// other, each a round trip to the database; here all three are read at once.
+const findAdminWithAccess = async (where: { id: string } | { username: string }) => {
+  const [admin, role, category] = await Promise.all([
+    prisma.adminUser.findUnique({ where }),
+    prisma.role.findFirst({ where: { adminUsers: { some: where } } }),
+    prisma.category.findFirst({ where: { adminUsers: { some: where } } }),
+  ]);
+  return admin && { ...admin, role, category };
 };
 
 const adminLogin: RequestHandler = async (req, res): Promise<void> => {
   try {
     const { username, password } = req.body;
-    if (!username || !password) {
+    if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
       res.status(400).json({ message: 'Username and password required' });
       return;
     }
-    
-    const admin = await prisma.adminUser.findUnique({ 
-      where: { username },
-      include: { role: true, category: true }
-    });
+    // Looked up while the sign-in limit is checked, rather than after it.
+    const lookup = findAdminWithAccess({ username });
+    lookup.catch(() => undefined); // awaited below unless the limit was hit
+    if (await tooManySignIns(res, `admin:${username.trim().toLowerCase()}`)) return;
+
+    const admin = await lookup;
     
     if (!admin) {
       res.status(400).json({ message: 'Invalid credentials' });
@@ -577,14 +671,14 @@ const adminLogin: RequestHandler = async (req, res): Promise<void> => {
     // every permission-gated route including role/admin management itself.
     const token = jwt.sign(
       { id: admin.id, role: 'admin', permissions: admin.roleId ? (admin.role?.permissions || []) : undefined, categoryId: admin.categoryId || null },
-      process.env.JWT_SECRET || 'fallback_secret',
+      jwtSecret(),
       { expiresIn: '30d' }
     );
     
     const { passwordHash, ...safeAdmin } = admin;
     res.status(200).json({ token, admin: safeAdmin });
   } catch (error) {
-    res.status(500).json({ message: 'Server error', error });
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -595,10 +689,7 @@ const getAdminMe = async (req: AuthRequest, res: Response): Promise<void> => {
       return;
     }
 
-    const admin = await prisma.adminUser.findUnique({ 
-      where: { id: req.user.id },
-      include: { role: true, category: true }
-    });
+    const admin = await findAdminWithAccess({ id: req.user.id });
     if (!admin) {
       res.status(404).json({ message: 'Admin not found' });
       return;
@@ -607,12 +698,80 @@ const getAdminMe = async (req: AuthRequest, res: Response): Promise<void> => {
     const { passwordHash, ...safeAdmin } = admin;
     res.status(200).json(safeAdmin);
   } catch (error) {
-    res.status(500).json({ message: 'Server error', error });
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
 router.put('/me', authenticateToken, updateMe as RequestHandler);
-router.post('/admin/login', adminLogin);
+
+// Changing the mobile number: a code by SMS to the new number, then that
+// code. Only SMS proves the number; there is no email fallback here.
+const PHONE_CHANGE_SMS = 'CUSTOMER_SIGNUP';
+const numberTakenByOther = async (mobile: string, userId: string) =>
+  !!(await prisma.user.findFirst({ where: { phone: { endsWith: mobile }, NOT: { id: userId } }, select: { id: true } }));
+
+const sendPhoneChangeOtpHandler = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const user = req.user?.id ? await prisma.user.findUnique({ where: { id: req.user.id }, select: { id: true, phone: true } }) : null;
+    if (!user) {
+      res.status(404).json({ message: 'User account not found' });
+      return;
+    }
+    const mobile = toIndianMobile(req.body?.phone);
+    if (!mobile) {
+      res.status(400).json({ message: 'Enter a valid 10-digit mobile number' });
+      return;
+    }
+    if (mobile === String(user.phone || '').replace(/\D/g, '').slice(-10)) {
+      res.status(400).json({ message: 'This is already your mobile number.' });
+      return;
+    }
+    if (await numberTakenByOther(mobile, user.id)) {
+      res.status(400).json({ message: 'This mobile number is already used by another account' });
+      return;
+    }
+    if (!isSmsConfigured(PHONE_CHANGE_SMS)) {
+      res.status(503).json({ message: 'A code cannot be sent by SMS right now, so the mobile number cannot be changed. Please try again later.' });
+      return;
+    }
+    await sendPhoneChangeOTP(`user:${user.id}`, mobile, PHONE_CHANGE_SMS);
+    res.json({ success: true, message: `Code sent by SMS to +91 ${mobile}` });
+  } catch (error: any) {
+    if (otpTooSoon(res, error)) return;
+    console.error('Error sending phone change OTP:', error?.message || error);
+    res.status(502).json({ message: 'Could not send the code by SMS. Please try again in a moment.' });
+  }
+};
+
+const verifyPhoneChangeHandler = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const mobile = toIndianMobile(req.body?.phone);
+    const otp = String(req.body?.otp || '').trim();
+    if (!req.user?.id || !mobile || !otp) {
+      res.status(400).json({ message: 'The new mobile number and the code are required.' });
+      return;
+    }
+    const verification = await verifyPhoneChangeOTP(`user:${req.user.id}`, mobile, otp);
+    if (verification.status !== 'approved') {
+      res.status(400).json({ message: verification.message || 'Invalid code.' });
+      return;
+    }
+    if (await numberTakenByOther(mobile, req.user.id)) {
+      res.status(400).json({ message: 'This mobile number is already used by another account' });
+      return;
+    }
+    const updatedUser = await prisma.user.update({ where: { id: req.user.id }, data: { phone: mobile } });
+    const { passwordHash: _, ...safeUser } = updatedUser;
+    res.json({ ...safeUser, _id: safeUser.id });
+  } catch (error) {
+    console.error('Error verifying phone change OTP:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+router.post('/phone-change/send-otp', authenticateToken, rateLimit('phone-change-send', 10, 60 * 60 * 1000), sendPhoneChangeOtpHandler as RequestHandler);
+router.post('/phone-change/verify', authenticateToken, rateLimit('phone-change-verify', 30, 15 * 60 * 1000), verifyPhoneChangeHandler as RequestHandler);
+router.post('/admin/login', rateLimit('admin-login', 30, 15 * 60 * 1000), adminLogin);
 router.get('/admin/me', authenticateToken, getAdminMe as RequestHandler);
 
 export default router;

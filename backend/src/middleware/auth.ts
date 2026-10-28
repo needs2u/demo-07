@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import prisma from '../prismaClient';
 import { toPagePermissions } from '../lib/adminPages';
+import { jwtSecret } from '../lib/jwtSecret';
 
 export interface AuthRequest extends Request {
   user?: {
@@ -27,13 +28,26 @@ export const authenticateToken = (req: AuthRequest, res: Response, next: NextFun
     return;
   }
 
+  let decoded: { id: string; role: string; permissions?: string[]; categoryId?: string | null };
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id: string; role: string; permissions?: string[]; categoryId?: string | null };
-    req.user = decoded;
-    next();
+    decoded = jwt.verify(token, jwtSecret()) as typeof decoded;
   } catch (error) {
     res.status(403).json({ message: 'Invalid token.' });
+    return;
   }
+  req.user = decoded;
+  // A deleted admin's token kept working for its full 30 days on every route
+  // that only checks role === 'admin' (partner documents, customer data, …).
+  if (decoded.role === 'admin') {
+    getAdminPages(decoded.id)
+      .then((pages) => {
+        if (pages === undefined) res.status(403).json({ message: 'Invalid token.' });
+        else next();
+      })
+      .catch(() => res.status(500).json({ message: 'Could not verify access.' }));
+    return;
+  }
+  next();
 };
 
 export const requireAdmin = (req: AuthRequest, res: Response, next: NextFunction): void => {
@@ -52,21 +66,55 @@ export const requireAdmin = (req: AuthRequest, res: Response, next: NextFunction
 // used the permissions copied into the login token, which lasted 30 days,
 // so a role change only took effect after that admin logged in again.
 // An admin with no role assigned is the super-admin and can do everything.
+//
+// Every admin request needs this, so it is kept quick: one query (the admin
+// and their role together), shared by the requests that arrive at the same
+// time (a page load sends several), and read again in the background once
+// half the time is up, so an admin who keeps using the panel never waits on
+// it. What is used is never older than ADMIN_ACCESS_TTL_MS.
+type AdminPages = string[] | null | undefined;
 const ADMIN_ACCESS_TTL_MS = 10_000;
-const adminAccessCache = new Map<string, { at: number; pages: string[] | null | undefined }>();
+const adminAccessCache = new Map<string, { at: number; pages: AdminPages }>();
+const adminAccessReads = new Map<string, Promise<AdminPages>>();
+let adminAccessGeneration = 0;
+
+const readAdminPages = (adminId: string): Promise<AdminPages> => {
+  const reading = adminAccessReads.get(adminId);
+  if (reading) return reading;
+  const at = Date.now();
+  const generation = adminAccessGeneration;
+  const read = prisma.$queryRaw<{ roleId: string | null; permissions: string[] | null }[]>`
+    SELECT a."roleId", r."permissions" FROM "AdminUser" a LEFT JOIN "Role" r ON r."id" = a."roleId" WHERE a."id" = ${adminId}`
+    .then(([admin]) => {
+      const pages = !admin ? undefined : !admin.roleId ? null : toPagePermissions(admin.permissions ?? undefined);
+      // Not kept if roles or admins changed while it was being read.
+      if (generation === adminAccessGeneration) adminAccessCache.set(adminId, { at, pages });
+      return pages;
+    })
+    .finally(() => {
+      if (adminAccessReads.get(adminId) === read) adminAccessReads.delete(adminId);
+    });
+  adminAccessReads.set(adminId, read);
+  return read;
+};
 
 // undefined = admin not found (deleted), null = super-admin, array = pages.
-export const getAdminPages = async (adminId: string): Promise<string[] | null | undefined> => {
+export const getAdminPages = async (adminId: string): Promise<AdminPages> => {
   const cached = adminAccessCache.get(adminId);
-  if (cached && Date.now() - cached.at < ADMIN_ACCESS_TTL_MS) return cached.pages;
-  const admin = await prisma.adminUser.findUnique({ where: { id: adminId }, include: { role: true } });
-  const pages = !admin ? undefined : !admin.roleId ? null : toPagePermissions(admin.role?.permissions as string[] | undefined);
-  adminAccessCache.set(adminId, { at: Date.now(), pages });
-  return pages;
+  const age = cached ? Date.now() - cached.at : Infinity;
+  if (cached && age < ADMIN_ACCESS_TTL_MS) {
+    if (age >= ADMIN_ACCESS_TTL_MS / 2) readAdminPages(adminId).catch(() => undefined);
+    return cached.pages;
+  }
+  return readAdminPages(adminId);
 };
 
 // Call after changing roles or admins so the change applies immediately.
-export const invalidateAdminAccessCache = () => adminAccessCache.clear();
+export const invalidateAdminAccessCache = () => {
+  adminAccessGeneration++;
+  adminAccessCache.clear();
+  adminAccessReads.clear();
+};
 
 // For handlers that serve both apps and admin1 (e.g. an owner OR an admin
 // may edit): true only for an admin whose role includes one of these pages.

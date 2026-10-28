@@ -5,7 +5,7 @@ import { RootStackScreenProps } from '../navigation/types';
 import { LucideIcon } from '../components/LucideIcon';
 import { StatusBar } from 'expo-status-bar';
 import { io, Socket } from 'socket.io-client';
-import apiClient, { SOCKET_URL } from '../api/client';
+import apiClient, { SOCKET_URL, socketAuth } from '../api/client';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../lib/useResponsive';
@@ -46,7 +46,7 @@ export const LiveChatScreen: React.FC<RootStackScreenProps<'LiveChat'>> = ({ nav
     });
 
     // Initialize Socket
-    socketRef.current = io(SOCKET_URL, { transports: ['polling', 'websocket'] });
+    socketRef.current = io(SOCKET_URL, { transports: ['polling', 'websocket'], auth: socketAuth });
     socketRef.current.emit('join_support_room', { userId: user.id });
 
     socketRef.current.on('receive_support_message', (newMessage: Message) => {

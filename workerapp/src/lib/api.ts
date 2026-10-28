@@ -71,8 +71,22 @@ export const api = axios.create({
 // from persisted storage at app start, so every request this module makes
 // picks it up automatically.
 let authToken: string | null = null;
+const tokenListeners = new Set<() => void>();
 export const setAuthToken = (token: string | null) => {
+  const changed = token !== authToken;
   authToken = token;
+  if (changed) tokenListeners.forEach((listener) => listener());
+};
+
+// For io(..., { auth: socketAuth }): the server checks every live-tracking
+// and chat event against the partner's token. Read again on every reconnect.
+export const socketAuth = (cb: (data: object) => void) => cb({ token: authToken });
+
+// Lets the shared socket (lib/socket.ts) reconnect when the partner signs in
+// or out.
+export const onAuthTokenChange = (listener: () => void) => {
+  tokenListeners.add(listener);
+  return () => { tokenListeners.delete(listener); };
 };
 
 api.interceptors.request.use((config) => {
@@ -205,9 +219,13 @@ export const getWorkerEarnings = async (workerId: string) => {
   return { ...data, transactions };
 };
 
-export const getRazorpayKeyId = async (): Promise<string> => {
-  const response = await api.get('/api/razorpay/key');
-  return response.data?.keyId || '';
+// An HDFC SmartGateway payment page for topping up this partner's wallet
+// (amount in paise). The server knows who is paying from the sign-in; when
+// the partner is done, the page posts payment.success / payment.failed /
+// payment.cancelled to the WebView (see backend routes/pay.ts).
+export const createWalletPayment = async (amountPaise: number): Promise<{ orderId: string; paymentUrl: string }> => {
+  const response = await api.post('/api/pay/session', { amount: Math.round(amountPaise), purpose: 'wallet' });
+  return response.data;
 };
 
 export const addWorkerWalletFunds = async (workerId: string, proof: { orderId: string; paymentId: string; signature: string }) => {
@@ -238,6 +256,18 @@ export const requestWorkerWithdrawal = async (data: { workerId: string; amount: 
 
 export const getAvailableJobs = async (workerId: string) => {
   const response = await api.get(`/api/workers/${workerId}/jobs/available`);
+  return response.data;
+};
+
+// Changing the partner's mobile number: a code by SMS to the new number,
+// then that code. The server changes the number only once the code is right.
+export const sendWorkerPhoneChangeOtp = async (workerId: string, phone: string) => {
+  const response = await api.post(`/api/workers/${workerId}/phone-change/send-otp`, { phone });
+  return response.data;
+};
+
+export const confirmWorkerPhoneChange = async (workerId: string, phone: string, otp: string) => {
+  const response = await api.post(`/api/workers/${workerId}/phone-change/verify`, { phone, otp });
   return response.data;
 };
 

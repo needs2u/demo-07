@@ -34,6 +34,8 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
   const [otpVerified, setOtpVerified] = useState(false);
+  // From verify-otp: proof for /register that this number was verified.
+  const [signupToken, setSignupToken] = useState<string | null>(null);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [otpUserExists, setOtpUserExists] = useState(false);
   const [existingSession, setExistingSession] = useState<{ token: string; user: any } | null>(null);
@@ -97,6 +99,7 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
         otp: otpCode,
       });
       setOtpVerified(true);
+      setSignupToken(verifyRes.data?.signupToken || null);
       const exists = !!verifyRes.data?.exists;
       setOtpUserExists(exists);
       setExistingSession(exists && verifyRes.data?.token ? { token: verifyRes.data.token, user: verifyRes.data.user } : null);
@@ -157,6 +160,7 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
           name: fullName.trim(),
           phone: mobileNumber,
           password,
+          signupToken,
           ...(cleanEmail ? { email: cleanEmail } : {}),
         });
       } else if (existingSession) {

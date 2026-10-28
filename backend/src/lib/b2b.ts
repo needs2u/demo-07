@@ -2,6 +2,7 @@ import { Request } from 'express';
 import jwt from 'jsonwebtoken';
 import prisma from '../prismaClient';
 import { sendExpoPushNotification } from '../utils/push';
+import { jwtSecret } from './jwtSecret';
 
 // Shared by routes/b2b.ts (listings) and routes/b2bMarketplace.ts (items,
 // reviews, saved, quotes) so both describe a business the same way.
@@ -14,7 +15,7 @@ export const optionalUser = (req: Request): { id: string; role?: string } | null
   const token = authHeader && authHeader.split(' ')[1];
   if (!token) return null;
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id?: string; role?: string };
+    const decoded = jwt.verify(token, jwtSecret()) as { id?: string; role?: string };
     return decoded.id ? { id: decoded.id, role: decoded.role } : null;
   } catch {
     return null;

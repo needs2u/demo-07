@@ -1,5 +1,5 @@
 import { io } from 'socket.io-client';
-import { SOCKET_URL } from './api';
+import { SOCKET_URL, socketAuth, onAuthTokenChange } from './api';
 
 // Global socket – auto-connects on startup so the worker receives
 // new_job_request events in real-time. Errors are suppressed silently
@@ -12,4 +12,12 @@ export const socket = io(SOCKET_URL, {
   reconnectionAttempts: 10,
   reconnectionDelay: 4000,
   timeout: 10000,
+  auth: socketAuth,
+});
+
+// It connects at app start, before sign-in: connect again once the partner
+// signs in (or out), so the server knows who is on this connection.
+onAuthTokenChange(() => {
+  socket.disconnect();
+  socket.connect();
 });

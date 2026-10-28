@@ -1,10 +1,13 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
 import { Prisma } from '@prisma/client';
 import prisma from '../prismaClient';
 import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 import { parseBookingTimeMinutes } from '../lib/timePricing';
+import { jwtSecret } from '../lib/jwtSecret';
+import { tooOften } from '../lib/rateLimit';
 
 // App usage analytics for demand understanding (admin: App Analytics).
 //
@@ -23,24 +26,16 @@ const MAX_EVENTS = 100;
 const MAX_PROPS_BYTES = 2000;
 const clip = (v: unknown, n: number) => (v == null ? null : String(v).slice(0, n));
 
-// Per-IP limit on batches, kept in memory (one server process).
+// Per-address limit on batches, shared by every server instance (see
+// lib/rateLimit.ts).
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX = 60;
-const hits = new Map<string, { at: number; n: number }>();
-const rateLimited = (ip: string) => {
-  const now = Date.now();
-  const h = hits.get(ip);
-  if (!h || now - h.at > RATE_WINDOW_MS) { hits.set(ip, { at: now, n: 1 }); return false; }
-  h.n += 1;
-  if (hits.size > 10_000) hits.clear();
-  return h.n > RATE_MAX;
-};
 
 const actorFromToken = (req: Request): { id: string; role: string } | null => {
   const token = String(req.headers.authorization || '').split(' ')[1];
   if (!token) return null;
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id?: string; role?: string };
+    const decoded = jwt.verify(token, jwtSecret()) as { id?: string; role?: string };
     return decoded?.id ? { id: String(decoded.id), role: String(decoded.role || 'user') } : null;
   } catch {
     return null;
@@ -49,8 +44,10 @@ const actorFromToken = (req: Request): { id: string; role: string } | null => {
 
 const collectEvents: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || 'unknown';
-    if (rateLimited(ip)) { res.status(429).json({ message: 'Too many requests' }); return; }
+    // req.ip, from the proxy hops server.ts trusts: the first X-Forwarded-For
+    // entry is whatever the caller sent, so the limit could be dodged.
+    const ip = req.ip || 'unknown';
+    if ((await tooOften(`analytics:${ip}`, RATE_MAX, RATE_WINDOW_MS)) !== null) { res.status(429).json({ message: 'Too many requests' }); return; }
 
     const { app, deviceId, sessionId, platform, appVersion, events } = req.body || {};
     if (!APPS.has(app) || !deviceId || !sessionId || !Array.isArray(events)) {
@@ -88,7 +85,18 @@ const collectEvents: RequestHandler = async (req, res): Promise<void> => {
         createdAt,
       }];
     });
-    if (rows.length > 0) await prisma.analyticsEvent.createMany({ data: rows });
+    // One statement: createMany wraps its insert in a transaction (BEGIN,
+    // INSERT, COMMIT), three round trips to the database for every batch the
+    // apps send. Times are stored in UTC, as Prisma stores them.
+    if (rows.length > 0) {
+      await prisma.$executeRaw`
+        INSERT INTO "AnalyticsEvent" ("id", "app", "type", "name", "screen", "durationMs", "actorId", "actorRole", "deviceId", "sessionId", "platform", "appVersion", "props", "createdAt")
+        VALUES ${Prisma.join(rows.map((r) => Prisma.sql`(
+          ${crypto.randomUUID()}, ${r.app}, ${r.type}, ${r.name}, ${r.screen}, ${r.durationMs}::integer, ${r.actorId}, ${r.actorRole},
+          ${r.deviceId}, ${r.sessionId}, ${r.platform}, ${r.appVersion},
+          ${r.props === undefined ? null : JSON.stringify(r.props)}::jsonb, (${r.createdAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+        )`))}`;
+    }
     res.status(202).json({ accepted: rows.length });
   } catch (err) {
     console.error('Failed to store analytics events:', err);

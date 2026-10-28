@@ -317,7 +317,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
   // every few seconds while the hero auto-advances, and making it state
   // here re-rendered the entire (very large) HomeScreen just to update one
   // string.
-  const searchInputRef = useRef<TextInput>(null);
+  const searchInputRef = useRef<any>(null);
 
   useEffect(() => {
     loadCategories();

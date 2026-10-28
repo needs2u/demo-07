@@ -76,17 +76,21 @@ const createTicket: RequestHandler = async (req, res): Promise<void> => {
 // Get all tickets (for admin)
 const getTickets: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const tickets = await prisma.ticket.findMany({
-      include: {
-        user: {
-          select: { name: true, email: true, phone: true }
-        },
-        worker: {
-          select: { name: true, phone: true }
-        }
-      },
-      orderBy: { createdAt: 'desc' }
-    });
+    // The tickets, their customers and their partners are read at once:
+    // `include` read them one after the other, each a round trip to the
+    // database, and Emergency asks for this list every 5 seconds.
+    const [rows, users, workers] = await Promise.all([
+      prisma.ticket.findMany({ orderBy: { createdAt: 'desc' } }),
+      prisma.user.findMany({ where: { tickets: { some: {} } }, select: { id: true, name: true, email: true, phone: true } }),
+      prisma.worker.findMany({ where: { tickets: { some: {} } }, select: { id: true, name: true, phone: true } }),
+    ]);
+    const userById = new Map(users.map(({ id, ...u }) => [id, u]));
+    const workerById = new Map(workers.map(({ id, ...w }) => [id, w]));
+    const tickets = rows.map(t => ({
+      ...t,
+      user: (t.userId && userById.get(t.userId)) || null,
+      worker: (t.workerId && workerById.get(t.workerId)) || null,
+    }));
     res.json(tickets);
   } catch (err: any) {
     res.status(500).json({ message: err.message });

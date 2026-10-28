@@ -33,7 +33,7 @@ import SplashScreen from '../screens/SplashScreen';
 import OnboardingScreen from '../screens/OnboardingScreen';
 import HomeScreen from '../screens/HomeScreen';
 import BookingsScreen from '../screens/BookingsScreen';
-import RazorpayCheckoutScreen from '../screens/RazorpayCheckoutScreen';
+import PaymentCheckoutScreen from '../screens/PaymentCheckoutScreen';
 import HelpScreen from '../screens/HelpScreen';
 import WalletScreen from '../screens/WalletScreen';
 import RewardsScreen from '../screens/RewardsScreen';
@@ -752,7 +752,7 @@ export const AppNavigator = () => {
         {/* Live Tracking & Success Feedback Screens */}
         <Stack.Screen name="LiveTracking" component={LiveTrackingScreen} />
         <Stack.Screen name="BookingCompleted" component={BookingCompletedScreen} />
-        <Stack.Screen name="RazorpayCheckout" component={RazorpayCheckoutScreen} />
+        <Stack.Screen name="PaymentCheckout" component={PaymentCheckoutScreen} />
 
         {/* Profile & Legal Pages */}
         <Stack.Screen name="AccountSettings" component={AccountSettingsScreen} />

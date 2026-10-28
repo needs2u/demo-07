@@ -10,6 +10,12 @@ declare module 'react-native' {
   interface TouchableOpacityProps {
     className?: string;
   }
+  interface TouchableWithoutFeedbackProps {
+    className?: string;
+  }
+  interface PressableProps {
+    className?: string;
+  }
   interface ImageProps {
     className?: string;
   }
@@ -17,6 +23,9 @@ declare module 'react-native' {
     className?: string;
   }
   interface ScrollViewProps {
+    className?: string;
+  }
+  interface FlatListProps<ItemT> {
     className?: string;
   }
 }

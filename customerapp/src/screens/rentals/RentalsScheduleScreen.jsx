@@ -271,7 +271,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
       return;
     }
 
-    // UPI — the booking is only ever created AFTER Razorpay reports a real
+    // UPI — the booking is only ever created AFTER the online checkout reports a real
     // success, so cancelling or failing the payment never books anything.
     // The signed proof (order id / payment id / signature) is forwarded to
     // the booking create call, which independently re-verifies it
@@ -297,7 +297,7 @@ export default function ScheduleVisitScreen({ navigation, route }) {
       setIsSubmitting(false);
     });
 
-    navigation.navigate('RazorpayCheckout', {
+    navigation.navigate('PaymentCheckout', {
       amount: Math.round(totalAmount * 100),
       bookingId: orderId,
     });

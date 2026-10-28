@@ -18,14 +18,21 @@ const requireRolesManage = (req: Request, res: Response, next: () => void) => {
 
 const getAdminUsers: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const admins = await prisma.adminUser.findMany({
-      include: {
-        role: true,
-        category: true
-      }
-    });
+    // The admins, their roles and their categories at once: `include` read
+    // them one after the other, each a round trip to the database.
+    const [admins, roles, categories] = await Promise.all([
+      prisma.adminUser.findMany(),
+      prisma.role.findMany({ where: { adminUsers: { some: {} } } }),
+      prisma.category.findMany({ where: { adminUsers: { some: {} } } }),
+    ]);
+    const roleById = new Map(roles.map((r) => [r.id, r]));
+    const categoryById = new Map(categories.map((c) => [c.id, c]));
     // Remove passwordHash before sending
-    const safeAdmins = admins.map(({ passwordHash, ...rest }) => rest);
+    const safeAdmins = admins.map(({ passwordHash, ...rest }) => ({
+      ...rest,
+      role: roleById.get(rest.roleId) || null,
+      category: (rest.categoryId && categoryById.get(rest.categoryId)) || null,
+    }));
     res.json(safeAdmins);
   } catch (err: any) {
     res.status(500).json({ message: err.message });

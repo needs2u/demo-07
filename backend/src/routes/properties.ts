@@ -4,6 +4,7 @@ import prisma from '../prismaClient';
 import { sendRentalVerificationEmail } from '../utils/emailService';
 import { authenticateToken, adminHasPage, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
+import { jwtSecret } from '../lib/jwtSecret';
 
 const router = Router();
 
@@ -15,7 +16,7 @@ const getRequester = (req: any): { id: string | null; isAdmin: boolean } => {
   const token = authHeader && authHeader.split(' ')[1];
   if (!token) return { id: null, isAdmin: false };
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id: string; role?: string };
+    const decoded = jwt.verify(token, jwtSecret()) as { id: string; role?: string };
     return { id: decoded.id, isAdmin: decoded.role === 'admin' };
   } catch {
     return { id: null, isAdmin: false };

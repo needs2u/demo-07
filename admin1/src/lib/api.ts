@@ -3,6 +3,12 @@ import axios from 'axios';
 // Vite auto-loads .env.development for `npm run dev` and .env.production for
 // `npm run build` (Vercel); .env.testing is available via `--mode testing`.
 export const SOCKET_URL = import.meta.env.VITE_API_URL || 'https://backend-production-e4c3.up.railway.app';
+
+// For io(SOCKET_URL, { auth: socketAuth }): the server lets only admins
+// whose role has Live Ops or Support see partners' live locations and the
+// support chats. Read again on every reconnect.
+export const socketAuth = (cb: (data: object) => void) =>
+  cb({ token: typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null });
 export const API_URL = `${SOCKET_URL}/api`;
 
 export const resolveImageUrl = (url: string | null | undefined) => {
@@ -148,6 +154,8 @@ export const api = {
 
   // Bookings
   getBookings: () => apiClient.get('/bookings/all').then(res => res.data),
+  // Only the bookings changed (or with new call logs) since `since` — see lib/bookingsSync.ts.
+  getBookingsChangedSince: (since: string) => apiClient.get('/bookings/all', { params: { updatedSince: since } }).then(res => res.data),
   getBooking: (id: string) => apiClient.get(`/bookings/${id}`).then(res => res.data),
   updateBookingStatus: (id: string, status: string) => apiClient.patch(`/bookings/${id}/status`, { status }).then(res => res.data),
   assignWorkerToBooking: (id: string, workerId: string) => apiClient.patch(`/bookings/${id}/assign-worker`, { workerId }).then(res => res.data),

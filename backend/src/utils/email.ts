@@ -1,4 +1,5 @@
 import { Resend } from 'resend';
+import { resendClient } from './resendClient';
 import {
   renderEmail,
   getLogoAttachments,
@@ -11,8 +12,18 @@ import {
   escapeHtml,
 } from './emailLayout';
 
-// Initialize Resend with the provided API key
-const resend = new Resend('re_f5ipvX9c_CUxmCA6PYyn563KmLetX6ndi');
+// The key comes from RESEND_API_KEY (see utils/resendClient.ts); it used to
+// be written here. Every send below is inside a try/catch, so without the
+// key an email is skipped with a logged error.
+const resend = {
+  emails: {
+    send: (payload: Parameters<Resend['emails']['send']>[0]) => {
+      const client = resendClient();
+      if (!client) throw new Error('Email is not set up on the server (RESEND_API_KEY is missing).');
+      return client.emails.send(payload);
+    },
+  },
+};
 
 // If the domain is not verified, Resend requires sending from onboarding@resend.dev
 // For production, change this to something like 'notifications@needs2u.com'

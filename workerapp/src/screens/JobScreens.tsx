@@ -24,7 +24,7 @@ import MapView, { Marker, Polyline } from 'react-native-maps';
 import { COLORS } from '../theme/colors';
 import { Card, Button, Badge, Header } from '../components/UI';
 import { BellIcon } from '../components/CustomIcons';
-import { API_URL } from '../lib/api';
+import { API_URL, socketAuth } from '../lib/api';
 import { useResponsive } from '../lib/useResponsive';
 import { calculateDistance, estimateEtaMinutes } from '../lib/distance';
 import { useRoadDistances, fetchRoadRoute } from '../lib/roadDistance';
@@ -396,7 +396,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     // Keep it alive for the whole active-job lifecycle instead.
     if (!['navigation', 'start', 'wip', 'complete'].includes(jobFlowStep) || !selectedJob) return;
 
-    socketRef.current = io(API_URL, { transports: ['polling', 'websocket'] });
+    socketRef.current = io(API_URL, { transports: ['polling', 'websocket'], auth: socketAuth });
     const socket = socketRef.current;
 
     let pollInterval: ReturnType<typeof setInterval> | null = null;
@@ -731,14 +731,20 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     if (!worker || acceptingJobId) return;
     setAcceptingJobId(job.id);
     try {
-      await acceptJob(worker._id, job.id);
+      const accepted = await acceptJob(worker._id, job.id);
       track('job_accepted', job.serviceType, { source: 'list', subcategoryId: job.rawBooking?.subcategoryId || null });
-      setActiveJob(job);
-      setSelectedJob(job);
+      // The customer's phone comes with the accepted job: waiting jobs, which
+      // every nearby partner sees, leave it out.
+      const customer = accepted?.user;
+      const acceptedJob = customer
+        ? { ...job, customerPhone: customer.phone || job.customerPhone, rawBooking: { ...job.rawBooking, user: { ...(job.rawBooking?.user || {}), ...customer } } }
+        : job;
+      setActiveJob(acceptedJob);
+      setSelectedJob(acceptedJob);
       setJobFlowStep('accepted');
 
       // Update local store status
-      const updatedBookings = bookings.map(b => b._id === job.id ? { ...b, status: 'Accepted' } : b);
+      const updatedBookings = bookings.map(b => b._id === job.id ? { ...b, status: 'Accepted', ...(customer && { user: { ...(b.user || {}), ...customer } }) } : b);
       setBookings(updatedBookings);
     } catch (e: any) {
       const errMsg = e.response?.data?.message || e.message || 'Unknown error';

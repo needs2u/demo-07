@@ -170,7 +170,7 @@ export const ExploreOurWorkSection = ({ onOpen }: { onOpen?: (target: { service:
   // another screen was open — which is a lot of memory to hold on low-RAM
   // Android phones (see the OutOfMemoryError crashes in Crashlytics).
   const isFocused = useIsFocused();
-  const sectionRef = useRef<View>(null);
+  const sectionRef = useRef<any>(null);
   const [inViewport, setInViewport] = useState(false);
   const [scrollX, setScrollX] = useState(0);
 
@@ -182,7 +182,7 @@ export const ExploreOurWorkSection = ({ onOpen }: { onOpen?: (target: { service:
     // Home's own ScrollView is outside this component, so the section checks
     // where it sits in the window rather than listening to that scroll.
     const check = () => {
-      sectionRef.current?.measureInWindow((_x, y, _w, h) => {
+      sectionRef.current?.measureInWindow((_x: number, y: number, _w: number, h: number) => {
         setInViewport(h > 0 && y < windowHeight && y + h > 0);
       });
     };

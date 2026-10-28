@@ -9,3 +9,5 @@ build/
 .DS_Store
 .idea/
 .vscode/
+# Payment gateway credentials downloaded from the HDFC SmartGateway dashboard
+/config.json

@@ -8,6 +8,7 @@ import { resolveBusinessType } from '../lib/b2b';
 import { optionalUser, isOpenNow, distanceKm, loadB2BCategoryTree, categoryMatchNames, businessInCategory, resolveMainCategory, notifyUser, isListingLive, ownFileUrl } from '../lib/b2b';
 import { rateLimit } from '../lib/rateLimit';
 import { logAudit } from '../utils/auditLog';
+import { jwtSecret } from '../lib/jwtSecret';
 
 // Profile fields a listing's owner (or admin) may set, beyond the original
 // name/category/contact set. Shared by create and update so the two accept
@@ -204,7 +205,7 @@ router.get('/', async (req: Request, res: Response) => {
       const token = authHeader && authHeader.split(' ')[1];
       if (token) {
         try {
-          const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id?: string; role?: string };
+          const decoded = jwt.verify(token, jwtSecret()) as { id?: string; role?: string };
           isAdmin = decoded.role === 'admin' && !!decoded.id &&
             await adminHasPage({ user: { id: decoded.id, role: 'admin' } } as AuthRequest, [P.b2b, P.companies]);
         } catch {
