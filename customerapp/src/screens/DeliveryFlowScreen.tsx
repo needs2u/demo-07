@@ -50,6 +50,7 @@ import { ProhibitedItemsSlider } from '../components/ProhibitedItemsSlider';
 import { useWalletOffers } from '../lib/useWalletOffers';
 import { pickWalletOffer, walletDiscountFor, walletOfferLabel } from '../lib/walletOffers';
 import { resolveAdvanceAmount } from '../lib/advancePayment';
+import { newCheckoutId } from '../lib/coupons';
 import { paymentChargeFor, paymentChargeBadge, paymentChargeLabel } from '../lib/paymentCharges';
 import { GOOGLE_PLACES_API_KEY, GOOGLE_PLACES_HEADERS } from '../lib/googlePlaces';
 
@@ -1331,8 +1332,8 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     setPaymentStep('init');
 
     // Creates the actual booking — called immediately for Wallet/Cash, or
-    // only after a real Razorpay success for UPI/Card (see below). Was
-    // previously called unconditionally BEFORE any Razorpay interaction,
+    // only after a real online payment for UPI/Card (see below). Was
+    // previously called unconditionally BEFORE any online checkout,
     // which made UPI booking always fail outright (the backend rejects any
     // non-zero UPI booking with no signed payment proof attached) and left
     // Card bookings permanently stuck at paymentStatus 'Pending' even after
@@ -1370,6 +1371,9 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
       const platformFee = Number(resolveFeeAmount(platformFeeRate, platformFeeType, totalPrice).toFixed(2));
       const newBooking = {
         subcategoryId: vehicleSubcatId,
+        // Lets a booking re-sent after no answer be recognised as this one
+        // (see addBooking in the store).
+        checkoutId: newCheckoutId(),
         workerId: null, // Let the system assign one or show assignment loader
         date: deliveryDate,
         time: deliveryTimeSlot,
@@ -1424,7 +1428,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
     // Cash on Delivery for a vehicle that needs an advance pays that part
     // online first, through the same checkout as UPI/Card.
     if (paymentMethod === 'upi' || paymentMethod === 'card' || codAdvance > 0) {
-      // Booking is only ever created AFTER Razorpay reports a real success
+      // Booking is only ever created AFTER the online checkout reports a real success
       // (see the listener below) — the order id here is purely a
       // client-side correlation id for the checkout session, not a real
       // booking yet, matching the same pattern Cart/Booking use.
@@ -1455,7 +1459,7 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
         });
       });
 
-      navigation.navigate('RazorpayCheckout', {
+      navigation.navigate('PaymentCheckout', {
         amount: Math.round((codAdvance > 0 ? codAdvance : calculatePrice() + methodCharge) * 100),
         bookingId: orderId,
       });

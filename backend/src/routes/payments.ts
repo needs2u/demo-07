@@ -1,5 +1,6 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
+import { BOOKING_PAYMENT } from '../lib/razorpayOrders';
 import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 
@@ -14,42 +15,45 @@ function requireFinanceRead(req: Request, res: Response, next: () => void) {
 
 const getPayments: RequestHandler = async (req: Request, res: Response): Promise<void> => {
   try {
-    // Fetch all completed bookings (Service Payments)
-    const completedBookings = await prisma.booking.findMany({
-      where: { status: 'Completed' },
-      include: {
-        user: true,
-        worker: true
-      },
-      orderBy: { createdAt: 'desc' }
-    });
-
-    // Fetch all transactions (Wallet Recharges, etc.)
-    const transactions = await prisma.transaction.findMany({
-      include: {
-        worker: true
-      },
-      orderBy: { createdAt: 'desc' }
-    });
+    // Completed bookings (Service Payments) and transactions (Wallet
+    // Recharges, etc.) at once, then the names they need at once: each query
+    // is a round trip to the database, which in production is far from the
+    // server, and these ran one after another, fetching whole customer and
+    // partner records to show a name.
+    const [completedBookings, transactions] = await Promise.all([
+      prisma.booking.findMany({
+        where: { status: 'Completed' },
+        select: { id: true, userId: true, paymentMethod: true, totalAmount: true, status: true, createdAt: true },
+        orderBy: { createdAt: 'desc' }
+      }),
+      prisma.transaction.findMany({
+        // Bills paid online are listed through their booking above.
+        where: { type: { not: BOOKING_PAYMENT } },
+        select: { id: true, userId: true, workerId: true, title: true, type: true, amount: true, status: true, createdAt: true },
+        orderBy: { createdAt: 'desc' }
+      }),
+    ]);
+    const userIds = [...new Set([...completedBookings.map(b => b.userId), ...transactions.map(t => t.userId)].filter(Boolean))] as string[];
+    const workerIds = [...new Set(transactions.map(t => t.workerId).filter(Boolean))] as string[];
+    const [users, workers] = await Promise.all([
+      prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }),
+      prisma.worker.findMany({ where: { id: { in: workerIds } }, select: { id: true, name: true } }),
+    ]);
+    const userMap = new Map(users.map(u => [u.id, u.name]));
+    const workerMap = new Map(workers.map(w => [w.id, w.name]));
 
     // Map bookings to unified payment format
     const bookingPayments = completedBookings.map(b => ({
       id: b.id,
       type: 'Service Payment',
-      user: b.user?.name || 'Customer',
-      method: (b as any).paymentMethod || 'UPI',
+      user: userMap.get(b.userId) || 'Customer',
+      method: b.paymentMethod || 'UPI',
       amount: b.totalAmount,
       status: b.status,
       date: b.createdAt
     }));
 
     // Map transactions to unified payment format
-    const userIds = transactions.map(t => t.userId).filter(Boolean) as string[];
-    const users = await prisma.user.findMany({
-      where: { id: { in: userIds } }
-    });
-    const userMap = new Map(users.map(u => [u.id, u.name]));
-
     const transactionPayments = transactions.map(t => ({
       id: t.id,
       type: t.title || 'Wallet Recharge',
@@ -59,7 +63,7 @@ const getPayments: RequestHandler = async (req: Request, res: Response): Promise
       // by kind (e.g. admin's payout history) don't have to pattern-match
       // on title text.
       txType: t.type,
-      user: t.userId ? userMap.get(t.userId) || 'Customer' : (t.worker?.name || 'Partner'),
+      user: t.userId ? userMap.get(t.userId) || 'Customer' : ((t.workerId && workerMap.get(t.workerId)) || 'Partner'),
       method: 'Online',
       amount: t.amount,
       status: t.status,

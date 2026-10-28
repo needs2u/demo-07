@@ -232,3 +232,36 @@ ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "paymentFee" DOUBLE PRECISION DEF
 -- flat payment charge is checked as paid once per checkout.
 ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "checkoutId" TEXT;
 CREATE INDEX IF NOT EXISTS "Booking_userId_checkoutId_idx" ON "Booking"("userId", "checkoutId");
+-- The admin booking pages read the list page by page, and between full
+-- reads ask only for bookings changed (or with new call logs) since the last.
+CREATE INDEX IF NOT EXISTS "Booking_createdAt_id_idx" ON "Booking"("createdAt", "id");
+CREATE INDEX IF NOT EXISTS "Booking_updatedAt_idx" ON "Booking"("updatedAt");
+CREATE INDEX IF NOT EXISTS "CallLog_createdAt_idx" ON "CallLog"("createdAt");
+
+-- Security: wrong OTP guesses are counted, and a code is thrown away after 5.
+ALTER TABLE "OtpRequest" ADD COLUMN IF NOT EXISTS "attempts" INTEGER NOT NULL DEFAULT 0;
+
+-- Security: rate limits kept in the database, shared by every server instance.
+CREATE TABLE IF NOT EXISTS "RateLimit" (
+  "key" TEXT NOT NULL,
+  "tat" BIGINT NOT NULL,
+  "allowed" BOOLEAN NOT NULL DEFAULT true,
+  CONSTRAINT "RateLimit_pkey" PRIMARY KEY ("key")
+);
+CREATE INDEX IF NOT EXISTS "RateLimit_tat_idx" ON "RateLimit"("tat");
+
+-- Security: the apps carry the Supabase address and its public (publishable)
+-- key, for image uploads and Google sign-in. Through Supabase's REST API that
+-- key could read, and likely change, every table without Row Level Security:
+-- customers, partners, bookings, transactions, login codes, admin users. The
+-- apps never read tables through Supabase; only this backend does, as the
+-- tables' owner, which Row Level Security does not apply to. So: on for
+-- every table (no policies = the public key gets nothing), and the public
+-- roles lose their table rights, now and for tables made later. Re-run on
+-- every start, so a table added later is covered too. (One line each: the
+-- start-up runner splits statements at a semicolon that ends a line.)
+DO $$ DECLARE t record; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t.tablename); END LOOP; END $$;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;

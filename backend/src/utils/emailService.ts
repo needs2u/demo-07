@@ -1,4 +1,5 @@
 import { Resend } from 'resend';
+import { resendClient } from './resendClient';
 import { generatePdfFromHtml } from './pdfGenerator';
 import { ADVANCE_PAID, withPayAfterService } from '../lib/advancePayment';
 import {
@@ -15,7 +16,18 @@ import {
   escapeHtml,
 } from './emailLayout';
 
-const resend = new Resend('re_f5ipvX9c_CUxmCA6PYyn563KmLetX6ndi');
+// The key comes from RESEND_API_KEY (see utils/resendClient.ts); it used to
+// be written here. Every send below is inside a try/catch, so without the
+// key an email is skipped with a logged error.
+const resend = {
+  emails: {
+    send: (payload: Parameters<Resend['emails']['send']>[0]) => {
+      const client = resendClient();
+      if (!client) throw new Error('Email is not set up on the server (RESEND_API_KEY is missing).');
+      return client.emails.send(payload);
+    },
+  },
+};
 const FROM_EMAIL = 'noreply@needs2u.com';
 
 // Short, readable reference for a booking's UUID

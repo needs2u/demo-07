@@ -41,7 +41,7 @@ export default function ChangePasswordScreen() {
   const [maskedDestination, setMaskedDestination] = useState('');
   const [countdown, setCountdown] = useState(0);
 
-  const otpInputRef = useRef<TextInput>(null);
+  const otpInputRef = useRef<any>(null);
 
   // Countdown timer for resending OTP
   useEffect(() => {

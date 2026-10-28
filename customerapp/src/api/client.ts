@@ -84,7 +84,15 @@ export const googleLogin = async (accessToken: string) => {
   return response.data;
 };
 
+// The signed-in customer's token, also sent when a socket connects: the
+// server checks every live-tracking and chat event against it.
+let currentToken: string | null = null;
+
+// For io(SOCKET_URL, { auth: socketAuth }). Read again on every reconnect.
+export const socketAuth = (cb: (data: object) => void) => cb({ token: currentToken });
+
 export const setAuthToken = (token: string | null) => {
+  currentToken = token;
   if (token) {
     apiClient.defaults.headers.common['Authorization'] = `Bearer ${token}`;
   } else {

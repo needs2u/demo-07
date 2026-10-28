@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Needs Xcode 26+: expo-modules-jsi (SDK 57) declares swift-tools-version
+      # Needs Xcode 26+: expo-modules-jsi (SDK 58) declares swift-tools-version
       # 6.2, which only ships with Xcode 26.
       - name: Select Xcode 26
         uses: maxim-lobanov/setup-xcode@v1

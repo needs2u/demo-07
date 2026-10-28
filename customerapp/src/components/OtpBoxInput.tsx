@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { View, TextInput, NativeSyntheticEvent, TextInputKeyPressEventData } from 'react-native';
+import { View, TextInput } from 'react-native';
 import { listenForSmsCode } from '../../modules/sms-consent';
 
 interface OtpBoxInputProps {
@@ -25,7 +25,7 @@ export const OtpBoxInput: React.FC<OtpBoxInputProps> = ({
   editable = true,
   smsAutofill = true,
 }) => {
-  const inputRefs = useRef<Array<TextInput | null>>([]);
+  const inputRefs = useRef<Array<any>>([]);
   const digits = Array.from({ length }, (_, i) => value[i] || '');
 
   // Android: fill the boxes from the OTP SMS once the user taps Allow.
@@ -62,7 +62,7 @@ export const OtpBoxInput: React.FC<OtpBoxInputProps> = ({
     }
   };
 
-  const handleKeyPress = (e: NativeSyntheticEvent<TextInputKeyPressEventData>, index: number) => {
+  const handleKeyPress = (e: any, index: number) => {
     if (e.nativeEvent.key !== 'Backspace') return;
     // Was: only moved focus back when the current box was ALREADY empty —
     // meaning a box with a digit needed two separate backspace presses (one

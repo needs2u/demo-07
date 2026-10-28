@@ -1,7 +1,8 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
-import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
-import { ADMIN_PAGES as P } from '../lib/adminPages';
+import { Prisma, type Message } from '@prisma/client';
+import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
+import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
 
 const router = express.Router();
 
@@ -37,43 +38,46 @@ const getChatHistory: RequestHandler = async (req, res): Promise<void> => {
 };
 
 // Get list of users who have chat history (for Admin Portal)
+// Everyone's latest message, for the preview, in one query: as a nested
+// `take: 1` it was one round trip to the database for each person, one after
+// another. Columns are Prisma's own field list, so rows look like findMany's.
+const latestMessages = (by: 'userId' | 'workerId') => {
+  const columns = Prisma.join(Object.values(Prisma.MessageScalarFieldEnum).map((f) => Prisma.raw(`"${f}"`)));
+  const key = Prisma.raw(`"${by}"`);
+  return prisma.$queryRaw<Message[]>`
+    SELECT DISTINCT ON (${key}) ${columns} FROM "Message"
+    WHERE ${key} IS NOT NULL
+    ORDER BY ${key}, "createdAt" DESC`;
+};
+
 const getChatUsers: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const users = await prisma.user.findMany({
-      where: {
-        messages: {
-          some: {} // Has at least one message
-        }
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        messages: {
-          orderBy: { createdAt: 'desc' },
-          take: 1, // Get the latest message for preview
-        }
-      },
-      orderBy: { updatedAt: 'desc' }
-    });
-
-    const workers = await prisma.worker.findMany({
-      where: {
-        messages: {
-          some: {}
-        }
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        messages: {
-          orderBy: { createdAt: 'desc' },
-          take: 1,
-        }
-      },
-      orderBy: { updatedAt: 'desc' }
-    });
+    const [userRows, workerRows, userMessages, workerMessages] = await Promise.all([
+      prisma.user.findMany({
+        where: {
+          messages: {
+            some: {} // Has at least one message
+          }
+        },
+        select: { id: true, name: true, email: true },
+        orderBy: { updatedAt: 'desc' }
+      }),
+      prisma.worker.findMany({
+        where: {
+          messages: {
+            some: {}
+          }
+        },
+        select: { id: true, name: true, email: true },
+        orderBy: { updatedAt: 'desc' }
+      }),
+      latestMessages('userId'),
+      latestMessages('workerId'),
+    ]);
+    const latestOfUser = new Map(userMessages.map((m) => [m.userId, m]));
+    const latestOfWorker = new Map(workerMessages.map((m) => [m.workerId, m]));
+    const users = userRows.map((u) => ({ ...u, messages: latestOfUser.has(u.id) ? [latestOfUser.get(u.id)!] : [] }));
+    const workers = workerRows.map((w) => ({ ...w, messages: latestOfWorker.has(w.id) ? [latestOfWorker.get(w.id)!] : [] }));
 
     res.json({ users, workers });
   } catch (err: any) {
@@ -85,7 +89,20 @@ const getChatUsers: RequestHandler = async (req, res): Promise<void> => {
 const getBookingChatHistory: RequestHandler = async (req, res): Promise<void> => {
   try {
     const bookingId = req.params.bookingId as string;
-    
+    // The booking's customer, partner or property owner, or a Bookings or
+    // Support admin. Any signed-in account could read any booking's chat.
+    const user = (req as AuthRequest).user;
+    const booking = await prisma.booking.findUnique({ where: { id: bookingId }, select: { userId: true, workerId: true, propertyOwnerId: true } });
+    const allowed = !!booking && !!user && (
+      user.role === 'admin'
+        ? await adminHasPage(req as AuthRequest, [...BOOKING_PAGES, P.support, P.liveOps])
+        : [booking.userId, booking.workerId, booking.propertyOwnerId].includes(user.id)
+    );
+    if (!allowed) {
+      res.status(booking ? 403 : 404).json({ message: booking ? 'Forbidden' : 'Booking not found' });
+      return;
+    }
+
     const messages = await prisma.bookingMessage.findMany({
       where: { bookingId },
       orderBy: { createdAt: 'asc' },

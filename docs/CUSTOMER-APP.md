@@ -35,7 +35,7 @@ Run locally: `npx expo start` (see `customerapp/eas.json` for build profiles: `d
 
 ## 4. Payments
 
-`RazorpayCheckoutScreen` is **not** a native Razorpay SDK integration — it loads a backend-hosted checkout page in a WebView and listens for `postMessage` results, which are re-broadcast locally via `DeviceEventEmitter` so `BookingScreen`/`DeliveryFlowScreen` can finalize the booking after payment. UPI deep links (`upi://`, `paytmmp://`, `tez://`, `phonepe://`) are intercepted and opened natively.
+`PaymentCheckoutScreen` takes online payments through HDFC SmartGateway. It asks the backend for a payment page (`POST /api/pay/session`), opens it in a WebView, and listens for the `postMessage` result from the backend's return page, which is re-broadcast locally via `DeviceEventEmitter` so `BookingScreen`/`CartScreen`/`DeliveryFlowScreen`/`WalletScreen` can finalize the booking or top-up after payment (the backend confirms the payment with HDFC again). UPI app links (`upi://`, `intent://`, `tez://`, `gpay://`, `phonepe://`, `paytmmp://`, …) are intercepted and opened natively.
 
 ## 5. App config
 
@@ -51,7 +51,6 @@ Run locally: `npx expo start` (see `customerapp/eas.json` for build profiles: `d
 |---|---|
 | `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` / `EXPO_PUBLIC_GOOGLE_PLACES_API_KEY` | Delivery-flow address autocomplete |
 | `EXPO_PUBLIC_LOCATIONIQ_API_KEY` | Secondary/fallback address autocomplete (hardcoded fallback key also present in source) |
-| `EXPO_PUBLIC_RAZORPAY_KEY_ID` | Razorpay checkout WebView key (**hardcoded fallback is a live key** — see [KNOWN-ISSUES.md](KNOWN-ISSUES.md)) |
 
 `app.json` also ships a placeholder Android Google Maps key (`AIzaSyDummyKeyToPreventAndroidCrashOnMapsInit`) — maps tiles won't render in a production build until this is overridden.
 

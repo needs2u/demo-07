@@ -7,6 +7,7 @@ import { AdvancePaymentNote } from "@/components/admin/AdvancePaymentNote";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, resolveImageUrl } from "@/lib/api";
+import { getBookingsSynced } from "@/lib/bookingsSync";
 import { renderPrintDocument, type PrintRow } from "@/lib/printDocument";
 import { useAuth } from "@/lib/auth";
 import { RequirePermission } from "@/components/admin/RequirePermission";
@@ -80,7 +81,8 @@ function BookingsPage() {
 
   const { data: bookings = [] } = useQuery({
     queryKey: ['bookings'],
-    queryFn: api.getBookings,
+    // Whole list once, then only what changed (lib/bookingsSync.ts).
+    queryFn: getBookingsSynced,
     refetchInterval: 5000, // Poll every 5 seconds for real-time updates
   });
 

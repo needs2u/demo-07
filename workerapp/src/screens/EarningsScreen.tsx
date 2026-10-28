@@ -8,7 +8,8 @@ import {
   TextInput,
   RefreshControl,
   Modal,
-  ActivityIndicator
+  ActivityIndicator,
+  Linking
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
@@ -24,7 +25,7 @@ import { CheckCircleIcon, ChevronLeftIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-import { getWorkerEarnings, getWorkerBankInfo, getNetWorkerPayout, requestWorkerWithdrawal, addWorkerWalletFunds, getRazorpayKeyId, resolveImageUrl, BASE_URL } from '../lib/api';
+import { getWorkerEarnings, getWorkerBankInfo, getNetWorkerPayout, requestWorkerWithdrawal, addWorkerWalletFunds, createWalletPayment, resolveImageUrl } from '../lib/api';
 import { DeliveryPlans } from '../components/DeliveryPlans';
 
 interface EarningsScreenProps {
@@ -81,13 +82,13 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
   const [addMoneyModalVisible, setAddMoneyModalVisible] = useState(false);
   const [addAmount, setAddAmount] = useState('500');
   const [isAddingMoney, setIsAddingMoney] = useState(false);
-  // Real Razorpay checkout, opened once an amount is confirmed — same WebView
-  // + hosted checkout.html pattern customerapp's RazorpayCheckoutScreen uses,
-  // inlined here as a modal since this app navigates via plain screen-name
-  // strings rather than a stack that can pass/return params easily.
+  // Real online checkout (HDFC SmartGateway), opened once an amount is
+  // confirmed — the same WebView pattern customerapp's PaymentCheckoutScreen
+  // uses, inlined here as a modal since this app navigates via plain
+  // screen-name strings rather than a stack that can pass/return params
+  // easily.
   const [checkoutVisible, setCheckoutVisible] = useState(false);
-  const [checkoutRef, setCheckoutRef] = useState<string | null>(null);
-  const [razorpayKeyId, setRazorpayKeyId] = useState<string | null>(null);
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   
   // The real balance only comes from the server. Until it arrives this is
   // null and the card shows a loader: an estimate from completed jobs used to
@@ -288,12 +289,12 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
     }
   };
 
-  // Opens a real Razorpay checkout for the confirmed amount and only credits
+  // Opens a real online checkout for the confirmed amount and only credits
   // the wallet after that payment is verified server-side (backend's
   // /api/workers/:id/wallet/add-funds independently re-checks the payment
-  // with Razorpay's own Orders API and validates the signature — it never
-  // trusts anything this screen claims). Previously this was a setTimeout
-  // that inflated the displayed balance with no payment ever collected.
+  // with the payment gateway — it never trusts anything this screen
+  // claims). Previously this was a setTimeout that inflated the displayed
+  // balance with no payment ever collected.
   const handleAddMoney = async () => {
     const amt = parseFloat(addAmount) || 0;
     if (amt <= 0) {
@@ -307,19 +308,16 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
 
     setIsAddingMoney(true);
     try {
-      if (!razorpayKeyId) {
-        const keyId = await getRazorpayKeyId();
-        if (!keyId) {
-          setIsAddingMoney(false);
-          alert('Payment is not configured. Please contact support.');
-          return;
-        }
-        setRazorpayKeyId(keyId);
+      const payment = await createWalletPayment(Math.round(amt * 100));
+      if (!payment?.paymentUrl) {
+        alert('Could not start the payment. Please try again.');
+        return;
       }
-      // Used as the Razorpay order receipt, which must be 40 characters or less
-      setCheckoutRef(`wwallet_${String(worker._id).slice(0, 8)}_${Date.now()}`);
+      setCheckoutUrl(payment.paymentUrl);
       setAddMoneyModalVisible(false);
       setCheckoutVisible(true);
+    } catch (e: any) {
+      alert(e?.response?.data?.message || 'Could not start the payment. Please check your connection and try again.');
     } finally {
       setIsAddingMoney(false);
     }
@@ -1000,7 +998,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
         </View>
       </Modal>
 
-      {/* ── Real Razorpay Checkout Modal (Add Money) ── */}
+      {/* ── Online Checkout Modal (Add Money) ── */}
       <Modal visible={checkoutVisible} animationType="slide" onRequestClose={() => setCheckoutVisible(false)}>
         <View style={{ flex: 1, backgroundColor: '#fff' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: COLORS.border }}>
@@ -1009,14 +1007,23 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
             </TouchableOpacity>
             <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.textPrimary }}>Secure Checkout</Text>
           </View>
-          {checkoutVisible && checkoutRef && razorpayKeyId ? (
+          {checkoutVisible && checkoutUrl ? (
             <WebView
-              source={{ uri: `${BASE_URL}/public/checkout.html?amount=${Math.round((parseFloat(addAmount) || 0) * 100)}&bookingId=${checkoutRef}&key_id=${razorpayKeyId}` }}
+              source={{ uri: checkoutUrl }}
               style={{ flex: 1 }}
               onMessage={handleCheckoutMessage}
               javaScriptEnabled={true}
               domStorageEnabled={true}
               originWhitelist={['*']}
+              onShouldStartLoadWithRequest={(request) => {
+                // UPI apps (GPay, PhonePe, Paytm, BHIM…) are opened outside
+                // the WebView; the payment page waits for them and goes on.
+                if (/^(upi|intent|tez|gpay|phonepe|paytmmp|bhim|credpay):/i.test(request.url)) {
+                  Linking.openURL(request.url).catch(() => alert('Could not open the payment app. Please make sure it is installed.'));
+                  return false;
+                }
+                return true;
+              }}
               startInLoadingState={true}
               renderLoading={() => <ActivityIndicator size="large" color={COLORS.primary} style={{ marginTop: 40 }} />}
             />

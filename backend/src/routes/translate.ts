@@ -1,6 +1,7 @@
 import { Router, Request, Response, RequestHandler } from 'express';
 import crypto from 'crypto';
 import prisma from '../prismaClient';
+import { rateLimit } from '../lib/rateLimit';
 
 const router = Router();
 
@@ -45,6 +46,12 @@ const translateBatch: RequestHandler = async (req: Request, res: Response): Prom
 
     if (!Array.isArray(texts) || !targetLang) {
       res.status(400).json({ message: 'texts (array) and targetLang are required.' });
+      return;
+    }
+    // Public route, and each new text costs a call to the translation
+    // service (which has a daily limit for all users together).
+    if (texts.length > 1000 || texts.some((t) => typeof t === 'string' && t.length > 5000) || !/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(String(targetLang))) {
+      res.status(400).json({ message: 'Too many or too long texts, or an unknown language.' });
       return;
     }
 
@@ -118,6 +125,6 @@ const translateBatch: RequestHandler = async (req: Request, res: Response): Prom
   }
 };
 
-router.post('/', translateBatch as RequestHandler);
+router.post('/', rateLimit('translate', 300, 15 * 60 * 1000), translateBatch as RequestHandler);
 
 export default router;

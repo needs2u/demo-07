@@ -21,13 +21,26 @@ export const createCoupon = async (req: Request, res: Response) => {
     });
     res.status(201).json(coupon);
   } catch (error: any) {
-    res.status(400).json({ error: error.message });
+    res.status(400).json({ error: couponSaveError(error) });
   }
+};
+
+// What the admin sees when a coupon can't be saved. The raw database error
+// named tables and columns (and, with the database down, its address).
+const couponSaveError = (error: any): string => {
+  console.error('Coupon save failed:', error?.message);
+  if (error?.code === 'P2002') return 'A coupon with this code already exists.';
+  if (error?.code === 'P2025') return 'This coupon no longer exists.';
+  return 'The coupon could not be saved. Please check the details and try again.';
 };
 
 export const getCoupons = async (req: Request, res: Response) => {
   try {
+    // Public: the app lists the coupons a customer can use. Switched-off
+    // ones (drafts, offers not launched yet) only for admins.
+    const isAdmin = optionalUser(req)?.role === 'admin';
     const coupons = await prisma.coupon.findMany({
+      where: isAdmin ? undefined : { isActive: true },
       orderBy: { createdAt: 'desc' }
     });
     res.status(200).json(coupons);
@@ -48,7 +61,7 @@ export const updateCoupon = async (req: Request, res: Response) => {
     });
     res.status(200).json(coupon);
   } catch (error: any) {
-    res.status(400).json({ error: error.message });
+    res.status(400).json({ error: couponSaveError(error) });
   }
 };
 

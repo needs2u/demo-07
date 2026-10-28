@@ -101,7 +101,7 @@ export default function MyB2BChatsScreen({ navigation }: any) {
           </TouchableOpacity>
         )}
         ListEmptyComponent={
-          loadError ? null : (
+          loadError ? undefined : (
             <View style={{ alignItems: 'center', marginTop: 50 }}>
               <LucideIcon name="MessageSquare" size={60} color={colors.textLight} />
               <Text style={[globalStyles.textMuted, { marginTop: 15 }]}>No customer chats yet.</Text>

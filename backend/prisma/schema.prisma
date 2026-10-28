@@ -393,6 +393,10 @@ model Booking {
   addOns         BookingAddOn[]
 
   @@index([userId, checkoutId])
+  // The admin booking pages: the whole list read page by page, newest
+  // first, and the change-only polls in between (see getAllBookings).
+  @@index([createdAt, id])
+  @@index([updatedAt])
 }
 
 // A service the customer adds while the booking is under way, done by the
@@ -575,11 +579,25 @@ model WorkerBankInfo {
 // recycles the process on every deploy), rejecting a correctly-entered code
 // with no way to tell that apart from a genuinely wrong one. Repurposed this
 // existing-but-dead model as that store instead, keyed by email or phone.
+// The rate limits (lib/rateLimit.ts), shared by every server instance: one
+// row per limit and caller, holding when its next call is due (epoch ms).
+// Rows whose time has passed are deleted.
+model RateLimit {
+  key     String  @id
+  tat     BigInt
+  allowed Boolean @default(true)
+
+  @@index([tat])
+}
+
 model OtpRequest {
   id         String   @id @default(uuid())
   identifier String   @unique
   otp        String
   expiresAt  DateTime
+  // Checks made against this code. It is thrown away after 5 wrong ones
+  // (see lib/twilioVerify.ts).
+  attempts   Int      @default(0)
   createdAt  DateTime @default(now())
 }
 
@@ -951,6 +969,9 @@ model CallLog {
   recordingUrl String?  // URL to the recorded audio
   status       String   @default("Completed") // Completed, Missed, Failed
   createdAt    DateTime @default(now())
+
+  // The admin booking pages ask for bookings with new call logs.
+  @@index([createdAt])
 }
 
 model Coupon {

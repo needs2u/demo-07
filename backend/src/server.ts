@@ -1,7 +1,8 @@
+// First: masks database passwords in everything logged after it.
+import './lib/redactLogs';
 import express from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
-import jwt from 'jsonwebtoken';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import prisma from './prismaClient';
@@ -34,6 +35,7 @@ import favoritesRoutes from './routes/favorites';
 import b2bRoutes from './routes/b2b';
 import b2bMarketplaceRoutes from './routes/b2bMarketplace';
 import razorpayRoutes from './routes/razorpay';
+import payRoutes from './routes/pay';
 import couponsRoutes from './routes/coupons';
 import settingsRoutes from './routes/settings';
 import milestonesRoutes from './routes/milestones';
@@ -45,8 +47,13 @@ import cartRoutes from './routes/cart';
 import translateRoutes from './routes/translate';
 import accountDeletionRoutes from './routes/accountDeletion';
 import mapsRoutes from './routes/maps';
+import { checkJwtSecret } from './lib/jwtSecret';
+import { allowTokenlessSockets, bookingRole, socketAdminHasPage, socketUser, SocketUser } from './lib/socketAuth';
+import { authenticateToken, AuthRequest } from './middleware/auth';
+import { ADMIN_PAGES as P } from './lib/adminPages';
 
 dotenv.config();
+checkJwtSecret();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -60,34 +67,69 @@ export const io = new Server(server, {
   }
 });
 
-// Decodes an optional JWT passed at connection time (socket.handshake.auth.token)
-// into socket.data.userId/role — never rejects the connection outright (several
-// existing socket features, e.g. worker location tracking, connect without any
-// token today), but any handler that needs to know who's actually on the other
-// end (send_property_message below) can now check socket.data.userId instead of
-// trusting a client-supplied senderId in the message payload, which let anyone
-// with a raw socket connection impersonate any user in any property chat.
+// Decodes the sign-in token the apps pass at connection time
+// (socket.handshake.auth.token) into socket.data.user. The connection is
+// never refused; each event below checks what the sender may do (see
+// lib/socketAuth.ts). A connection without a valid token can do nothing,
+// unless ALLOW_OLD_APP_BUILDS is on.
 io.use((socket, next) => {
-  const token = socket.handshake.auth?.token;
-  if (token) {
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id: string; role: string };
-      socket.data.userId = decoded.id;
-      socket.data.role = decoded.role;
-    } catch {
-      // Invalid/expired token — leave socket.data.userId unset rather than
-      // rejecting the connection, so unauthenticated socket features already
-      // relying on this server keep working.
-    }
-  }
-  next();
+  socketUser(socket.handshake.auth?.token)
+    .then((user) => {
+      socket.data.user = user;
+      socket.data.userId = user?.id;
+      socket.data.role = user?.role;
+    })
+    .catch(() => { socket.data.user = null; })
+    .finally(() => next());
 });
 
-app.enable('trust proxy');
+// Railway puts one proxy in front of the app. Trusting exactly that many
+// hops makes req.ip the caller's real address; `trust proxy` = true trusted
+// any X-Forwarded-For a caller sent, so per-address rate limits could be
+// dodged by sending a made-up one. Set TRUST_PROXY_HOPS if another proxy
+// (e.g. Cloudflare) is put in front.
+app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
+app.disable('x-powered-by');
 app.set('io', io);
 app.use(cors());
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ limit: '50mb', extended: true }));
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+  next();
+});
+// Request bodies were accepted up to 50 MB on every route, before any sign-in
+// check, so a few large requests could tie up the server. Images go to
+// storage first and requests carry their URLs; only the base64 image upload
+// needs a larger body.
+const jsonBody = express.json({ limit: '5mb' });
+const largeJsonBody = express.json({ limit: '15mb' });
+app.use((req, res, next) => (req.path === '/api/upload-base64' ? largeJsonBody : jsonBody)(req, res, next));
+app.use(express.urlencoded({ limit: '5mb', extended: true }));
+// Server errors (5xx) answer with a plain message. About a hundred handlers
+// passed on the raw error (`error`, or its text as `message`), which for a
+// database error spells out the query, tables and columns, and when the
+// database can't be reached, its address. Other error answers (4xx) keep
+// their own wording, but raw database text in them is replaced as well.
+const looksInternal = (message: string) =>
+  message.length > 300 || message.includes('\n')
+  || /prisma|invocation|\bP\d{4}\b|ECONN|ETIMEDOUT|stack|postgres|pooler\.supabase|database server|datasource/i.test(message);
+app.use((req, res, next) => {
+  const json = res.json.bind(res);
+  res.json = (body?: any) => {
+    if (res.statusCode >= 400 && body && typeof body === 'object' && !Array.isArray(body)) {
+      const serverError = res.statusCode >= 500;
+      const plain = serverError ? 'Server error' : 'This could not be completed. Please check the details and try again.';
+      const { error, stack, ...rest } = body;
+      if (typeof rest.message === 'string' ? looksInternal(rest.message) : serverError) rest.message = plain;
+      // A short `error` text of our own stays (the admin shows it); raw errors don't.
+      if (!serverError && typeof error === 'string') rest.error = looksInternal(error) ? plain : error;
+      return json(rest);
+    }
+    return json(body);
+  };
+  next();
+});
 // Every admin create/update/delete and admin sign-in → AuditLog
 app.use(adminAuditMiddleware);
 
@@ -124,6 +166,8 @@ app.use('/api/favorites', favoritesRoutes);
 app.use('/api/b2b', b2bRoutes);
 // After b2bRoutes on purpose — see the note at the top of b2bMarketplace.ts.
 app.use('/api/b2b', b2bMarketplaceRoutes);
+// Online payment: HDFC SmartGateway; Razorpay for app versions from before it.
+app.use('/api/pay', payRoutes);
 app.use('/api/razorpay', razorpayRoutes);
 app.use('/api/coupons', couponsRoutes);
 app.use('/api/settings', settingsRoutes);
@@ -155,53 +199,102 @@ if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
 
+// Uploads used to need no sign-in and took any file of any size, saved under
+// the extension the sender chose, so anyone could put an .html page on this
+// domain or fill the disk. Now: signed-in callers only, images (and, from
+// admins, PDFs and SVGs), 10 MB at most, saved with the extension of their
+// type.
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const UPLOAD_TYPES: Record<string, string> = {
+  'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/heic': '.heic', 'image/heif': '.heif',
+};
+const ADMIN_UPLOAD_TYPES: Record<string, string> = { ...UPLOAD_TYPES, 'application/pdf': '.pdf', 'image/svg+xml': '.svg' };
+const uploadTypesFor = (req: express.Request) => ((req as AuthRequest).user?.role === 'admin' ? ADMIN_UPLOAD_TYPES : UPLOAD_TYPES);
+const uniqueSuffix = () => `${Date.now()}-${Math.round(Math.random() * 1E9)}`;
+
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
     cb(null, uploadDir);
   },
   filename: function (req, file, cb) {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, file.fieldname + '-' + uniqueSuffix + path.extname(file.originalname));
+    cb(null, `${file.fieldname}-${uniqueSuffix()}${uploadTypesFor(req)[file.mimetype]}`);
   }
 });
-const upload = multer({ storage: storage });
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+  fileFilter: (req, file, cb) => cb(null, !!uploadTypesFor(req)[file.mimetype]),
+});
 
-// Serve static files from uploads
-app.use('/uploads', express.static(uploadDir));
+// Serve static files from uploads. Files of any other type (left from
+// before the checks above) are downloaded rather than shown, and an SVG
+// cannot run scripts.
+const SHOWN_INLINE = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.heic', '.heif', '.pdf']);
+app.use('/uploads', express.static(uploadDir, {
+  setHeaders: (res, filePath) => {
+    const ext = path.extname(filePath).toLowerCase();
+    if (ext === '.svg') res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    else if (!SHOWN_INLINE.has(ext)) res.setHeader('Content-Disposition', 'attachment');
+  },
+}));
 
 // Serve static files for WebView Calling
 const publicDir = path.join(__dirname, '../public');
 app.use('/public', express.static(publicDir));
 
-app.post('/api/upload', upload.single('image'), (req, res) => {
-  if (!req.file) {
-    res.status(400).json({ message: 'No file uploaded' });
-    return;
-  }
-  // Construct the URL to access the uploaded file
-  const fileUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
-  res.json({ url: fileUrl });
+app.post('/api/upload', authenticateToken as express.RequestHandler, (req, res) => {
+  upload.single('image')(req, res, (err: any) => {
+    if (err) {
+      const tooLarge = err.code === 'LIMIT_FILE_SIZE';
+      res.status(tooLarge ? 413 : 400).json({ message: tooLarge ? 'The file is too large (10 MB at most).' : 'The file could not be uploaded.' });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ message: 'No file uploaded, or this type of file cannot be uploaded.' });
+      return;
+    }
+    // Construct the URL to access the uploaded file
+    const fileUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
+    res.json({ url: fileUrl });
+  });
 });
 
-app.post('/api/upload-base64', (req, res) => {
+// The image's type is read from its first bytes, not from the name sent.
+const imageExtension = (buf: Buffer): string | null => {
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return '.jpg';
+  if (buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return '.png';
+  if (buf.length > 6 && ['GIF87a', 'GIF89a'].includes(buf.subarray(0, 6).toString('latin1'))) return '.gif';
+  if (buf.length > 12 && buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP') return '.webp';
+  if (buf.length > 12 && buf.subarray(4, 8).toString('latin1') === 'ftyp' && ['heic', 'heix', 'mif1', 'heif'].includes(buf.subarray(8, 12).toString('latin1'))) return '.heic';
+  return null;
+};
+
+app.post('/api/upload-base64', authenticateToken as express.RequestHandler, (req, res) => {
   try {
-    const { image, filename } = req.body;
-    if (!image) {
+    const { image } = req.body;
+    if (!image || typeof image !== 'string') {
       res.status(400).json({ message: 'No image data provided' });
       return;
     }
-    
+
     // image might be prefixed with "data:image/jpeg;base64,"
-    const base64Data = image.replace(/^data:image\/\w+;base64,/, "");
+    const base64Data = image.replace(/^data:image\/[\w.+-]+;base64,/, "");
     const buffer = Buffer.from(base64Data, 'base64');
-    
-    const ext = path.extname(filename || 'upload.jpg') || '.jpg';
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    const finalFilename = 'base64-' + uniqueSuffix + ext;
+    if (buffer.length > MAX_UPLOAD_BYTES) {
+      res.status(413).json({ message: 'The image is too large (10 MB at most).' });
+      return;
+    }
+    const ext = imageExtension(buffer);
+    if (!ext) {
+      res.status(400).json({ message: 'Only JPEG, PNG, WebP, GIF or HEIC images can be uploaded.' });
+      return;
+    }
+
+    const finalFilename = `base64-${uniqueSuffix()}${ext}`;
     const finalPath = path.join(uploadDir, finalFilename);
-    
+
     fs.writeFileSync(finalPath, buffer);
-    
+
     const fileUrl = `${req.protocol}://${req.get('host')}/uploads/${finalFilename}`;
     res.json({ url: fileUrl });
   } catch (error) {
@@ -210,76 +303,133 @@ app.post('/api/upload-base64', (req, res) => {
   }
 });
 
-// Socket.IO for Live Tracking & Support Chat
+// Errors no route handled (a malformed or too-large request body, ...).
+// Express's own handler answers with the error's stack trace unless
+// NODE_ENV is 'production'.
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) { next(err); return; }
+  const status = Number(err?.status || err?.statusCode) || 500;
+  if (status >= 500) console.error('Unhandled request error:', err);
+  res.status(status).json({ message: status === 413 ? 'The request is too large.' : status < 500 ? 'The request could not be read.' : 'Server error' });
+});
+
+// Socket.IO for Live Tracking & Support Chat. Who may do what is checked
+// per event against the sender's sign-in token (see lib/socketAuth.ts).
+const MAX_MESSAGE_LENGTH = 4000;
+const messageText = (text: unknown): string | null =>
+  typeof text === 'string' && text.trim() ? text.slice(0, MAX_MESSAGE_LENGTH) : null;
+const coordinate = (value: unknown): number | null => {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+};
+
 io.on('connection', (socket) => {
+  const user: SocketUser | null = socket.data.user || null;
+
+  // The sender's part in this booking ('customer', 'partner', 'owner',
+  // 'admin'), 'legacy' for a tokenless old app build while
+  // ALLOW_OLD_APP_BUILDS is on, or null.
+  const roleOn = async (bookingId: unknown) => {
+    if (typeof bookingId !== 'string' || !bookingId) return null;
+    if (user) return bookingRole(socket, bookingId);
+    return allowTokenlessSockets() ? 'legacy' : null;
+  };
+  const isAdminWith = async (page: string) => !!user && user.role === 'admin' && (await socketAdminHasPage(user, [page]));
 
   // -------------------------
   // Live Tracking
   // -------------------------
-  socket.on('join_tracking_room', (bookingId: string) => {
-    socket.join(`tracking_${bookingId}`);
+  socket.on('join_tracking_room', async (bookingId: string) => {
+    if (await roleOn(bookingId)) socket.join(`tracking_${bookingId}`);
   });
 
-  socket.on('join_admin_room', () => {
-    socket.join('admin_ops');
+  // Streams every partner's live location: Live Ops admins only.
+  socket.on('join_admin_room', async () => {
+    if (user ? await isAdminWith(P.liveOps) : allowTokenlessSockets()) socket.join('admin_ops');
   });
 
-  socket.on('worker_location_update', (data: { workerId: string, bookingId: string, lat: number, lng: number }) => {
-    // Legacy global broadcast (optional)
-    if (data.workerId) io.emit(`location_changed_${data.workerId}`, data);
-    
-    // New room-based broadcast
-    if (data.bookingId) {
-      io.to(`tracking_${data.bookingId}`).emit(`worker_location_${data.bookingId}`, data);
-    }
-    
+  socket.on('worker_location_update', async (data: { workerId: string, bookingId: string, lat: number, lng: number }) => {
+    const lat = coordinate(data?.lat), lng = coordinate(data?.lng);
+    if (lat === null || lng === null) return;
+    const role = await roleOn(data.bookingId);
+    // Only the partner assigned to the booking (or an old tokenless build).
+    if (user ? !(user.role === 'worker' && role === 'partner') : role !== 'legacy') return;
+    const workerId = user ? user.id : String(data.workerId || '');
+    const update = { workerId, bookingId: data.bookingId, lat, lng };
+
+    io.to(`tracking_${data.bookingId}`).emit(`worker_location_${data.bookingId}`, update);
+    // Was sent to every connected socket; only the customer tracking this
+    // booking (who is in its room) listens for it.
+    if (workerId) io.to(`tracking_${data.bookingId}`).emit(`location_changed_${workerId}`, update);
+
     // Broadcast to admin room
-    io.to('admin_ops').emit('admin_worker_update', data);
+    io.to('admin_ops').emit('admin_worker_update', update);
   });
 
-  socket.on('customer_location_update', (data: { bookingId: string, lat: number, lng: number }) => {
-    if (data.bookingId) {
-      io.to(`tracking_${data.bookingId}`).emit(`customer_location_${data.bookingId}`, data);
-    }
+  socket.on('customer_location_update', async (data: { bookingId: string, lat: number, lng: number }) => {
+    const lat = coordinate(data?.lat), lng = coordinate(data?.lng);
+    if (lat === null || lng === null) return;
+    const role = await roleOn(data.bookingId);
+    if (role !== 'customer' && role !== 'legacy') return;
+    io.to(`tracking_${data.bookingId}`).emit(`customer_location_${data.bookingId}`, { bookingId: data.bookingId, lat, lng });
   });
 
-  socket.on('request_worker_location_update', (data: { bookingId: string }) => {
-    if (data.bookingId) {
+  socket.on('request_worker_location_update', async (data: { bookingId: string }) => {
+    if (await roleOn(data?.bookingId)) {
       io.to(`tracking_${data.bookingId}`).emit('force_location_ping');
     }
   });
 
-  socket.on('update_booking_status', (data: any) => {
-    if (data.bookingId) {
+  socket.on('update_booking_status', async (data: any) => {
+    if (await roleOn(data?.bookingId)) {
       io.to(`tracking_${data.bookingId}`).emit(`booking_status_updated_${data.bookingId}`, data);
     }
   });
 
+  // A signed-in partner's or customer's own room only (worker_<id> /
+  // user_<id>). Any room could be joined before, other people's chats and
+  // the admin room included.
   socket.on('join_room', (room: string) => {
-    if (room && typeof room === 'string') {
-      socket.join(room);
-    }
+    if (!user || typeof room !== 'string') return;
+    const own = user.role === 'worker' ? `worker_${user.id}` : user.role === 'admin' ? null : `user_${user.id}`;
+    if (room === own) socket.join(room);
   });
 
   // -------------------------
   // Support Chat
   // -------------------------
-  socket.on('join_support_room', (data: { userId?: string, workerId?: string }) => {
+  // A customer or partner reaches their own support conversation; Support
+  // admins reach anyone's.
+  const supportAccess = async (data: { userId?: string, workerId?: string }) => {
+    if (!data?.userId && !data?.workerId) return false;
+    if (!user) return allowTokenlessSockets();
+    if (user.role === 'admin') return isAdminWith(P.support);
+    if (user.role === 'worker') return !data.userId && data.workerId === user.id;
+    return data.userId === user.id;
+  };
+
+  socket.on('join_support_room', async (data: { userId?: string, workerId?: string }) => {
+    if (!(await supportAccess(data))) return;
     const roomId = data.userId ? `support_${data.userId}` : `support_worker_${data.workerId}`;
     socket.join(roomId);
   });
 
   socket.on('send_support_message', async (data: { userId?: string, workerId?: string, text: string, isUser: boolean }) => {
     try {
+      const text = messageText(data?.text);
+      if (!text || !(await supportAccess(data))) return;
+      // Who wrote it comes from the token: a customer or partner can no
+      // longer post as support (isUser: false), or into someone else's chat.
+      const isUser = user ? user.role !== 'admin' : data.isUser;
       const newMessage = await prisma.message.create({
         data: {
-          text: data.text,
-          isUser: data.isUser,
+          text,
+          isUser,
           userId: data.userId || null,
-          workerId: data.workerId || null,
+          workerId: data.userId ? null : data.workerId || null,
         }
       });
-      
+
       const roomId = data.userId ? `support_${data.userId}` : `support_worker_${data.workerId}`;
       io.to(roomId).emit('receive_support_message', newMessage);
     } catch (err) {
@@ -290,21 +440,28 @@ io.on('connection', (socket) => {
   // -------------------------
   // Booking Chat
   // -------------------------
-  socket.on('join_booking_chat', (bookingId: string) => {
-    socket.join(`booking_chat_${bookingId}`);
+  socket.on('join_booking_chat', async (bookingId: string) => {
+    if (await roleOn(bookingId)) socket.join(`booking_chat_${bookingId}`);
   });
 
   socket.on('send_booking_message', async (data: { bookingId: string, text: string, senderId: string, senderRole: string }) => {
     try {
+      const text = messageText(data?.text);
+      const role = await roleOn(data?.bookingId);
+      if (!text || !role) return;
+      // The sender is whoever the token belongs to, with the role names the
+      // apps already use ('user' for the customer, 'worker' for the partner).
+      const senderId = user ? user.id : data.senderId;
+      const senderRole = user ? (role === 'partner' ? 'worker' : role === 'admin' ? 'admin' : 'user') : data.senderRole;
       const newMessage = await prisma.bookingMessage.create({
         data: {
-          text: data.text,
-          senderId: data.senderId,
-          senderRole: data.senderRole,
+          text,
+          senderId,
+          senderRole,
           bookingId: data.bookingId
         }
       });
-      
+
       io.to(`booking_chat_${data.bookingId}`).emit('receive_booking_message', newMessage);
     } catch (err) {
       console.error('Error saving booking message:', err);
@@ -314,8 +471,18 @@ io.on('connection', (socket) => {
   // -------------------------
   // Property Chat
   // -------------------------
-  socket.on('join_property_chat', (chatId: string) => {
-    socket.join(`property_chat_${chatId}`);
+  // The two people in the chat (or an admin) only.
+  socket.on('join_property_chat', async (chatId: string) => {
+    try {
+      if (!user || typeof chatId !== 'string') return;
+      const chat = await prisma.propertyChat.findUnique({ where: { id: chatId }, select: { enquirerId: true, ownerId: true } });
+      if (!chat) return;
+      if (user.id === chat.enquirerId || user.id === chat.ownerId || (user.role === 'admin' && await socketAdminHasPage(user, [P.properties]))) {
+        socket.join(`property_chat_${chatId}`);
+      }
+    } catch (err) {
+      console.error('Error joining property chat:', err);
+    }
   });
 
   // The app itself sends property chat messages over REST (POST

@@ -273,7 +273,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const { t, tName } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
-  const filterScrollViewRef = useRef<ScrollView>(null);
+  const filterScrollViewRef = useRef<any>(null);
   // Which chip is highlighted — normally mirrors activeFilter (set together
   // whenever a chip is tapped), but while activeFilter is 'all' (every
   // category section rendered and scrollable together) this instead tracks

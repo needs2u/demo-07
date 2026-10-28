@@ -22,7 +22,7 @@ const STEP = CARD_WIDTH + CARD_GAP;
 const SLIDE_EVERY_MS = 2600;
 
 export const ProhibitedItemsSlider: React.FC = () => {
-  const scroller = useRef<ScrollView>(null);
+  const scroller = useRef<any>(null);
   const position = useRef(0);
   // Sliding stops for good once the customer moves it themselves.
   const touched = useRef(false);

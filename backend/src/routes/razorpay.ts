@@ -1,8 +1,14 @@
 import express, { Request, Response, RequestHandler } from 'express';
 import Razorpay from 'razorpay';
 import crypto from 'crypto';
-import prisma from '../prismaClient';
+import { orderPaidRupees } from '../lib/razorpayOrders';
+import { payBookingBill } from '../lib/bookingBill';
 
+// Razorpay, for app versions from before HDFC SmartGateway (see
+// lib/onlinePayments.ts and routes/pay.ts): their hosted checkout
+// (public/checkout.html) still creates and verifies Razorpay orders here.
+// It works while the RAZORPAY_* variables are set; remove them, and this
+// file, once everyone has the new app.
 const router = express.Router();
 
 const createOrder: RequestHandler = async (req: Request, res: Response): Promise<void> => {
@@ -45,13 +51,17 @@ const createOrder: RequestHandler = async (req: Request, res: Response): Promise
     console.error(`[Razorpay Order Creation Failed] Error Code: ${error.code || 'N/A'}, Description: ${error.description || error.message}`);
     if (error.statusCode === 401) {
       console.error('Razorpay Auth Failed with Key ID:', process.env.RAZORPAY_KEY_ID);
-      res.status(401).json({ message: 'Payment could not be started. Please try again.', error: error.message });
+      res.status(401).json({ message: 'Payment could not be started. Please try again.' });
       return;
     }
     // Razorpay SDK errors carry the reason in error.error.description, not error.message
     res.status(500).json({ message: 'Failed to create order', error: error.error?.description || error.description || error.message });
   }
 };
+
+// Signatures compared in constant time.
+const signaturesMatch = (expected: string, given: unknown): boolean =>
+  typeof given === 'string' && given.length === expected.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
 
 const verifyPayment: RequestHandler = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -74,7 +84,7 @@ const verifyPayment: RequestHandler = async (req: Request, res: Response): Promi
       .update(body.toString())
       .digest('hex');
 
-    if (expectedSignature !== razorpay_signature) {
+    if (!signaturesMatch(expectedSignature, razorpay_signature)) {
       console.error(`[Razorpay Payment Verification Failed] Invalid signature match for order_id: ${razorpay_order_id}`);
       res.status(400).json({ success: false, message: 'Invalid payment signature' });
       return;
@@ -88,15 +98,10 @@ const verifyPayment: RequestHandler = async (req: Request, res: Response): Promi
     // (or even started) the actual Razorpay checkout.
     if (bookingId) {
       try {
-        await prisma.booking.update({
-          where: { id: bookingId },
-          data: {
-            paymentStatus: 'Paid',
-            razorpayOrderId: razorpay_order_id,
-            razorpayPaymentId: razorpay_payment_id,
-          },
-        });
-        console.log(`[Database Updated] Booking ${bookingId} paymentStatus updated to Paid`);
+        // A finished booking's bill (see lib/bookingBill.ts).
+        const outcome = await payBookingBill(String(bookingId), String(razorpay_order_id), String(razorpay_payment_id), await orderPaidRupees(String(razorpay_order_id)));
+        if (outcome === 'paid') console.log(`[Database Updated] Booking ${bookingId} paymentStatus updated to Paid`);
+        else console.warn(`[Razorpay] Booking ${bookingId} not marked Paid: ${outcome}`);
       } catch (dbError) {
         // Signature is genuinely valid even if we can't find/update the
         // booking (e.g. bad id) — don't tell the customer their payment
@@ -114,83 +119,8 @@ const verifyPayment: RequestHandler = async (req: Request, res: Response): Promi
   }
 };
 
-const getRazorpayClient = (): Razorpay | null => {
-  const key_id = process.env.RAZORPAY_KEY_ID;
-  const key_secret = process.env.RAZORPAY_KEY_SECRET;
-  if (!key_id || !key_secret) return null;
-  return new Razorpay({ key_id, key_secret });
-};
-
-// Creates a real, single-use Razorpay UPI QR code for a fixed amount, scannable
-// by any UPI app (GPay/PhonePe/Paytm/BHIM). Used by the worker app's cash-
-// collection flow — replaces a previous placeholder that encoded a made-up UPI
-// ID into a third-party QR image generator and was never a real payment.
-const createQrCode: RequestHandler = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const rzp = getRazorpayClient();
-    if (!rzp) {
-      res.status(500).json({ message: 'Payment is not configured. Please contact support.' });
-      return;
-    }
-
-    const { amount, bookingId, description } = req.body;
-    if (!amount || amount <= 0) {
-      res.status(400).json({ message: 'A positive amount (in rupees) is required' });
-      return;
-    }
-
-    const qrCode = await rzp.qrCode.create({
-      type: 'upi_qr',
-      usage: 'single_use',
-      fixed_amount: true,
-      payment_amount: Math.round(amount * 100), // rupees -> paise
-      description: description || `Needs2U booking ${bookingId || ''}`.trim(),
-      close_by: Math.floor(Date.now() / 1000) + 30 * 60, // must be >= 15 min out
-      notes: bookingId ? { bookingId } : undefined,
-    });
-
-    res.status(201).json({
-      id: qrCode.id,
-      image_url: qrCode.image_url,
-      status: qrCode.status,
-      amount,
-    });
-  } catch (error: any) {
-    console.error('Error creating Razorpay QR code:', error);
-    res.status(500).json({ message: 'Failed to create QR code', error: error.message || error.error?.description });
-  }
-};
-
-// Lets the worker app confirm a QR was actually paid (via Razorpay) instead of
-// just trusting the worker's own "yes, I got paid" tap.
-const getQrCodeStatus: RequestHandler = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const rzp = getRazorpayClient();
-    if (!rzp) {
-      res.status(500).json({ message: 'Payment is not configured. Please contact support.' });
-      return;
-    }
-
-    const qrCode = await rzp.qrCode.fetch(req.params.qrId as string);
-    const isPaid = qrCode.status === 'closed' && qrCode.close_reason === 'paid' && qrCode.payments_amount_received > 0;
-
-    res.json({
-      id: qrCode.id,
-      status: qrCode.status,
-      isPaid,
-      amountReceived: qrCode.payments_amount_received / 100,
-      paymentsCount: qrCode.payments_count_received,
-    });
-  } catch (error: any) {
-    console.error('Error fetching Razorpay QR code status:', error);
-    res.status(500).json({ message: 'Failed to fetch QR code status', error: error.message || error.error?.description });
-  }
-};
-
 router.post('/create-order', createOrder);
 router.post('/verify-payment', verifyPayment);
-router.post('/create-qr', createQrCode);
-router.get('/qr-status/:qrId', getQrCodeStatus);
 
 const getRazorpayKey: RequestHandler = async (req: Request, res: Response): Promise<void> => {
   res.status(200).json({ keyId: process.env.RAZORPAY_KEY_ID || '' });

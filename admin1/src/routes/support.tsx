@@ -5,7 +5,7 @@ import { useState, useEffect, useRef } from "react";
 import { Search, Send, User } from "lucide-react";
 import { io, Socket } from "socket.io-client";
 import { format } from "date-fns";
-import { apiClient, SOCKET_URL } from "@/lib/api";
+import { apiClient, SOCKET_URL, socketAuth } from "@/lib/api";
 
 export const Route = createFileRoute("/support")({
   component: SupportChatPage,
@@ -45,7 +45,7 @@ function SupportChatPage() {
     const intervalId = setInterval(fetchChatUsers, 30_000);
     window.addEventListener('focus', fetchChatUsers);
 
-    socketRef.current = io(SOCKET_URL);
+    socketRef.current = io(SOCKET_URL, { auth: socketAuth });
 
     return () => {
       socketRef.current?.disconnect();

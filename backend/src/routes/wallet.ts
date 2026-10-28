@@ -1,8 +1,8 @@
 import express, { Response, RequestHandler } from 'express';
-import crypto from 'crypto';
-import fetch from 'node-fetch';
 import prisma from '../prismaClient';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
+import { BOOKING_PAYMENT, lockOrder, walletTopUpBlocked } from '../lib/razorpayOrders';
+import { confirmOnlinePayment } from '../lib/onlinePayments';
 
 
 const router = express.Router();
@@ -15,7 +15,7 @@ const getTransactions: RequestHandler = async (req: AuthRequest, res: Response):
     }
     const transactions = await prisma.transaction.findMany({
       // A refund on its way back to a card or UPI is not a wallet movement.
-      where: { userId: req.user.id, type: { not: 'refund' } },
+      where: { userId: req.user.id, type: { notIn: ['refund', BOOKING_PAYMENT] } },
       orderBy: { createdAt: 'desc' }
     });
     // The Transaction model only has createdAt, but the app's Transaction
@@ -28,13 +28,15 @@ const getTransactions: RequestHandler = async (req: AuthRequest, res: Response):
   }
 };
 
-// Credits the wallet from a real, verified Razorpay payment. Previously this
+// Credits the wallet from a real, verified online payment. Previously this
 // endpoint just trusted a client-supplied `amount` and credited it directly —
 // no payment was ever actually collected, so recharges were free money and
-// nothing tied the credit back to money that actually reached the Razorpay
-// account. This now requires the same signed proof a booking payment does,
-// and reads the *paid* amount from Razorpay's own Orders API rather than
-// trusting anything the client claims, so a tampered amount can't slip in.
+// nothing tied the credit back to money that actually reached the payment
+// account. The payment is now confirmed with the gateway itself (made by
+// this customer, and paid), and the *paid* amount is the gateway's, not
+// anything the client claims, so a tampered amount can't slip in.
+// The proof keeps its old field names (razorpay_order_id and so on) for
+// both gateways; see lib/onlinePayments.ts.
 const addFunds: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!req.user?.id) {
@@ -44,66 +46,64 @@ const addFunds: RequestHandler = async (req: AuthRequest, res: Response): Promis
     const userId = req.user.id;
 
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+    if (!razorpay_order_id || !razorpay_payment_id) {
       res.status(400).json({ message: 'Missing payment verification fields' });
       return;
     }
-
-    const secret = process.env.RAZORPAY_KEY_SECRET || '';
-    const expectedSignature = crypto
-      .createHmac('sha256', secret)
-      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-      .digest('hex');
-    if (expectedSignature !== razorpay_signature) {
-      res.status(400).json({ message: 'Invalid payment signature' });
+    const payment = await confirmOnlinePayment({ orderId: razorpay_order_id, paymentId: razorpay_payment_id, signature: razorpay_signature }, userId);
+    if ('error' in payment) {
+      res.status(payment.status || 400).json({ message: payment.error });
       return;
     }
 
     // Idempotent: if this exact payment was already credited (e.g. a retried
     // call after a dropped response), return the existing result instead of
     // crediting the wallet a second time.
-    const existing = await prisma.transaction.findUnique({ where: { razorpayPaymentId: razorpay_payment_id } });
+    const existing = await prisma.transaction.findUnique({ where: { razorpayPaymentId: payment.paymentId } });
     if (existing) {
+      if (existing.userId !== userId || existing.type !== 'credit') {
+        res.status(400).json({ message: 'This payment was already used.' });
+        return;
+      }
       const user = await prisma.user.findUnique({ where: { id: userId } });
       res.status(200).json({ transaction: { ...existing, _id: existing.id, date: existing.createdAt }, walletBalance: user?.walletBalance ?? 0 });
       return;
     }
 
-    const keyId = process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY;
-    const keySecret = process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET;
-    if (!keyId || !keySecret) {
-      res.status(500).json({ message: 'Payment verification is not configured' });
-      return;
-    }
-
-    const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
-    const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpay_order_id}`, {
-      headers: { Authorization: authHeader },
-    });
-    const orderData: any = await orderRes.json();
-    if (!orderRes.ok || typeof orderData?.amount_paid !== 'number' || orderData.amount_paid <= 0) {
+    if (!payment.paidRupees || payment.paidRupees <= 0) {
       res.status(400).json({ message: 'Could not verify the payment' });
       return;
     }
-    const amountPaid = orderData.amount_paid / 100; // paise -> rupees
+    const amountPaid = payment.paidRupees;
 
-    const [transaction, user] = await prisma.$transaction([
-      prisma.transaction.create({
+    // Not if this payment already paid for a booking, or topped up a wallet
+    // (see lib/razorpayOrders.ts).
+    const outcome = await prisma.$transaction(async (tx) => {
+      await lockOrder(tx, payment.orderId);
+      const blocked = await walletTopUpBlocked(tx, payment.orderId);
+      if (blocked) return { blocked };
+      const transaction = await tx.transaction.create({
         data: {
           userId,
           title: 'Wallet Recharge',
           amount: amountPaid,
           type: 'credit',
           status: 'Success',
-          razorpayOrderId: razorpay_order_id,
-          razorpayPaymentId: razorpay_payment_id,
+          razorpayOrderId: payment.orderId,
+          razorpayPaymentId: payment.paymentId,
         }
-      }),
-      prisma.user.update({
+      });
+      const user = await tx.user.update({
         where: { id: userId },
         data: { walletBalance: { increment: amountPaid } }
-      })
-    ]);
+      });
+      return { transaction, user };
+    });
+    if ('blocked' in outcome) {
+      res.status(400).json({ message: outcome.blocked });
+      return;
+    }
+    const { transaction, user } = outcome;
 
     res.status(200).json({ transaction: { ...transaction, _id: transaction.id, date: transaction.createdAt }, walletBalance: user.walletBalance });
   } catch (error) {

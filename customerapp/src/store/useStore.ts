@@ -248,6 +248,10 @@ interface AppState {
   // another network request.
   hydrateSession: (token: string, user: any) => Promise<void>;
   updateUser: (data: { name?: string; email?: string; phone?: string; avatar?: string }) => Promise<void>;
+  // Changing the mobile number: a code by SMS to the new number, then that
+  // code. The server changes the number only once the code is right.
+  sendPhoneChangeOtp: (phone: string) => Promise<string>;
+  confirmPhoneChange: (phone: string, otp: string) => Promise<void>;
   logout: () => Promise<void>;
   // Language
   language: Language;
@@ -318,8 +322,8 @@ interface AppState {
   walletBalance: number;
   rewardCoins: number;
   transactions: Transaction[];
-  // Credits the wallet from a verified Razorpay payment — the server re-reads
-  // the actual amount paid from Razorpay itself rather than trusting a
+  // Credits the wallet from a verified online payment — the server re-reads
+  // the actual amount paid from the payment gateway rather than trusting a
   // client-supplied number. Returns true on success so the caller can show
   // the right confirmation/error.
   addWalletFunds: (proof: { orderId: string; paymentId: string; signature: string }) => Promise<boolean>;
@@ -565,15 +569,23 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
     get().loadCart();
     get().loadFavorites();
   },
+  // Errors reach the caller (Edit Profile shows them). They used to be
+  // swallowed here, so a refused change still said "Profile updated".
   updateUser: async (data: { name?: string; email?: string; phone?: string; avatar?: string }) => {
-    try {
-      const res = await apiClient.put('/auth/me', data);
-      const updatedUser = res.data;
-      await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
-      set({ user: updatedUser, walletBalance: updatedUser.walletBalance || 0, rewardCoins: updatedUser.rewardCoins || 0 });
-    } catch (error) {
-      console.error('Update user failed:', error);
-    }
+    const res = await apiClient.put('/auth/me', data);
+    const updatedUser = res.data;
+    await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
+    set({ user: updatedUser, walletBalance: updatedUser.walletBalance || 0, rewardCoins: updatedUser.rewardCoins || 0 });
+  },
+  sendPhoneChangeOtp: async (phone: string) => {
+    const res = await apiClient.post('/auth/phone-change/send-otp', { phone });
+    return res.data?.message || '';
+  },
+  confirmPhoneChange: async (phone: string, otp: string) => {
+    const res = await apiClient.post('/auth/phone-change/verify', { phone, otp });
+    const updatedUser = res.data;
+    await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
+    set({ user: updatedUser });
   },
   logout: async () => {
     await AsyncStorage.removeItem('userLoggedIn');
@@ -1053,7 +1065,24 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
       // requests that were actually still succeeding, leaving the customer
       // to retry (and get charged again) for what was really just a slow
       // response, not a failed one.
-      const res = await apiClient.post('/bookings', finalBookingData, { timeout: 30000 });
+      // No answer at all (a slow or dropped connection) or "busy, try again"
+      // (503) is sent again, unchanged, up to twice: an online payment may
+      // already have been taken for it. The server returns the booking it
+      // already made for the same checkout instead of making a second one,
+      // so this is only done for bookings that carry a checkoutId.
+      const canRetry = !!finalBookingData.checkoutId;
+      let res;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          res = await apiClient.post('/bookings', finalBookingData, { timeout: 30000 });
+          break;
+        } catch (postErr: any) {
+          const status = postErr?.response?.status;
+          const retryable = !postErr?.response || status === 502 || status === 503 || status === 504;
+          if (!canRetry || !retryable || attempt >= 2) throw postErr;
+          await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+        }
+      }
       const mapped = mapBookingBackendToFrontend(res.data);
       set((state) => ({
         bookings: [mapped, ...state.bookings]

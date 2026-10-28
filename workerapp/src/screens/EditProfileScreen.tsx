@@ -9,7 +9,9 @@ import {
   ActivityIndicator,
   RefreshControl,
   ToastAndroid,
-  Alert
+  Alert,
+  Modal,
+  KeyboardAvoidingView
 } from 'react-native';
 // expo-image instead of RN's plain Image — real disk/memory caching,
 // consistent with the rest of the app's image usage.
@@ -30,7 +32,8 @@ import {
 import { ChevronLeftIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
-import { updateWorkerProfile, uploadImage, getCategories, getSubcategories, resolveImageUrl } from '../lib/api';
+import { updateWorkerProfile, uploadImage, getCategories, getSubcategories, resolveImageUrl, sendWorkerPhoneChangeOtp, confirmWorkerPhoneChange } from '../lib/api';
+import { OtpBoxInput } from '../components/OtpBoxInput';
 import { useTranslation } from '../constants/translations';
 import { useDynamicTexts } from '../lib/useDynamicTranslation';
 import { useResponsive } from '../lib/useResponsive';
@@ -118,6 +121,16 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
   const [gender, setGender] = useState('');
   const [languages, setLanguages] = useState<string[]>([]);
   const [prefArea, setPrefArea] = useState('');
+
+  // A new mobile number is changed only with the code sent to it by SMS (it
+  // is the number the partner signs in with); the rest of the profile is
+  // saved once it is verified.
+  const digitsOf = (value: string | null | undefined) => String(value || '').replace(/\D/g, '').slice(-10);
+  const [phoneOtpVisible, setPhoneOtpVisible] = useState(false);
+  const [phoneOtp, setPhoneOtp] = useState('');
+  const [phoneOtpError, setPhoneOtpError] = useState('');
+  const [isVerifyingPhone, setIsVerifyingPhone] = useState(false);
+  const [phoneOtpResendIn, setPhoneOtpResendIn] = useState(0);
 
   // States for experience & bio
   const [experienceYears, setExperienceYears] = useState('');
@@ -390,7 +403,62 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
       alert(t('editprofile_phone_empty'));
       return;
     }
+    if (digitsOf(phone) !== digitsOf(worker.phone)) {
+      setLoading(true);
+      await sendPhoneCode();
+      setLoading(false);
+      return;
+    }
+    await saveProfile();
+  };
 
+  // "Resend code" countdown while the dialog is open.
+  useEffect(() => {
+    if (!phoneOtpVisible || phoneOtpResendIn <= 0) return;
+    const timer = setTimeout(() => setPhoneOtpResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [phoneOtpVisible, phoneOtpResendIn]);
+
+  const sendPhoneCode = async () => {
+    if (!worker?._id) return;
+    try {
+      await sendWorkerPhoneChangeOtp(worker._id, phone.trim());
+      setPhoneOtp('');
+      setPhoneOtpError('');
+      setPhoneOtpResendIn(30);
+      setPhoneOtpVisible(true);
+    } catch (err: any) {
+      const message = err?.response?.data?.message || 'Could not send the code. Please check your connection and try again.';
+      if (phoneOtpVisible) {
+        setPhoneOtpError(message);
+      } else {
+        Alert.alert('Could Not Send Code', message);
+      }
+    }
+  };
+
+  const verifyPhoneCode = async () => {
+    if (!worker?._id) return;
+    if (phoneOtp.length !== 6) {
+      setPhoneOtpError('Enter the 6-digit code.');
+      return;
+    }
+    setIsVerifyingPhone(true);
+    setPhoneOtpError('');
+    try {
+      const updated = await confirmWorkerPhoneChange(worker._id, phone.trim(), phoneOtp);
+      setWorker({ ...worker, phone: updated?.phone || phone.trim() });
+      setPhoneOtpVisible(false);
+      await saveProfile();
+    } catch (err: any) {
+      setPhoneOtpError(err?.response?.data?.message || 'Could not check the code. Please try again.');
+    } finally {
+      setIsVerifyingPhone(false);
+    }
+  };
+
+  const saveProfile = async () => {
+    if (!worker?._id) return;
     setLoading(true);
     try {
       let avatarUrl = worker.avatar || '👨‍🔧';
@@ -687,19 +755,111 @@ export const EditProfileScreen: React.FC<EditProfileScreenProps> = ({ onBack }) 
 
         <Button
           title={loading ? t('editprofile_saving') : t('editprofile_save')}
-          onPress={handleSave} 
-          variant="primary" 
-          size="lg" 
+          onPress={handleSave}
+          variant="primary"
+          size="lg"
           loading={loading}
           style={{ marginTop: 20, marginBottom: 40 }}
         />
 
       </ScrollView>
+
+      {/* The SMS code for a new mobile number (same dialog as sign-up). */}
+      <Modal
+        visible={phoneOtpVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPhoneOtpVisible(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.phoneOtpOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Card style={styles.phoneOtpCard}>
+            <Text style={styles.phoneOtpTitle}>Verify your new mobile number</Text>
+            <Text style={styles.phoneOtpSub}>Enter the 6-digit code sent by SMS to +91 {digitsOf(phone)}</Text>
+            <OtpBoxInput
+              length={6}
+              value={phoneOtp}
+              onChangeText={(value) => {
+                setPhoneOtp(value);
+                setPhoneOtpError('');
+              }}
+              editable={!isVerifyingPhone}
+              autoFocus
+            />
+            {phoneOtpError ? <Text style={styles.phoneOtpError}>{phoneOtpError}</Text> : null}
+            <Button
+              title="Verify & Save"
+              onPress={verifyPhoneCode}
+              variant="primary"
+              size="lg"
+              loading={isVerifyingPhone}
+              disabled={isVerifyingPhone}
+              style={{ width: '100%', marginTop: 16 }}
+            />
+            <View style={styles.phoneOtpLinks}>
+              <TouchableOpacity onPress={() => setPhoneOtpVisible(false)} disabled={isVerifyingPhone}>
+                <Text style={styles.phoneOtpLink}>Change number</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={sendPhoneCode} disabled={phoneOtpResendIn > 0 || isVerifyingPhone}>
+                <Text style={[styles.phoneOtpLink, phoneOtpResendIn > 0 ? styles.phoneOtpLinkDisabled : null]}>
+                  {phoneOtpResendIn > 0 ? `Resend code in ${phoneOtpResendIn}s` : 'Resend code'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </Card>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
+  phoneOtpOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  phoneOtpCard: {
+    padding: 20,
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+  },
+  phoneOtpTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    textAlign: 'center',
+  },
+  phoneOtpSub: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginTop: 6,
+    marginBottom: 18,
+  },
+  phoneOtpError: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.danger,
+    marginTop: 10,
+    textAlign: 'center',
+  },
+  phoneOtpLinks: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 14,
+  },
+  phoneOtpLink: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  phoneOtpLinkDisabled: {
+    color: COLORS.textMuted,
+  },
   container: {
     flex: 1,
     backgroundColor: '#F6F9FE',

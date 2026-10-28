@@ -145,7 +145,7 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={B.primary} />}
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
-          ListFooterComponent={loadingMore ? <ActivityIndicator color={B.primary} style={{ marginVertical: 16 }} /> : null}
+          ListFooterComponent={loadingMore ? <ActivityIndicator color={B.primary} style={{ marginVertical: 16 }} /> : undefined}
           ListEmptyComponent={
             <Empty
               icon="Building2"

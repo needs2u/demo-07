@@ -4,9 +4,26 @@ import { renderEmail, getLogoAttachments, paragraph, sectionTitle, bullets, call
 import { randomInt } from 'crypto';
 import { SmsTemplateKey, OTP_VALID_MINUTES } from './smsTemplates';
 import { missingSmsConfig, sendTemplateSms, toIndianMobile } from './sms';
+import { tooOften } from './rateLimit';
+import { resendClient } from '../utils/resendClient';
 
-const resend = new Resend(process.env.RESEND_API_KEY || 're_LYGA1ddE_HbFZcQ5WUNnqBQSWgPunH2jh');
 const FROM_EMAIL = 'noreply@needs2u.com';
+
+// Wrong guesses allowed for one code. Nothing limited them before, and a
+// script can try every 6-digit code well within the 5 minutes one is valid.
+export const MAX_OTP_ATTEMPTS = 5;
+
+// Codes sent to one number or email: one every 30 seconds, five an hour.
+// Each send also allows MAX_OTP_ATTEMPTS more guesses, and every SMS costs.
+export class OtpTooSoon extends Error {
+  constructor(readonly retryAfterSeconds: number) {
+    super(`Too many codes requested. Please wait ${retryAfterSeconds >= 120 ? `${Math.ceil(retryAfterSeconds / 60)} minutes` : `${retryAfterSeconds} seconds`} and try again.`);
+  }
+}
+const checkSendLimit = async (storeKey: string) => {
+  const wait = (await tooOften(`otp-send-30s:${storeKey}`, 1, 30 * 1000)) ?? (await tooOften(`otp-send-hour:${storeKey}`, 5, 60 * 60 * 1000));
+  if (wait !== null) throw new OtpTooSoon(wait);
+};
 
 export interface OtpDeliveryOptions {
   // DLT SMS template to send the code with (see lib/smsTemplates.ts)
@@ -22,28 +39,45 @@ const storeOtp = (storeKey: string, otpCode: string) => {
   const expiresAt = new Date(Date.now() + OTP_VALID_MINUTES * 60 * 1000);
   return prisma.otpRequest.upsert({
     where: { identifier: storeKey },
-    update: { otp: otpCode, expiresAt },
+    update: { otp: otpCode, expiresAt, attempts: 0 },
     create: { identifier: storeKey, otp: otpCode, expiresAt },
   });
 };
 
-// Checks a code against the one stored for `storeKey`. A right code is used up.
+// Checks a code against the one stored for `storeKey`. A right code is used
+// up; after MAX_OTP_ATTEMPTS wrong ones the code is thrown away.
 const checkOtp = async (storeKey: string, code: string): Promise<any> => {
+  // The try is counted first, in the same statement that checks the limit,
+  // so guesses sent all at once cannot get past it.
+  const claimed = await prisma.otpRequest.updateMany({
+    where: { identifier: storeKey, attempts: { lt: MAX_OTP_ATTEMPTS } },
+    data: { attempts: { increment: 1 } },
+  });
   const record = await prisma.otpRequest.findUnique({ where: { identifier: storeKey } });
   if (!record) {
     return { status: 'failed', message: 'OTP expired or not requested. Please request a new OTP.' };
   }
 
+  const discard = () => prisma.otpRequest.delete({ where: { identifier: storeKey } }).catch(() => {});
   if (Date.now() > record.expiresAt.getTime()) {
-    await prisma.otpRequest.delete({ where: { identifier: storeKey } }).catch(() => {});
+    await discard();
     return { status: 'expired', message: 'OTP has expired. Please request a new OTP.' };
   }
+  const tooMany = { status: 'failed', message: 'Too many wrong codes. Please request a new OTP.' };
+  if (claimed.count === 0) {
+    await discard();
+    return tooMany;
+  }
 
-  if (String(record.otp).trim() === String(code).trim()) {
-    await prisma.otpRequest.delete({ where: { identifier: storeKey } }).catch(() => {});
+  if (String(record.otp).trim() === String(code ?? '').trim()) {
+    await discard();
     return { status: 'approved' };
   }
 
+  if (record.attempts >= MAX_OTP_ATTEMPTS) {
+    await discard();
+    return tooMany;
+  }
   return { status: 'failed', message: 'Invalid OTP code. Please check the code and try again.' };
 };
 
@@ -53,6 +87,7 @@ const checkOtp = async (storeKey: string, code: string): Promise<any> => {
 export const sendTwilioOTP = async (identifier: string, email?: string, options: OtpDeliveryOptions = {}): Promise<any> => {
   const isEmail = identifier.includes('@');
   const storeKey = isEmail ? identifier.toLowerCase().trim() : identifier.replace(/\D/g, '').slice(-10);
+  await checkSendLimit(storeKey);
 
   // Mobile number to text: given, the identifier itself, or the number on
   // the account being signed in to. A partner code goes to the partner
@@ -120,7 +155,8 @@ export const sendTwilioOTP = async (identifier: string, email?: string, options:
     return { status: 'pending', sms: true };
   }
 
-  if (targetEmail) {
+  const resend = resendClient();
+  if (targetEmail && resend) {
     try {
       const response = await resend.emails.send({
         from: `Needs2U <${FROM_EMAIL}>`,
@@ -166,6 +202,12 @@ export const sendTwilioOTP = async (identifier: string, email?: string, options:
       }
       throw new Error(`Email delivery failed: ${error.message || 'Unable to send OTP email'}`);
     }
+  } else if (smsSent) {
+    // No email could be sent (email is not set up), but the SMS went out.
+    await saveOtp();
+    return { status: 'pending', sms: true };
+  } else if (targetEmail) {
+    throw new Error('The code could not be sent right now. Please try again later.');
   } else {
     throw new Error(`No email address provided or found for ${identifier}. Please provide a valid email.`);
   }
@@ -183,21 +225,43 @@ export const verifyTwilioOTP = async (identifier: string, code: string): Promise
 // it nor replace it.
 const phoneCheckKey = (mobile: string) => `phone-check:${mobile}`;
 
-// `mobile` is a 10-digit number (toIndianMobile). Throws if the SMS failed.
-export const sendPhoneCheckOTP = async (mobile: string, template: SmsTemplateKey): Promise<void> => {
+// A code stored under `storeKey` and texted to `mobile` (a 10-digit number,
+// see toIndianMobile). Throws if the SMS failed.
+const sendSmsOnlyOTP = async (storeKey: string, mobile: string, template: SmsTemplateKey): Promise<void> => {
+  await checkSendLimit(storeKey);
   const otpCode = randomInt(100000, 1000000).toString();
-  await storeOtp(phoneCheckKey(mobile), otpCode);
+  await storeOtp(storeKey, otpCode);
   try {
     await sendTemplateSms(mobile, template, [otpCode]);
   } catch (error) {
     // Nothing went out, so no code to try, and no wait before resending.
-    await prisma.otpRequest.delete({ where: { identifier: phoneCheckKey(mobile) } }).catch(() => {});
+    await prisma.otpRequest.delete({ where: { identifier: storeKey } }).catch(() => {});
     throw error;
   }
 };
 
+export const sendPhoneCheckOTP = (mobile: string, template: SmsTemplateKey): Promise<void> =>
+  sendSmsOnlyOTP(phoneCheckKey(mobile), mobile, template);
+
 export const verifyPhoneCheckOTP = (mobile: string, code: string): Promise<any> =>
   checkOtp(phoneCheckKey(mobile), code);
+
+// Moving an account to a new mobile number (Edit Profile, in either app).
+// The number is how the account signs in, so the code goes by SMS to the new
+// number only, and is stored under the account and the number together: it
+// cannot confirm any other change, or any other number. `account` is
+// 'user:<id>' or 'worker:<id>'.
+const phoneChangeKey = (account: string, mobile: string) => `phone-change:${account}:${mobile}`;
+
+export const sendPhoneChangeOTP = async (account: string, mobile: string, template: SmsTemplateKey): Promise<void> => {
+  // Per number too, whichever account asks: no texting one number over and over.
+  const wait = await tooOften(`phone-change-to:${mobile}`, 5, 60 * 60 * 1000);
+  if (wait !== null) throw new OtpTooSoon(wait);
+  await sendSmsOnlyOTP(phoneChangeKey(account, mobile), mobile, template);
+};
+
+export const verifyPhoneChangeOTP = (account: string, mobile: string, code: string): Promise<any> =>
+  checkOtp(phoneChangeKey(account, mobile), code);
 
 // When the last code for this number was sent, in ms, or null.
 export const phoneCheckOTPSentAt = async (mobile: string): Promise<number | null> => {

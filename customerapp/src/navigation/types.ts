@@ -99,7 +99,7 @@ export type RootStackParamList = {
   MyB2BQuotes: { mode?: 'buyer' | 'owner'; status?: string; title?: string; businessId?: string } | undefined;
   MyB2BChats: undefined;
   B2BChatRoom: { businessId: string; businessName?: string; customerId: string; customerName?: string };
-  RazorpayCheckout: { amount: number; bookingId: string };
+  PaymentCheckout: { amount?: number; bookingId: string; purpose?: 'booking' | 'wallet'; billBookingId?: string };
 };
 
 export type MainTabParamList = {

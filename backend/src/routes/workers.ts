@@ -4,12 +4,17 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import fetch from 'node-fetch';
 import prisma from '../prismaClient';
-import { sendTwilioOTP, verifyTwilioOTP, sendPhoneCheckOTP, verifyPhoneCheckOTP, phoneCheckOTPSentAt } from '../lib/twilioVerify';
+import { Prisma, type Transaction } from '@prisma/client';
+import { sendTwilioOTP, verifyTwilioOTP, sendPhoneCheckOTP, verifyPhoneCheckOTP, phoneCheckOTPSentAt, sendPhoneChangeOTP, verifyPhoneChangeOTP, OtpTooSoon } from '../lib/twilioVerify';
 import { isSmsConfigured, toIndianMobile } from '../lib/sms';
-import { rateLimit } from '../lib/rateLimit';
+import { rateLimit, tooOften, clearLimit } from '../lib/rateLimit';
+import { allowOldAppBuilds } from '../lib/appCompat';
 import { sendInvoiceToCustomer, sendEarningStatementToWorker } from '../utils/emailService';
 import { sendKycEmail } from '../utils/email';
-import { sanitizeWorker, sanitizeBookingWorker } from '../utils/sanitizeWorker';
+import { sanitizeWorker, sanitizeBookingWorker, publicWorker, workerSummary } from '../utils/sanitizeWorker';
+import { partnerFacingBooking } from '../utils/partnerView';
+import { lockOrder, walletTopUpBlocked } from '../lib/razorpayOrders';
+import { confirmOnlinePayment } from '../lib/onlinePayments';
 import { sendExpoPushNotification } from '../utils/push';
 import { authenticateToken, requirePermission, requireSelfOrPermission, adminHasPage, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P, BOOKING_PAGES } from '../lib/adminPages';
@@ -21,17 +26,18 @@ import { closeUnansweredAddOns, cancelAllAddOns } from '../lib/addons';
 import { refundCancelledBooking } from '../lib/refunds';
 import { withPayAfterService } from '../lib/advancePayment';
 import { loadDeliveryPlans, purchaseDeliveryPlan, deliveryPlanStatus, hasActiveDeliveryPlan, isDeliveryServiceName } from '../lib/deliveryPlans';
+import { jwtSecret } from '../lib/jwtSecret';
 
 const router = express.Router();
 
 const signWorkerToken = (workerId: string) =>
-  jwt.sign({ id: workerId, role: 'worker' }, process.env.JWT_SECRET || 'fallback_secret', { expiresIn: '30d' });
+  jwt.sign({ id: workerId, role: 'worker' }, jwtSecret(), { expiresIn: '30d' });
 
 // Proof, handed to /register, that a new partner confirmed their mobile
 // number by SMS code during onboarding. Signed with its own secret so it can
 // never pass as a sign-in token. A day leaves room to finish the remaining
 // onboarding steps (documents, bank details) without confirming again.
-const phoneTokenSecret = () => `${process.env.JWT_SECRET || 'fallback_secret'}:partner-phone`;
+const phoneTokenSecret = () => `${jwtSecret()}:partner-phone`;
 const signPartnerPhoneToken = (mobile: string) =>
   jwt.sign({ phone: mobile }, phoneTokenSecret(), { expiresIn: '1d' });
 const partnerPhoneTokenMatches = (token: unknown, mobile: string): boolean => {
@@ -58,7 +64,7 @@ function canSeeFullWorkerRecord(req: Request, workerId?: string): boolean {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.split(' ')[1];
     if (!token) return false;
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret') as { id?: string; role?: string };
+    const decoded = jwt.verify(token, jwtSecret()) as { id?: string; role?: string };
     return decoded.role === 'admin' || (!!workerId && decoded.id === workerId);
   } catch {
     return false;
@@ -68,7 +74,9 @@ function canSeeFullWorkerRecord(req: Request, workerId?: string): boolean {
 function sanitizePublicWorker<T extends { kyc?: any; bankInfo?: any; vehicles?: any[]; transactions?: any[] }>(w: T) {
   const { kyc, bankInfo, transactions, vehicles, ...rest } = w;
   return {
-    ...rest,
+    // No phone, email, address, date of birth, wallet balance or push
+    // token, and only a rough location: these routes are public.
+    ...publicWorker(rest),
     vehicles: (vehicles || []).map((v: any) => ({
       id: v.id, type: v.type, model: v.model, capacity: v.capacity, status: v.status
     })),
@@ -141,30 +149,96 @@ function requireWorkersDeletePermission(req: Request, res: Response, next: () =>
 // workers who have at least one subcategory in that category, so a
 // category-scoped admin's "workers.read" only ever sees their own workers,
 // same idea as bookings.ts's own category filter on getAllBookings.
-const fetchWorkerList = (subcategoryId: unknown, categoryId?: string | null) => {
-  const conditions: any[] = [];
+//
+// The partners and everything linked to them are read at the same time,
+// each linked record picked by the same filter as the partners, and then
+// their services. With `include`, each relation was its own round trip to
+// the database, one after another, and "the last 10 transactions" took one
+// more round trip for every partner. `full: false` (the public list) leaves out what that list never
+// shows: bank details, transactions and all of the KYC but its status.
+const fetchWorkerList = async (subcategoryId: unknown, categoryId?: string | null, { full = true } = {}) => {
+  const conditions: Prisma.WorkerWhereInput[] = [];
   if (subcategoryId && typeof subcategoryId === 'string') {
     conditions.push({ subcategories: { some: { id: subcategoryId } } });
   }
   if (categoryId) {
     conditions.push({ subcategories: { some: { categoryId } } });
   }
-  const query: any = conditions.length > 0 ? { AND: conditions } : {};
-  return prisma.worker.findMany({
-    where: query,
-    include: {
-      subcategories: true,
-      vehicles: true,
-      kyc: true,
-      bankInfo: true,
-      transactions: { orderBy: { createdAt: 'desc' }, take: 10 },
+  const scoped = conditions.length > 0;
+  const query: Prisma.WorkerWhereInput = scoped ? { AND: conditions } : {};
+  const [workers, links, vehicles, kycs, banks, transactions] = await Promise.all([
+    prisma.worker.findMany({ where: query }),
+    // Which partner offers which service: Prisma's own table behind
+    // Worker.subcategories (A is the service, B the partner).
+    prisma.$queryRaw<{ subcategoryId: string; workerId: string }[]>`SELECT "A" AS "subcategoryId", "B" AS "workerId" FROM "_SubcategoryToWorker"`,
+    prisma.vehicle.findMany({ where: scoped ? { worker: query } : {} }),
+    full
+      ? prisma.workerKYC.findMany({ where: scoped ? { worker: query } : {} })
+      : prisma.workerKYC.findMany({ where: scoped ? { worker: query } : {}, select: { workerId: true, status: true } }),
+    full ? prisma.workerBankInfo.findMany({ where: scoped ? { worker: query } : {} }) : Promise.resolve([]),
+    full ? latestTransactionsPerWorker(10) : Promise.resolve([]),
+  ]);
+  // Each partner's services, read and ordered as the include read them.
+  const listed = new Set(workers.map((w) => w.id));
+  const partnersOf = new Map<string, string[]>();
+  for (const link of links) {
+    if (!listed.has(link.workerId)) continue;
+    const list = partnersOf.get(link.subcategoryId);
+    if (list) list.push(link.workerId);
+    else partnersOf.set(link.subcategoryId, [link.workerId]);
+  }
+  const subcategories = partnersOf.size
+    ? await prisma.subcategory.findMany({ where: { id: { in: [...partnersOf.keys()] } } })
+    : [];
+  const servicesBy = new Map<string, typeof subcategories>();
+  for (const service of subcategories) {
+    for (const workerId of partnersOf.get(service.id) || []) {
+      const list = servicesBy.get(workerId);
+      if (list) list.push(service);
+      else servicesBy.set(workerId, [service]);
     }
-  });
+  }
+  const group = <T extends { workerId: string | null }>(rows: T[]) => {
+    const map = new Map<string, T[]>();
+    for (const row of rows) {
+      if (!row.workerId) continue;
+      const list = map.get(row.workerId);
+      if (list) list.push(row);
+      else map.set(row.workerId, [row]);
+    }
+    return map;
+  };
+  const vehiclesBy = group(vehicles);
+  const kycBy = new Map(kycs.map((k) => [k.workerId, k]));
+  const bankBy = new Map(banks.map((b) => [b.workerId, b]));
+  const transactionsBy = group(transactions);
+  return workers.map((w) => ({
+    ...w,
+    subcategories: servicesBy.get(w.id) || [],
+    vehicles: vehiclesBy.get(w.id) || [],
+    kyc: kycBy.get(w.id) || null,
+    bankInfo: bankBy.get(w.id) || null,
+    transactions: transactionsBy.get(w.id) || [],
+  }));
+};
+
+// Every partner's newest `limit` transactions, newest first, in one query
+// (a window over all of them) instead of one query per partner. Columns are
+// Prisma's own field list, so rows look exactly like findMany's.
+const latestTransactionsPerWorker = async (limit: number): Promise<Transaction[]> => {
+  const columns = Prisma.join(Object.values(Prisma.TransactionScalarFieldEnum).map((f) => Prisma.raw(`"${f}"`)));
+  return prisma.$queryRaw<Transaction[]>`
+    SELECT ${columns} FROM (
+      SELECT *, ROW_NUMBER() OVER (PARTITION BY "workerId" ORDER BY "createdAt" DESC) AS "rowNumber"
+      FROM "Transaction" WHERE "workerId" IS NOT NULL
+    ) newest
+    WHERE "rowNumber" <= ${limit}
+    ORDER BY "workerId", "createdAt" DESC`;
 };
 
 const getWorkers: RequestHandler = async (req, res): Promise<void> => {
   try {
-    const workers = await fetchWorkerList(req.query.subcategoryId);
+    const workers = await fetchWorkerList(req.query.subcategoryId, null, { full: false });
     // Public route (customerapp browses workers with no token) — always
     // sanitized. The admin panel does NOT use this route; it hits
     // GET /admin/all below instead, which is gated by the same
@@ -237,13 +311,28 @@ const updateWorkerProfile: RequestHandler = async (req, res): Promise<void> => {
     const { name, email, avatar, subcategories, phone, address, experienceYears, about, skills, qrCode, dob, gender, languages, prefArea } = req.body;
     const { id } = req.params;
 
+    // The number is how a partner signs in, so their own change goes
+    // through the code sent to the new number (/:id/phone-change/...). It
+    // used to change here with no check. Admins (Partner Operations) can
+    // still correct it here. Sending the current number again changes nothing.
+    let newPhone: string | undefined;
+    if (phone) {
+      const current = await prisma.worker.findUnique({ where: { id: id as string }, select: { phone: true } });
+      const same = String(phone).replace(/\D/g, '').slice(-10) === String(current?.phone || '').replace(/\D/g, '').slice(-10);
+      if (!same && (req as AuthRequest).user?.role !== 'admin' && !allowOldAppBuilds()) {
+        res.status(400).json({ message: 'Please verify your new mobile number with the OTP sent to it. If the app does not ask for one, update Needs2U Partner to the latest version.' });
+        return;
+      }
+      if (!same) newPhone = String(phone);
+    }
+
     let worker = await prisma.worker.update({
       where: { id: id as string },
       data: {
         name,
         email,
         avatar,
-        phone,
+        phone: newPhone,
         address,
         experienceYears: experienceYears !== undefined ? parseInt(experienceYears) : undefined,
         about,
@@ -329,7 +418,7 @@ router.get('/admin/insurance-applications', requireAdminAuth, async (req: AuthRe
 // before the `/:id` route below — Express matches in registration order,
 // so `/:id` would otherwise swallow `/check-exists` as if "check-exists"
 // were an id.
-router.get('/check-exists', async (req, res): Promise<void> => {
+router.get('/check-exists', rateLimit('partner-check-exists', 60, 15 * 60 * 1000), async (req, res): Promise<void> => {
   try {
     const { email, phone } = req.query;
 
@@ -398,7 +487,8 @@ router.delete('/:id', requireWorkersDeletePermission, async (req: AuthRequest, r
 
 
 // Send OTP — phone-only (SMS). Email is no longer accepted as identifier.
-router.post('/send-otp', async (req, res): Promise<void> => {
+// Per address here; per number and per code in lib/twilioVerify.ts.
+router.post('/send-otp', rateLimit('partner-send-otp', 30, 15 * 60 * 1000), async (req, res): Promise<void> => {
   try {
     const { phone } = req.body;
     if (!phone) {
@@ -431,13 +521,18 @@ router.post('/send-otp', async (req, res): Promise<void> => {
       message: `OTP sent to +91 ${phoneDigits} via SMS.`
     });
   } catch (error: any) {
+    if (error instanceof OtpTooSoon) {
+      res.setHeader('Retry-After', String(error.retryAfterSeconds));
+      res.status(429).json({ message: error.message });
+      return;
+    }
     console.error('Error in send-otp:', error);
     res.status(500).json({ message: error?.message || 'Failed to send OTP' });
   }
 });
 
 // Verify OTP — phone-only identifier
-router.post('/verify-otp', async (req, res): Promise<void> => {
+router.post('/verify-otp', rateLimit('partner-verify-otp', 60, 15 * 60 * 1000), async (req, res): Promise<void> => {
   try {
     const { phone, otp } = req.body;
     if (!phone || !otp) {
@@ -532,6 +627,11 @@ router.post('/send-phone-otp', rateLimit('partner-phone-otp', 5, 15 * 60 * 1000)
     await sendPhoneCheckOTP(mobile, 'PARTNER_SIGNUP');
     res.json({ success: true, required: true });
   } catch (error: any) {
+    if (error instanceof OtpTooSoon) {
+      res.setHeader('Retry-After', String(error.retryAfterSeconds));
+      res.status(429).json({ message: error.message });
+      return;
+    }
     console.error('Error in send-phone-otp:', error?.message);
     res.status(502).json({ message: 'Could not send the code by SMS. Please try again in a moment.' });
   }
@@ -565,7 +665,7 @@ router.post('/verify-phone-otp', rateLimit('partner-phone-verify', 10, 15 * 60 *
 // not auto-registering — a Google email alone isn't enough to create a
 // Partner account (still needs KYC/onboarding), so an unmatched email is
 // sent to onboarding instead, same as an unmatched OTP identifier.
-router.post('/google-login', async (req, res): Promise<void> => {
+router.post('/google-login', rateLimit('partner-google-login', 50, 15 * 60 * 1000), async (req, res): Promise<void> => {
   try {
     const { accessToken } = req.body;
     if (!accessToken) {
@@ -612,7 +712,7 @@ router.post('/google-login', async (req, res): Promise<void> => {
 });
 
 // Register via phone
-router.post('/register', async (req, res): Promise<void> => {
+router.post('/register', rateLimit('partner-register', 20, 60 * 60 * 1000), async (req, res): Promise<void> => {
   try {
     const { phone, name, email, password } = req.body;
     
@@ -696,6 +796,24 @@ router.post('/register', async (req, res): Promise<void> => {
 // calls the old route anymore (workerapp's onboarding-finale re-fetch now
 // uses the token already issued by /register instead).
 
+// The partner app moves a job Accepted → Arrived → InProgress (with the
+// customer's start code) → PaymentPending → Completed. A partner could jump
+// straight to Completed, never entering the start code that shows they were
+// there, and be paid for the job.
+const PARTNER_STEPS: Record<string, string[]> = {
+  Enroute: ['Accepted'],
+  Arrived: ['Accepted', 'Enroute'],
+  InProgress: ['Accepted', 'Enroute', 'Arrived'],
+  PaymentPending: ['InProgress'],
+  Completed: ['InProgress', 'PaymentPending'],
+};
+
+// Tries at a booking's start code. The code has 4 digits and nothing limited
+// how many a partner could try: now 5 at once, then one every 3 minutes,
+// counted for every server instance together (lib/rateLimit.ts).
+const START_CODE_TRIES = 5;
+const START_CODE_WINDOW_MS = 15 * 60 * 1000;
+
 // Get assigned bookings
 router.get('/:id/bookings', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -706,7 +824,7 @@ router.get('/:id/bookings', requireSelfOrAdmin, async (req: AuthRequest, res: Re
       include: { user: true, subcategory: true },
       orderBy: { createdAt: 'desc' }
     }));
-    res.json(bookings.map(b => ({ ...b, _id: b.id })));
+    res.json(bookings.map(b => ({ ...partnerFacingBooking(b), _id: b.id })));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -754,11 +872,33 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
       return;
     }
 
-    if (status === 'InProgress') {
-      if (bookingRecord.startOtp && bookingRecord.startOtp !== otp) {
+    if (!isAdmin && status !== 'Cancelled') {
+      const from = PARTNER_STEPS[status];
+      if (!from) {
+        res.status(400).json({ message: 'This status cannot be set from the partner app.' });
+        return;
+      }
+      if (!from.includes(bookingRecord.status) && bookingRecord.status !== status) {
+        res.status(400).json({ message: `This job is ${bookingRecord.status}, so it cannot be marked ${status} yet.` });
+        return;
+      }
+    }
+
+    if (status === 'InProgress' && bookingRecord.startOtp) {
+      // Each try is counted before the code is compared, so tries sent all
+      // at once cannot get past the limit. The right code clears them.
+      const triesKey = `start-code:${bookingRecord.id}`;
+      const wait = await tooOften(triesKey, START_CODE_TRIES, START_CODE_WINDOW_MS);
+      if (wait !== null) {
+        res.setHeader('Retry-After', String(wait));
+        res.status(429).json({ message: `Too many wrong codes. Please try again in ${Math.max(1, Math.ceil(wait / 60))} minute(s).` });
+        return;
+      }
+      if (bookingRecord.startOtp !== String(otp ?? '').trim()) {
         res.status(400).json({ message: 'Invalid OTP' });
         return;
       }
+      await clearLimit(triesKey);
     }
 
     // A worker can only back out before they've actually started the job —
@@ -888,17 +1028,20 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
     // Notify customer app
     const io = req.app.get('io');
     if (io) {
-      io.emit(`booking_status_updated_${booking.id}`, {
+      // To the booking's own room, with no more about the partner than
+      // their name and photo: this went to every connected socket with the
+      // partner's whole record, password hash included.
+      io.to(`tracking_${booking.id}`).emit(`booking_status_updated_${booking.id}`, {
         status: booking.status,
         startedAt: booking.startedAt,
-        worker: booking.worker,
+        worker: workerSummary(booking.worker),
         ...(status === 'Cancelled' && { cancelledBy: 'Worker', cancelReason: booking.cancelReason })
       });
-      io.emit('update_booking_status', {
+      io.to(`tracking_${booking.id}`).emit('update_booking_status', {
         bookingId: booking.id,
         status: booking.status,
         startedAt: booking.startedAt,
-        worker: booking.worker
+        worker: workerSummary(booking.worker)
       });
     }
 
@@ -929,7 +1072,7 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
       }
     }
 
-    res.json(sanitizeBookingWorker({ ...booking, _id: booking.id }));
+    res.json(sanitizeBookingWorker({ ...partnerFacingBooking(booking), _id: booking.id }));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -1116,73 +1259,72 @@ router.post('/:id/delivery-plan/purchase', requireSelfOrAdmin, async (req: AuthR
   }
 });
 
-// Credits a worker's wallet from a real, verified Razorpay payment — mirrors
-// the customer-side /api/wallet/add-funds route exactly (same signature
-// verification against Razorpay's own Orders API, same idempotency via
-// razorpayPaymentId's unique constraint). Replaces the app's previous "Add
-// Money" flow, which was a pure client-side setTimeout that inflated the
-// displayed balance with no payment ever collected and no backend call.
+// Credits a worker's wallet from a real, verified online payment — mirrors
+// the customer-side /api/wallet/add-funds route exactly (the payment is
+// confirmed with the gateway: made by this partner, and paid; same
+// idempotency via razorpayPaymentId's unique constraint). Replaces the
+// app's previous "Add Money" flow, which was a pure client-side setTimeout
+// that inflated the displayed balance with no payment ever collected and no
+// backend call.
 router.post('/:id/wallet/add-funds', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const workerId = req.params.id as string;
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+    if (!razorpay_order_id || !razorpay_payment_id) {
       res.status(400).json({ message: 'Missing payment verification fields' });
       return;
     }
-
-    const secret = process.env.RAZORPAY_KEY_SECRET || '';
-    const expectedSignature = crypto
-      .createHmac('sha256', secret)
-      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-      .digest('hex');
-    if (expectedSignature !== razorpay_signature) {
-      res.status(400).json({ message: 'Invalid payment signature' });
+    const payment = await confirmOnlinePayment({ orderId: razorpay_order_id, paymentId: razorpay_payment_id, signature: razorpay_signature }, workerId);
+    if ('error' in payment) {
+      res.status(payment.status || 400).json({ message: payment.error });
       return;
     }
 
-    const existing = await prisma.transaction.findUnique({ where: { razorpayPaymentId: razorpay_payment_id } });
+    const existing = await prisma.transaction.findUnique({ where: { razorpayPaymentId: payment.paymentId } });
     if (existing) {
+      if (existing.workerId !== workerId || existing.type !== 'credit') {
+        res.status(400).json({ message: 'This payment was already used.' });
+        return;
+      }
       const worker = await prisma.worker.findUnique({ where: { id: workerId } });
       res.status(200).json({ transaction: { ...existing, _id: existing.id, date: existing.createdAt }, walletBalance: worker?.walletBalance ?? 0 });
       return;
     }
 
-    const keyId = process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY;
-    const keySecret = process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET;
-    if (!keyId || !keySecret) {
-      res.status(500).json({ message: 'Payment verification is not configured' });
-      return;
-    }
-
-    const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
-    const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${razorpay_order_id}`, {
-      headers: { Authorization: authHeader },
-    });
-    const orderData: any = await orderRes.json();
-    if (!orderRes.ok || typeof orderData?.amount_paid !== 'number' || orderData.amount_paid <= 0) {
+    if (!payment.paidRupees || payment.paidRupees <= 0) {
       res.status(400).json({ message: 'Could not verify the payment' });
       return;
     }
-    const amountPaid = orderData.amount_paid / 100; // paise -> rupees
+    const amountPaid = payment.paidRupees;
 
-    const [transaction, worker] = await prisma.$transaction([
-      prisma.transaction.create({
+    // Not if this payment already paid for a booking, or topped up a wallet
+    // (see lib/razorpayOrders.ts).
+    const outcome = await prisma.$transaction(async (tx) => {
+      await lockOrder(tx, payment.orderId);
+      const blocked = await walletTopUpBlocked(tx, payment.orderId);
+      if (blocked) return { blocked };
+      const transaction = await tx.transaction.create({
         data: {
           workerId,
           title: 'Wallet Recharge',
           amount: amountPaid,
           type: 'credit',
           status: 'Success',
-          razorpayOrderId: razorpay_order_id,
-          razorpayPaymentId: razorpay_payment_id,
+          razorpayOrderId: payment.orderId,
+          razorpayPaymentId: payment.paymentId,
         }
-      }),
-      prisma.worker.update({
+      });
+      const worker = await tx.worker.update({
         where: { id: workerId },
         data: { walletBalance: { increment: amountPaid } }
-      })
-    ]);
+      });
+      return { transaction, worker };
+    });
+    if ('blocked' in outcome) {
+      res.status(400).json({ message: outcome.blocked });
+      return;
+    }
+    const { transaction, worker } = outcome;
 
     res.status(200).json({ transaction: { ...transaction, _id: transaction.id, date: transaction.createdAt }, walletBalance: worker.walletBalance });
   } catch (error) {
@@ -1235,7 +1377,7 @@ router.get('/:id/jobs/available', requireSelfOrAdmin, async (req: AuthRequest, r
       orderBy: { createdAt: 'desc' }
     });
     
-    res.json(bookings.map(b => ({ ...b, _id: b.id })));
+    res.json(bookings.map(b => ({ ...partnerFacingBooking(b), _id: b.id })));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -1318,14 +1460,15 @@ router.post('/:id/jobs/:bookingId/accept', requireSelfOrAdmin, async (req: AuthR
     // Notify customer app
     const io = req.app.get('io');
     if (io) {
-      io.emit(`booking_status_updated_${updated.id}`, {
+      // Booking's own room, partner's name and photo only (see above).
+      io.to(`tracking_${updated.id}`).emit(`booking_status_updated_${updated.id}`, {
         status: 'Accepted',
-        worker: updated.worker
+        worker: workerSummary(updated.worker)
       });
-      io.emit('update_booking_status', {
+      io.to(`tracking_${updated.id}`).emit('update_booking_status', {
         bookingId: updated.id,
         status: 'Accepted',
-        worker: updated.worker
+        worker: workerSummary(updated.worker)
       });
       // Tell every other worker's app this job is gone, so a stale
       // "New Job Request" popup or Dashboard card doesn't sit there looking
@@ -1356,13 +1499,92 @@ router.post('/:id/jobs/:bookingId/accept', requireSelfOrAdmin, async (req: AuthR
       })();
     }
     
-    res.json(sanitizeBookingWorker({ ...updated, _id: updated.id }));
+    res.json(sanitizeBookingWorker({ ...partnerFacingBooking(updated), _id: updated.id }));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
 });
 
 // Update Push Token
+// Changing the partner's mobile number from Edit Profile: a code by SMS to
+// the new number, then that code (the customer version is in auth.ts). The
+// partner themselves only.
+const PARTNER_PHONE_CHANGE_SMS = 'PARTNER_SIGNUP';
+function requireSelfPartner(req: Request, res: Response, next: () => void) {
+  authenticateToken(req, res, () => {
+    const user = (req as AuthRequest).user;
+    if (user?.role === 'worker' && user.id === req.params.id) next();
+    else res.status(403).json({ message: 'Forbidden: not your account.' });
+  });
+}
+const partnerNumberTaken = async (mobile: string, workerId: string) =>
+  !!(await prisma.worker.findFirst({ where: { phone: { endsWith: mobile }, NOT: { id: workerId } }, select: { id: true } }));
+
+router.post('/:id/phone-change/send-otp', requireSelfPartner, rateLimit('partner-phone-change-send', 10, 60 * 60 * 1000), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const workerId = req.params.id as string;
+    const worker = await prisma.worker.findUnique({ where: { id: workerId }, select: { phone: true } });
+    if (!worker) {
+      res.status(404).json({ message: 'Partner not found' });
+      return;
+    }
+    const mobile = toIndianMobile(req.body?.phone);
+    if (!mobile) {
+      res.status(400).json({ message: 'Please enter a valid 10-digit mobile number.' });
+      return;
+    }
+    if (mobile === String(worker.phone || '').replace(/\D/g, '').slice(-10)) {
+      res.status(400).json({ message: 'This is already your mobile number.' });
+      return;
+    }
+    if (await partnerNumberTaken(mobile, workerId)) {
+      res.status(400).json({ message: 'This phone number already has a partner account.' });
+      return;
+    }
+    if (!isSmsConfigured(PARTNER_PHONE_CHANGE_SMS)) {
+      res.status(503).json({ message: 'A code cannot be sent by SMS right now, so the mobile number cannot be changed. Please try again later.' });
+      return;
+    }
+    await sendPhoneChangeOTP(`worker:${workerId}`, mobile, PARTNER_PHONE_CHANGE_SMS);
+    res.json({ success: true, message: `Code sent by SMS to +91 ${mobile}` });
+  } catch (error: any) {
+    if (error instanceof OtpTooSoon) {
+      res.setHeader('Retry-After', String(error.retryAfterSeconds));
+      res.status(429).json({ message: error.message });
+      return;
+    }
+    console.error('Error sending partner phone change OTP:', error?.message || error);
+    res.status(502).json({ message: 'Could not send the code by SMS. Please try again in a moment.' });
+  }
+});
+
+router.post('/:id/phone-change/verify', requireSelfPartner, rateLimit('partner-phone-change-verify', 30, 15 * 60 * 1000), async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const workerId = req.params.id as string;
+    const mobile = toIndianMobile(req.body?.phone);
+    const otp = String(req.body?.otp || '').trim();
+    if (!mobile || !otp) {
+      res.status(400).json({ message: 'The new mobile number and the code are required.' });
+      return;
+    }
+    const verification = await verifyPhoneChangeOTP(`worker:${workerId}`, mobile, otp);
+    if (verification.status !== 'approved') {
+      res.status(400).json({ message: verification.message || 'Invalid code.' });
+      return;
+    }
+    if (await partnerNumberTaken(mobile, workerId)) {
+      res.status(400).json({ message: 'This phone number already has a partner account.' });
+      return;
+    }
+    // Stored the way registration stores it.
+    const worker = await prisma.worker.update({ where: { id: workerId }, data: { phone: `+91${mobile}` }, include: { subcategories: true } });
+    res.json({ ...sanitizeWorker(worker), _id: worker.id });
+  } catch (error) {
+    console.error('Error verifying partner phone change OTP:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
 router.post('/:id/push-token', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { token } = req.body;

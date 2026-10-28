@@ -543,14 +543,20 @@ const markPayouts: RequestHandler = async (req: Request, res: Response): Promise
 // if the settlement logic ever changes.
 const getWorkerPayoutSummary: RequestHandler = async (req: Request, res: Response): Promise<void> => {
   try {
-    const holdSetting = await prisma.setting.findUnique({ where: { key: 'SETTLEMENT_HOLD_HOURS' } });
+    // All at once: each query is a round trip to the database, which in
+    // production is far from the server, and they ran one after another.
+    const [holdSetting, workers, banks, transactions] = await Promise.all([
+      prisma.setting.findUnique({ where: { key: 'SETTLEMENT_HOLD_HOURS' } }),
+      prisma.worker.findMany({ select: { id: true, name: true, walletBalance: true } }),
+      prisma.workerBankInfo.findMany(),
+      prisma.transaction.findMany({
+        where: { workerId: { not: null }, type: { in: ['earning', 'payout'] } },
+        select: { workerId: true, type: true, status: true, amount: true, createdAt: true },
+        orderBy: { createdAt: 'asc' }
+      }),
+    ]);
     const holdHours = Number(holdSetting?.value ?? 24);
-
-    const workers = await prisma.worker.findMany({ include: { bankInfo: true } });
-    const transactions = await prisma.transaction.findMany({
-      where: { workerId: { not: null }, type: { in: ['earning', 'payout'] } },
-      orderBy: { createdAt: 'asc' }
-    });
+    const bankByWorker = new Map(banks.map((b) => [b.workerId, b]));
 
     const txByWorker = new Map<string, typeof transactions>();
     for (const t of transactions) {
@@ -601,7 +607,7 @@ const getWorkerPayoutSummary: RequestHandler = async (req: Request, res: Respons
       eligible = Math.min(Math.round(eligible * 100) / 100, Math.max(0, net));
       hold = Math.max(0, Math.round((net - eligible) * 100) / 100);
 
-      const bankInfoObj: any = w.bankInfo || {};
+      const bankInfoObj: any = bankByWorker.get(w.id) || {};
       return {
         id: w.id,
         name: w.name || 'Partner Worker',

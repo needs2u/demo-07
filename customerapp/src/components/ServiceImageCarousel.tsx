@@ -43,7 +43,7 @@ interface Props {
 // duration/easing control, but genuinely smooth since the whole animation
 // now runs on the native side, not fighting it from JS every frame.
 export const ServiceImageCarousel: React.FC<Props> = ({ slides, width, height, intervalMs = 3800, contentFit = 'contain', showDots = true, renderOverlay }) => {
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<any>(null);
   const indexRef = useRef(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);

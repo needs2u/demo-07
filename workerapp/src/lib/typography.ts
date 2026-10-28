@@ -105,7 +105,7 @@ export const standardTextStyle = (style: StyleProp<TextStyle>): StyleProp<TextSt
   // at the default body size, so it is inside text.
   const isHeading = weight >= 600 && size !== undefined && size >= HEADING_MIN_SIZE;
 
-  const fixes: TextStyle = {
+  const fixes: any = {
     fontFamily: isHeading || weight === 500 ? MEDIUM : REGULAR,
     // The file chosen above already has the weight; asking for more on top
     // is what produced the artificial bold.

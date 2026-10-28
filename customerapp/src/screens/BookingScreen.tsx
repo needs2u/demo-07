@@ -692,7 +692,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
     };
   };
 
-  // The booking is only ever created AFTER Razorpay reports a real success,
+  // The booking is only ever created AFTER the online checkout reports a real success,
   // so cancelling or failing the payment never books anything. The signed
   // proof is forwarded to the create call, which independently re-verifies
   // it server-side. Used for a UPI payment of the whole bill, and for the
@@ -719,7 +719,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
 
     setIsProcessingPayment(false);
 
-    navigation.navigate('RazorpayCheckout', {
+    navigation.navigate('PaymentCheckout', {
       amount: Math.round(amount * 100),
       bookingId: orderId,
     });
@@ -766,7 +766,7 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
   };
 
   const executeFinalBooking = async (method: 'UPI' | 'Wallet' | 'COD', razorpayProof?: { orderId?: string; paymentId?: string; signature?: string }, walletTxId?: string) => {
-    // UPI comes back here via goBack() from RazorpayCheckoutScreen with the
+    // UPI comes back here via goBack() from PaymentCheckoutScreen with the
     // loading modal already switched off (it was turned off before that
     // screen opened, at handleProceedPayment above), so without this the
     // screen looked completely idle for however long the addBooking() call
