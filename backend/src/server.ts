@@ -637,6 +637,14 @@ if (process.env.DISABLE_BACKGROUND_JOBS !== 'true') setInterval(async () => {
 // records deferred (still soft-deleted, not purged) for manual admin
 // review rather than guessing at what's safe to cascade away.
 const ACCOUNT_PURGE_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+// Accounts already reported as held back: the sweep retries them every hour,
+// and saying so each time only fills the log. Said once per server start.
+const purgeDeferralsReported = new Set<string>();
+const reportPurgeDeferral = (kind: 'user' | 'worker', id: string, blockers?: string[]) => {
+  if (purgeDeferralsReported.has(`${kind}:${id}`)) return;
+  purgeDeferralsReported.add(`${kind}:${id}`);
+  console.log(`[Account purge] Keeping deleted ${kind} ${id} for now: it still has ${blockers?.join(', ')}, which are not removed automatically. An admin can review it; this is not an error.`);
+};
 // Set DISABLE_BACKGROUND_JOBS=true when running a local copy against the live
 // database, so these sweeps only run on the deployed server.
 if (process.env.DISABLE_BACKGROUND_JOBS !== 'true') setInterval(async () => {
@@ -651,7 +659,7 @@ if (process.env.DISABLE_BACKGROUND_JOBS !== 'true') setInterval(async () => {
       try {
         const result = await purgeUserAccount(u.id);
         if (!result.success) {
-          console.warn(`Deferring permanent purge of user ${u.id}: still has ${result.blockers?.join(', ')} — needs manual admin review before this can be safely deleted.`);
+          reportPurgeDeferral('user', u.id, result.blockers);
           continue;
         }
         console.log(`Permanently deleted user account ${u.id} (30-day soft-delete window elapsed)`);
@@ -668,7 +676,7 @@ if (process.env.DISABLE_BACKGROUND_JOBS !== 'true') setInterval(async () => {
       try {
         const result = await purgeWorkerAccount(w.id);
         if (!result.success) {
-          console.warn(`Deferring permanent purge of worker ${w.id}: still has ${result.blockers?.join(', ')} — needs manual admin review before this can be safely deleted.`);
+          reportPurgeDeferral('worker', w.id, result.blockers);
           continue;
         }
         console.log(`Permanently deleted worker account ${w.id} (30-day soft-delete window elapsed)`);
