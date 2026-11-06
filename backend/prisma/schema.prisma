@@ -38,6 +38,8 @@ model User {
   tickets        Ticket[]
   notifications  Notification[]
   properties     Property[] @relation("UserProperties")
+  rentalSubscriptions RentalSubscription[]
+  rentalPlanRequests  RentalPlanRequest[]
   ownedBookings  Booking[]  @relation("PropertyOwnerBookings")
   enquirerChats  PropertyChat[] @relation("EnquirerChats")
   ownerChats     PropertyChat[] @relation("OwnerChats")
@@ -45,6 +47,8 @@ model User {
   b2bQuotes      B2BQuote[]
   b2bReviews     B2BReview[]
   b2bSaved       B2BSavedBusiness[]
+  b2bProfileViews     B2BProfileView[]
+  b2bSearchAppearances B2BSearchAppearance[]
   milestones     UserMilestone[]
   cartItems      CartItem[]
   favorites      Favorite[]
@@ -216,6 +220,51 @@ model SubService {
   sortOrder     Int      @default(0)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+  serviceOptions ServiceOption[]
+}
+
+// The layer under a sub-service, for Skilled Professionals (AC Installation >
+// Split AC). See lib/serviceOptions.ts. Every field below is nullable and, when
+// null or empty, follows the sub-service, the way a sub-service follows its
+// service. Routing (Direct Worker / Our Team) and Trending / Recommended are
+// not here: they stay with the sub-service.
+model ServiceOption {
+  id            String   @id @default(uuid())
+  subServiceId  String
+  subService    SubService @relation(fields: [subServiceId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  imageUrl      String?
+  price         Float?
+  discount      Float?
+  discountType  String?  // percent or flat
+  strikeoutPrice Float?
+  displayRating  Float?
+  displayReviews String?
+  gstRate       Float?
+  gstType       String?  // percent or flat
+  convenienceRate Float?
+  convenienceType String? // percent or flat
+  insuranceFee  Float?
+  insuranceType String?  // percent or flat
+  platformFee     Float?
+  platformFeeType String? // percent or flat
+  visitationFee   Float?
+  chargesType   String?  // Inclusive or Exclusive
+  advanceRequired Boolean?
+  advanceAmount   Float?
+  estimatedTime String?
+  serviceCode   String?  @unique
+  whatsIncluded      String[] @default([])
+  whatsNotIncluded   String[] @default([])
+  whyChooseUs        String[] @default([])
+  trustSafety        String[] @default([])
+  active        Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([subServiceId])
 }
 
 model Worker {
@@ -742,6 +791,25 @@ model Property {
   amenities   String[]
   hostelType  String?
   isRented    Boolean? @default(false)
+  // '1RK' for a one-room kitchen, which is otherwise saved as 1 bedroom.
+  homeSize    String?
+  // PG and coliving: rooms of each sharing size and how many beds are empty,
+  // as [{ sharing, rooms, vacantBeds }]. The owner keeps it up to date.
+  occupancy   Json?
+  // What the owner pays for this listing (lib/rentalCosts.ts). 'Free': nothing
+  // to pay (from before costs existed, an agent's, or no cost set). 'Pending':
+  // not paid yet, so buyers cannot see it. 'Paid': paid in the app. 'Plan': one
+  // flat on an admin-assigned apartment plan.
+  listingPayment String  @default("Free")
+  // What is due, or was paid, with GST.
+  listingAmount  Float?
+  listingOrderId String?
+  listingPaymentId String?
+  listingPaidAt  DateTime?
+  // The plan chosen while its payment is pending, and the plan running.
+  rentalPlanId   String?
+  rentalSubscriptionId String?
+  subscription   RentalSubscription? @relation(fields: [rentalSubscriptionId], references: [id], onDelete: SetNull)
   ownerId     String
   owner       User     @relation("UserProperties", fields: [ownerId], references: [id])
   bookings    Booking[]
@@ -749,6 +817,108 @@ model Property {
   favorites   Favorite[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+// One price in admin's table of what a rental listing costs (lib/rentalCosts.ts).
+model RentalCost {
+  id           String   @id @default(uuid())
+  propertyType String
+  // '1RK', '1', '2', '3', '4', 'above', or 'sqft'.
+  band         String
+  // The price of that size; for 'sqft' the rate per sqft. 0 means free.
+  price        Float    @default(0)
+  // 'sqft' only: the least a listing pays.
+  minimum      Float    @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  @@unique([propertyType, band])
+}
+
+// A plan for PG/Hostel or Coliving (paid in the app) or Apartment (asked for
+// with a form, assigned by admin, paid for outside the app).
+model RentalPlan {
+  id           String   @id @default(uuid())
+  propertyType String
+  name         String
+  description  String?
+  // Before GST.
+  price        Float
+  durationDays Int
+  // PG and coliving. Null: no limit.
+  maxRooms     Int?
+  maxBeds      Int?
+  // Apartment. Null: no limit.
+  maxFlats     Int?
+  color        String   @default("#1D4ED8")
+  sortOrder    Int      @default(0)
+  active       Boolean  @default(true)
+  archivedAt   DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+  subscriptions RentalSubscription[]
+  requests     RentalPlanRequest[]
+
+  @@index([propertyType, active])
+}
+
+// An owner on a rental plan. Online ones are paid in the app; admin's record
+// what was agreed and has come in outside the app.
+model RentalSubscription {
+  id             String   @id @default(uuid())
+  planId         String
+  plan           RentalPlan @relation(fields: [planId], references: [id])
+  ownerId        String
+  owner          User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  // The PG or coliving listing it is for. Apartment plans cover many.
+  propertyId     String?
+  properties     Property[]
+  startsAt       DateTime @default(now())
+  endsAt         DateTime
+  amountDue      Float?
+  amountPaid     Float    @default(0)
+  gstAmount      Float?
+  paymentMethod  String?
+  paymentReference String?
+  paidAt         DateTime?
+  source         String   @default("admin") // online | admin
+  paymentOrderId String?
+  paymentId      String?  @unique
+  requestId      String?
+  cancelledAt    DateTime?
+  note           String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@index([ownerId, endsAt])
+  @@index([planId])
+}
+
+// An owner asking for an apartment plan from the app. Admin contacts them,
+// takes the payment outside the app and assigns the plan.
+model RentalPlanRequest {
+  id             String   @id @default(uuid())
+  // Emptied if the plan is later deleted; the name and price stay below.
+  planId         String?
+  plan           RentalPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+  planName       String
+  planTotal      Float    @default(0)
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contactName    String
+  contactPhone   String
+  contactEmail   String?
+  flats          Int?
+  message        String?
+  status         String   @default("New") // New | Contacted | Assigned | Declined
+  // Admin's own, not shown to the owner.
+  adminNote      String?
+  subscriptionId String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@index([status, createdAt])
+  @@index([userId])
 }
 
 model Favorite {
@@ -796,6 +966,10 @@ model B2BBusiness {
   locationLink String?
   lat         Float?
   lng         Float?
+  // Visible to buyers without a package, with what a listing has always had
+  // (photos, contact details, quotes). Every business that existed when
+  // packages arrived has this, and so do later ones posted for the platform.
+  freeListing Boolean  @default(false)
   // Was non-nullable, forcing every listing to have an email — relaxed so
   // an 'agent' account (see Property.postedByAgent's same pattern) can post
   // on the platform's behalf without needing a dedicated contact email per
@@ -847,9 +1021,161 @@ model B2BBusiness {
   items       B2BItem[]
   reviewList  B2BReview[]
   savedBy     B2BSavedBusiness[]
+  subscriptions     B2BSubscription[]
+  planRequests      B2BPlanRequest[]
+  profileViews      B2BProfileView[]
+  searchAppearances B2BSearchAppearance[]
 
   @@index([userId])
   @@index([isVerified, archivedAt])
+}
+
+// A package a B2B business can buy (admin: B2B > Premium Plans), set from the
+// packages Excel (lib/b2bPackagesSheet.ts), not from code. A plan (kind
+// "plan") carries features: per B2BFeature key, whether it is included and up
+// to what limit. A Top package (kind "top") is a fixed position in the
+// business's category: Top1 is rank 1. The row with isFree set is what a
+// business without a package gets: admin sets its features too, but it
+// cannot be bought or deleted.
+model B2BPlan {
+  id            String   @id @default(uuid())
+  name          String
+  description   String?
+  // Who it is for, from the Excel ("New Business owners").
+  targetCustomer String?
+  kind          String   @default("plan") // plan | top
+  rank          Int?
+  // Listing price + platformFee = taxable amount; gstPercent is on top of it.
+  price         Float    @default(0)
+  platformFee   Float    @default(0)
+  gstPercent    Float    @default(0)
+  durationDays  Int      @default(30)
+  // Free days after durationDays.
+  bonusDays     Int      @default(0)
+  color         String   @default("#1D4ED8")
+  sortOrder     Int      @default(0)
+  isFree        Boolean  @default(false)
+  // Off: not offered in the app. Running subscriptions keep it until they end.
+  active        Boolean  @default(true)
+  features      Json     @default("{}")
+  // A plan someone has bought is hidden rather than deleted.
+  archivedAt    DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+  subscriptions B2BSubscription[]
+  requests      B2BPlanRequest[]
+
+  @@index([kind, rank])
+}
+
+// One line of the package comparison, from the Excel. When the key is one
+// lib/b2bPlans.ts knows (priorityListing, photos, …) the feature really does
+// something; any other is shown on the package as a benefit and nothing more.
+model B2BFeature {
+  key        String   @id
+  label      String
+  limitLabel String?
+  limitHint  String?
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+}
+
+// A business on a package from startsAt until endsAt: bought in the app
+// (source online, with the payment) or given by admin (source admin).
+model B2BSubscription {
+  id             String   @id @default(uuid())
+  b2bBusinessId  String
+  business       B2BBusiness @relation(fields: [b2bBusinessId], references: [id], onDelete: Cascade)
+  planId         String
+  plan           B2BPlan  @relation(fields: [planId], references: [id])
+  // The owner who paid online, in the days of paying in the app; null otherwise.
+  userId         String?
+  startsAt       DateTime @default(now())
+  endsAt         DateTime
+  // Payment happens outside the app and admin records it: what was agreed, what
+  // has come in so far, how, and when. No amountDue: paid in full online.
+  amountDue      Float?
+  amountPaid     Float    @default(0)
+  paymentMethod  String?
+  paymentReference String?
+  paidAt         DateTime?
+  // What the package cost, as priced at the time.
+  listingPrice   Float?
+  platformFee    Float?
+  gstAmount      Float?
+  source         String   @default("online") // online | admin
+  // A Top package: the position, and the category it is in.
+  rank           Int?
+  categoryName   String?
+  paymentOrderId String?
+  paymentId      String?  @unique
+  cancelledAt    DateTime?
+  note           String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@index([b2bBusinessId, endsAt])
+  @@index([planId])
+  @@index([categoryName, rank, endsAt])
+}
+
+// An owner asking for a package from the app's Subscriptions page. Admin
+// contacts them, takes the payment outside the app and assigns the package.
+model B2BPlanRequest {
+  id             String   @id @default(uuid())
+  b2bBusinessId  String
+  business       B2BBusiness @relation(fields: [b2bBusinessId], references: [id], onDelete: Cascade)
+  // Emptied if the package is later deleted; the name and price stay below.
+  planId         String?
+  plan           B2BPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+  planName       String
+  planTotal      Float    @default(0)
+  userId         String
+  contactName    String
+  contactPhone   String
+  contactEmail   String?
+  message        String?
+  status         String   @default("New") // New | Contacted | Assigned | Declined
+  // Admin's own, not shown to the owner.
+  adminNote      String?
+  subscriptionId String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@index([status, createdAt])
+  @@index([userId])
+  @@index([b2bBusinessId])
+}
+
+// A signed-in buyer opening a business's page. One row per buyer per
+// business per half hour, so reopening the page does not count again.
+model B2BProfileView {
+  id            String   @id @default(uuid())
+  b2bBusinessId String
+  business      B2BBusiness @relation(fields: [b2bBusinessId], references: [id], onDelete: Cascade)
+  viewerId      String
+  viewer        User     @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  @@index([b2bBusinessId, createdAt])
+  @@index([viewerId, b2bBusinessId, createdAt])
+}
+
+// A business shown in a signed-in buyer's search results (words typed, or a
+// category opened), with what they searched. One row per buyer per business
+// per half hour.
+model B2BSearchAppearance {
+  id            String   @id @default(uuid())
+  b2bBusinessId String
+  business      B2BBusiness @relation(fields: [b2bBusinessId], references: [id], onDelete: Cascade)
+  searcherId    String
+  searcher      User     @relation(fields: [searcherId], references: [id], onDelete: Cascade)
+  query         String
+  createdAt     DateTime @default(now())
+
+  @@index([b2bBusinessId, createdAt])
+  @@index([searcherId, b2bBusinessId, createdAt])
 }
 
 // A product or service a business lists. Buyers cannot purchase these in

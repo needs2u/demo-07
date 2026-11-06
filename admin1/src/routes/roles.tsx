@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, Fragment } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { TableRowsSkeleton } from "@/components/admin/Loading";
 import { RequirePermission } from "@/components/admin/RequirePermission";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -72,9 +73,9 @@ function Roles() {
   const [newAdmin, setNewAdmin] = useState({ username: "", password: "", roleId: "", categoryId: "" });
 
   const { data: roles = [] } = useQuery({ queryKey: ["roles"], queryFn: api.getRoles });
-  const { data: admins = [] } = useQuery({ queryKey: ["admins"], queryFn: api.getAdmins });
+  const { data: admins = [], isLoading: adminsLoading } = useQuery({ queryKey: ["admins"], queryFn: api.getAdmins });
   const { data: categories = [] } = useQuery({ queryKey: ["categories"], queryFn: api.getCategories });
-  const { data: auditLog = [] } = useQuery({ queryKey: ["auditLog"], queryFn: api.getAuditLog });
+  const { data: auditLog = [], isLoading: auditLoading } = useQuery({ queryKey: ["auditLog"], queryFn: api.getAuditLog });
 
   const createRoleMutation = useMutation({
     mutationFn: api.createRole,
@@ -252,31 +253,31 @@ function Roles() {
 
           <TabsContent value="matrix" className="mt-6">
             <div className="mb-4">
-              <h2 className="text-xl font-bold font-serif mb-1">Permission matrix</h2>
+              <h2 className="text-xl font-bold mb-1">Permission matrix</h2>
               <p className="text-sm text-muted-foreground">Tick the pages each role can open. A role only sees and uses its ticked pages — every other page is locked. Hover a column header to see the role's name.</p>
             </div>
 
-            <div className="rounded-xl border border-[#e5e1d8] bg-white overflow-hidden shadow-sm">
+            <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm">
               <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-[#fbf9f4] border-b border-[#e5e1d8]">
+                <thead className="bg-muted/60 border-b border-border">
                   <tr>
-                    <th className="px-5 py-4 text-left font-bold text-[#444] text-[11px] uppercase tracking-wider w-[220px] md:w-[350px]">
+                    <th className="px-5 py-4 text-left font-bold text-muted-foreground text-[11px] uppercase tracking-wider w-[220px] md:w-[350px]">
                       Page access
                     </th>
                     {roles.map((r: any) => (
                       <th
                         key={r.id}
-                        className="px-3 py-4 text-center font-bold text-[#444] text-[11px] uppercase tracking-wider"
+                        className="px-3 py-4 text-center font-bold text-muted-foreground text-[11px] uppercase tracking-wider"
                       >
                         <div className="flex flex-col items-center gap-1">
                           <span title={r.name}>{getShorthand(r.name)}</span>
-                          <span className="normal-case font-medium text-[10px] text-[#888] tracking-normal">
+                          <span className="normal-case font-medium text-[10px] text-muted-foreground tracking-normal">
                             {toPagePermissions(r.permissions).length}/{ALL_PAGE_KEYS.length} pages
                           </span>
                           <div className="flex items-center gap-1 normal-case tracking-normal font-semibold">
                             <button onClick={() => selectAllPages(r)} className="text-[10px] text-emerald-700 hover:underline" title={"Give " + r.name + " access to every page"}>All</button>
-                            <span className="text-[#ccc]">·</span>
+                            <span className="text-border">·</span>
                             <button onClick={() => clearAllPages(r)} className="text-[10px] text-slate-500 hover:underline" title={"Remove all page access from " + r.name}>None</button>
                           </div>
                           <button
@@ -293,13 +294,13 @@ function Roles() {
                     {roles.length === 0 && <th className="px-5 py-4 text-left text-muted-foreground font-normal">Create a role to configure permissions</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#e5e1d8]">
+                <tbody className="divide-y divide-border">
                   {PERMISSION_GROUPS.map((group) => (
                     <Fragment key={group.name}>
-                      <tr className="bg-[#fbf9f4]">
+                      <tr className="bg-muted/60">
                         <td 
                           colSpan={roles.length + 1} 
-                          className="px-5 py-2.5 text-[10px] font-bold text-[#444] uppercase tracking-widest"
+                          className="px-5 py-2.5 text-[10px] font-bold text-muted-foreground uppercase tracking-widest"
                         >
                           {group.name}
                         </td>
@@ -307,10 +308,10 @@ function Roles() {
                       {group.perms.map(perm => (
                         <tr key={perm.id} className="hover:bg-slate-50 transition-colors">
                           <td className="px-5 py-3.5">
-                            <div className="font-semibold text-[#222] text-[13px]">{perm.title}</div>
-                            <div className="flex items-center gap-1.5 mt-0.5 text-[11px] font-mono text-[#666]">
+                            <div className="font-semibold text-foreground text-[13px]">{perm.title}</div>
+                            <div className="flex items-center gap-1.5 mt-0.5 text-[11px] font-mono text-muted-foreground">
                               {perm.url}
-                              <span className="text-[#ccc]">•</span>
+                              <span className="text-border">•</span>
                               <span>view, edit &amp; manage</span>
                             </div>
                           </td>
@@ -382,7 +383,8 @@ function Roles() {
                       </td>
                     </tr>
                   ))}
-                  {admins.length === 0 && (
+                  {adminsLoading && <TableRowsSkeleton columns={5} rows={4} label="Loading admins" />}
+                  {!adminsLoading && admins.length === 0 && (
                     <tr>
                       <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">No admin users found.</td>
                     </tr>
@@ -395,7 +397,7 @@ function Roles() {
 
           <TabsContent value="audit" className="mt-6">
             <div className="mb-4">
-              <h2 className="text-xl font-bold font-serif mb-1">Audit log</h2>
+              <h2 className="text-xl font-bold mb-1">Audit log</h2>
               <p className="text-sm text-muted-foreground">Who changed roles, permissions, and admin accounts, and when. Most recent first.</p>
             </div>
             <div className="rounded-lg border border-border bg-card">
@@ -431,7 +433,8 @@ function Roles() {
                       </td>
                     </tr>
                   ))}
-                  {auditLog.length === 0 && (
+                  {auditLoading && <TableRowsSkeleton columns={5} rows={4} label="Loading audit history" />}
+                  {!auditLoading && auditLog.length === 0 && (
                     <tr>
                       <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">No audit history yet.</td>
                     </tr>

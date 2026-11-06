@@ -3,6 +3,7 @@ import prisma from '../prismaClient';
 import { authenticateToken, requirePermission, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 import { notifyUser } from '../lib/b2b';
+import { loadEntitlements } from '../lib/b2bPlans';
 
 const router = express.Router();
 
@@ -49,6 +50,17 @@ const createTicket: RequestHandler = async (req, res): Promise<void> => {
       return;
     }
 
+    // Priority Support: a ticket from the owner of a business whose package
+    // includes it goes to the front of the queue (admin: Support).
+    let wanted = PRIORITIES.includes(priority) ? priority : 'Medium';
+    if (userId && wanted !== 'Urgent') {
+      const [owned, entitlements] = await Promise.all([
+        prisma.b2BBusiness.findMany({ where: { userId, archivedAt: null }, select: { id: true } }),
+        loadEntitlements(),
+      ]);
+      if (owned.some((b) => entitlements.get(b.id).features.prioritySupport?.enabled)) wanted = 'High';
+    }
+
     const ticket = await prisma.ticket.create({
       data: {
         subject,
@@ -59,7 +71,7 @@ const createTicket: RequestHandler = async (req, res): Promise<void> => {
         status: 'Open',
         // Apps that send no priority (the in-booking support form, the
         // partner app) keep the old default.
-        priority: PRIORITIES.includes(priority) ? priority : 'Medium',
+        priority: wanted,
         category: optionalText(req.body.category, 120),
         subcategory: optionalText(req.body.subcategory, 120),
         subService: optionalText(req.body.subService, 120),

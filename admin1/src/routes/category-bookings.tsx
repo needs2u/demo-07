@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { BrandSquares } from "@/components/admin/Loading";
 import { RequirePermission } from "@/components/admin/RequirePermission";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
@@ -79,7 +80,7 @@ function CategoryBookingsPage() {
     }
   };
 
-  const { data: bookings = [] } = useQuery({
+  const { data: bookings = [], isLoading: bookingsLoading } = useQuery({
     queryKey: ['bookings'],
     // Whole list once, then only what changed (lib/bookingsSync.ts).
     queryFn: getBookingsSynced,
@@ -106,10 +107,15 @@ function CategoryBookingsPage() {
     enabled: hasPermission('page.category-bookings'),
   });
 
-  const allowedCategories = categories.filter((c: any) => 
-    admin?.categoryId ? (c.id || c._id) === admin.categoryId : true
-  );
+  // Only the service categories: the marketplace's own (b2b-textiles and so on,
+  // managed on the N2U page) are not booked. An admin limited to one category
+  // still sees theirs, whichever it is.
+  const allowedCategories = categories.filter((c: any) => {
+    const id = String(c.id || c._id || '');
+    return admin?.categoryId ? id === admin.categoryId : !id.startsWith('b2b-');
+  });
 
+  // Opens on the first category in the list (Daily services, as listed today).
   useEffect(() => {
     if (!selectedMenuCategory && allowedCategories.length > 0) {
       setSelectedMenuCategory(allowedCategories[0].id || allowedCategories[0]._id);
@@ -223,9 +229,9 @@ function CategoryBookingsPage() {
       />
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          <KpiCard label="Total" value={filteredBookings.length.toString()} delta="" trend="up" />
-          <KpiCard label="Completed" value={filteredBookings.filter((b: any) => b.status === 'Completed').length.toString()} delta="" trend="up" />
-          <KpiCard label="Pending Assign" value={filteredBookings.filter((b: any) => b.status === 'Pending').length.toString()} delta="" trend="warn" />
+          <KpiCard loading={bookingsLoading} label="Total" value={filteredBookings.length.toString()} delta="" trend="up" />
+          <KpiCard loading={bookingsLoading} label="Completed" value={filteredBookings.filter((b: any) => b.status === 'Completed').length.toString()} delta="" trend="up" />
+          <KpiCard loading={bookingsLoading} label="Pending Assign" value={filteredBookings.filter((b: any) => b.status === 'Pending').length.toString()} delta="" trend="warn" />
         </div>
 
         {/* Category Menu & Service Dropdown */}
@@ -268,7 +274,7 @@ function CategoryBookingsPage() {
           </div>
         </div>
 
-        <DataTable title="Assigned Bookings" columns={cols} rows={filteredBookings} />
+        <DataTable title="Assigned Bookings" columns={cols} rows={filteredBookings} loading={bookingsLoading} />
       </div>
 
       {/* Chat Modal */}
@@ -325,9 +331,7 @@ function CategoryBookingsPage() {
 
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
               {isChatLoading ? (
-                <div className="flex items-center justify-center h-32">
-                  <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary"></div>
-                </div>
+                <BrandSquares label="Loading chat" className="h-32" />
               ) : chatHistory.length === 0 ? (
                 <div className="text-center text-muted-foreground text-sm py-10 bg-muted/20 rounded-lg border border-dashed border-border">
                   No messages exchanged yet.

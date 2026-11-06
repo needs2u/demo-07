@@ -18,6 +18,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { getPropertyImage } from './utils/imageUtils';
 import { useTranslation } from '../../constants/translations';
 import { BackButton } from '../../components/BackButton';
+import { bhkText, inr, payForListing, planEnded, rentalCostsApi, rentalTypeOf } from './utils/rentalCosts';
 
 export default function RentalsMyPropertiesScreen({ navigation }) {
   const { user, properties, loadProperties, updateProperty, deleteProperty, getMyProperties } = useStore(
@@ -81,6 +82,29 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
     );
   };
 
+  // What is owed is asked of the server, not worked out here. A listing whose
+  // plan ended may come straight back, if it costs nothing or another plan has room.
+  const handlePay = async (item) => {
+    const propertyId = item.id || item._id;
+    try {
+      const due = await rentalCostsApi.due(propertyId);
+      if (due.restored) {
+        Alert.alert('Back live', due.message);
+        await loadProperties();
+        return;
+      }
+      const payment = await payForListing(navigation, { propertyId, planId: due.planId, amount: due.total });
+      if (payment.paid) {
+        Alert.alert('Payment received', 'Thank you. Buyers will see this property once it is approved.');
+      } else if (payment.message) {
+        Alert.alert('Payment', payment.message);
+      }
+      await loadProperties();
+    } catch (error) {
+      Alert.alert('Could not start the payment', error?.response?.data?.message || 'Please try again.');
+    }
+  };
+
   const handleDelete = (item) => {
     const propertyId = item.id || item._id;
     Alert.alert(
@@ -123,6 +147,16 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
           <Text className="text-white text-xs font-bold ml-1">{t('rentalsmyprops_post_new')}</Text>
         </TouchableOpacity>
       </View>
+
+      <TouchableOpacity
+        onPress={() => navigation.navigate('Subscriptions', { section: 'rentals' })}
+        className="flex-row items-center bg-white px-5 py-2.5 border-b border-slate-100"
+        activeOpacity={0.7}
+      >
+        <Ionicons name="pricetags-outline" size={15} color="#083281" />
+        <Text className="text-xs font-bold text-[#083281] ml-2 flex-1">See listing costs and plans</Text>
+        <Ionicons name="chevron-forward" size={15} color="#64748B" />
+      </TouchableOpacity>
 
       <ScrollView
         style={{ flex: 1 }}
@@ -229,6 +263,11 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
                           <View className="w-1.5 h-1.5 rounded-full bg-white mr-1.5" />
                           <Text className="text-[11px] font-black text-white uppercase tracking-wider">{t('rentalsmyprops_rejected')}</Text>
                         </View>
+                      ) : item.listingPayment === 'Pending' || planEnded(item) ? (
+                        <View className="px-2.5 py-1 rounded-lg flex-row items-center bg-orange-600">
+                          <View className="w-1.5 h-1.5 rounded-full bg-white mr-1.5" />
+                          <Text className="text-[11px] font-black text-white uppercase tracking-wider">{planEnded(item) ? 'Plan ended' : 'Payment pending'}</Text>
+                        </View>
                       ) : !item.verified ? (
                         <View className="px-2.5 py-1 rounded-lg flex-row items-center bg-yellow-500">
                           <View className="w-1.5 h-1.5 rounded-full bg-white mr-1.5" />
@@ -277,7 +316,7 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
                       {item.bedrooms ? (
                         <View className="flex-row items-center bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-100">
                           <Ionicons name="bed-outline" size={13} color="#475569" />
-                          <Text className="text-[11px] font-bold text-slate-700 ml-1.5">{item.bedrooms} BHK</Text>
+                          <Text className="text-[11px] font-bold text-slate-700 ml-1.5">{bhkText(item)}</Text>
                         </View>
                       ) : null}
 
@@ -301,6 +340,31 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
                         </View>
                       ) : null}
                     </View>
+
+                    {/* What this listing owes, its plan and vacant beds. */}
+                    {!item.rejected && rentalTypeOf(item.type) === 'PG/Hostel' ? (
+                      <TouchableOpacity
+                        onPress={() => navigation.navigate('RentalsVacancy', { propertyId: item.id || item._id })}
+                        className="mt-3 bg-primary-light py-2.5 rounded-xl flex-row items-center justify-center"
+                        activeOpacity={0.7}
+                      >
+                        <Ionicons name="bed-outline" size={15} color="#083281" />
+                        <Text className="text-xs font-black text-[#083281] ml-1.5">
+                          {item.listingPayment === 'Pending' ? `Pay ${inr(item.listingAmount)} for your plan` : planEnded(item) ? 'Renew your plan' : 'Plan and vacant beds'}
+                        </Text>
+                      </TouchableOpacity>
+                    ) : !item.rejected && (item.listingPayment === 'Pending' || planEnded(item)) ? (
+                      <TouchableOpacity
+                        onPress={() => handlePay(item)}
+                        className="mt-3 bg-[#083281] py-2.5 rounded-xl flex-row items-center justify-center"
+                        activeOpacity={0.7}
+                      >
+                        <Ionicons name="card-outline" size={15} color="#FFFFFF" />
+                        <Text className="text-xs font-black text-white ml-1.5">
+                          {item.listingPayment === 'Pending' ? `Pay ${inr(item.listingAmount)} to send for review` : 'Plan ended: pay for this flat'}
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
 
                     {/* Action Toolbar */}
                     <View className="flex-row items-center justify-between pt-3 gap-2">

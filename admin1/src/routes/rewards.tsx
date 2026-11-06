@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { api } from "@/lib/api";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { FormSkeleton } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -183,7 +184,7 @@ function RewardsPage() {
 
       <div className="p-6 space-y-8">
         {loading ? (
-          <div className="text-sm text-muted-foreground">Loading reward settings...</div>
+          <FormSkeleton label="Loading reward settings" />
         ) : (
           <>
             {/* Global Settings */}

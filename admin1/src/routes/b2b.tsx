@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { TableSkeleton } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
 import { timestampColumn, TimestampDetails } from "@/components/admin/Timestamps";
@@ -18,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { B2BSubCategoriesTab, B2BItemsTab, B2BQuotesTab, B2BReviewsTab } from "@/components/admin/B2BMarketplaceTabs";
+import { B2BPlanRequestsTab, B2BPlansTab, B2BSubscriptionsTab, B2BPlanAnalyticsTab } from "@/components/admin/B2BPlansTabs";
 
 export const Route = createFileRoute("/b2b")({
   head: () => ({ meta: [{ title: "B2B Businesses — needs2u Admin" }, { name: "description", content: "Manage and verify B2B businesses." }] }),
@@ -28,6 +30,9 @@ const DEFAULT_BUSINESS = {
   name: "", category: "", location: "", email: "", phone: "", altPhone: "",
   description: "", images: [], brochure: null, isVerified: true,
   rating: 0, reviews: 0, isSponsored: false,
+  // Visible to buyers without a package: nobody can buy one for a listing
+  // posted for the platform. Untick for a listing an owner will pay for.
+  freeListing: true,
   // The customer account (email or phone) the listing belongs to. That
   // account receives its quote requests. Blank = nobody.
   ownerAccount: "",
@@ -55,6 +60,8 @@ function B2BBusinesses() {
   // Setting B2B_REAPPROVE_ON_EDIT: should an owner's change to the name or
   // category of an approved business need approval again?
   const [tab, setTab] = useState("businesses");
+  const { data: planRequests = [] } = useQuery({ queryKey: ["b2b-plan-requests"], queryFn: api.getB2BPlanRequests });
+  const openPlanRequests = (planRequests as any[]).filter((r) => r.status === "New" || r.status === "Contacted").length;
   const { data: settings = [] } = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
   const reapprove = (Array.isArray(settings) ? settings : []).find((s: any) => s.key === "B2B_REAPPROVE_ON_EDIT")?.value === "true";
   const reapproveMutation = useMutation({
@@ -234,6 +241,15 @@ function B2BBusinesses() {
       )
     },
     {
+      key: "freeListing",
+      label: "Listing",
+      render: (r) => (
+        <Badge variant="outline" className={r.freeListing ? 'border-green-600 text-green-700' : ''}>
+          {r.freeListing ? 'Free listing' : 'Package needed'}
+        </Badge>
+      )
+    },
+    {
       key: "actions",
       label: "Actions", 
       className: "w-[120px]",
@@ -403,6 +419,13 @@ function B2BBusinesses() {
             <option value="true">Sponsored</option>
           </select>
         </div>
+        <div className="space-y-1.5">
+          <Label>Without a package</Label>
+          <select className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm" value={state.freeListing ? "true" : "false"} onChange={e => setState({...state, freeListing: e.target.value === "true"})}>
+            <option value="true">Free listing: buyers can see it</option>
+            <option value="false">Hidden until it has a package</option>
+          </select>
+        </div>
 
         <div className="space-y-1.5 col-span-2">
           <Label>Description</Label>
@@ -537,10 +560,10 @@ function B2BBusinesses() {
       
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <KpiCard label="Total Businesses" value={businesses.length.toString()} delta="" trend="up" />
-          <KpiCard label="Verified" value={businesses.filter((c:any) => c.isVerified).length.toString()} delta="" trend="up" />
-          <KpiCard label="Pending Verification" value={businesses.filter((c:any) => !c.isVerified).length.toString()} delta="" trend="warn" />
-          <KpiCard label="Sponsored" value={businesses.filter((c:any) => c.isSponsored).length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Total Businesses" value={businesses.length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Verified" value={businesses.filter((c:any) => c.isVerified).length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Pending Verification" value={businesses.filter((c:any) => !c.isVerified).length.toString()} delta="" trend="warn" />
+          <KpiCard loading={isLoading} label="Sponsored" value={businesses.filter((c:any) => c.isSponsored).length.toString()} delta="" trend="up" />
         </div>
         
         <Tabs value={tab} onValueChange={setTab}>
@@ -550,10 +573,17 @@ function B2BBusinesses() {
             <TabsTrigger value="items">Products & Services</TabsTrigger>
             <TabsTrigger value="quotes">Quote Requests</TabsTrigger>
             <TabsTrigger value="reviews">Reviews</TabsTrigger>
+            <TabsTrigger value="plan-requests">
+              Plan Requests
+              {openPlanRequests > 0 && <span className="ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] font-semibold text-destructive-foreground">{openPlanRequests}</span>}
+            </TabsTrigger>
+            <TabsTrigger value="plans">Premium Plans</TabsTrigger>
+            <TabsTrigger value="subscriptions">Subscriptions</TabsTrigger>
+            <TabsTrigger value="plan-analytics">Plan Analytics</TabsTrigger>
           </TabsList>
           <TabsContent value="businesses" className="mt-4">
             {isLoading ? (
-              <div className="flex justify-center p-12 text-sm text-muted-foreground">Loading businesses...</div>
+              <TableSkeleton label="Loading businesses" />
             ) : (
               <DataTable title="All Businesses" columns={cols} rows={businesses} />
             )}
@@ -562,6 +592,10 @@ function B2BBusinesses() {
           <TabsContent value="items" className="mt-4"><B2BItemsTab /></TabsContent>
           <TabsContent value="quotes" className="mt-4"><B2BQuotesTab /></TabsContent>
           <TabsContent value="reviews" className="mt-4"><B2BReviewsTab /></TabsContent>
+          <TabsContent value="plan-requests" className="mt-4"><B2BPlanRequestsTab /></TabsContent>
+          <TabsContent value="plans" className="mt-4"><B2BPlansTab /></TabsContent>
+          <TabsContent value="subscriptions" className="mt-4"><B2BSubscriptionsTab /></TabsContent>
+          <TabsContent value="plan-analytics" className="mt-4"><B2BPlanAnalyticsTab /></TabsContent>
         </Tabs>
       </div>
 

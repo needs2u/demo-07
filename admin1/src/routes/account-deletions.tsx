@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { TableSkeleton } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
 import { KpiCard } from "@/components/admin/KpiCard";
@@ -118,14 +119,14 @@ function AccountDeletions() {
 
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <KpiCard label="Total Requests" value={requests.length.toString()} delta="" trend="up" />
-          <KpiCard label="Pending Review" value={pendingCount.toString()} delta="" trend="warn" />
-          <KpiCard label="Approved" value={approvedCount.toString()} delta="" trend="down" />
-          <KpiCard label="Rejected" value={rejectedCount.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Total Requests" value={requests.length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Pending Review" value={pendingCount.toString()} delta="" trend="warn" />
+          <KpiCard loading={isLoading} label="Approved" value={approvedCount.toString()} delta="" trend="down" />
+          <KpiCard loading={isLoading} label="Rejected" value={rejectedCount.toString()} delta="" trend="up" />
         </div>
 
         {isLoading ? (
-          <div className="flex justify-center p-12 text-sm text-muted-foreground">Loading requests...</div>
+          <TableSkeleton label="Loading requests" />
         ) : (
           <DataTable title="All Requests" columns={cols} rows={requests} />
         )}

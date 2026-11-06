@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
 import { File } from 'expo-file-system';
+import * as Location from 'expo-location';
 import { supabase } from './supabase';
 
 // Local dev (`expo start`) reads .env; swap it for .env.testing/.env.production
@@ -254,8 +255,22 @@ export const requestWorkerWithdrawal = async (data: { workerId: string; amount: 
   return { success: true, utr, amount: data.amount };
 };
 
+// Where the phone is now, for the server's 5 km job rule: the last fix the
+// phone already has (no wait for GPS), if it is under 10 minutes old.
+// Nothing when location is off; the server then uses the last saved one.
+const currentPosition = async (): Promise<{ lat?: number; lng?: number }> => {
+  try {
+    if ((await Location.getForegroundPermissionsAsync()).status !== 'granted') return {};
+    const fix = await Location.getLastKnownPositionAsync({ maxAge: 10 * 60 * 1000 });
+    return fix ? { lat: fix.coords.latitude, lng: fix.coords.longitude } : {};
+  } catch {
+    return {};
+  }
+};
+
+// Jobs within 5 km of the partner (the server decides, from this position).
 export const getAvailableJobs = async (workerId: string) => {
-  const response = await api.get(`/api/workers/${workerId}/jobs/available`);
+  const response = await api.get(`/api/workers/${workerId}/jobs/available`, { params: await currentPosition() });
   return response.data;
 };
 
@@ -272,7 +287,7 @@ export const confirmWorkerPhoneChange = async (workerId: string, phone: string, 
 };
 
 export const acceptJob = async (workerId: string, bookingId: string) => {
-  const response = await api.post(`/api/workers/${workerId}/jobs/${bookingId}/accept`);
+  const response = await api.post(`/api/workers/${workerId}/jobs/${bookingId}/accept`, await currentPosition());
   return response.data;
 };
 

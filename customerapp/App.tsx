@@ -20,6 +20,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import * as SystemUI from 'expo-system-ui';
 import AppNavigator from './src/navigation/AppNavigator';
 import AnimatedAppSplash from './src/components/AnimatedAppSplash';
+import AppOpeningVideo from './src/components/AppOpeningVideo';
 import ErrorBoundary from './src/components/ErrorBoundary';
 import { useStore } from './src/store/useStore';
 import { setCrashUser } from './src/lib/crashReporting';
@@ -222,11 +223,24 @@ export default function App() {
     setCrashUser(userId);
   }, [userId]);
   const isFullyReady = isReadyToShowContent && !isAuthLoading;
+  // The opening animation (AppOpeningVideo) now plays over all of this, so
+  // the native splash hands over to it as soon as its first frame is up —
+  // both are white, so there's no seam — and the app keeps loading
+  // underneath while it plays.
+  const [openingVisible, setOpeningVisible] = React.useState(false);
+  const [openingDone, setOpeningDone] = React.useState(false);
   React.useEffect(() => {
-    if (isFullyReady) {
+    if (openingVisible || isFullyReady) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [isFullyReady]);
+  }, [openingVisible, isFullyReady]);
+  const openingVideo = !openingDone && (
+    <AppOpeningVideo
+      appReady={isFullyReady}
+      onVisible={() => setOpeningVisible(true)}
+      onDone={() => setOpeningDone(true)}
+    />
+  );
 
   if (!fontsLoaded && !fontError && !fontWaitTimedOut) {
     // Was `return null` — a genuinely blank frame for however long font
@@ -234,28 +248,37 @@ export default function App() {
     // Same logo/background AnimatedAppSplash shows next, so there's no
     // visible flash/mismatch once fonts finish and that takes over.
     return (
-      <ReactNative.View style={styles.preFontSplash}>
-        <ReactNative.Image
-          source={require('./assets/n2pics/logo-full-color.png')}
-          style={styles.preFontLogo}
-          resizeMode="contain"
-        />
+      <ReactNative.View style={styles.root}>
+        <ReactNative.View style={styles.preFontSplash}>
+          <ReactNative.Image
+            source={require('./assets/n2pics/logo-full-color.png')}
+            style={styles.preFontLogo}
+            resizeMode="contain"
+          />
+        </ReactNative.View>
+        {openingVideo}
       </ReactNative.View>
     );
   }
 
   return (
-    <SafeAreaProvider>
-      <AnimatedAppSplash>
-        <ErrorBoundary>
-          <AppNavigator />
-        </ErrorBoundary>
-      </AnimatedAppSplash>
-    </SafeAreaProvider>
+    <ReactNative.View style={styles.root}>
+      <SafeAreaProvider>
+        <AnimatedAppSplash>
+          <ErrorBoundary>
+            <AppNavigator />
+          </ErrorBoundary>
+        </AnimatedAppSplash>
+      </SafeAreaProvider>
+      {openingVideo}
+    </ReactNative.View>
   );
 }
 
 const styles = ReactNative.StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   preFontSplash: {
     flex: 1,
     backgroundColor: '#ffffff',

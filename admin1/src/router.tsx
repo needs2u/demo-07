@@ -12,8 +12,8 @@ export const getRouter = (queryClient: QueryClient) => {
     routeTree,
     context: { queryClient },
     scrollRestoration: true,
-    // Hover/focus over a link now prefetches its route's data ahead of the
-    // click instead of only starting the fetch once the user navigates.
+    // Hover/focus over a link fetches its page's code ahead of the click. The
+    // page's data is fetched ahead separately: see lib/prefetch.ts.
     defaultPreload: 'intent',
     // Was 0 — every single hover re-triggered a fresh preload fetch even
     // for a route just visited seconds ago. 30s means a quick back-and-forth

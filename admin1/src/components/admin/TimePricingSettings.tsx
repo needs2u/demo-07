@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { FormSkeleton } from "@/components/admin/Loading";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -159,7 +160,7 @@ export function TimePricingSettings() {
     }
   };
 
-  if (loading) return <div className="text-sm text-muted-foreground p-4">Loading time-based pricing…</div>;
+  if (loading) return <FormSkeleton label="Loading time-based pricing" />;
 
   return (
     <div>

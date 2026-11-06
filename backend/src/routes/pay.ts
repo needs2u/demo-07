@@ -4,6 +4,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { rateLimit } from '../lib/rateLimit';
 import { ADVANCE_PAID } from '../lib/advancePayment';
 import { payBookingBill } from '../lib/bookingBill';
+import { rentalCharge, settleRentalPayment } from '../lib/rentalCosts';
 import {
   HDFC_ORDER_ID, PAYMENT_PENDING, PaymentNotConfigured, PaymentPurpose,
   createHdfcSession, hdfcConfigured, hdfcOrderStatus, newOrderId, paymentProofSignature, returnSignatureValid,
@@ -21,16 +22,24 @@ const publicBaseUrl = (req: Request): string => {
 
 const MAX_PAISE = 10_00_000 * 100;
 
-// POST /api/pay/session { amount (paise), purpose?: 'booking' | 'wallet', billBookingId? }
+// POST /api/pay/session { amount (paise), purpose?: 'booking' | 'wallet', billBookingId?, rentalPropertyId?, rentalPlanId? }
 // → { orderId, paymentUrl, amount (rupees) }
-// A customer paying for a booking, their wallet, or a finished booking's
-// bill (billBookingId: the amount is then what the booking still owes, not
-// what the app sends); a partner topping up their wallet.
+// A customer paying for a booking, their wallet, a finished booking's bill
+// (billBookingId: the amount is then what the booking still owes, not what
+// the app sends) or a rental listing (what it costs, not what the app sends);
+// a partner topping up their wallet.
 const createSession: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const user = req.user;
     if (!user?.id || (user.role !== 'customer' && user.role !== 'worker')) {
       res.status(403).json({ message: 'Access denied.' });
+      return;
+    }
+    // B2B packages are not paid for in the app: owners send a request and admin
+    // assigns them (routes/b2bPlans.ts). An older app that still asks must not
+    // be charged as if this were a booking.
+    if (req.body?.b2bPlanId) {
+      res.status(410).json({ message: 'Packages are not paid for in the app. Please send a request from Profile > Subscriptions.' });
       return;
     }
     if (!hdfcConfigured()) {
@@ -58,6 +67,22 @@ const createSession: RequestHandler = async (req: AuthRequest, res: Response): P
       paise = Math.round(due * 100);
       purpose = 'bill';
     }
+    const rentalPropertyId = typeof req.body?.rentalPropertyId === 'string' && req.body.rentalPropertyId ? req.body.rentalPropertyId : null;
+    let rentalPlanId: string | null = null;
+    let rentalDescription = '';
+    if (rentalPropertyId && !billBookingId) {
+      const charge = user.role === 'customer'
+        ? await rentalCharge(user.id, rentalPropertyId, typeof req.body?.rentalPlanId === 'string' ? req.body.rentalPlanId : null)
+        : { error: 'Listing not found.', status: 404 };
+      if ('error' in charge) {
+        res.status(charge.status || 400).json({ message: charge.error });
+        return;
+      }
+      paise = Math.round(charge.total * 100);
+      purpose = 'rental';
+      rentalPlanId = charge.planId;
+      rentalDescription = charge.description;
+    }
     if (!Number.isFinite(paise) || paise < 100 || paise > MAX_PAISE) {
       res.status(400).json({ message: 'The amount to pay must be at least ₹1.' });
       return;
@@ -71,14 +96,20 @@ const createSession: RequestHandler = async (req: AuthRequest, res: Response): P
       res.status(404).json({ message: 'Account not found.' });
       return;
     }
+    const orderId = newOrderId();
     const session = await createHdfcSession({
-      orderId: newOrderId(),
+      orderId,
       amountRupees: paise / 100,
       payer: { id: user.id, ...payer },
       purpose,
       billBookingId,
+      rentalPropertyId: purpose === 'rental' ? rentalPropertyId : null,
+      rentalPlanId: purpose === 'rental' ? rentalPlanId : null,
       returnUrl: `${publicBaseUrl(req)}/api/pay/return`,
-      description: purpose === 'wallet' ? 'Needs2U wallet top-up' : purpose === 'bill' ? `Needs2U booking #${billBookingId!.slice(-6)}` : 'Needs2U booking',
+      description: purpose === 'rental' ? rentalDescription
+        : purpose === 'wallet' ? 'Needs2U wallet top-up'
+        : purpose === 'bill' ? `Needs2U booking #${billBookingId!.slice(-6)}`
+        : 'Needs2U booking',
     });
     res.status(200).json({ orderId: session.orderId, paymentUrl: session.paymentUrl, amount: paise / 100 });
   } catch (error) {
@@ -163,6 +194,12 @@ const paymentReturn: RequestHandler = async (req: Request, res: Response): Promi
       if (order.purpose === 'bill' && order.billBookingId) {
         const outcome = await payBookingBill(order.billBookingId, orderId, paymentId, order.paidRupees, order.customerId);
         if (outcome !== 'paid') console.warn(`[HDFC] Bill for booking ${order.billBookingId} (order ${orderId}) not marked Paid: ${outcome}`);
+      }
+      if (order.purpose === 'rental' && order.rentalPropertyId) {
+        const outcome = await settleRentalPayment({
+          propertyId: order.rentalPropertyId, planId: order.rentalPlanId, orderId, paymentId, paidRupees: order.paidRupees, ownerId: order.customerId,
+        });
+        if ('error' in outcome) console.warn(`[HDFC] Rental listing ${order.rentalPropertyId} (order ${orderId}) not marked paid: ${outcome.error}`);
       }
       sendReturnPage(res, { event: 'payment.success', orderId, paymentId, signature: paymentProofSignature(order) },
         'Payment successful', 'Taking you back to the Needs2U app…');

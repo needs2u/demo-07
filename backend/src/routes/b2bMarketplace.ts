@@ -7,6 +7,7 @@ import {
   resolveMainCategory, notifyUser, refreshBusinessRating, resolveBusinessType, renameB2BCategoryEverywhere, isListingLive, ownFileUrl,
 } from '../lib/b2b';
 import { rateLimit } from '../lib/rateLimit';
+import { forBuyers, loadEntitlements } from '../lib/b2bPlans';
 
 // The B2B marketplace on top of the listings in routes/b2b.ts: categories,
 // a business's products/services, reviews, saved businesses and the
@@ -49,12 +50,15 @@ const businessCard = { id: true, name: true, location: true, logo: true, images:
 // landing page.
 router.get('/categories', async (_req: Request, res: Response) => {
   try {
-    const [tree, businesses, offCategories, offSubCategories] = await Promise.all([
+    const [tree, allBusinesses, offCategories, offSubCategories, entitlements] = await Promise.all([
       loadB2BCategoryTree(),
-      prisma.b2BBusiness.findMany({ where: { isVerified: true, archivedAt: null }, select: { category: true, subCategory: true } }),
+      prisma.b2BBusiness.findMany({ where: { isVerified: true, archivedAt: null }, select: { id: true, category: true, subCategory: true } }),
       prisma.subcategory.findMany({ where: { categoryId: 'b2b', active: false }, select: { id: true, name: true } }),
       prisma.b2BSubCategory.findMany({ select: { name: true, active: true, categoryId: true } }),
+      loadEntitlements(),
     ]);
+    // Counted only when buyers can see them.
+    const businesses = allBusinesses.filter((b) => entitlements.listed(b.id));
     // A category or sub-category admin switched off must not come back
     // through the "owner-typed" list below just because businesses still
     // carry its name. Switching a category off takes its sub-categories
@@ -218,9 +222,13 @@ router.delete('/subcategories/:subId', auth, adminOnly, async (req: Request, res
 router.get('/items', async (req: Request, res: Response) => {
   try {
     const { q, type, category, businessId, minPrice, maxPrice, sort } = req.query;
+    const entitlements = await loadEntitlements();
     const where: any = { active: true, business: { isVerified: true, archivedAt: null } };
     if (typeof type === 'string' && ITEM_TYPES.includes(type)) where.type = type;
     if (typeof businessId === 'string' && businessId) where.b2bBusinessId = businessId;
+    // Only from businesses buyers can see, looked for in the query itself so
+    // that hidden ones don't use up the 200 below.
+    else if (entitlements.listedIds) where.b2bBusinessId = { in: entitlements.listedIds };
     if (typeof category === 'string' && category && category !== 'All') where.category = { equals: category, mode: 'insensitive' };
     const min = num(minPrice);
     const max = num(maxPrice);
@@ -243,7 +251,7 @@ router.get('/items', async (req: Request, res: Response) => {
       : sort === 'price_desc' ? { price: 'desc' as const }
       : { createdAt: 'desc' as const };
     const items = await prisma.b2BItem.findMany({ where, orderBy, take: 200, include: { business: { select: businessCard } } });
-    res.json(items);
+    res.json(items.filter((item) => entitlements.listed(item.b2bBusinessId)));
   } catch (error: any) {
     console.error('Error fetching B2B items:', error);
     res.status(500).json({ message: 'Error fetching items', error: error.message });
@@ -329,7 +337,8 @@ router.get('/saved', auth, async (req: AuthRequest, res: Response) => {
       orderBy: { createdAt: 'desc' },
       include: { business: true },
     });
-    res.json(rows.filter((r) => isListingLive(r.business)).map((r) => ({ ...r.business, userId: undefined, seedRating: undefined, seedReviews: undefined, isSaved: true, isOpenNow: isOpenNow(r.business), savedAt: r.createdAt })));
+    const entitlements = await loadEntitlements();
+    res.json(rows.filter((r) => isListingLive(r.business) && entitlements.listed(r.business.id)).map((r) => ({ ...forBuyers(r.business, entitlements.get(r.business.id)), userId: undefined, seedRating: undefined, seedReviews: undefined, isSaved: true, isOpenNow: isOpenNow(r.business), savedAt: r.createdAt })));
   } catch (error: any) {
     res.status(500).json({ message: 'Error fetching saved businesses', error: error.message });
   }
@@ -706,12 +715,15 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
   try {
     const id = req.params.id as string;
     const viewer = optionalUser(req);
-    const business = await prisma.b2BBusiness.findUnique({ where: { id } });
+    const [business, entitlements] = await Promise.all([prisma.b2BBusiness.findUnique({ where: { id } }), loadEntitlements()]);
     const isOwner = !!business?.userId && business.userId === viewer?.id;
-    if (!business || business.archivedAt || (!business.isVerified && !isOwner && viewer?.role !== 'admin')) {
+    const seesAll = isOwner || viewer?.role === 'admin';
+    const listed = !!business?.isVerified && entitlements.listed(id);
+    if (!business || business.archivedAt || (!listed && !seesAll)) {
       res.status(404).json({ message: 'Business not found' });
       return;
     }
+    const entitlement = entitlements.get(id);
     const [items, reviewList, saved, tree] = await Promise.all([
       prisma.b2BItem.findMany({ where: { b2bBusinessId: id, ...(isOwner ? {} : { active: true }) }, orderBy: { createdAt: 'desc' } }),
       prisma.b2BReview.findMany({ where: { b2bBusinessId: id }, orderBy: { updatedAt: 'desc' }, take: 50, include: { user: { select: { name: true } } } }),
@@ -719,9 +731,14 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
       loadB2BCategoryTree(),
     ]);
     res.json({
-      ...business,
+      // A buyer gets what its package includes, and the owner everything.
+      ...(seesAll ? business : forBuyers(business, entitlement)),
+      isSponsored: business.isSponsored || !!entitlement.features.featuredListing?.enabled,
+      // For the owner: whether buyers can see this listing at all.
+      listedForBuyers: listed,
       // Whose account it is stays private; `isOwner` below is all a screen needs.
       userId: undefined,
+      freeListing: undefined,
       seedRating: undefined,
       seedReviews: undefined,
       businessType: resolveBusinessType(business),
@@ -772,9 +789,13 @@ router.post('/:id/items', auth, async (req: AuthRequest, res: Response): Promise
 router.get('/:id/reviews', async (req: Request, res: Response): Promise<void> => {
   try {
     const viewer = optionalUser(req);
-    const listing = await prisma.b2BBusiness.findUnique({ where: { id: req.params.id as string }, select: { isVerified: true, archivedAt: true, userId: true } });
+    const [listing, entitlements] = await Promise.all([
+      prisma.b2BBusiness.findUnique({ where: { id: req.params.id as string }, select: { isVerified: true, archivedAt: true, userId: true } }),
+      loadEntitlements(),
+    ]);
     const mine = !!listing?.userId && listing.userId === viewer?.id;
-    if (!listing || listing.archivedAt || (!listing.isVerified && !mine && viewer?.role !== 'admin')) {
+    const listed = !!listing?.isVerified && entitlements.listed(req.params.id as string);
+    if (!listing || listing.archivedAt || (!listed && !mine && viewer?.role !== 'admin')) {
       res.status(404).json({ message: 'Business not found' });
       return;
     }
@@ -799,7 +820,7 @@ router.post('/:id/reviews', auth, rateLimit('b2b-review', 10, 60 * 1000), async 
       return;
     }
     const business = await prisma.b2BBusiness.findUnique({ where: { id: b2bBusinessId } });
-    if (!business || !isListingLive(business)) {
+    if (!business || !isListingLive(business) || !(await loadEntitlements()).listed(business.id)) {
       res.status(404).json({ message: 'Business not found' });
       return;
     }
@@ -849,7 +870,7 @@ router.post('/:id/save', auth, async (req: AuthRequest, res: Response): Promise<
     const want = typeof req.body?.saved === 'boolean' ? req.body.saved : !existing;
     if (want && !existing) {
       const business = await prisma.b2BBusiness.findUnique({ where: { id: b2bBusinessId }, select: { id: true, isVerified: true, archivedAt: true } });
-      if (!business || !isListingLive(business)) {
+      if (!business || !isListingLive(business) || !(await loadEntitlements()).listed(business.id)) {
         res.status(404).json({ message: 'Business not found' });
         return;
       }

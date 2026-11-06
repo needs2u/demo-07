@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { BrandSquares } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
 import { KpiCard } from "@/components/admin/KpiCard";
@@ -118,7 +119,7 @@ const DocThumb = ({ label, alt, url, sizeClass = "w-20 h-20", bg = "bg-white" }:
 function WorkersPage() {
   const queryClient = useQueryClient();
   const { hasPermission } = useAuth();
-  const { data: workers = [] } = useQuery({
+  const { data: workers = [], isLoading } = useQuery({
     queryKey: ['workers'],
     queryFn: api.getWorkers,
   });
@@ -597,7 +598,7 @@ function WorkersPage() {
                       <div className="space-y-1">
                         <label className="text-[11px] font-medium text-slate-600">Registered Services</label>
                         {loadingSubcategories ? (
-                          <div className="text-xs text-slate-500 italic">Loading services...</div>
+                          <BrandSquares label="Loading services" className="justify-start py-2" />
                         ) : (
                           <div className="max-h-64 overflow-y-auto border rounded bg-white p-2 space-y-3">
                             {subcategoriesByCategory.map((group) => {
@@ -1092,12 +1093,12 @@ function WorkersPage() {
       />
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <KpiCard label="Total" value={workers.length.toString()} delta="" trend="up" />
-          <KpiCard label="Online Now" value={workers.filter((w: any) => w.onlineStatus).length.toString()} delta="" trend="up" />
-          <KpiCard label="Pending Verifications" value={pendingWorkers.length.toString()} delta="" trend={pendingWorkers.length > 0 ? "down" : "up"} />
-          <KpiCard label="Avg Rating" value={workers.length > 0 ? (workers.reduce((acc: number, w: any) => acc + (w.rating || 0), 0) / workers.filter((w: any) => w.rating > 0).length || 0).toFixed(1) : "0.0"} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Total" value={workers.length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Online Now" value={workers.filter((w: any) => w.onlineStatus).length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Pending Verifications" value={pendingWorkers.length.toString()} delta="" trend={pendingWorkers.length > 0 ? "down" : "up"} />
+          <KpiCard loading={isLoading} label="Avg Rating" value={workers.length > 0 ? (workers.reduce((acc: number, w: any) => acc + (w.rating || 0), 0) / workers.filter((w: any) => w.rating > 0).length || 0).toFixed(1) : "0.0"} delta="" trend="up" />
         </div>
-        <DataTable title="Worker Directory" columns={cols} rows={workers} onRowClick={(w) => { setEditingSection(null); setSelectedWorker(w); }} />
+        <DataTable title="Worker Directory" columns={cols} rows={workers} loading={isLoading} onRowClick={(w) => { setEditingSection(null); setSelectedWorker(w); }} />
       </div>
     </AdminShell>
     </RequirePermission>

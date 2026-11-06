@@ -250,6 +250,255 @@ CREATE TABLE IF NOT EXISTS "RateLimit" (
 );
 CREATE INDEX IF NOT EXISTS "RateLimit_tat_idx" ON "RateLimit"("tat");
 
+-- B2B premium plans (admin: B2B > Premium Plans), the businesses on them,
+-- and who viewed a business's page or found it in a search.
+CREATE TABLE IF NOT EXISTS "B2BPlan" (
+    "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    "name" TEXT NOT NULL,
+    "description" TEXT,
+    "price" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "durationDays" INTEGER NOT NULL DEFAULT 30,
+    "color" TEXT NOT NULL DEFAULT '#1D4ED8',
+    "sortOrder" INTEGER NOT NULL DEFAULT 0,
+    "isFree" BOOLEAN NOT NULL DEFAULT false,
+    "active" BOOLEAN NOT NULL DEFAULT true,
+    "features" JSONB NOT NULL DEFAULT '{}',
+    "archivedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS "B2BSubscription" (
+    "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    "b2bBusinessId" TEXT NOT NULL,
+    "planId" TEXT NOT NULL,
+    "userId" TEXT,
+    "startsAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "endsAt" TIMESTAMP(3) NOT NULL,
+    "amountPaid" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "source" TEXT NOT NULL DEFAULT 'online',
+    "paymentOrderId" TEXT,
+    "paymentId" TEXT,
+    "cancelledAt" TIMESTAMP(3),
+    "note" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "B2BSubscription_b2bBusinessId_fkey" FOREIGN KEY ("b2bBusinessId")
+        REFERENCES "B2BBusiness"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "B2BSubscription_planId_fkey" FOREIGN KEY ("planId")
+        REFERENCES "B2BPlan"("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "B2BSubscription_paymentId_key" ON "B2BSubscription"("paymentId");
+CREATE INDEX IF NOT EXISTS "B2BSubscription_b2bBusinessId_endsAt_idx" ON "B2BSubscription"("b2bBusinessId", "endsAt");
+CREATE INDEX IF NOT EXISTS "B2BSubscription_planId_idx" ON "B2BSubscription"("planId");
+CREATE TABLE IF NOT EXISTS "B2BProfileView" (
+    "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    "b2bBusinessId" TEXT NOT NULL,
+    "viewerId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "B2BProfileView_b2bBusinessId_fkey" FOREIGN KEY ("b2bBusinessId")
+        REFERENCES "B2BBusiness"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "B2BProfileView_viewerId_fkey" FOREIGN KEY ("viewerId")
+        REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE INDEX IF NOT EXISTS "B2BProfileView_b2bBusinessId_createdAt_idx" ON "B2BProfileView"("b2bBusinessId", "createdAt");
+CREATE INDEX IF NOT EXISTS "B2BProfileView_viewerId_b2bBusinessId_createdAt_idx" ON "B2BProfileView"("viewerId", "b2bBusinessId", "createdAt");
+CREATE TABLE IF NOT EXISTS "B2BSearchAppearance" (
+    "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    "b2bBusinessId" TEXT NOT NULL,
+    "searcherId" TEXT NOT NULL,
+    "query" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "B2BSearchAppearance_b2bBusinessId_fkey" FOREIGN KEY ("b2bBusinessId")
+        REFERENCES "B2BBusiness"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "B2BSearchAppearance_searcherId_fkey" FOREIGN KEY ("searcherId")
+        REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE INDEX IF NOT EXISTS "B2BSearchAppearance_b2bBusinessId_createdAt_idx" ON "B2BSearchAppearance"("b2bBusinessId", "createdAt");
+CREATE INDEX IF NOT EXISTS "B2BSearchAppearance_searcherId_b2bBusinessId_createdAt_idx" ON "B2BSearchAppearance"("searcherId", "b2bBusinessId", "createdAt");
+
+-- B2B packages from the Excel: price breakdown, bonus days and Top positions
+-- on the plans, what was charged and which position on a subscription, and
+-- the list of features (which used to be in the code).
+ALTER TABLE "B2BPlan" ADD COLUMN IF NOT EXISTS "targetCustomer" TEXT;
+ALTER TABLE "B2BPlan" ADD COLUMN IF NOT EXISTS "kind" TEXT NOT NULL DEFAULT 'plan';
+ALTER TABLE "B2BPlan" ADD COLUMN IF NOT EXISTS "rank" INTEGER;
+ALTER TABLE "B2BPlan" ADD COLUMN IF NOT EXISTS "platformFee" DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE "B2BPlan" ADD COLUMN IF NOT EXISTS "gstPercent" DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE "B2BPlan" ADD COLUMN IF NOT EXISTS "bonusDays" INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS "B2BPlan_kind_rank_idx" ON "B2BPlan"("kind", "rank");
+ALTER TABLE "B2BSubscription" ADD COLUMN IF NOT EXISTS "listingPrice" DOUBLE PRECISION;
+ALTER TABLE "B2BSubscription" ADD COLUMN IF NOT EXISTS "platformFee" DOUBLE PRECISION;
+ALTER TABLE "B2BSubscription" ADD COLUMN IF NOT EXISTS "gstAmount" DOUBLE PRECISION;
+ALTER TABLE "B2BSubscription" ADD COLUMN IF NOT EXISTS "rank" INTEGER;
+ALTER TABLE "B2BSubscription" ADD COLUMN IF NOT EXISTS "categoryName" TEXT;
+ALTER TABLE "B2BSubscription" ADD COLUMN IF NOT EXISTS "amountDue" DOUBLE PRECISION;
+ALTER TABLE "B2BSubscription" ADD COLUMN IF NOT EXISTS "paymentMethod" TEXT;
+ALTER TABLE "B2BSubscription" ADD COLUMN IF NOT EXISTS "paymentReference" TEXT;
+ALTER TABLE "B2BSubscription" ADD COLUMN IF NOT EXISTS "paidAt" TIMESTAMP(3);
+CREATE INDEX IF NOT EXISTS "B2BSubscription_categoryName_rank_endsAt_idx" ON "B2BSubscription"("categoryName", "rank", "endsAt");
+CREATE TABLE IF NOT EXISTS "B2BFeature" (
+    "key" TEXT PRIMARY KEY,
+    "label" TEXT NOT NULL,
+    "limitLabel" TEXT,
+    "limitHint" TEXT,
+    "sortOrder" INTEGER NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- What an owner pays to list a rental. Existing listings stay 'Free'.
+CREATE TABLE IF NOT EXISTS "RentalCost" (
+    "id" TEXT PRIMARY KEY,
+    "propertyType" TEXT NOT NULL,
+    "band" TEXT NOT NULL,
+    "price" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "minimum" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "RentalCost_propertyType_band_key" ON "RentalCost"("propertyType", "band");
+CREATE TABLE IF NOT EXISTS "RentalPlan" (
+    "id" TEXT PRIMARY KEY,
+    "propertyType" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "description" TEXT,
+    "price" DOUBLE PRECISION NOT NULL,
+    "durationDays" INTEGER NOT NULL,
+    "maxRooms" INTEGER,
+    "maxBeds" INTEGER,
+    "maxFlats" INTEGER,
+    "color" TEXT NOT NULL DEFAULT '#1D4ED8',
+    "sortOrder" INTEGER NOT NULL DEFAULT 0,
+    "active" BOOLEAN NOT NULL DEFAULT true,
+    "archivedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS "RentalPlan_propertyType_active_idx" ON "RentalPlan"("propertyType", "active");
+CREATE TABLE IF NOT EXISTS "RentalSubscription" (
+    "id" TEXT PRIMARY KEY,
+    "planId" TEXT NOT NULL REFERENCES "RentalPlan"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    "ownerId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "propertyId" TEXT,
+    "startsAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "endsAt" TIMESTAMP(3) NOT NULL,
+    "amountDue" DOUBLE PRECISION,
+    "amountPaid" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "gstAmount" DOUBLE PRECISION,
+    "paymentMethod" TEXT,
+    "paymentReference" TEXT,
+    "paidAt" TIMESTAMP(3),
+    "source" TEXT NOT NULL DEFAULT 'admin',
+    "paymentOrderId" TEXT,
+    "paymentId" TEXT,
+    "requestId" TEXT,
+    "cancelledAt" TIMESTAMP(3),
+    "note" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "RentalSubscription_paymentId_key" ON "RentalSubscription"("paymentId");
+CREATE INDEX IF NOT EXISTS "RentalSubscription_ownerId_endsAt_idx" ON "RentalSubscription"("ownerId", "endsAt");
+CREATE INDEX IF NOT EXISTS "RentalSubscription_planId_idx" ON "RentalSubscription"("planId");
+CREATE TABLE IF NOT EXISTS "RentalPlanRequest" (
+    "id" TEXT PRIMARY KEY,
+    "planId" TEXT REFERENCES "RentalPlan"("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    "planName" TEXT NOT NULL,
+    "planTotal" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "userId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "contactName" TEXT NOT NULL,
+    "contactPhone" TEXT NOT NULL,
+    "contactEmail" TEXT,
+    "flats" INTEGER,
+    "message" TEXT,
+    "status" TEXT NOT NULL DEFAULT 'New',
+    "adminNote" TEXT,
+    "subscriptionId" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS "RentalPlanRequest_status_createdAt_idx" ON "RentalPlanRequest"("status", "createdAt");
+CREATE INDEX IF NOT EXISTS "RentalPlanRequest_userId_idx" ON "RentalPlanRequest"("userId");
+ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "homeSize" TEXT;
+ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "occupancy" JSONB;
+ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "listingPayment" TEXT NOT NULL DEFAULT 'Free';
+ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "listingAmount" DOUBLE PRECISION;
+ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "listingOrderId" TEXT;
+ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "listingPaymentId" TEXT;
+ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "listingPaidAt" TIMESTAMP(3);
+ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "rentalPlanId" TEXT;
+ALTER TABLE "Property" ADD COLUMN IF NOT EXISTS "rentalSubscriptionId" TEXT REFERENCES "RentalSubscription"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+CREATE INDEX IF NOT EXISTS "Property_rentalSubscriptionId_idx" ON "Property"("rentalSubscriptionId");
+
+-- An owner's request for a package, from the app's Subscriptions page.
+CREATE TABLE IF NOT EXISTS "B2BPlanRequest" (
+    "id" TEXT PRIMARY KEY,
+    "b2bBusinessId" TEXT NOT NULL REFERENCES "B2BBusiness"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "planId" TEXT REFERENCES "B2BPlan"("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    "planName" TEXT NOT NULL,
+    "planTotal" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "userId" TEXT NOT NULL,
+    "contactName" TEXT NOT NULL,
+    "contactPhone" TEXT NOT NULL,
+    "contactEmail" TEXT,
+    "message" TEXT,
+    "status" TEXT NOT NULL DEFAULT 'New',
+    "adminNote" TEXT,
+    "subscriptionId" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS "B2BPlanRequest_status_createdAt_idx" ON "B2BPlanRequest"("status", "createdAt");
+CREATE INDEX IF NOT EXISTS "B2BPlanRequest_userId_idx" ON "B2BPlanRequest"("userId");
+CREATE INDEX IF NOT EXISTS "B2BPlanRequest_b2bBusinessId_idx" ON "B2BPlanRequest"("b2bBusinessId");
+
+-- Businesses already listed when packages arrive stay visible without one.
+-- Adding the column with DEFAULT true marks every row there is now, once: on
+-- later runs IF NOT EXISTS skips it, and new rows take the false default.
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "freeListing" BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE "B2BBusiness" ALTER COLUMN "freeListing" SET DEFAULT false;
+
+-- Service Options: the layer under a sub-service, for Skilled Professionals.
+CREATE TABLE IF NOT EXISTS "ServiceOption" (
+  "id" TEXT NOT NULL,
+  "subServiceId" TEXT NOT NULL,
+  "name" TEXT NOT NULL,
+  "description" TEXT,
+  "imageUrl" TEXT,
+  "price" DOUBLE PRECISION,
+  "discount" DOUBLE PRECISION,
+  "discountType" TEXT,
+  "strikeoutPrice" DOUBLE PRECISION,
+  "displayRating" DOUBLE PRECISION,
+  "displayReviews" TEXT,
+  "gstRate" DOUBLE PRECISION,
+  "gstType" TEXT,
+  "convenienceRate" DOUBLE PRECISION,
+  "convenienceType" TEXT,
+  "insuranceFee" DOUBLE PRECISION,
+  "insuranceType" TEXT,
+  "platformFee" DOUBLE PRECISION,
+  "platformFeeType" TEXT,
+  "visitationFee" DOUBLE PRECISION,
+  "chargesType" TEXT,
+  "advanceRequired" BOOLEAN,
+  "advanceAmount" DOUBLE PRECISION,
+  "estimatedTime" TEXT,
+  "serviceCode" TEXT,
+  "whatsIncluded" TEXT[] DEFAULT ARRAY[]::TEXT[],
+  "whatsNotIncluded" TEXT[] DEFAULT ARRAY[]::TEXT[],
+  "whyChooseUs" TEXT[] DEFAULT ARRAY[]::TEXT[],
+  "trustSafety" TEXT[] DEFAULT ARRAY[]::TEXT[],
+  "active" BOOLEAN NOT NULL DEFAULT true,
+  "sortOrder" INTEGER NOT NULL DEFAULT 0,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL,
+  CONSTRAINT "ServiceOption_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "ServiceOption_subServiceId_fkey" FOREIGN KEY ("subServiceId") REFERENCES "SubService"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "ServiceOption_serviceCode_key" ON "ServiceOption"("serviceCode");
+CREATE INDEX IF NOT EXISTS "ServiceOption_subServiceId_idx" ON "ServiceOption"("subServiceId");
+
 -- Security: the apps carry the Supabase address and its public (publishable)
 -- key, for image uploads and Google sign-in. Through Supabase's REST API that
 -- key could read, and likely change, every table without Row Level Security:

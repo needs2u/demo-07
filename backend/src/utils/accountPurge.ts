@@ -45,6 +45,7 @@ export async function purgeUserAccount(userId: string): Promise<PurgeResult> {
     // Removed listings stay, for the buyers who dealt with them, but no
     // longer belong to anyone.
     prisma.b2BBusiness.updateMany({ where: { userId, archivedAt: { not: null } }, data: { userId: null, email: null, phone: null, altPhone: null, whatsapp: null } }),
+    prisma.b2BPlanRequest.deleteMany({ where: { userId } }),
     prisma.ticket.deleteMany({ where: { userId } }),
     prisma.message.deleteMany({ where: { userId } }),
     prisma.notification.deleteMany({ where: { userId } }),

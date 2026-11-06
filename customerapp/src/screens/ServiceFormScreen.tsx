@@ -11,7 +11,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { SERVICE_IMAGES } from '../constants/mockData';
 import { useResponsive } from '../lib/useResponsive';
-import { useSubServiceOptions, getEffectiveSubServiceCategoryId, resolveEffectivePricing } from '../lib/subServiceCatalog';
+import { useSubServiceOptions, getEffectiveSubServiceCategoryId, resolveEffectivePricing, resolveDiscountedUnitPrice, normalizeSubServiceName } from '../lib/subServiceCatalog';
 import { resolveAdvanceAmount } from '../lib/advancePayment';
 import { resolveThumbnailUrl } from '../api/client';
 import { BackButton } from '../components/BackButton';
@@ -1438,12 +1438,18 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                     const cardDiscountAmount = optPricing?.discount
                       ? (optPricing.discountType === 'flat' ? optPricing.discount : (cardBasePrice * optPricing.discount) / 100)
                       : 0;
-                    const cardCurrentPrice = Math.max(0, cardBasePrice - cardDiscountAmount);
+                    // A sub-service with Service Options is priced by the one
+                    // the customer goes on to choose, so its card says
+                    // "From" the lowest of them.
+                    const cardOptionPrices = (optRow?.optionNames || []).map((name) =>
+                      resolveDiscountedUnitPrice(resolveEffectivePricing(subServiceCatalog.rowsByName[normalizeSubServiceName(name)], subcat), 0));
+                    const cardHasOptions = cardOptionPrices.length > 0;
+                    const cardCurrentPrice = cardHasOptions ? Math.min(...cardOptionPrices) : Math.max(0, cardBasePrice - cardDiscountAmount);
                     // A directly admin-entered strikeout price (no discount
                     // math needed on their end) takes priority over the
                     // discount-derived one when set.
                     const cardOriginalPrice = (optPricing?.strikeoutPrice && optPricing.strikeoutPrice > cardCurrentPrice) ? optPricing.strikeoutPrice : cardBasePrice;
-                    const cardHasDiscount = cardOriginalPrice > cardCurrentPrice;
+                    const cardHasDiscount = !cardHasOptions && cardOriginalPrice > cardCurrentPrice;
                     // The advance this sub-service needs with Cash on
                     // Delivery (its own setting, else its parent's).
                     const cardAdvance = resolveAdvanceAmount(optPricing);
@@ -1537,6 +1543,9 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
                             {/* Starting Price and Strikeout Cost Row */}
                             <View className="flex-row justify-between items-center mt-2 pt-2 border-t border-slate-100/60">
                               <View className="flex-row items-baseline">
+                                {cardHasOptions && (
+                                  <Text className="text-slate-500 font-bold text-[11px] mr-1">From</Text>
+                                )}
                                 <Text className="text-[#083281] font-black text-[17px] leading-5 mr-2">
                                   ₹{cardCurrentPrice.toFixed(2)}
                                 </Text>

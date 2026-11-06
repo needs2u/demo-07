@@ -20,7 +20,7 @@ function UsersPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { hasPermission } = useAuth();
-  const { data: users = [] } = useQuery({
+  const { data: users = [], isLoading } = useQuery({
     queryKey: ['users'],
     queryFn: api.getUsers,
   });
@@ -75,7 +75,7 @@ function UsersPage() {
       key: "role",
       label: "Role",
       render: (r) => r.role === 'agent'
-        ? <Badge className="bg-blue-600">Agent</Badge>
+        ? <Badge className="bg-info text-info-foreground">Agent</Badge>
         : r.role === 'admin'
           ? <Badge variant="secondary">Admin</Badge>
           : <span className="text-muted-foreground text-xs">Customer</span>
@@ -169,7 +169,7 @@ function UsersPage() {
     <AdminShell>
       <PageHeader
         title="User Management"
-        description={`Search, verify, and manage ${users.length} customer accounts across the platform.`}
+        description={`Search, verify, and manage ${isLoading ? "" : `${users.length} `}customer accounts across the platform.`}
         actions={
           <>
             <button onClick={onExport} className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-3 py-1.5 text-xs hover:bg-accent"><Download className="h-3.5 w-3.5" /> Export (Excel)</button>
@@ -178,16 +178,16 @@ function UsersPage() {
       />
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-          <KpiCard label="Total Users" value={users.length.toString()} delta="" trend="up" />
-          <KpiCard label="Deleted" value={users.filter((u: any) => u.status === 'Deleted').length.toString()} delta="" trend="" hint="soft-deleted accounts" />
-          <KpiCard
+          <KpiCard loading={isLoading} label="Total Users" value={users.length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Deleted" value={users.filter((u: any) => u.status === 'Deleted').length.toString()} delta="" trend="" hint="soft-deleted accounts" />
+          <KpiCard loading={isLoading}
             label="New (7d)"
             value={users.filter((u: any) => u.createdAt && (Date.now() - new Date(u.createdAt).getTime()) < 7 * 24 * 60 * 60 * 1000).length.toString()}
             delta=""
             trend="up"
           />
         </div>
-        <DataTable title="All Users" columns={cols} rows={users} />
+        <DataTable title="All Users" columns={cols} rows={users} loading={isLoading} />
       </div>
     </AdminShell>
     </RequirePermission>

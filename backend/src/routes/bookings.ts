@@ -14,7 +14,9 @@ import { loadPaymentCharges, expectedPaymentCharge, isFlatPaymentCharge, CHECKOU
 import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
 import { BOOKING_PAGES } from '../lib/adminPages';
 import { getDistanceFromLatLonInKm } from '../utils/geo';
+import { hasPosition, withinJobRadius } from '../lib/jobRadius';
 import { sanitizeWorker, customerFacingWorker, workerSummary } from '../utils/sanitizeWorker';
+import { matchServicePicks, withServiceOptions, ServicePick } from '../lib/serviceOptions';
 import { amountAppliedToOrder } from '../lib/razorpayOrders';
 import { confirmOnlinePayment } from '../lib/onlinePayments';
 
@@ -54,7 +56,13 @@ function resolveStoredServiceRequestType(
     return resolveServiceRequestType(subcategory, []);
   }
   const prefNames = String(subServicePreference).split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-  const matched = subServices.filter(s => prefNames.includes(s.name.trim().toLowerCase()));
+  const names = new Set(subServices.map(s => s.name.trim().toLowerCase()));
+  // A Service Option is stored as "<sub-service> - <option>" and goes where
+  // its sub-service goes (lib/serviceOptions.ts).
+  const matched = subServices.filter(s => {
+    const name = s.name.trim().toLowerCase();
+    return prefNames.some(pref => pref === name || (!names.has(pref) && pref.startsWith(`${name} - `)));
+  });
   return resolveServiceRequestType(subcategory, matched);
 }
 
@@ -385,6 +393,13 @@ export const resolveEffectivePricing = (subService: any, parent: any): any => {
   };
 };
 
+// What a sub-service or Service Option picked on a booking costs: an option
+// follows its sub-service wherever it is blank, which follows the service.
+const resolvePickPricing = (pick: ServicePick | null, subcategory: any): any => {
+  if (!pick) return subcategory;
+  return resolveEffectivePricing(pick.option, resolveEffectivePricing(pick.subService, subcategory));
+};
+
 // The unit price the apps actually charge: configured price less the
 // service's own discount (not a coupon — that arrives as discountAmount).
 export const resolveDiscountedUnitPrice = (pricing: any): number => {
@@ -712,7 +727,7 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // customer app uses to key its own lookup. No match (name doesn't
     // correspond to a real sub-service, or none was selected) just falls
     // back to the subcategory's own rates via resolveEffectivePricing.
-    let matchedSubService: any = null;
+    let matchedPick: ServicePick | null = null;
     // Every sub-service actually matched against subServicePreference (one
     // for a single pick, several for a CartScreen bundle) — feeds the
     // serviceRequestType routing decision below, so a bundle containing an
@@ -730,8 +745,8 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
     // "price doesn't match". Summing each matched item's own price gives an
     // honest floor for the bundle instead.
     let combinedSubServicesFloor: number | null = null;
-    // The sub-services of a bundle, each needing its own advance (below).
-    let bundleMatches: any[] = [];
+    // The picks of a bundle, each needing its own advance (below).
+    let bundlePicks: ServicePick[] = [];
     // Admin's time-based pricing (Settings > Time-Based Pricing): the period
     // this booking's start time falls in, if any. Priced at the adjusted
     // rate in the apps, so the price floor below has to use it too, or an
@@ -740,46 +755,31 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       ? findTimePricingRule(await loadTimePricingRules(), time, subcategory.categoryId)
       : null;
     if (subcategory && subServicePreference) {
-      // The whole text is tried as one sub-service name first: several real
-      // names contain a comma themselves ("Tap, Mixer Repair"), and splitting
-      // those would look for two sub-services that do not exist.
-      const wholeName = String(subServicePreference).trim();
-      const wholeMatch = wholeName.includes(',')
-        ? await prisma.subService.findFirst({ where: { subcategoryId: subcategory.id, name: { equals: wholeName, mode: 'insensitive' } } })
-        : null;
-      const prefNames = wholeMatch ? [wholeName] : wholeName.split(',').map((s) => s.trim()).filter(Boolean);
-      if (prefNames.length > 1) {
-        const matches = await prisma.subService.findMany({
-          where: { subcategoryId: subcategory.id, name: { in: prefNames, mode: 'insensitive' } }
-        });
-        if (matches.length > 0) {
-          // Each item is priced and fee'd on its own, exactly as CartScreen
-          // bills it — not the items' summed price run through the parent's
-          // rates, which disagreed with the cart whenever a sub-service had
-          // fees of its own and could reject a correctly priced bundle.
-          combinedSubServicesFloor = matches.reduce((sum, s) => {
-            const itemPricing = resolveEffectivePricing(s, subcategory);
-            return sum + resolveExpectedTotal(itemPricing, applyTimePricing(resolveDiscountedUnitPrice(itemPricing), timePricingRule));
-          }, 0);
-        }
-        matchedSubServicesForRouting = matches;
-        bundleMatches = matches;
-      } else if (prefNames.length === 1) {
-        matchedSubService = await prisma.subService.findFirst({
-          where: { subcategoryId: subcategory.id, name: { equals: prefNames[0], mode: 'insensitive' } }
-        });
-        if (matchedSubService) matchedSubServicesForRouting = [matchedSubService];
+      const subServices = await withServiceOptions(await prisma.subService.findMany({ where: { subcategoryId: subcategory.id } }));
+      const picks = matchServicePicks(subServices, String(subServicePreference));
+      matchedPick = picks.single;
+      bundlePicks = picks.bundle;
+      if (bundlePicks.length > 0) {
+        // Each item is priced and fee'd on its own, exactly as CartScreen
+        // bills it — not the items' summed price run through the parent's
+        // rates, which disagreed with the cart whenever a sub-service had
+        // fees of its own and could reject a correctly priced bundle.
+        combinedSubServicesFloor = bundlePicks.reduce((sum, pick) => {
+          const itemPricing = resolvePickPricing(pick, subcategory);
+          return sum + resolveExpectedTotal(itemPricing, applyTimePricing(resolveDiscountedUnitPrice(itemPricing), timePricingRule));
+        }, 0);
       }
+      matchedSubServicesForRouting = (matchedPick ? [matchedPick] : bundlePicks).map((pick) => pick.subService);
     }
-    const effectivePricing = resolveEffectivePricing(matchedSubService, subcategory);
+    const effectivePricing = resolvePickPricing(matchedPick, subcategory);
 
     // The advance admin set for this booking's service (Catalog), owed by a
     // Cash on Delivery booking — see lib/advancePayment.ts. A bundle needs
     // each of its sub-services' advance. Property visits never need one.
     const requiredAdvance = !subcategory || propertyId
       ? 0
-      : bundleMatches.length > 0
-        ? bundleMatches.reduce((sum, s) => sum + resolveAdvanceAmount(resolveEffectivePricing(s, subcategory)), 0)
+      : bundlePicks.length > 0
+        ? bundlePicks.reduce((sum, pick) => sum + resolveAdvanceAmount(resolvePickPricing(pick, subcategory)), 0)
         : resolveAdvanceAmount(effectivePricing);
 
     // Secure calculation for regular service bookings (not a property visit,
@@ -1132,21 +1132,13 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
             select: { id: true, lat: true, lng: true, expoPushToken: true }
           });
 
-          let finalWorkers = eligibleWorkers;
-          // Was `lat !== undefined && lng !== undefined` — a booking whose
-          // lat/lng came through as explicit `null` (not simply omitted)
-          // passed that check, then fed null into the distance formula.
-          // JS coerces null to 0 in arithmetic, not NaN, so this silently
-          // computed every worker's distance from (0, 0) — off the coast of
-          // Africa, thousands of km from any real worker — meaning the <= 5km
-          // filter excluded every worker, every time, with no error and no
-          // trace of why zero people got notified.
-          if (typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng)) {
-            finalWorkers = eligibleWorkers.filter(w => {
-              if (w.lat === null || w.lng === null) return false;
-              const dist = getDistanceFromLatLonInKm(lat, lng, w.lat, w.lng);
-              return dist <= 5;
-            });
+          // Only partners within JOB_RADIUS_KM of the job (lib/jobRadius.ts).
+          // A booking without a location used to skip this filter and go to
+          // every online partner in the country; now it goes to none, and
+          // admin assigns it (a partner 300 km away was getting jobs).
+          const finalWorkers = eligibleWorkers.filter((w) => withinJobRadius(booking, w));
+          if (!hasPosition(booking)) {
+            console.warn(`Booking ${booking.id} has no location, so no partner was alerted. Assign it from admin.`);
           }
 
           const ioInstance = req.app.get('io');
@@ -1583,7 +1575,8 @@ const assignWorkerToBooking: RequestHandler = async (req: AuthRequest, res: Resp
       // every connected socket with the partner's whole record.
       io.to(`tracking_${updated.id}`).emit(`booking_status_updated_${updated.id}`, { status: 'Accepted', worker: workerSummary(updated.worker) });
       io.to(`tracking_${updated.id}`).emit('update_booking_status', { bookingId: updated.id, status: 'Accepted', worker: workerSummary(updated.worker) });
-      io.emit('job_taken', { bookingId: updated.id });
+      // With who took it, so that partner's app keeps the job (see workers.ts).
+      io.emit('job_taken', { bookingId: updated.id, workerId: updated.workerId });
     }
 
     if (worker.expoPushToken) {

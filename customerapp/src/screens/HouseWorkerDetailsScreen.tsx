@@ -222,10 +222,16 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
   // page (this screen, with a selectedOption) only appears once a specific
   // sub-service is chosen. Subcategories with no admin sub-services skip
   // this step entirely and go straight to the rich detail page below.
-  const isBrowsingSubServices = subServiceCatalog.hasData && !selectedOption;
+  // A sub-service with Service Options (Skilled Professionals) is one more
+  // step of the same kind: choose an option here, and its row opens the rich
+  // detail page below.
+  const serviceOptionNames = selectedOptionRow?.optionNames || [];
+  const isChoosingServiceOption = serviceOptionNames.length > 0;
+  const isBrowsingSubServices = (subServiceCatalog.hasData && !selectedOption) || isChoosingServiceOption;
 
   if (isBrowsingSubServices) {
-    const filteredOptions = subServiceCatalog.options.filter((opt) =>
+    const browseOptions = isChoosingServiceOption ? serviceOptionNames : subServiceCatalog.options;
+    const filteredOptions = browseOptions.filter((opt) =>
       opt.toLowerCase().includes(subServiceSearch.trim().toLowerCase())
     );
 
@@ -242,8 +248,11 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
               <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
               <View className="flex-1">
                 <Text className="text-slate-800 font-extrabold text-lg" numberOfLines={1}>
-                  {resolvedSubcatName || 'Service'}
+                  {isChoosingServiceOption ? selectedOption : (resolvedSubcatName || 'Service')}
                 </Text>
+                {isChoosingServiceOption && (
+                  <Text className="text-slate-400 font-semibold text-xs mt-0.5">Choose an option</Text>
+                )}
               </View>
             </View>
 
@@ -261,12 +270,12 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
             </TouchableOpacity>
           </View>
 
-          {subServiceCatalog.options.length > 1 && (
+          {browseOptions.length > 1 && (
             <View className="pt-3">
               <View className="bg-white flex-row items-center px-3.5 py-1.5 rounded-[20px] border border-[#083281]/25 shadow-md shadow-slate-900/8">
                 <LucideIcon name="Search" size={15} color="#94a3b8" className="mr-2" />
                 <TextInput
-                  placeholder="Search sub-services..."
+                  placeholder={isChoosingServiceOption ? 'Search options...' : 'Search sub-services...'}
                   placeholderTextColor="#94a3b8"
                   value={subServiceSearch}
                   onChangeText={setSubServiceSearch}
@@ -291,7 +300,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
           {subServiceSearch.trim().length > 0 && filteredOptions.length === 0 && (
             <View className="items-center py-10">
               <LucideIcon name="SearchX" size={32} color="#cbd5e1" />
-              <Text className="text-slate-400 font-bold text-xs mt-2.5 text-center">No sub-services found for "{subServiceSearch}"</Text>
+              <Text className="text-slate-400 font-bold text-xs mt-2.5 text-center">No {isChoosingServiceOption ? 'options' : 'sub-services'} found for "{subServiceSearch}"</Text>
             </View>
           )}
 
@@ -331,7 +340,7 @@ export const HouseWorkerDetailsScreen: React.FC<RootStackScreenProps<'HouseWorke
                   <View className="flex-1 justify-between pr-2">
                     <View>
                       <Text className="text-slate-800 font-extrabold text-[15px] leading-5" numberOfLines={1}>
-                        {opt}
+                        {optRow?.optionName || opt}
                       </Text>
                       {/* The description line only when there is one: an empty line here
                           left a band of white that made the card look unfinished. */}

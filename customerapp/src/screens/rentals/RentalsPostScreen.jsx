@@ -11,6 +11,8 @@ import { Ionicons } from '@expo/vector-icons';
 import FilterChip from './components/FilterChip';
 import PrimaryButton from './components/PrimaryButton';
 import HomeDetailsFields, { LandmarkField, isHomeType, homeDetailsPayload } from './components/HomeDetailsFields';
+import ListingCostCard from './components/ListingCostCard';
+import { homeSizeOptions, inr, occupancyTotals, payForListing, rentalCostsApi, rentalTypeOf } from './utils/rentalCosts';
 import { amenitiesList, filterOptions } from './data/mockData';
 import { pickImages } from '../../lib/imagePicker';
 import { uploadImage } from '../../api/client';
@@ -24,7 +26,7 @@ import { BackButton } from '../../components/BackButton';
 // mirrors the same load/fallback pattern RentalsHomeScreen.jsx uses.
 const FALLBACK_PROPERTY_TYPES = ['House', 'Apartment', 'PG/Hostel', 'Villa', 'Commercial Space', 'Coworking', 'Warehouse'];
 
-export default function PostPropertyScreen({ navigation }) {
+export default function PostPropertyScreen({ navigation, route }) {
   const { user, addProperty, subcategories } = useStore(
     useShallow((state) => ({
       user: state.user,
@@ -52,6 +54,8 @@ export default function PostPropertyScreen({ navigation }) {
     bedrooms: '2',
     bathrooms: '1',
     sharing: ['1'],
+    // PG and coliving: how many rooms of each sharing size, as { '2': '5' }.
+    rooms: {},
     hostelType: 'Mens',
     area: '',
     seats: '',
@@ -84,6 +88,11 @@ export default function PostPropertyScreen({ navigation }) {
   const [isAddingAmenity, setIsAddingAmenity] = useState(false);
   const [newAmenityName, setNewAmenityName] = useState('');
   const [isLocating, setIsLocating] = useState(false);
+  // What this listing costs (worked out by the server as the form changes),
+  // and the plan chosen for a PG or coliving.
+  const [quote, setQuote] = useState(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [rentalPlanId, setRentalPlanId] = useState(null);
 
   // Updates from the latest form state, not the copy captured when this
   // render started — two updates close together (or one made after an
@@ -266,6 +275,18 @@ export default function PostPropertyScreen({ navigation }) {
       Alert.alert(t('error'), 'Please add at least one photo of the property.');
       return;
     }
+    if (quote?.mode === 'perProperty' && quote.needsArea) {
+      Alert.alert(t('error'), 'Please enter the area in sqft. The cost of this listing depends on it.');
+      return;
+    }
+    if (quote?.mode === 'plan' && occupancyTotals(occupancy).rooms === 0) {
+      Alert.alert(t('error'), 'Please enter how many rooms you have.');
+      return;
+    }
+    if (quote?.mode === 'plan' && !rentalPlanId) {
+      Alert.alert(t('error'), 'Please choose a plan for this property.');
+      return;
+    }
     setIsUploading(true);
     try {
       // Upload photos if any. A local device uri (file://...) that fails to
@@ -319,7 +340,11 @@ export default function PostPropertyScreen({ navigation }) {
         // bathroom count at all) back into a fabricated "1" — since 0 is
         // falsy — making every non-residential listing show "1 BHK / 1
         // Bathroom" it never actually had.
-        bedrooms: Number.isNaN(parseInt(form.bedrooms, 10)) ? null : parseInt(form.bedrooms, 10),
+        // 1 RK is saved as 1 bedroom, marked as a one-room kitchen.
+        bedrooms: form.bedrooms === '1RK' ? 1 : (Number.isNaN(parseInt(form.bedrooms, 10)) ? null : parseInt(form.bedrooms, 10)),
+        homeSize: form.bedrooms === '1RK' ? '1RK' : null,
+        occupancy: isPGHostel ? occupancy : undefined,
+        rentalPlanId: quote?.mode === 'plan' ? rentalPlanId : undefined,
         // PG/Hostel's bathroom picker is Common/Attached (a category), not a
         // count — form.bathrooms holds that string for this type. Routed to
         // its own bathroomType field instead of parseInt-ing 'Common' into
@@ -357,7 +382,7 @@ export default function PostPropertyScreen({ navigation }) {
         ownerAltPhone: form.ownerAltMobile ? form.ownerAltMobile.trim() : null,
       };
 
-      const { isOffline } = await addProperty(propertyData);
+      const { isOffline, property: created } = await addProperty(propertyData);
 
       if (isOffline) {
         // Never reached the real backend — saved only on this device, so
@@ -369,6 +394,22 @@ export default function PostPropertyScreen({ navigation }) {
           [{ text: t('ok') }]
         );
         return;
+      }
+
+      // It is saved. Now it is paid for, and only then goes to admin for review.
+      if (created?.listingPayment === 'Pending') {
+        const payment = await payForListing(navigation, { propertyId: created.id, planId: created.rentalPlanId, amount: created.listingAmount });
+        if (!payment.paid) {
+          Alert.alert(
+            'Saved, not paid yet',
+            payment.message || 'Your property is saved. Pay for it from My Properties to send it for review.',
+            [
+              { text: t('done'), onPress: () => navigation.goBack() },
+              { text: t('rentalspost_view_my_properties'), onPress: () => { navigation.goBack(); navigation.navigate('RentalsMyProperties'); } },
+            ]
+          );
+          return;
+        }
       }
 
       Alert.alert(
@@ -387,28 +428,62 @@ export default function PostPropertyScreen({ navigation }) {
       );
     } catch (error) {
       console.error('Error posting property:', error);
-      Alert.alert(t('error'), t('rentalspost_submit_failed'));
+      Alert.alert(t('error'), error?.response?.data?.error || t('rentalspost_submit_failed'));
     } finally {
       setIsUploading(false);
     }
   };
 
-  const bedroomOptions = ['1', '2', '3', '4', '5+'];
+  const bedroomOptions = homeSizeOptions(form.type);
   const bathroomOptions = ['1', '2', '3', '4+'];
   const furnishingOptions = ['Furnished', 'Semi Furnished', 'Unfurnished'];
   const sharingOptions = ['1', '2', '3', '4', '5'];
   const pgBathroomOptions = ['Common', 'Attached'];
 
-  const isPGHostel = form.type === 'PG/Hostel';
-  const isCommercial = form.type === 'Commercial Space' || form.type === 'Coworking' || form.type === 'Warehouse';
+  const rentalType = rentalTypeOf(form.type);
+  const isPGHostel = rentalType === 'PG/Hostel';
+  const isCommercial = rentalType === 'Commercial Space' || rentalType === 'Coworking' || rentalType === 'Warehouse';
   const isSaleMode = form.purpose === 'Sale';
+  const occupancy = isPGHostel
+    ? (form.sharing || []).map((size) => ({ sharing: Number(size), rooms: parseInt(form.rooms?.[size], 10) || 0 })).filter((r) => r.rooms > 0)
+    : [];
+  const occupancyKey = JSON.stringify(occupancy);
+  const totalRoomsAndBeds = occupancyTotals(occupancy);
+
+  // What this listing costs, asked for once the form has settled. A server from
+  // before these costs has no answer, and then there is nothing to pay.
+  useEffect(() => {
+    if (!form.type) return undefined;
+    let cancelled = false;
+    setQuoteLoading(true);
+    const timer = setTimeout(() => {
+      rentalCostsApi.quote({
+        type: form.type,
+        hostelType: isPGHostel ? form.hostelType : null,
+        bedrooms: form.bedrooms === '1RK' ? 1 : form.bedrooms,
+        homeSize: form.bedrooms === '1RK' ? '1RK' : null,
+        area: form.area,
+        occupancy,
+      })
+        .then((next) => {
+          if (cancelled) return;
+          setQuote(next);
+          if (next.mode === 'plan' && !next.plans.some((p) => p.id === rentalPlanId && p.fits)) setRentalPlanId(null);
+        })
+        .catch(() => { if (!cancelled) setQuote(null); })
+        .finally(() => { if (!cancelled) setQuoteLoading(false); });
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [form.type, form.hostelType, form.bedrooms, form.area, occupancyKey]);
 
   // Default to the first admin-managed rentals type once the list is
   // available (form starts with type: '' so we never submit a type that
   // doesn't actually match a real subcategory).
   useEffect(() => {
     if (!form.type && propertyTypes.length > 0) {
-      updateForm('type', propertyTypes[0]);
+      // Arriving from a plan on the Subscriptions page, this type is already chosen.
+      const wanted = route?.params?.type;
+      updateForm('type', (wanted && propertyTypes.find((type) => rentalTypeOf(type) === rentalTypeOf(wanted))) || propertyTypes[0]);
     }
   }, [propertyTypes.join('|'), form.type]);
 
@@ -420,6 +495,7 @@ export default function PostPropertyScreen({ navigation }) {
         bedrooms: '1',
         bathrooms: 'Common',
         sharing: ['1'],
+        rooms: {},
         hostelType: 'Mens',
         area: '',
         seats: '',
@@ -440,8 +516,9 @@ export default function PostPropertyScreen({ navigation }) {
         ...prev,
         // Coming from a commercial type, bedrooms is still that type's '0' —
         // not one of the options shown for a home, so no chip looked selected
-        // and the listing was saved as "0 BHK".
-        bedrooms: prev.bedrooms === '0' ? '2' : prev.bedrooms,
+        // and the listing was saved as "0 BHK". The same goes for a size this
+        // type does not come in, like 1 RK on a villa.
+        bedrooms: homeSizeOptions(prev.type).includes(prev.bedrooms) ? prev.bedrooms : '2',
         bathrooms: '1',
         area: '',
         seats: '',
@@ -794,6 +871,31 @@ export default function PostPropertyScreen({ navigation }) {
             </View>
           )}
 
+          {/* Rooms of each sharing size (PG and coliving): what decides the plan,
+              and the start of the vacant beds buyers see. */}
+          {isPGHostel && (form.sharing || []).length > 0 && (
+            <View className="mb-5">
+              <Text className="text-sm font-bold text-text-primary mb-2">How many rooms?</Text>
+              {[...form.sharing].sort().map((size) => (
+                <View key={size} className="flex-row items-center mb-2">
+                  <Text className="text-sm text-text-secondary flex-1">{`${size}-sharing rooms`}</Text>
+                  <TextInput
+                    value={form.rooms?.[size] || ''}
+                    onChangeText={(v) => setForm((prev) => ({ ...prev, rooms: { ...prev.rooms, [size]: v.replace(/[^0-9]/g, '') } }))}
+                    placeholder="0"
+                    placeholderTextColor="#9CA3AF"
+                    keyboardType="number-pad"
+                    maxLength={4}
+                    className="bg-gray-50 rounded-xl px-4 py-2.5 text-base text-text-primary border border-gray-100 w-24 text-center"
+                  />
+                </View>
+              ))}
+              {totalRoomsAndBeds.rooms > 0 && (
+                <Text className="text-xs text-text-secondary mt-1">{`${totalRoomsAndBeds.rooms} rooms, ${totalRoomsAndBeds.beds} beds`}</Text>
+              )}
+            </View>
+          )}
+
           {/* Kitchen / Dining Area / Balcony / family size — homes only */}
           {isHomeType(form.type) && (
             <HomeDetailsFields
@@ -949,6 +1051,14 @@ export default function PostPropertyScreen({ navigation }) {
             </View>
           </View>
 
+          <ListingCostCard
+            quote={quote}
+            loading={quoteLoading}
+            planId={rentalPlanId}
+            onPlan={setRentalPlanId}
+            onSeePlans={() => navigation.navigate('Subscriptions', { section: 'rentals' })}
+          />
+
           {/* Submit */}
           <View className="mb-10">
             {isUploading ? (
@@ -958,7 +1068,11 @@ export default function PostPropertyScreen({ navigation }) {
               </View>
             ) : (
               <PrimaryButton
-                title={t('rentalspost_title')}
+                title={(() => {
+                  const plan = quote?.mode === 'plan' ? quote.plans.find((p) => p.id === rentalPlanId) : null;
+                  const total = plan ? plan.charges.total : (quote?.mode === 'perProperty' ? quote.charges?.total : null);
+                  return total ? `Post and pay ${inr(total)}` : t('rentalspost_title');
+                })()}
                 onPress={handleSubmit}
               />
             )}

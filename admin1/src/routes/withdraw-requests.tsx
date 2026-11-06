@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { Search } from "lucide-react";
 import { toast } from "sonner";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { TableRowsSkeleton } from "@/components/admin/Loading";
 import { RequirePermission } from "@/components/admin/RequirePermission";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { KpiCard } from "@/components/admin/KpiCard";
@@ -29,7 +30,7 @@ const ticketNo = (id: string) => `WR-${String(id).slice(0, 8).toUpperCase()}`;
 
 const VIEW: Record<string, { label: string; tone: string }> = {
   Pending: { label: "Open", tone: "bg-amber-100 text-amber-800" },
-  Processing: { label: "In progress", tone: "bg-blue-100 text-blue-800" },
+  Processing: { label: "In progress", tone: "bg-info/10 text-info" },
   Paid: { label: "Paid", tone: "bg-emerald-100 text-emerald-800" },
   Failed: { label: "Rejected", tone: "bg-rose-100 text-rose-800" },
   Legacy: { label: "Old record", tone: "bg-slate-200 text-slate-700" },
@@ -118,10 +119,10 @@ function WithdrawRequests() {
         <PageHeader title="Withdraw Requests" description="Withdrawals partners have asked for in the app. Transfer the amount at your bank, then mark the request paid; reject it to return the amount to the partner's wallet." />
         <div className="p-6 space-y-5">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <KpiCard label="Open requests" value={String(count((s) => s === "Pending"))} delta="" trend="warn" hint={money(total((s) => s === "Pending"))} />
-            <KpiCard label="In progress" value={String(count((s) => s === "Processing"))} delta="" trend="up" hint={money(total((s) => s === "Processing"))} />
-            <KpiCard label="Paid" value={String(count((s) => s === "Paid"))} delta="" trend="up" hint={money(total((s) => s === "Paid"))} />
-            <KpiCard label="Rejected" value={String(count((s) => s === "Failed"))} delta="" trend="up" hint={money(total((s) => s === "Failed"))} />
+            <KpiCard loading={isLoading} label="Open requests" value={String(count((s) => s === "Pending"))} delta="" trend="warn" hint={money(total((s) => s === "Pending"))} />
+            <KpiCard loading={isLoading} label="In progress" value={String(count((s) => s === "Processing"))} delta="" trend="up" hint={money(total((s) => s === "Processing"))} />
+            <KpiCard loading={isLoading} label="Paid" value={String(count((s) => s === "Paid"))} delta="" trend="up" hint={money(total((s) => s === "Paid"))} />
+            <KpiCard loading={isLoading} label="Rejected" value={String(count((s) => s === "Failed"))} delta="" trend="up" hint={money(total((s) => s === "Failed"))} />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -160,7 +161,7 @@ function WithdrawRequests() {
               </thead>
               <tbody className="divide-y">
                 {isLoading ? (
-                  <tr><td colSpan={7} className="p-8 text-center text-muted-foreground">Loading...</td></tr>
+                  <TableRowsSkeleton columns={7} label="Loading withdraw requests" />
                 ) : isError ? (
                   <tr><td colSpan={7} className="p-8 text-center text-destructive">Could not load: {(error as any)?.response?.data?.message || (error as any)?.message}</td></tr>
                 ) : shown.length === 0 ? (
@@ -179,7 +180,7 @@ function WithdrawRequests() {
                     </td>
                     <td className="p-3 text-right font-mono font-semibold">{money(r.amount)}</td>
                     <td className="p-3"><span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${VIEW[r.status]?.tone || "bg-muted"}`}>{VIEW[r.status]?.label || r.status}</span></td>
-                    <td className="p-3 text-right"><span className="rounded-md bg-blue-50 px-2 py-1 text-blue-600">View</span></td>
+                    <td className="p-3 text-right"><span className="rounded-md bg-accent px-2 py-1 text-accent-foreground">View</span></td>
                   </tr>
                 ))}
               </tbody>

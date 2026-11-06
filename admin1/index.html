@@ -3,13 +3,75 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>needs2u Admin</title>
+    <title>Needs2U Admin</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/brand/favicon-64.png" />
+    <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
+    <link rel="preload" as="image" href="/brand/logo-full.webp" fetchpriority="high" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" />
+    <!-- Loaded without holding up the first paint: the page shows in the system font until Inter arrives. -->
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" /></noscript>
+    <!-- The opening screen is in this file, so it shows before any JavaScript has
+         arrived. It sits outside #root and fades by itself once the app draws. -->
+    <style>
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 28px;
+        background: #fff;
+        transition: opacity 0.25s ease, visibility 0.25s;
+      }
+      #root:not(:empty) + #boot-splash {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      #boot-splash img {
+        width: 168px;
+        height: auto;
+      }
+      #boot-splash div {
+        position: relative;
+        width: 168px;
+        height: 3px;
+        overflow: hidden;
+        border-radius: 3px;
+        background: #e8eaf2;
+      }
+      #boot-splash div::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        width: 45%;
+        border-radius: 3px;
+        background: linear-gradient(90deg, #082464, #047034, #7028b4);
+        animation: boot-sweep 1.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+      }
+      @keyframes boot-sweep {
+        from { transform: translateX(-100%); }
+        to { transform: translateX(223%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-splash div::after {
+          width: 100%;
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="boot-splash" role="status" aria-label="Loading Needs2U Admin">
+      <img src="/brand/logo-full.webp" width="168" height="130" alt="" />
+      <div></div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

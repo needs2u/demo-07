@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { BrandSquares } from "@/components/admin/Loading";
 import { MapContainer, TileLayer, CircleMarker, Marker, Tooltip, Popup, LayerGroup } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -88,7 +89,7 @@ export function OpsMap({ layer, activeWorkers = {} }: { layer: Layer, activeWork
   }, [layer, activeWorkers]);
 
   if (!mounted) {
-    return <div className="h-[460px] w-full grid place-items-center text-xs text-muted-foreground">Loading map…</div>;
+    return <BrandSquares label="Loading map" className="h-[460px] w-full" />;
   }
 
   const colorFor = (t: string) => {

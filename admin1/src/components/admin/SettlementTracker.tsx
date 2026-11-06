@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { TableRowsSkeleton } from "@/components/admin/Loading";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameDay, isSameMonth,
@@ -62,7 +63,7 @@ const WORDS = {
 
 const TONE: Record<string, string> = {
   Pending: "bg-amber-100 text-amber-800",
-  Processing: "bg-blue-100 text-blue-800",
+  Processing: "bg-info/10 text-info",
   Legacy: "bg-slate-200 text-slate-700",
   Paid: "bg-emerald-100 text-emerald-800",
   Refunded: "bg-emerald-100 text-emerald-800",
@@ -384,7 +385,7 @@ export function SettlementTracker({ kind }: { kind: Kind }) {
           </thead>
           <tbody className="divide-y">
             {isLoading ? (
-              <tr><td colSpan={8} className="p-6 text-center text-muted-foreground">Loading...</td></tr>
+              <TableRowsSkeleton columns={8} label="Loading settlements" />
             ) : isError ? (
               <tr><td colSpan={8} className="p-6 text-center text-destructive">Could not load: {(error as any)?.response?.data?.message || (error as any)?.message}</td></tr>
             ) : rows.length === 0 ? (

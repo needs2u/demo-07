@@ -91,7 +91,14 @@ const MIN_LINE_HEIGHT = 1.15;
 
 // Fonts a screen may still ask for by name. Everything else, including the
 // phone's own font and the display fonts some banners used, becomes Inter.
-const KEPT_FAMILIES = new Set(['monospace']);
+// The icon sets of @expo/vector-icons are kept because an icon is a character
+// in its own font: Inter has no such character, so the phone would draw a
+// placeholder box instead of the icon (the Rentals screens use these).
+const KEPT_FAMILIES = new Set([
+  'monospace',
+  'anticon', 'entypo', 'evilicons', 'feather', 'FontAwesome', 'Fontisto', 'foundation',
+  'ionicons', 'material', 'material-community', 'octicons', 'simple-line-icons', 'zocial',
+]);
 
 // The style to draw a <Text> or <TextInput> with: the screen's own style,
 // with the typeface, weight, size floor and spacing brought to the standard.

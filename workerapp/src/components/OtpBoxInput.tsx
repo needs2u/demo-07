@@ -39,12 +39,28 @@ export const OtpBoxInput: React.FC<OtpBoxInputProps> = ({
     return listenForSmsCode(length, (code) => onChangeTextRef.current(code));
   }, [smsAutofill, editable, length]);
 
+  // What a change added to box `index`: a box that already holds a digit
+  // gets the new text beside it (the cursor may be on either side).
+  const addedText = (val: string, index: number) => {
+    const old = digits[index];
+    if (!old || val.length < 2) return val;
+    if (val.startsWith(old)) return val.slice(old.length);
+    if (val.endsWith(old)) return val.slice(0, -old.length);
+    return val;
+  };
+
+  // The code in what was pasted: a run of exactly `length` digits ("Your
+  // OTP is 123456" gives 123456), otherwise every digit in it.
+  const codeIn = (text: string) => {
+    const runs = text.split(/\D+/).filter(Boolean);
+    return runs.find((run) => run.length === length) || runs.join('');
+  };
+
   const handleChange = (val: string, index: number) => {
-    let cleaned = val.replace(/\D/g, '');
-    // Typing into a box that already holds a digit gives both; keep the new one.
-    if (cleaned.length === 2 && digits[index]) {
-      cleaned = cleaned[0] === digits[index] ? cleaned[1] : cleaned[0];
-    }
+    // The whole text first: the box's own digit may have been selected and
+    // replaced by the paste.
+    const whole = codeIn(val);
+    const cleaned = whole.length === length ? whole : codeIn(addedText(val, index));
     if (cleaned.length > 1) {
       // A pasted or SMS-autofilled code: spread it over the boxes, from the
       // first box when it is the whole code, otherwise from this one.
@@ -91,8 +107,9 @@ export const OtpBoxInput: React.FC<OtpBoxInputProps> = ({
           ref={(ref) => { inputRefs.current[idx] = ref; }}
           style={[styles.otpBox, digit ? styles.otpBoxFilled : null]}
           keyboardType="number-pad"
-          // Room for a whole pasted/autofilled code; handleChange spreads it.
-          maxLength={length}
+          // No maxLength: it cut a paste short before handleChange saw it
+          // ("OTP: 123456" arrived as "OTP: 1"). handleChange reads the code
+          // out of whatever comes and spreads it over the boxes.
           textContentType={smsAutofill ? 'oneTimeCode' : 'none'}
           autoComplete={smsAutofill ? 'sms-otp' : 'off'}
           value={digit}

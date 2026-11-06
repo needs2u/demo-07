@@ -1,16 +1,15 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { PromptDialog } from "@/components/admin/PromptDialog";
-import {
-  Area, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
-  ResponsiveContainer, Tooltip, XAxis, YAxis, ComposedChart} from "recharts";
+import { ChartSkeleton } from "@/components/admin/Loading";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Download, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
 export const Route = createFileRoute("/")({
@@ -27,13 +26,24 @@ const pieColors = ["var(--color-chart-1)","var(--color-chart-2)","var(--color-ch
 
 import { DateRangePicker, DateFilter } from "@/components/admin/DateRangePicker";
 
+const chartFile = () => import("@/components/admin/DashboardCharts");
+const RevenueChart = lazy(() => chartFile().then((m) => ({ default: m.RevenueChart })));
+const ServiceMixChart = lazy(() => chartFile().then((m) => ({ default: m.ServiceMixChart })));
+const CityChart = lazy(() => chartFile().then((m) => ({ default: m.CityChart })));
+
+function RingSkeleton() {
+  return <div className="flex h-full items-center justify-center"><Skeleton className="h-[150px] w-[150px] rounded-full" /></div>;
+}
+
 function Dashboard() {
   const navigate = useNavigate();
   const [dateFilter, setDateFilter] = useState<DateFilter>({ range: "7D" });
-  
-  const { data: stats } = useQuery({
+
+  const { data: stats, isLoading } = useQuery({
     queryKey: ['dashboardStats', dateFilter],
     queryFn: () => api.getDashboardStats(dateFilter),
+    // Changing the date range keeps the last numbers up until the new ones arrive.
+    placeholderData: keepPreviousData,
   });
 
   const kpis = stats?.kpis || [];
@@ -108,7 +118,14 @@ function Dashboard() {
             const target = i === 0 ? "/" : i === 1 ? "/bookings" : i === 2 ? "/live-ops" : "/users";
             return <KpiCard key={k.label} onClick={() => navigate({ to: target })} {...k} />;
           })}
-          {kpis.length === 0 && <span className="text-sm text-slate-500">No KPI data</span>}
+          {isLoading && Array.from({ length: 4 }, (_, i) => (
+            <div key={i} role={i === 0 ? "status" : undefined} aria-label={i === 0 ? "Loading dashboard" : undefined} className="space-y-3 rounded-lg border border-border bg-card p-4">
+              <Skeleton className="h-3 w-1/2" />
+              <Skeleton className="h-6 w-2/3" />
+              <Skeleton className="h-3 w-1/3" />
+            </div>
+          ))}
+          {!isLoading && kpis.length === 0 && <span className="text-sm text-slate-500">No KPI data</span>}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
@@ -116,30 +133,13 @@ function Dashboard() {
             <div className="flex items-center justify-between mb-3">
               <div>
                 <div className="text-sm font-semibold">Revenue & Bookings</div>
-                <div className="text-[11px] text-muted-foreground">GMV in ₹Cr · Bookings in thousands</div>
+                <div className="text-[11px] text-muted-foreground">Revenue in ₹ (left axis), number of bookings (right axis), by day of the week</div>
               </div>
             </div>
             <div className="h-[260px]">
-              <ResponsiveContainer>
-                <ComposedChart data={revenueSeries} margin={{ top: 4, right: 8, bottom: 0, left: -10 }}>
-                  <defs>
-                    <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="var(--color-chart-1)" stopOpacity={0.35} />
-                      <stop offset="100%" stopColor="var(--color-chart-1)" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: "var(--color-muted-foreground)" }} axisLine={false} tickLine={false} />
-                  <YAxis yAxisId="left" tick={{ fontSize: 11, fill: "var(--color-muted-foreground)" }} axisLine={false} tickLine={false} tickFormatter={(val) => `₹${val}`} />
-                  <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: "var(--color-muted-foreground)" }} axisLine={false} tickLine={false} />
-                  <Tooltip
-                    contentStyle={{ background: "var(--color-popover)", border: "1px solid var(--color-border)", borderRadius: 6, fontSize: 12 }}
-                    cursor={{ fill: "var(--color-accent)", opacity: 0.4 }}
-                  />
-                  <Area yAxisId="left" type="monotone" name="Revenue" dataKey="revenue" stroke="var(--color-chart-1)" fill="url(#g1)" strokeWidth={2} />
-                  <Bar yAxisId="right" name="Bookings" dataKey="bookings" fill="var(--color-chart-2)" radius={[4, 4, 0, 0]} barSize={20} />
-                </ComposedChart>
-              </ResponsiveContainer>
+              <Suspense fallback={<ChartSkeleton className="h-full" />}>
+                {isLoading ? <ChartSkeleton className="h-full" /> : <RevenueChart data={revenueSeries} />}
+              </Suspense>
             </div>
           </div>
 
@@ -147,14 +147,9 @@ function Dashboard() {
             <div className="text-sm font-semibold">Service Mix</div>
             <div className="text-[11px] text-muted-foreground mb-2">Share of platform GMV</div>
             <div className="h-[200px]">
-              <ResponsiveContainer>
-                <PieChart>
-                  <Pie data={serviceMix} dataKey="value" nameKey="name" innerRadius={50} outerRadius={75} paddingAngle={2}>
-                    {serviceMix.map((_: any, i: number) => <Cell key={i} fill={pieColors[i % pieColors.length]} />)}
-                  </Pie>
-                  <Tooltip contentStyle={{ background: "var(--color-popover)", border: "1px solid var(--color-border)", borderRadius: 6, fontSize: 12 }} />
-                </PieChart>
-              </ResponsiveContainer>
+              <Suspense fallback={<RingSkeleton />}>
+                {isLoading ? <RingSkeleton /> : <ServiceMixChart data={serviceMix} colors={pieColors} />}
+              </Suspense>
             </div>
             <div className="space-y-1.5 mt-2">
               {serviceMix.map((s: any, i: number) => (
@@ -180,15 +175,9 @@ function Dashboard() {
               <button onClick={() => navigate({ to: '/analytics' })} className="text-[11px] text-primary hover:underline">View all cities →</button>
             </div>
             <div className="h-[220px] px-2 pt-2">
-              <ResponsiveContainer>
-                <BarChart data={cityStats} margin={{ top: 4, right: 8, bottom: 0, left: -10 }}>
-                  <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--color-muted-foreground)" }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: "var(--color-muted-foreground)" }} axisLine={false} tickLine={false} />
-                  <Tooltip contentStyle={{ background: "var(--color-popover)", border: "1px solid var(--color-border)", borderRadius: 6, fontSize: 12 }} cursor={{ fill: "var(--color-accent)", opacity: 0.4 }} />
-                  <Bar dataKey="bookings" name="Bookings" fill="var(--color-chart-1)" radius={[3,3,0,0]} />
-                </BarChart>
-              </ResponsiveContainer>
+              <Suspense fallback={<ChartSkeleton className="h-full" />}>
+                {isLoading ? <ChartSkeleton className="h-full" /> : <CityChart data={cityStats} />}
+              </Suspense>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-px border-t border-border bg-border">
               {cityStats.map((c: any) => (
@@ -222,7 +211,13 @@ function Dashboard() {
                   <span className="text-[12px] text-foreground leading-snug">{a.text}</span>
                 </li>
               ))}
-              {activityFeed.length === 0 && <div className="p-4 text-xs text-slate-500">No recent activity</div>}
+              {isLoading && Array.from({ length: 6 }, (_, i) => (
+                <li key={i} className="flex items-center gap-3 px-4 py-3">
+                  <Skeleton className="h-3 w-16 shrink-0" />
+                  <Skeleton className="h-3 flex-1" />
+                </li>
+              ))}
+              {!isLoading && activityFeed.length === 0 && <div className="p-4 text-xs text-slate-500">No recent activity</div>}
             </ul>
           </div>
         </div>

@@ -282,7 +282,20 @@ export default function B2BProfileScreen({ navigation, route }: any) {
           </View>
 
           {b.isOwner ? (
-            <PrimaryButton label="Manage this business" icon="Settings" variant="outline" style={{ marginTop: 12 }} onPress={() => navigation.navigate('B2BDashboard')} />
+            <>
+              <PrimaryButton label="Manage this business" icon="Settings" variant="outline" style={{ marginTop: 12 }} onPress={() => navigation.navigate('B2BDashboard')} />
+              {b.listedForBuyers === false && b.isVerified ? (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => navigation.navigate('Subscriptions', { businessId: b.id })}
+                  style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#FEF3C7', borderRadius: 12, padding: 12, marginTop: 10 }}
+                >
+                  <LucideIcon name="EyeOff" size={16} color={B.amber} />
+                  <Text style={{ color: B.text, fontSize: 13, marginLeft: 8, flex: 1 }}>Buyers cannot see this business until it has a package.</Text>
+                  <LucideIcon name="ChevronRight" size={16} color={B.muted} />
+                </TouchableOpacity>
+              ) : null}
+            </>
           ) : (
             <PrimaryButton label="Request Quote" style={{ marginTop: 12 }} onPress={() => requestQuote()} />
           )}

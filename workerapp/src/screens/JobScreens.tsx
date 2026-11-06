@@ -307,6 +307,17 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const bookingLat = selectedJob?.rawBooking?.lat;
   const bookingLng = selectedJob?.rawBooking?.lng;
   const bookingAddress: string = selectedJob?.rawBooking?.address || selectedJob?.address || '';
+  // The pins on this job's maps, one look per role. The booking's position is
+  // the customer's address, except on a delivery, where it is the pickup. The
+  // partner's icon goes by the service's own name and category: serviceType
+  // can be translated, and tag is "Urgent" or "Nearby", not a category, so a
+  // delivery partner fell back to the general worker icon.
+  const bookingPinType: 'customer' | 'pickup' =
+    selectedJob?.rawBooking?.dropLat != null || isParcelDelivery(selectedJob?.rawBooking) ? 'pickup' : 'customer';
+  const partnerPin = {
+    serviceName: selectedJob?.rawBooking?.subcategory?.name || selectedJob?.rawBooking?.serviceName || selectedJob?.serviceType,
+    categoryName: selectedJob?.rawBooking?.subcategory?.categoryId,
+  };
   useEffect(() => {
     setCustomerLocationFromAddress(false);
     if (bookingLat && bookingLng) {
@@ -1021,19 +1032,19 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 }}
               >
                 <Marker coordinate={customerLocation} anchor={{ x: 0.5, y: 1.0 }}>
-                  <MapCustomerMarker label={t('jobs_service_location_label')} type="customer" size={20} />
+                  <MapCustomerMarker label={t('jobs_service_location_label')} type={bookingPinType} size={20} />
                 </Marker>
                 {selectedJob.rawBooking?.dropLat != null && selectedJob.rawBooking?.dropLng != null && (
                   <Marker
                     coordinate={{ latitude: selectedJob.rawBooking.dropLat, longitude: selectedJob.rawBooking.dropLng }}
                     anchor={{ x: 0.5, y: 1.0 }}
                   >
-                    <MapCustomerMarker label={t('jobs_dropoff_location_label')} type="customer" size={20} />
+                    <MapCustomerMarker label={t('jobs_dropoff_location_label')} type="dropoff" size={20} />
                   </Marker>
                 )}
                 {worker?.lat != null && worker?.lng != null && (
                   <Marker coordinate={{ latitude: worker.lat, longitude: worker.lng }} anchor={{ x: 0.5, y: 1.0 }}>
-                    <MapWorkerMarker serviceName={selectedJob.serviceType} categoryName={selectedJob.tag} size={32} />
+                    <MapWorkerMarker {...partnerPin} size={32} />
                   </Marker>
                 )}
               </MapView>
@@ -1171,17 +1182,13 @@ export const JobScreens: React.FC<JobScreensProps> = ({
             >
               {workerLocation ? (
               <Marker coordinate={workerLocation} anchor={{ x: 0.5, y: 1.0 }} tracksViewChanges={true}>
-                <MapWorkerMarker
-                  serviceName={selectedJob.serviceType}
-                  categoryName={selectedJob.tag}
-                  workerName={t('nav_worker_location_label')}
-                />
+                <MapWorkerMarker {...partnerPin} workerName={t('nav_worker_location_label')} />
               </Marker>
               ) : null}
 
               {customerLocation ? (
               <Marker coordinate={customerLocation} anchor={{ x: 0.5, y: 1.0 }} tracksViewChanges={true}>
-                <MapCustomerMarker label={t('nav_customer_address_label')} type="customer" />
+                <MapCustomerMarker label={t('nav_customer_address_label')} type={bookingPinType} />
               </Marker>
               ) : null}
 
@@ -1588,7 +1595,16 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           6. WORK IN PROGRESS (WIP) SCREEN
           ========================================== */}
       {jobFlowStep === 'wip' && selectedJob && (
-        <View style={styles.stepContainer}>
+        // Scrolls, like the Start and Complete steps: with a delivery's map
+        // on top it is taller than the screen, and End Service sat out of
+        // reach under the tab bar. Still centred when it is short.
+        <KeyboardAwareScrollView
+          style={styles.scroll}
+          contentContainerStyle={[styles.scrollContent, { flexGrow: 1, justifyContent: 'center' }]}
+          enableOnAndroid
+          keyboardShouldPersistTaps="handled"
+          extraScrollHeight={20}
+        >
           <Card style={styles.flowCard}>
             {(() => {
               // Delivery & Logistics bookings have a separate drop-off point
@@ -1609,7 +1625,9 @@ export const JobScreens: React.FC<JobScreensProps> = ({
 
               return (
                 <>
-                  <View style={styles.mockMapContainer}>
+                  {/* Only to look at: touches go through to the page, so a
+                      drag that starts on the map still scrolls it. */}
+                  <View style={styles.mockMapContainer} pointerEvents="none">
                     <MapView
                       style={{ flex: 1 }}
                       scrollEnabled={false}
@@ -1625,12 +1643,19 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     >
                       {hasPickup && (
                         <Marker coordinate={pickupPoint} anchor={{ x: 0.5, y: 1.0 }}>
-                          <MapWorkerMarker serviceName={selectedJob.serviceType} categoryName={selectedJob.tag} size={28} />
+                          <MapCustomerMarker type="pickup" size={20} />
                         </Marker>
                       )}
                       <Marker coordinate={dropPoint} anchor={{ x: 0.5, y: 1.0 }}>
-                        <MapCustomerMarker label={t('wip_drop_location_label')} type="customer" size={20} />
+                        <MapCustomerMarker label={t('wip_drop_location_label')} type="dropoff" size={20} />
                       </Marker>
+                      {/* Where the partner really is. This icon used to stay
+                          on the pickup point the whole ride. */}
+                      {workerLocation && (
+                        <Marker coordinate={workerLocation} anchor={{ x: 0.5, y: 1.0 }}>
+                          <MapWorkerMarker {...partnerPin} size={28} />
+                        </Marker>
+                      )}
                       {hasPickup && (
                         <Polyline
                           coordinates={[pickupPoint, dropPoint]}
@@ -1745,7 +1770,7 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               style={{ width: '100%', marginTop: 8 }}
             />
           </Card>
-        </View>
+        </KeyboardAwareScrollView>
       )}
 
       {/* ==========================================
@@ -1949,6 +1974,10 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     const updatedBookings = bookings.map(b => b._id === selectedJob.id ? { ...b, status: 'Completed', customerRating } : b);
                     setBookings(updatedBookings);
                     setJobFlowStep('success');
+                    // From the server too: a job taken from the new-job popup
+                    // may not be in this phone's list at all, and would be
+                    // missing from Service History until the next reload.
+                    refreshWorker().catch(() => {});
                   } catch (e: any) {
                     console.error('Failed to complete job', e);
                     Alert.alert(t('error'), e?.response?.data?.message || t('status_update_failed'));

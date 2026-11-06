@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { TableSkeleton } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
 import { KpiCard } from "@/components/admin/KpiCard";
@@ -214,13 +215,13 @@ function Companies() {
       
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <KpiCard label="Total B2B" value={businesses.length.toString()} delta="" trend="up" />
-          <KpiCard label="Verified" value={businesses.filter((c:any) => c.isVerified).length.toString()} delta="" trend="up" />
-          <KpiCard label="Sponsored" value={businesses.filter((c:any) => c.isSponsored).length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Total B2B" value={businesses.length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Verified" value={businesses.filter((c:any) => c.isVerified).length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Sponsored" value={businesses.filter((c:any) => c.isSponsored).length.toString()} delta="" trend="up" />
         </div>
         
         {isLoading ? (
-          <div className="text-sm text-muted-foreground">Loading B2B Businesses...</div>
+          <TableSkeleton label="Loading businesses" />
         ) : (
           <DataTable title="Businesses" columns={cols} rows={businesses} />
         )}

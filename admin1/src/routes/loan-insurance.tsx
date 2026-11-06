@@ -85,9 +85,9 @@ function LoanInsurance() {
       />
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <KpiCard label="Loan Leads" value={rawLoans.length.toString()} delta="" trend="up" />
-          <KpiCard label="Loan Amount Requested (Total)" value={`₹${rawLoans.reduce((s: number, l: any) => s + Number(l.desiredAmount || 0), 0).toLocaleString("en-IN")}`} delta="" trend="up" />
-          <KpiCard label="Insurance Leads" value={rawInsurance.length.toString()} delta="" trend="up" />
+          <KpiCard loading={loansLoading} label="Loan Leads" value={rawLoans.length.toString()} delta="" trend="up" />
+          <KpiCard loading={loansLoading} label="Loan Amount Requested (Total)" value={`₹${rawLoans.reduce((s: number, l: any) => s + Number(l.desiredAmount || 0), 0).toLocaleString("en-IN")}`} delta="" trend="up" />
+          <KpiCard loading={insuranceLoading} label="Insurance Leads" value={rawInsurance.length.toString()} delta="" trend="up" />
           <KpiCard label="Insurance Partner Onboarded" value="No" delta="" trend="down" />
         </div>
 
@@ -98,14 +98,14 @@ function LoanInsurance() {
           </TabsList>
 
           <TabsContent value="loan" className="mt-4">
-            <DataTable title="Loan Applications" columns={loanCols} rows={loanRows} pageSize={15} />
+            <DataTable title="Loan Applications" columns={loanCols} rows={loanRows} pageSize={15} loading={loansLoading} />
             {!loansLoading && loanRows.length === 0 && (
               <div className="mt-3 text-xs text-muted-foreground">No loan applications submitted yet.</div>
             )}
           </TabsContent>
 
           <TabsContent value="insurance" className="mt-4">
-            <DataTable title="Insurance Applications" columns={insuranceCols} rows={insuranceRows} pageSize={15} />
+            <DataTable title="Insurance Applications" columns={insuranceCols} rows={insuranceRows} pageSize={15} loading={insuranceLoading} />
             {!insuranceLoading && insuranceRows.length === 0 && (
               <div className="mt-3 text-xs text-muted-foreground">No insurance applications submitted yet.</div>
             )}

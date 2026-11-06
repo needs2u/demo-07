@@ -70,20 +70,35 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
       ? { latitude: booking.lat, longitude: booking.lng }
       : (userCoordinates || null)
   );
-  // The way by road from the partner to the customer. Null until it is
-  // known, and when there is none; no straight line stands in for it.
-  const roadRoute = useRoadRoute(booking?.status !== 'Pending' ? workerLocation : null, userLocation, 3);
+  // Opened before the bookings had loaded (from a notification, say).
+  useEffect(() => {
+    if (booking?.lat && booking?.lng) setUserLocation({ latitude: booking.lat, longitude: booking.lng });
+  }, [booking?.lat, booking?.lng]);
+  // A delivery has a drop-off too, and its booking position is the pickup, not
+  // the customer's home. null for every other service.
+  const dropLocation = booking?.dropLat != null && booking?.dropLng != null
+    ? { latitude: booking.dropLat, longitude: booking.dropLng }
+    : null;
+  // Once a delivery has been collected, the partner is heading for the drop-off.
+  const deliveryCollected = !!dropLocation && ['InProgress', 'PaymentPending', 'Completed'].includes(booking?.status || '');
+  // The way by road from the partner to where they are going. Null until it
+  // is known, and when there is none; no straight line stands in for it.
+  const roadRoute = useRoadRoute(booking?.status !== 'Pending' ? workerLocation : null, deliveryCollected ? dropLocation : userLocation, 3);
   const [, setPulseScale] = useState(1);
   const socketRef = React.useRef<any>(null);
 
-  // Automatically fit map view to show both customer and worker
+  // Automatically fit map view to show the customer (or a delivery's two
+  // stops) and the worker
+  const dropLatitude = dropLocation?.latitude;
+  const dropLongitude = dropLocation?.longitude;
   useEffect(() => {
     if (mapRef.current && workerLocation && userLocation) {
       const timeoutId = setTimeout(() => {
         try {
           mapRef.current?.fitToCoordinates([
             { latitude: userLocation.latitude, longitude: userLocation.longitude },
-            { latitude: workerLocation.latitude, longitude: workerLocation.longitude }
+            { latitude: workerLocation.latitude, longitude: workerLocation.longitude },
+            ...(dropLatitude != null && dropLongitude != null ? [{ latitude: dropLatitude, longitude: dropLongitude }] : []),
           ], {
             edgePadding: { top: 120, right: 60, bottom: 320, left: 60 },
             animated: true,
@@ -95,7 +110,7 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
 
       return () => clearTimeout(timeoutId);
     }
-  }, [workerLocation, userLocation]);
+  }, [workerLocation, userLocation, dropLatitude, dropLongitude]);
 
   // Chat States
   const [chatModalVisible, setChatModalVisible] = useState(false);
@@ -184,7 +199,12 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
       const loc = await getDeviceLocation().catch(() => null);
       if (!loc) return;
 
-      setUserLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+      // The pin stays on the booked address when there is one, which is where
+      // the partner is going: this moved it to wherever the phone was. The
+      // phone's position only stands in for a booking without an address.
+      if (!(booking?.lat && booking?.lng)) {
+        setUserLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
+      }
 
       // Emit the customer's fixed location once
       socket.emit('customer_location_update', {
@@ -465,15 +485,26 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
             longitudeDelta: 0.02
           } : WHOLE_COUNTRY_VIEW}
         >
-          {/* Customer Marker */}
+          {/* The service address, or a delivery's pickup */}
           {userLocation && <Marker
             coordinate={userLocation}
-            title="My Location"
-            description="Your service address"
+            title={dropLocation ? 'Pickup Location' : 'Service Address'}
+            description={dropLocation ? 'Where the parcel is collected' : 'Your service address'}
             anchor={{ x: 0.5, y: 1.0 }}
             tracksViewChanges={true}
           >
-            <MapCustomerMarker label="Delivery Address" type="customer" />
+            <MapCustomerMarker type={dropLocation ? 'pickup' : 'customer'} />
+          </Marker>}
+
+          {/* A delivery's drop-off */}
+          {dropLocation && <Marker
+            coordinate={dropLocation}
+            title="Drop-off Location"
+            description={(booking as any)?.dropAddress || 'Where the parcel is going'}
+            anchor={{ x: 0.5, y: 1.0 }}
+            tracksViewChanges={true}
+          >
+            <MapCustomerMarker type="dropoff" />
           </Marker>}
 
           {/* Worker Marker — only rendered once a real GPS fix has arrived */}
@@ -486,8 +517,10 @@ export const LiveTrackingScreen: React.FC<RootStackScreenProps<'LiveTracking'>> 
               tracksViewChanges={true}
             >
               <MapWorkerMarker
-                serviceName={(booking as any)?.subcategory?.name || (booking as any)?.serviceName || (booking as any)?.title}
-                categoryName={(booking as any)?.subcategory?.category?.name || (booking as any)?.category}
+                serviceName={booking.subcategoryId?.name || booking.serviceName}
+                // Bookings carry the category's id ("delivery-logistics"),
+                // not a category object: this was always empty.
+                categoryName={booking.subcategoryId?.categoryId}
                 workerName={workerName}
               />
             </Marker>

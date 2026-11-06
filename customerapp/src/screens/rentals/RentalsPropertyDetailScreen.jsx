@@ -10,6 +10,7 @@ import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../../api/client';
 import { getPropertyImages } from './utils/imageUtils';
+import { bhkText } from './utils/rentalCosts';
 import { useTranslation } from '../../constants/translations';
 import { BackButton } from '../../components/BackButton';
 
@@ -258,7 +259,7 @@ export default function PropertyDetailScreen({ navigation, route }) {
                   {(property.sharing || []).length > 0 ? property.sharing.join(', ') : '-'}
                 </Text>
               ) : (
-                <Text className="text-sm font-bold text-text-primary">{property.bedrooms ?? '-'} BHK</Text>
+                <Text className="text-sm font-bold text-text-primary">{bhkText(property)}</Text>
               )}
               <Text className="text-xs text-text-secondary">{isPGHostel ? (t('rentalspost_sharing_label') || 'Sharing') : t('rentalsdetail_bedrooms')}</Text>
             </View>
@@ -284,6 +285,21 @@ export default function PropertyDetailScreen({ navigation, route }) {
             </View>
           )}
         </View>
+
+        {/* Vacant beds (PG and coliving), which the owner keeps up to date. */}
+        {isPGHostel && (property.occupancy || []).length > 0 && (
+          <View className="px-5 mb-5">
+            <Text className="text-base font-bold text-text-primary mb-2">Vacant beds</Text>
+            {property.occupancy.map((row) => (
+              <View key={row.sharing} className="flex-row justify-between py-2 border-b border-gray-100">
+                <Text className="text-sm text-text-secondary mr-4">{`${row.sharing}-sharing`}</Text>
+                <Text className={`text-sm font-bold ${row.vacantBeds > 0 ? 'text-text-primary' : 'text-red-600'}`}>
+                  {row.vacantBeds > 0 ? `${row.vacantBeds} of ${row.rooms * row.sharing} vacant` : 'Full'}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
 
         {/* Home details (House / Apartment / Villa) — only the ones the
             poster actually filled in. */}

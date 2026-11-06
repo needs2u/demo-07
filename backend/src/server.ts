@@ -29,11 +29,14 @@ import adminUsersRoutes from './routes/adminUsers';
 import auditLogRoutes from './routes/auditLog';
 import { adminAuditMiddleware } from './utils/adminAuditMiddleware';
 import subscriptionsRoutes from './routes/subscriptions';
+import rentalCostsRoutes from './routes/rentalCosts';
 import companiesRoutes from './routes/companies';
 import propertiesRoutes from './routes/properties';
 import favoritesRoutes from './routes/favorites';
 import b2bRoutes from './routes/b2b';
 import b2bMarketplaceRoutes from './routes/b2bMarketplace';
+import b2bPlansRoutes from './routes/b2bPlans';
+import { autoSetPackagesFromFile } from './lib/b2bPackagesSheet';
 import razorpayRoutes from './routes/razorpay';
 import payRoutes from './routes/pay';
 import couponsRoutes from './routes/coupons';
@@ -160,12 +163,14 @@ app.use('/api/roles', rolesRoutes);
 app.use('/api/admins', adminUsersRoutes);
 app.use('/api/audit-log', auditLogRoutes);
 app.use('/api/subscriptions', subscriptionsRoutes);
+app.use('/api/rental-costs', rentalCostsRoutes);
 app.use('/api/companies', companiesRoutes);
 app.use('/api/properties', propertiesRoutes);
 app.use('/api/favorites', favoritesRoutes);
 app.use('/api/b2b', b2bRoutes);
 // After b2bRoutes on purpose — see the note at the top of b2bMarketplace.ts.
 app.use('/api/b2b', b2bMarketplaceRoutes);
+app.use('/api/b2b-plans', b2bPlansRoutes);
 // Online payment: HDFC SmartGateway; Razorpay for app versions from before it.
 app.use('/api/pay', payRoutes);
 app.use('/api/razorpay', razorpayRoutes);
@@ -891,6 +896,8 @@ const ensureDatabaseColumns = async () => {
     console.warn('[DB Sync] Could not apply b2b_marketplace_migration.sql:', err?.message || err);
   }
   console.log('[DB Sync] Verified and ensured all required database columns and tables exist.');
+  // Needs the tables above.
+  await autoSetPackagesFromFile();
 };
 ensureDatabaseColumns();
 

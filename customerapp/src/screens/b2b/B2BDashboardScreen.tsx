@@ -24,12 +24,29 @@ export default function B2BDashboardScreen({ navigation }: any) {
   const tabBarClearance = useBottomTabBarClearance();
   const [days, setDays] = useState(30);
   const [summary, setSummary] = useState<Summary | null>(null);
+  // The package of the business shown at the top (null on an older server).
+  const [plan, setPlan] = useState<{ name: string; color: string; hasPackage: boolean; hidden: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setSummary(await b2bApi.ownerSummary(days));
+      const next = await b2bApi.ownerSummary(days);
+      setSummary(next);
+      const firstId = next.businesses[0]?.id;
+      const current = firstId ? await b2bApi.businessPlan(firstId).catch(() => null) : null;
+      if (current?.plan) {
+        const onPlan = !current.plan.isFree;
+        setPlan({
+          name: onPlan ? `${current.plan.name} plan` : current.top ? `${current.top.name} in ${current.top.categoryName}` : current.plan.name,
+          color: current.plan.color,
+          hasPackage: onPlan || !!current.top,
+          // A listing waiting for approval is hidden too, but no package fixes that.
+          hidden: current.listed === false && !!current.business.isVerified,
+        });
+      } else {
+        setPlan(null);
+      }
     } catch (error) {
       console.warn('Failed to load B2B dashboard:', error);
     } finally {
@@ -50,7 +67,7 @@ export default function B2BDashboardScreen({ navigation }: any) {
     { label: 'Orders', value: String(summary.orders), icon: 'ShoppingBag', bg: '#EDE9FE', fg: '#7C3AED', onPress: () => navigation.navigate('B2BEnquiries', { mode: 'owner', status: 'Confirmed', title: 'Orders' }) },
     { label: 'Products', value: String(summary.products), icon: 'Package', bg: '#FFEDD5', fg: '#EA580C', onPress: () => navigation.navigate('B2BManageItems') },
     { label: 'Reviews', value: summary.rating > 0 ? summary.rating.toFixed(1) : '—', icon: 'Star', bg: '#FEF3C7', fg: '#D97706', onPress: () => navigation.navigate('B2BCollection', { mode: 'receivedReviews' }) },
-    { label: 'Profile Views', value: String(summary.leads), icon: 'Eye', bg: '#DBEAFE', fg: '#1D4ED8', onPress: undefined },
+    { label: 'Profile Views', value: String(summary.leads), icon: 'Eye', bg: '#DBEAFE', fg: '#1D4ED8', onPress: () => navigation.navigate('B2BInsights', { businessId: first?.id }) },
   ] : [];
 
   const actions = [
@@ -62,6 +79,8 @@ export default function B2BDashboardScreen({ navigation }: any) {
     { label: 'View Reviews', icon: 'Star', onPress: () => navigation.navigate('B2BCollection', { mode: 'receivedReviews' }) },
     { label: 'Chats', icon: 'MessageSquare', onPress: () => navigation.navigate('MyB2BChats') },
     { label: 'Add Business', icon: 'Store', onPress: () => navigation.navigate('EditB2BBusiness') },
+    { label: 'Business Insights', icon: 'Activity', onPress: () => navigation.navigate('B2BInsights', { businessId: first?.id }) },
+    { label: 'Packages', icon: 'Gem', onPress: () => navigation.navigate('Subscriptions', { businessId: first?.id }) },
   ];
 
   return (
@@ -107,6 +126,25 @@ export default function B2BDashboardScreen({ navigation }: any) {
                 onChange={(label) => setDays(RANGES.find((r) => r.label === label)?.days || 30)}
               />
             </View>
+
+            {plan ? (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => navigation.navigate(plan.hidden ? 'Subscriptions' : 'B2BInsights', { businessId: first?.id })}
+                style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 14, borderWidth: 1, borderColor: plan.hidden ? B.amber : B.border, padding: 12, marginBottom: 12 }}
+              >
+                <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: B.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+                  <LucideIcon name={plan.hidden ? 'EyeOff' : 'Gem'} size={18} color={plan.hidden ? B.amber : plan.color} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0, marginLeft: 10 }}>
+                  <Text style={{ color: B.text, fontWeight: '800', fontSize: 14 }} numberOfLines={1}>{plan.hidden ? 'Hidden from buyers' : plan.name}</Text>
+                  <Text style={{ color: B.muted, fontSize: 12, marginTop: 1 }} numberOfLines={1}>{plan.hidden ? 'Request a package so buyers can find you' : 'See who viewed and searched for your business'}</Text>
+                </View>
+                <TouchableOpacity onPress={() => navigation.navigate('Subscriptions', { businessId: first?.id })} hitSlop={8} style={{ backgroundColor: plan.hasPackage ? B.primarySoft : B.primary, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, marginLeft: 8 }}>
+                  <Text style={{ color: plan.hasPackage ? B.primary : '#fff', fontWeight: '700', fontSize: 12 }}>{plan.hasPackage ? 'Packages' : plan.hidden ? 'Choose' : 'Upgrade'}</Text>
+                </TouchableOpacity>
+              </TouchableOpacity>
+            ) : null}
 
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -5 }}>
               {stats.map((stat) => (

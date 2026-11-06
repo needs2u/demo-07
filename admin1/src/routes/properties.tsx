@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createFileRoute, useSearch, useNavigate } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { TableSkeleton } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
 import { timestampColumn, TimestampDetails } from "@/components/admin/Timestamps";
@@ -15,6 +16,9 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { StatusBadge as ValueBadge } from "@/components/admin/StatusBadge";
+import { RentalListingCostsTab, RentalPlanRequestsTab, RentalPlansTab, RentalSubscriptionsTab } from "@/components/admin/RentalCostsTabs";
 
 export const Route = createFileRoute("/properties")({
   head: () => ({ meta: [{ title: "Properties — needs2u Admin" }, { name: "description", content: "Manage and verify rental properties." }] }),
@@ -26,6 +30,26 @@ const DEFAULT_PROPERTY = {
   bedrooms: 1, bathrooms: 1, furnishing: "Unfurnished",
   description: "", amenities: [], verified: true, ownerId: "admin_override" // Using a dummy owner for admin creation
 };
+
+// What a listing has paid (backend: lib/rentalCosts.ts).
+const planHasEnded = (p: any) => !!p.rentalSubscriptionId && (!p.subscription || !!p.subscription.cancelledAt || new Date(p.subscription.endsAt) <= new Date());
+const rupees = (v: unknown) => `₹${(Number(v) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+
+function ListingPayment({ property }: { property: any }) {
+  // Rejecting a paid listing sends its money to Refunds, so nothing is owed.
+  if (property.rejected) return <span className="text-xs text-muted-foreground">—</span>;
+  if (planHasEnded(property)) return <ValueBadge value="Plan ended" />;
+  if (property.listingPayment === "Pending") {
+    return <div><ValueBadge value="Payment pending" /><div className="text-xs text-muted-foreground mt-0.5">{rupees(property.listingAmount)}</div></div>;
+  }
+  if (property.rentalSubscriptionId) {
+    return <div><ValueBadge value="On plan" /><div className="text-xs text-muted-foreground mt-0.5">{property.subscription?.plan?.name}</div></div>;
+  }
+  if (property.listingPayment === "Paid") {
+    return <div><ValueBadge value="Paid" /><div className="text-xs text-muted-foreground mt-0.5">{rupees(property.listingAmount)}</div></div>;
+  }
+  return <span className="text-xs text-muted-foreground">Free</span>;
+}
 
 function StatusBadge({ property }: { property: { verified?: boolean, rejected?: boolean } }) {
   if (property.rejected) {
@@ -56,6 +80,9 @@ function Properties() {
   const [newProperty, setNewProperty] = useState(DEFAULT_PROPERTY);
   const [isUploading, setIsUploading] = useState(false);
   const [isEditingInReview, setIsEditingInReview] = useState(false);
+  const [tab, setTab] = useState("listings");
+  const { data: rentalRequests = [] } = useQuery({ queryKey: ["rental-plan-requests"], queryFn: api.getRentalPlanRequests });
+  const openRentalRequests = (rentalRequests as any[]).filter((r) => r.status === "New" || r.status === "Contacted").length;
 
   const { data: properties = [], isLoading } = useQuery({ 
     queryKey: ["properties"], 
@@ -74,7 +101,19 @@ function Properties() {
       if (selectedProperty) {
         setSelectedProperty({ ...selectedProperty, ...variables.data });
       }
-    }
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.error || "Could not update this property"),
+  });
+
+  // Admin can let a listing through without its payment.
+  const waiveMutation = useMutation({
+    mutationFn: (id: string) => api.updateProperty(id, { listingPayment: "Free" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["properties"] });
+      toast.success("Payment waived. This listing can now be approved.");
+      if (selectedProperty) setSelectedProperty({ ...selectedProperty, listingPayment: "Free" });
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.error || "Could not waive the payment"),
   });
 
   const createMutation = useMutation({
@@ -154,6 +193,7 @@ function Properties() {
       label: "Status",
       render: (r) => <StatusBadge property={r} />
     },
+    { key: "listingPayment", label: "Listing payment", render: (r) => <ListingPayment property={r} /> },
     { 
       key: "actions", 
       label: "Actions", 
@@ -344,15 +384,31 @@ function Properties() {
       
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          <KpiCard label="Total Properties" value={properties.length.toString()} delta="" trend="up" />
-          <KpiCard label="Verified" value={properties.filter((c:any) => c.verified).length.toString()} delta="" trend="up" />
-          <KpiCard label="Pending Review" value={properties.filter((c:any) => !c.verified && !c.rejected).length.toString()} delta="" trend="warn" />
-          <KpiCard label="Rejected" value={properties.filter((c:any) => c.rejected).length.toString()} delta="" trend="down" />
-          <KpiCard label="Agent-Posted" value={properties.filter((c:any) => c.postedByAgent).length.toString()} delta="" trend="up" hint="posted on behalf of an owner" />
+          <KpiCard loading={isLoading} label="Total Properties" value={properties.length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Verified" value={properties.filter((c:any) => c.verified).length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Pending Review" value={properties.filter((c:any) => !c.verified && !c.rejected).length.toString()} delta="" trend="warn" />
+          <KpiCard loading={isLoading} label="Rejected" value={properties.filter((c:any) => c.rejected).length.toString()} delta="" trend="down" />
+          <KpiCard loading={isLoading} label="Agent-Posted" value={properties.filter((c:any) => c.postedByAgent).length.toString()} delta="" trend="up" hint="posted on behalf of an owner" />
         </div>
 
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList>
+            <TabsTrigger value="listings">Listings</TabsTrigger>
+            <TabsTrigger value="costs">Listing Costs</TabsTrigger>
+            <TabsTrigger value="plans">Plans</TabsTrigger>
+            <TabsTrigger value="plan-requests">
+              Plan Requests
+              {openRentalRequests > 0 && <span className="ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] font-semibold text-destructive-foreground">{openRentalRequests}</span>}
+            </TabsTrigger>
+            <TabsTrigger value="subscriptions">Plan Subscriptions</TabsTrigger>
+          </TabsList>
+          <TabsContent value="costs" className="mt-4"><RentalListingCostsTab /></TabsContent>
+          <TabsContent value="plans" className="mt-4"><RentalPlansTab /></TabsContent>
+          <TabsContent value="plan-requests" className="mt-4"><RentalPlanRequestsTab /></TabsContent>
+          <TabsContent value="subscriptions" className="mt-4"><RentalSubscriptionsTab /></TabsContent>
+          <TabsContent value="listings" className="mt-4 space-y-5">
         {isLoading ? (
-          <div className="flex justify-center p-12 text-sm text-muted-foreground">Loading properties...</div>
+          <TableSkeleton label="Loading properties" />
         ) : (
           <>
             {!agentFilterId && (
@@ -391,6 +447,8 @@ function Properties() {
             />
           </>
         )}
+          </TabsContent>
+        </Tabs>
       </div>
 
       {/* Edit Property Modal */}
@@ -621,9 +679,16 @@ function Properties() {
                           <XCircle className="mr-2 h-4 w-4" /> Reject
                         </Button>
                       )}
+                      {selectedProperty.listingPayment === "Pending" && (
+                        <Button variant="outline" onClick={() => waiveMutation.mutate(selectedProperty.id)} disabled={waiveMutation.isPending}>
+                          <IndianRupee className="mr-2 h-4 w-4" /> Waive payment
+                        </Button>
+                      )}
                       <Button
                         size="lg"
                         className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold"
+                        disabled={selectedProperty.listingPayment === "Pending"}
+                        title={selectedProperty.listingPayment === "Pending" ? `The owner has not paid the ${rupees(selectedProperty.listingAmount)} yet` : undefined}
                         onClick={() => { setConfirmAction('verify'); setConfirmOpen(true); }}
                       >
                         <CheckCircle className="mr-2 h-5 w-5" /> Mark as Verified

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "@/lib/api";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { CardsSkeleton } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { RequirePermission } from "@/components/admin/RequirePermission";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -78,7 +79,7 @@ function AppAnalyticsPage() {
   const [from, setFrom] = useState(daysAgo(6));
   const [to, setTo] = useState(iso(new Date()));
   const [app, setApp] = useState(ALL);
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["appAnalytics", from, to, app],
     queryFn: () => api.getAppAnalytics({ from, to, app: app === ALL ? undefined : app }),
   });
@@ -148,7 +149,8 @@ function AppAnalyticsPage() {
                     </div>
                   </div>
                 ))}
-                {(data?.overview || []).length === 0 && (
+                {isLoading && <CardsSkeleton count={3} label="Loading app activity" />}
+                {!isLoading && (data?.overview || []).length === 0 && (
                   <div className="md:col-span-3 rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
                     No app activity in this period yet. Data starts arriving once the new app versions are installed.
                   </div>

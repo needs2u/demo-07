@@ -15,6 +15,7 @@ import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import FilterChip from './components/FilterChip';
+import { homeSizeOptions } from './utils/rentalCosts';
 import PrimaryButton from './components/PrimaryButton';
 import HomeDetailsFields, { LandmarkField, isHomeType, homeDetailsPayload } from './components/HomeDetailsFields';
 import { amenitiesList, filterOptions } from './data/mockData';
@@ -76,7 +77,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
     // without touching either field would then corrupt the real 0 back to
     // that fabricated value. `lat`/`lng` above already use the correct `??`
     // pattern for the same reason.
-    bedrooms: property.bedrooms != null ? String(property.bedrooms) : '2',
+    bedrooms: property.homeSize === '1RK' ? '1RK' : (property.bedrooms != null ? String(property.bedrooms) : '2'),
     // PG/Hostel stores its Common/Attached bathroom choice in bathroomType,
     // not the numeric bathrooms field (which is null for this type) — the
     // form's single bathrooms slot holds whichever one actually applies,
@@ -247,7 +248,8 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
         // bathroom count at all) back into a fabricated "1" — since 0 is
         // falsy — making every non-residential listing show "1 BHK / 1
         // Bathroom" it never actually had.
-        bedrooms: Number.isNaN(parseInt(form.bedrooms, 10)) ? null : parseInt(form.bedrooms, 10),
+        bedrooms: form.bedrooms === '1RK' ? 1 : (Number.isNaN(parseInt(form.bedrooms, 10)) ? null : parseInt(form.bedrooms, 10)),
+        homeSize: form.bedrooms === '1RK' ? '1RK' : null,
         // Mirrors RentalsPostScreen: PG/Hostel's bathrooms slot holds the
         // Common/Attached string, routed to its own field instead of being
         // parseInt-ed into NaN/null here.
@@ -290,7 +292,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
     }
   };
 
-  const bedroomOptions = ['1', '2', '3', '4', '5+'];
+  const bedroomOptions = homeSizeOptions(form.type);
   const bathroomOptions = ['1', '2', '3', '4+'];
   const furnishingOptions = ['Furnished', 'Semi Furnished', 'Unfurnished'];
   const sharingOptions = ['1', '2', '3', '4', '5'];
@@ -558,7 +560,7 @@ export default function RentalsEditPropertyScreen({ navigation, route }) {
                     {bedroomOptions.map((opt) => (
                       <FilterChip
                         key={opt}
-                        label={`${opt} BHK`}
+                        label={opt === '1RK' ? '1 RK' : `${opt} BHK`}
                         isActive={form.bedrooms === opt}
                         onPress={() => updateForm('bedrooms', opt)}
                       />

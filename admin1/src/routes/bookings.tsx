@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { BrandSquares } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -79,7 +80,7 @@ function BookingsPage() {
     }
   };
 
-  const { data: bookings = [] } = useQuery({
+  const { data: bookings = [], isLoading: bookingsLoading } = useQuery({
     queryKey: ['bookings'],
     // Whole list once, then only what changed (lib/bookingsSync.ts).
     queryFn: getBookingsSynced,
@@ -216,9 +217,9 @@ function BookingsPage() {
       />
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          <KpiCard label="Total" value={filteredBookings.length.toString()} delta="" trend="up" />
-          <KpiCard label="Completed" value={filteredBookings.filter((b: any) => b.status === 'Completed').length.toString()} delta="" trend="up" />
-          <KpiCard label="Pending Assign" value={filteredBookings.filter((b: any) => b.status === 'Pending').length.toString()} delta="" trend="warn" />
+          <KpiCard loading={bookingsLoading} label="Total" value={filteredBookings.length.toString()} delta="" trend="up" />
+          <KpiCard loading={bookingsLoading} label="Completed" value={filteredBookings.filter((b: any) => b.status === 'Completed').length.toString()} delta="" trend="up" />
+          <KpiCard loading={bookingsLoading} label="Pending Assign" value={filteredBookings.filter((b: any) => b.status === 'Pending').length.toString()} delta="" trend="warn" />
         </div>
         
         <div className="flex flex-wrap gap-4 items-center bg-muted/30 p-4 rounded-xl border border-border">
@@ -256,7 +257,7 @@ function BookingsPage() {
           </div>
         </div>
 
-        <DataTable title="All Bookings" columns={cols} rows={filteredBookings} />
+        <DataTable title="All Bookings" columns={cols} rows={filteredBookings} loading={bookingsLoading} />
       </div>
 
       {/* Chat Modal */}
@@ -313,9 +314,7 @@ function BookingsPage() {
 
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
               {isChatLoading ? (
-                <div className="flex items-center justify-center h-32">
-                  <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary"></div>
-                </div>
+                <BrandSquares label="Loading chat" className="h-32" />
               ) : chatHistory.length === 0 ? (
                 <div className="text-center text-muted-foreground text-sm py-10 bg-muted/20 rounded-lg border border-dashed border-border">
                   No messages exchanged yet.
