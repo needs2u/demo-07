@@ -27,13 +27,7 @@ export function TopBar() {
       <SidebarTrigger className="h-7 w-7" />
       <Separator orientation="vertical" className="h-5" />
 
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">Operations</span>
-        <span>/</span>
-        <span>Dashboard</span>
-      </div>
-
-      <div className="relative ml-4 hidden md:flex items-center flex-1 max-w-md">
+      <div className="relative ml-1 hidden md:flex items-center flex-1 max-w-md">
         <Search className="absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" />
         <input
           placeholder="Search users, workers, bookings, tickets…"

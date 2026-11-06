@@ -2,6 +2,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect, useRef } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { TableSkeleton, BrandSquares } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -160,6 +161,10 @@ function Catalog() {
   const [subServiceFormOpen, setSubServiceFormOpen] = useState(false);
   const [editingSubService, setEditingSubService] = useState<any>({});
   const [subServiceUploading, setSubServiceUploading] = useState(false);
+  // Service Options: the layer under a sub-service, for Skilled Professionals.
+  // They use the sub-service form; this is the sub-service whose options are
+  // open, and while it is set that form edits an option.
+  const [activeOptionParentId, setActiveOptionParentId] = useState<string | null>(null);
 
   // Saving states
   const [savingCategory, setSavingCategory] = useState(false);
@@ -169,6 +174,15 @@ function Catalog() {
   // Track if any modal is open so background refreshes don't interrupt active editing or cause input focus jumps
   const isModalOpenRef = useRef(false);
   isModalOpenRef.current = catDialogOpen || srvDialogOpen || subServiceDialogOpen || subServiceFormOpen;
+
+  const activeOptionParent = activeOptionParentId ? subServiceList.find((ss) => ss.id === activeOptionParentId) || null : null;
+  // What a blank field in the form follows: the service for a sub-service, and
+  // for an option its sub-service (or the service, where that is blank too).
+  const formParent: any = activeOptionParent
+    ? { ...activeSubServiceParent, ...Object.fromEntries(Object.entries(activeOptionParent).filter(([, value]) => value !== null && value !== undefined)) }
+    : activeSubServiceParent;
+  const formNoun = activeOptionParent ? "Service Option" : "Sub-Service";
+  const formNounLower = activeOptionParent ? "option" : "sub-service";
 
   // `silent` skips the loading-spinner toggle for background refreshes
   // (interval/focus below) — otherwise the whole catalog would flicker to
@@ -328,7 +342,7 @@ function Catalog() {
       gstRate: "", gstType: "percent", convenienceRate: "", convenienceType: "percent",
       insuranceFee: "", insuranceType: "flat", platformFee: "", platformFeeType: "flat",
       visitationFee: "",
-      chargesType: "Inclusive", estimatedTime: "", serviceCode: "", isTrending: false, isRecommended: false,
+      chargesType: activeOptionParent ? (formParent?.chargesType || "Inclusive") : "Inclusive", estimatedTime: "", serviceCode: "", isTrending: false, isRecommended: false,
       serviceRequestType: "Direct Worker",
       advanceMode: "inherit", advanceAmount: "",
       whatsIncludedStr: "", whatsNotIncludedStr: "", whyChooseUsStr: "", trustSafetyStr: "",
@@ -384,12 +398,12 @@ function Catalog() {
     // "Required" with a blank amount uses the parent service's amount.
     const advanceMode = editingSubService.advanceMode || "inherit";
     const ownAdvance = numOrNull(editingSubService.advanceAmount);
-    if (advanceMode === "on" && (ownAdvance ?? Number(activeSubServiceParent.advanceAmount || 0)) < 1) {
+    if (advanceMode === "on" && (ownAdvance ?? Number(formParent?.advanceAmount || 0)) < 1) {
       return toast.error("Enter the advance amount (at least ₹1)");
     }
     setSavingSubService(true);
     try {
-      const payload = {
+      const payload: any = {
         name: editingSubService.name.trim(),
         description: editingSubService.description || null,
         imageUrl: editingSubService.imageUrl || null,
@@ -421,7 +435,20 @@ function Catalog() {
         whyChooseUs: (editingSubService.whyChooseUsStr || '').split('\n').map((s: string) => s.trim()).filter(Boolean),
         trustSafety: (editingSubService.trustSafetyStr || '').split('\n').map((s: string) => s.trim()).filter(Boolean),
       };
-      if (editingSubService.id) {
+      if (activeOptionParent) {
+        const { categoryId, id: serviceId } = activeSubServiceParent;
+        // These stay with the sub-service.
+        delete payload.isTrending;
+        delete payload.isRecommended;
+        delete payload.serviceRequestType;
+        if (editingSubService.id) {
+          await api.updateServiceOption(categoryId, serviceId, activeOptionParent.id, editingSubService.id, payload);
+          toast.success("Service option updated");
+        } else {
+          await api.createServiceOption(categoryId, serviceId, activeOptionParent.id, { ...payload, sortOrder: (activeOptionParent.serviceOptions || []).length });
+          toast.success("Service option added");
+        }
+      } else if (editingSubService.id) {
         await api.updateSubService(activeSubServiceParent.categoryId, activeSubServiceParent.id, editingSubService.id, payload);
         toast.success("Sub-service updated");
       } else {
@@ -431,7 +458,7 @@ function Catalog() {
       setSubServiceFormOpen(false);
       await refreshSubServiceList();
     } catch (e: any) {
-      toast.error(e?.response?.data?.message || "Error saving sub-service");
+      toast.error(e?.response?.data?.message || `Error saving ${formNounLower}`);
     } finally {
       setSavingSubService(false);
     }
@@ -439,17 +466,41 @@ function Catalog() {
 
   // What a sub-service's advance comes to, for its row in the list: its own
   // setting, or the service's when left blank. null = no advance.
-  const subServiceAdvanceLabel = (ss: any): string | null => {
-    const parentAmount = activeSubServiceParent?.advanceRequired ? Number(activeSubServiceParent.advanceAmount) || 0 : 0;
-    if (ss.advanceRequired == null) return parentAmount > 0 ? `Advance ₹${parentAmount} (from service)` : null;
+  const subServiceAdvanceLabel = (ss: any, parent: any = activeSubServiceParent): string | null => {
+    const parentAmount = parent?.advanceRequired ? Number(parent.advanceAmount) || 0 : 0;
+    if (ss.advanceRequired == null) return parentAmount > 0 ? `Advance ₹${parentAmount} (from ${parent === activeSubServiceParent ? "service" : "sub-service"})` : null;
     if (!ss.advanceRequired) return parentAmount > 0 ? "No advance" : null;
-    const amount = ss.advanceAmount != null ? Number(ss.advanceAmount) : Number(activeSubServiceParent?.advanceAmount) || 0;
+    const amount = ss.advanceAmount != null ? Number(ss.advanceAmount) : Number(parent?.advanceAmount) || 0;
     return amount > 0 ? `Advance ₹${amount}` : null;
+  };
+
+  const handleDeleteServiceOption = async (id: string) => {
+    if (!activeSubServiceParent || !activeOptionParent) return;
+    if (!confirm("Delete this service option?")) return;
+    try {
+      await api.deleteServiceOption(activeSubServiceParent.categoryId, activeSubServiceParent.id, activeOptionParent.id, id);
+      toast.success("Service option deleted");
+      await refreshSubServiceList();
+    } catch (e) {
+      toast.error("Error deleting service option");
+    }
+  };
+
+  const handleToggleServiceOption = async (id: string, active: boolean) => {
+    if (!activeSubServiceParent || !activeOptionParent) return;
+    try {
+      await api.updateServiceOption(activeSubServiceParent.categoryId, activeSubServiceParent.id, activeOptionParent.id, id, { active });
+      toast.success(active ? "Service option activated" : "Service option deactivated");
+      await refreshSubServiceList();
+    } catch (e) {
+      toast.error("Failed to update service option status");
+    }
   };
 
   const handleDeleteSubService = async (id: string) => {
     if (!activeSubServiceParent) return;
-    if (!confirm("Delete this sub-service?")) return;
+    const optionCount = subServiceList.find((ss) => ss.id === id)?.serviceOptions?.length || 0;
+    if (!confirm(optionCount > 0 ? `Delete this sub-service and its ${optionCount} service option${optionCount > 1 ? "s" : ""}?` : "Delete this sub-service?")) return;
     try {
       await api.deleteSubService(activeSubServiceParent.categoryId, activeSubServiceParent.id, id);
       toast.success("Sub-service deleted");
@@ -741,7 +792,7 @@ function Catalog() {
     return !isOtherFlow;
   };
 
-  if (loading) return <AdminShell><div className="flex h-[50vh] items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div></AdminShell>;
+  if (loading) return <AdminShell><div className="p-6"><TableSkeleton label="Loading catalog" /></div></AdminShell>;
 
   return (
     <AdminShell>
@@ -840,7 +891,7 @@ function Catalog() {
                                     </span>
                                   )}
                                   {srv.isRecommended && (
-                                    <span className="inline-flex items-center text-[9px] bg-indigo-100 text-indigo-700 font-medium px-1.5 py-0.5 rounded-sm">
+                                    <span className="inline-flex items-center text-[9px] bg-info/10 text-info font-medium px-1.5 py-0.5 rounded-sm">
                                       ⭐ Recommended
                                     </span>
                                   )}
@@ -1454,7 +1505,7 @@ function Catalog() {
             <Button size="sm" onClick={openNewSubService}><Plus className="h-3.5 w-3.5 mr-1.5" /> Add sub-service</Button>
 
             {subServiceListLoading ? (
-              <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+              <BrandSquares label="Loading sub-services" className="py-6" />
             ) : subServiceList.length === 0 ? (
               <div className="text-center py-4 text-sm text-muted-foreground">No sub-services yet.</div>
             ) : (
@@ -1486,8 +1537,13 @@ function Catalog() {
                           toast.error("Failed to update sub-service status");
                         });
                     }} />
-                    <button onClick={() => openEditSubService(ss)} className="rounded border border-input bg-muted/50 px-2 py-1 text-[10px] hover:bg-accent transition-colors"><Pencil className="h-3 w-3" /></button>
-                    <button onClick={() => handleDeleteSubService(ss.id)} className="rounded border border-input bg-red-500/10 text-red-500 px-2 py-1 text-[10px] hover:bg-red-500/20 transition-colors"><Trash2 className="h-3 w-3" /></button>
+                    {activeSubServiceParent?.categoryId === "skilled-professionals" && (
+                      <button onClick={() => setActiveOptionParentId(ss.id)} className="rounded border border-input bg-muted/50 px-2 py-1 text-[10px] font-medium whitespace-nowrap hover:bg-accent transition-colors">
+                        {ss.serviceOptions?.length || 0} {ss.serviceOptions?.length === 1 ? "option" : "options"}
+                      </button>
+                    )}
+                    <button onClick={() => openEditSubService(ss)} aria-label={`Edit ${ss.name}`} className="rounded border border-input bg-muted/50 px-2 py-1 text-[10px] hover:bg-accent transition-colors"><Pencil className="h-3 w-3" /></button>
+                    <button onClick={() => handleDeleteSubService(ss.id)} aria-label={`Delete ${ss.name}`} className="rounded border border-input bg-red-500/10 text-red-500 px-2 py-1 text-[10px] hover:bg-red-500/20 transition-colors"><Trash2 className="h-3 w-3" /></button>
                   </div>
                 ))}
               </div>
@@ -1500,17 +1556,64 @@ function Catalog() {
         </DialogContent>
       </Dialog>
 
+      {/* Service Options of one sub-service — list view (the form below adds and edits them) */}
+      <Dialog open={!!activeOptionParent} onOpenChange={(open) => { if (!open) setActiveOptionParentId(null); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Service Options — {activeOptionParent?.name}</DialogTitle>
+            <DialogDescription>
+              The choices a customer picks from under this sub-service (e.g. "Split AC" under "AC Installation"). Any field left blank follows this sub-service. With no options, customers book the sub-service itself.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <Button size="sm" onClick={openNewSubService}><Plus className="h-3.5 w-3.5 mr-1.5" /> Add option</Button>
+
+            {(activeOptionParent?.serviceOptions || []).length === 0 ? (
+              <div className="text-center py-4 text-sm text-muted-foreground">No options yet.</div>
+            ) : (
+              <div className="space-y-2">
+                {(activeOptionParent?.serviceOptions || []).map((option: any) => (
+                  <div key={option.id} className="flex items-center gap-3 rounded-md border border-border p-2">
+                    <div className="w-10 h-10 rounded bg-muted/50 flex items-center justify-center overflow-hidden shrink-0">
+                      {option.imageUrl ? <img src={option.imageUrl} className="w-full h-full object-cover" alt={option.name} /> : <Wrench className="w-4 h-4 text-muted-foreground" />}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium truncate">{option.name}</div>
+                      <div className="text-[11px] text-muted-foreground">{option.price != null ? `₹${option.price}` : `Follows ₹${formParent?.price}`}</div>
+                      {(() => {
+                        const label = subServiceAdvanceLabel(option, formParent);
+                        return label ? (
+                          <span className="inline-flex items-center text-[9px] bg-emerald-100 text-emerald-700 font-medium px-1.5 py-0.5 rounded-sm mt-1">{label}</span>
+                        ) : null;
+                      })()}
+                    </div>
+                    <Switch checked={option.active !== false} onCheckedChange={(v) => handleToggleServiceOption(option.id, v)} aria-label={`${option.name} active`} />
+                    <button onClick={() => openEditSubService(option)} aria-label={`Edit ${option.name}`} className="rounded border border-input bg-muted/50 px-2 py-1 text-[10px] hover:bg-accent transition-colors"><Pencil className="h-3 w-3" /></button>
+                    <button onClick={() => handleDeleteServiceOption(option.id)} aria-label={`Delete ${option.name}`} className="rounded border border-input bg-red-500/10 text-red-500 px-2 py-1 text-[10px] hover:bg-red-500/20 transition-colors"><Trash2 className="h-3 w-3" /></button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setActiveOptionParentId(null)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Add/Edit Sub-Service Modal — mirrors the main "Edit Service" form's fields */}
       <Dialog open={subServiceFormOpen} onOpenChange={setSubServiceFormOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editingSubService.id ? "Edit Sub-Service" : "New Sub-Service"}</DialogTitle>
-            <DialogDescription className="sr-only">Make changes to your sub-service here. Click save when you're done.</DialogDescription>
+            <DialogTitle>{editingSubService.id ? `Edit ${formNoun}` : `New ${formNoun}`}</DialogTitle>
+            <DialogDescription className="sr-only">Make changes here. Click save when you're done.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
-              <Label>Sub-Service Name</Label>
-              <Input value={editingSubService.name || ""} onChange={e => setEditingSubService((s: any) => ({ ...s, name: e.target.value }))} placeholder="e.g. Gas Refilling" />
+              <Label>{formNoun} Name</Label>
+              <Input value={editingSubService.name || ""} onChange={e => setEditingSubService((s: any) => ({ ...s, name: e.target.value }))} placeholder={activeOptionParent ? "e.g. Split AC" : "e.g. Gas Refilling"} />
             </div>
             <div className="space-y-1.5">
               <Label>Description</Label>
@@ -1518,18 +1621,18 @@ function Catalog() {
             </div>
 
             <div className="space-y-1.5">
-              <Label>Sub-Service Code</Label>
+              <Label>{formNoun} Code</Label>
               <Input className="font-mono" value={editingSubService.serviceCode || ""} onChange={e => setEditingSubService((s: any) => ({ ...s, serviceCode: e.target.value }))} placeholder="Your own reference" />
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label>Price (₹)</Label>
-                <Input type="number" value={editingSubService.price ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, price: e.target.value }))} placeholder={`Blank = inherit ₹${activeSubServiceParent?.price}`} />
+                <Input type="number" value={editingSubService.price ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, price: e.target.value }))} placeholder={`Blank = inherit ₹${formParent?.price}`} />
               </div>
               <div className="space-y-1.5">
                 <Label>Estimated Time</Label>
-                <Input value={editingSubService.estimatedTime || ""} onChange={e => setEditingSubService((s: any) => ({ ...s, estimatedTime: e.target.value }))} placeholder={`Blank = inherit "${activeSubServiceParent?.estimatedTime}"`} />
+                <Input value={editingSubService.estimatedTime || ""} onChange={e => setEditingSubService((s: any) => ({ ...s, estimatedTime: e.target.value }))} placeholder={`Blank = inherit "${formParent?.estimatedTime}"`} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -1564,7 +1667,7 @@ function Catalog() {
               <div className="space-y-1.5">
                 <Label>GST Tax Rate</Label>
                 <div className="flex gap-2">
-                  <Input type="number" className="flex-1" value={editingSubService.gstRate ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, gstRate: e.target.value }))} placeholder={`Blank = inherit ${activeSubServiceParent?.gstRate ?? 0}`} />
+                  <Input type="number" className="flex-1" value={editingSubService.gstRate ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, gstRate: e.target.value }))} placeholder={`Blank = inherit ${formParent?.gstRate ?? 0}`} />
                   <select className="w-20 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSubService.gstType || "percent"} onChange={e => setEditingSubService((s: any) => ({ ...s, gstType: e.target.value }))}>
                     <option value="percent">%</option>
                     <option value="flat">₹</option>
@@ -1574,7 +1677,7 @@ function Catalog() {
               <div className="space-y-1.5">
                 <Label>Convenience Fee Rate</Label>
                 <div className="flex gap-2">
-                  <Input type="number" className="flex-1" value={editingSubService.convenienceRate ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, convenienceRate: e.target.value }))} placeholder={`Blank = inherit ${activeSubServiceParent?.convenienceRate ?? 0}`} />
+                  <Input type="number" className="flex-1" value={editingSubService.convenienceRate ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, convenienceRate: e.target.value }))} placeholder={`Blank = inherit ${formParent?.convenienceRate ?? 0}`} />
                   <select className="w-20 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSubService.convenienceType || "percent"} onChange={e => setEditingSubService((s: any) => ({ ...s, convenienceType: e.target.value }))}>
                     <option value="percent">%</option>
                     <option value="flat">₹</option>
@@ -1597,7 +1700,7 @@ function Catalog() {
               <div className="space-y-1.5 flex flex-col">
                 <Label>Platform Fee</Label>
                 <div className="flex gap-2">
-                  <Input type="number" className="flex-1" value={editingSubService.platformFee ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, platformFee: e.target.value }))} placeholder={`Blank = inherit ${activeSubServiceParent?.platformFee ?? 0}`} />
+                  <Input type="number" className="flex-1" value={editingSubService.platformFee ?? ""} onChange={e => setEditingSubService((s: any) => ({ ...s, platformFee: e.target.value }))} placeholder={`Blank = inherit ${formParent?.platformFee ?? 0}`} />
                   <select className="w-24 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSubService.platformFeeType || "flat"} onChange={e => setEditingSubService((s: any) => ({ ...s, platformFeeType: e.target.value }))}>
                     <option value="flat">₹ Flat</option>
                     <option value="percent">% Pcnt</option>
@@ -1612,10 +1715,10 @@ function Catalog() {
                 type="number" 
                 value={editingSubService.visitationFee ?? ""} 
                 onChange={e => setEditingSubService((s: any) => ({ ...s, visitationFee: e.target.value }))} 
-                placeholder={`Blank = inherit ₹${activeSubServiceParent?.visitationFee ?? 0}`} 
+                placeholder={`Blank = inherit ₹${formParent?.visitationFee ?? 0}`} 
               />
               <p className="text-[11px] text-muted-foreground">
-                Overrides parent service visitation fee when set. Blank inherits ₹{activeSubServiceParent?.visitationFee ?? 0}.
+                Overrides the {activeOptionParent ? "sub-service's" : "parent service"} visitation fee when set. Blank inherits ₹{formParent?.visitationFee ?? 0}.
               </p>
             </div>
 
@@ -1629,6 +1732,7 @@ function Catalog() {
               </div>
             </div>
 
+            {!activeOptionParent && (
             <div className="space-y-1.5">
               <Label>Service Request</Label>
               <select
@@ -1645,12 +1749,13 @@ function Catalog() {
                   : "New requests broadcast directly to matching workers, as today."}
               </p>
             </div>
+            )}
 
             <div className="rounded-lg border border-border p-4 space-y-3">
               <div>
                 <Label>Advance Payment</Label>
                 <p className="text-[11px] text-muted-foreground mt-1">
-                  Customers who choose Cash on Delivery for this sub-service pay the advance online when booking, and the rest in cash after the service. Paying online or by wallet already covers it.
+                  Customers who choose Cash on Delivery for this {formNounLower} pay the advance online when booking, and the rest in cash after the service. Paying online or by wallet already covers it.
                 </p>
               </div>
               <select
@@ -1659,10 +1764,10 @@ function Catalog() {
                 onChange={e => setEditingSubService((s: any) => ({ ...s, advanceMode: e.target.value }))}
               >
                 <option value="inherit">
-                  Same as {activeSubServiceParent?.name || "the service"} ({activeSubServiceParent?.advanceRequired && Number(activeSubServiceParent?.advanceAmount) > 0 ? `₹${activeSubServiceParent.advanceAmount}` : "not required"})
+                  Same as {formParent?.name || "the service"} ({formParent?.advanceRequired && Number(formParent?.advanceAmount) > 0 ? `₹${formParent.advanceAmount}` : "not required"})
                 </option>
-                <option value="off">Not required for this sub-service</option>
-                <option value="on">Required for this sub-service</option>
+                <option value="off">Not required for this {formNounLower}</option>
+                <option value="on">Required for this {formNounLower}</option>
               </select>
               {editingSubService.advanceMode === "on" && (
                 <div className="space-y-1.5">
@@ -1672,15 +1777,17 @@ function Catalog() {
                     min={1}
                     value={editingSubService.advanceAmount ?? ""}
                     onChange={e => setEditingSubService((s: any) => ({ ...s, advanceAmount: e.target.value }))}
-                    placeholder={Number(activeSubServiceParent?.advanceAmount) > 0 ? `Blank = same as the service (₹${activeSubServiceParent?.advanceAmount})` : "e.g. 200"}
+                    placeholder={Number(formParent?.advanceAmount) > 0 ? `Blank = same as ${activeOptionParent ? "the sub-service" : "the service"} (₹${formParent?.advanceAmount})` : "e.g. 200"}
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    Once per booking of this sub-service, never more than the booking's total. Booked together in the cart, each sub-service's advance is added up.
+                    Once per booking of this {formNounLower}, never more than the booking's total. Booked together in the cart, each one's advance is added up.
                   </p>
                 </div>
               )}
             </div>
 
+            {!activeOptionParent && (
+              <>
             <div className="space-y-1.5 flex flex-col justify-center">
               <Label>Is Trending?</Label>
               <div className="flex items-center gap-2 mt-1">
@@ -1696,9 +1803,11 @@ function Catalog() {
                 <span className="text-sm text-muted-foreground">Show in Recommended section</span>
               </div>
             </div>
+              </>
+            )}
 
             <div className="space-y-1.5 mt-2">
-              <Label>Sub-Service Image</Label>
+              <Label>{formNoun} Image</Label>
               <div className="space-y-2">
                 <Input type="file" accept="image/*" onChange={handleUploadSubServiceImage} disabled={subServiceUploading} />
               </div>
@@ -1721,7 +1830,7 @@ function Catalog() {
                   )}
                 </div>
                 <span className="text-[11px] text-muted-foreground">
-                  {editingSubService.imageUrl ? "Uploaded image" : `No image set — inherits "${activeSubServiceParent?.name}"'s image`}
+                  {editingSubService.imageUrl ? "Uploaded image" : `No image set — inherits "${formParent?.name}"'s image`}
                 </span>
               </div>
             </div>
@@ -1729,7 +1838,7 @@ function Catalog() {
             <div className="space-y-4 border-t border-border pt-4 mt-4">
               <div className="space-y-1">
                 <h4 className="font-semibold text-sm text-foreground">Service Details Sections</h4>
-                <p className="text-xs text-muted-foreground">Shown on this sub-service's detail page in the app. A section left blank uses the main service's text; if that is blank too, the section is not shown.</p>
+                <p className="text-xs text-muted-foreground">Shown on this {formNounLower}'s detail page in the app. A section left blank uses the {activeOptionParent ? "sub-service's" : "main service's"} text; if that is blank too, the section is not shown.</p>
               </div>
 
               <div className="space-y-1.5">
@@ -1779,7 +1888,7 @@ function Catalog() {
                   Saving...
                 </>
               ) : (
-                `${editingSubService.id ? "Update" : "Add"} Sub-Service`
+                `${editingSubService.id ? "Update" : "Add"} ${formNoun}`
               )}
             </Button>
           </DialogFooter>

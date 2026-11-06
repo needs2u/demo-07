@@ -299,7 +299,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
               B2B Posts are in Quick Actions above, so they are not
               repeated here. */}
           {renderProfileCard('Home', 'My Rental Properties', 'Manage your posted properties & tenant leads', 'bg-blue-50/50', '#083281', () => navigation.navigate('RentalsMyProperties'))}
-          {renderProfileCard('Repeat', 'Subscriptions', 'Manage active membership subscriptions', 'bg-violet-50/50', '#7c3aed', () => navigation.navigate('Subscriptions'))}
+          {renderProfileCard('Repeat', 'Subscriptions', 'Rental and B2B plans', 'bg-violet-50/50', '#7c3aed', () => navigation.navigate('Subscriptions'))}
           {renderProfileCard('Settings', 'Account Settings', 'Edit profile, password & account deletion', 'bg-purple-50/50', '#7c3aed', () => navigation.navigate('AccountSettings'))}
         </View>
 

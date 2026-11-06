@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { TableRowsSkeleton } from "@/components/admin/Loading";
 import { RequirePermission } from "@/components/admin/RequirePermission";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { KpiCard } from "@/components/admin/KpiCard";
@@ -29,7 +30,7 @@ const cols: Column<any>[] = [
 ];
 
 function Payments() {
-  const { data: rawPayments = [], refetch: refetchPayments } = useQuery({
+  const { data: rawPayments = [], isLoading: paymentsLoading, refetch: refetchPayments } = useQuery({
     queryKey: ["payments"],
     queryFn: api.getPayments,
     refetchInterval: 10000
@@ -84,7 +85,7 @@ function Payments() {
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState<string | null>(null);
 
-  const { data: payoutSummaryData, refetch: refetchPayoutSummary } = useQuery({
+  const { data: payoutSummaryData, isLoading: payoutsLoading, refetch: refetchPayoutSummary } = useQuery({
     queryKey: ["payout-summary"],
     queryFn: api.getWorkerPayoutSummary,
     refetchInterval: 15000
@@ -157,10 +158,10 @@ function Payments() {
       <PageHeader title="Payments & Finance" description="GMV, commissions, payouts, and reconciliation across the platform." />
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <KpiCard label="Total GMV" value={`₹${gmv.toLocaleString()}`} delta="" trend="up" />
-          <KpiCard label={`Platform Commission (${commissionPercent}%)`} value={`₹${commission.toLocaleString()}`} delta="" trend="up" />
-          <KpiCard label="Cash Collected (By Partners)" value={`₹${cashCollected.toLocaleString()}`} delta="" trend="up" />
-          <KpiCard label="Wallet Recharges" value={`₹${rawPayments.filter((p:any) => p.txType === "recharge" || p.txType === "credit" && !/refund/i.test(p.type || "")).reduce((s:number, p:any)=>s+p.amount,0).toLocaleString()}`} delta="" trend="up" />
+          <KpiCard loading={paymentsLoading} label="Total GMV" value={`₹${gmv.toLocaleString()}`} delta="" trend="up" />
+          <KpiCard loading={paymentsLoading} label={`Platform Commission (${commissionPercent}%)`} value={`₹${commission.toLocaleString()}`} delta="" trend="up" />
+          <KpiCard loading={paymentsLoading} label="Cash Collected (By Partners)" value={`₹${cashCollected.toLocaleString()}`} delta="" trend="up" />
+          <KpiCard loading={paymentsLoading} label="Wallet Recharges" value={`₹${rawPayments.filter((p:any) => p.txType === "recharge" || p.txType === "credit" && !/refund/i.test(p.type || "")).reduce((s:number, p:any)=>s+p.amount,0).toLocaleString()}`} delta="" trend="up" />
         </div>
 
         <div className="rounded-lg border border-border bg-card p-4">
@@ -229,7 +230,9 @@ function Payments() {
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {workerPayoutRows.length === 0 ? (
+                      {payoutsLoading ? (
+                        <TableRowsSkeleton columns={7} rows={3} label="Loading partner payouts" />
+                      ) : workerPayoutRows.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="p-6 text-center text-muted-foreground text-xs">
                             No partner has money in their wallet or a payout waiting.
@@ -246,7 +249,7 @@ function Payments() {
                             <td className="p-3 text-right font-mono">₹{w.net.toFixed(2)}</td>
                             <td className="p-3 text-right font-mono font-semibold text-emerald-600">₹{w.eligible.toFixed(2)}</td>
                             <td className="p-3 text-right font-mono text-amber-600">₹{w.hold.toFixed(2)}</td>
-                            <td className="p-3 text-right font-mono text-blue-600">₹{w.awaitingTransfer.toFixed(2)}</td>
+                            <td className="p-3 text-right font-mono text-info">₹{w.awaitingTransfer.toFixed(2)}</td>
                             <td className="p-3 text-right">
                               {w.eligible > 0 && (
                                 <button
@@ -315,7 +318,7 @@ function Payments() {
             </select>
           </div>
           
-          <DataTable title="" columns={cols} rows={filteredPayments} />
+          <DataTable title="" columns={cols} rows={filteredPayments} loading={paymentsLoading} />
         </div>
       </div>
     </AdminShell>

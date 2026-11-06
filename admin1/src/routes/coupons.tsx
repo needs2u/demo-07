@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { CardsSkeleton } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -8,11 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import * as Icons from "lucide-react";
+import { Plus, Pencil, Trash2, Ticket } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-
-const { Plus, Pencil, Trash2, Ticket } = Icons;
 
 export const Route = createFileRoute("/coupons")({
   head: () => ({ meta: [{ title: "Coupons — needs2u Admin" }] }),
@@ -129,7 +128,7 @@ function Coupons() {
       />
       <div className="p-6">
         {loading ? (
-          <div className="flex justify-center p-8"><Icons.Loader2 className="h-8 w-8 animate-spin text-primary" /></div>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3"><CardsSkeleton label="Loading coupons" /></div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {coupons.map((coupon) => (

@@ -3,6 +3,7 @@ import { useMemo, useState, Fragment } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { TableRowsSkeleton } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { RequirePermission } from "@/components/admin/RequirePermission";
 import { formatDateTime } from "@/components/admin/Timestamps";
@@ -194,8 +195,9 @@ function AuditLogPage() {
                     </Fragment>
                   );
                 })}
-                {entries.length === 0 && (
-                  <tr><td colSpan={7} className="px-3 py-10 text-center text-muted-foreground">{isFetching ? "Loading…" : "No entries match these filters."}</td></tr>
+                {entries.length === 0 && (isFetching
+                  ? <TableRowsSkeleton columns={7} label="Loading audit log" />
+                  : <tr><td colSpan={7} className="px-3 py-10 text-center text-muted-foreground">No entries match these filters.</td></tr>
                 )}
               </tbody>
             </table>

@@ -1,6 +1,7 @@
 import { ReactNode, useMemo, useState, isValidElement } from "react";
 import { ArrowUpDown, Check, Download, Filter, Search, SlidersHorizontal, X } from "lucide-react";
 import { StatusBadge } from "./StatusBadge";
+import { TableRowsSkeleton } from "./Loading";
 import { toast } from "sonner";
 
 export type Column<T> = {
@@ -27,8 +28,8 @@ function nodeToText(n: ReactNode): string {
 }
 
 export function DataTable<T extends Record<string, any>>({
-  columns, rows, toolbar = true, title, pageSize = 12, onRowClick,
-}: { columns: Column<T>[]; rows: T[]; toolbar?: boolean; title?: string; pageSize?: number; onRowClick?: (row: T) => void }) {
+  columns, rows, toolbar = true, title, pageSize = 12, onRowClick, loading = false,
+}: { columns: Column<T>[]; rows: T[]; toolbar?: boolean; title?: string; pageSize?: number; onRowClick?: (row: T) => void; loading?: boolean }) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [sortKey, setSortKey] = useState<string | null>(null);
@@ -259,8 +260,9 @@ export function DataTable<T extends Record<string, any>>({
             </tr>
           </thead>
           <tbody>
-            {pageRows.length === 0 && (
-              <tr><td colSpan={visibleCols.length} className="px-3 py-10 text-center text-xs text-muted-foreground">No results match your filters</td></tr>
+            {pageRows.length === 0 && (loading
+              ? <TableRowsSkeleton columns={visibleCols.length} rows={8} label={`Loading ${title || "rows"}`} />
+              : <tr><td colSpan={visibleCols.length} className="px-3 py-10 text-center text-xs text-muted-foreground">No results match your filters</td></tr>
             )}
             {pageRows.map((row, i) => (
               <tr 

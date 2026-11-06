@@ -55,7 +55,7 @@ export type RootStackParamList = {
   Coupons: undefined;
   Services: undefined;
   Cart: undefined;
-  Subscriptions: undefined;
+  Subscriptions: { businessId?: string; section?: 'b2b' | 'rentals' } | undefined;
   Bookings: undefined;
   Tickets: { initialView?: 'form' | 'list'; initialTab?: 'form' | 'list'; categoryId?: string; subcategoryId?: string; bookingId?: string } | undefined;
   
@@ -64,7 +64,8 @@ export type RootStackParamList = {
   RentalsSearch: { openFilters?: string; query?: string } | undefined;
   RentalsListing: { selectedType?: string } | undefined;
   RentalsPropertyDetail: { id?: string } | undefined;
-  RentalsPost: undefined;
+  RentalsPost: { type?: string } | undefined;
+  RentalsVacancy: { propertyId: string };
   RentalsMyProperties: undefined;
   RentalsEditProperty: { property: any } | { id: string } | undefined;
   RentalsSchedule: { id?: string } | undefined;
@@ -94,12 +95,13 @@ export type RootStackParamList = {
   B2BManageItems: undefined;
   BookingAddOns: { bookingId: string };
   B2BItemForm: { item?: any; businessId?: string } | undefined;
+  B2BInsights: { businessId?: string } | undefined;
   MyB2BBusinesses: undefined;
   EditB2BBusiness: { business: any } | undefined;
   MyB2BQuotes: { mode?: 'buyer' | 'owner'; status?: string; title?: string; businessId?: string } | undefined;
   MyB2BChats: undefined;
   B2BChatRoom: { businessId: string; businessName?: string; customerId: string; customerName?: string };
-  PaymentCheckout: { amount?: number; bookingId: string; purpose?: 'booking' | 'wallet'; billBookingId?: string };
+  PaymentCheckout: { amount?: number; bookingId: string; purpose?: 'booking' | 'wallet'; billBookingId?: string; rentalPropertyId?: string; rentalPlanId?: string };
 };
 
 export type MainTabParamList = {

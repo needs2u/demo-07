@@ -118,7 +118,8 @@ export const BookingAddOnsScreen: React.FC<RootStackScreenProps<'BookingAddOns'>
     subcategories
       .filter((s: any) => partnerServiceIds.includes(s.id) && s.active !== false)
       .forEach((s: any) => {
-        const options = subServices.filter((row) => row.subcategoryId === s.id);
+        // Extras are added by sub-service, not by Service Option.
+        const options = subServices.filter((row) => row.subcategoryId === s.id && !row.isServiceOption);
         if (options.length > 0) {
           options.forEach((row) => {
             const pricing = resolveEffectivePricing(row, s);

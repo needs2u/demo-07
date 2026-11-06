@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { CardsSkeleton } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -102,14 +103,14 @@ function Subscriptions() {
             number to show for those yet. These four are genuinely computed
             from the loaded `plans` instead. */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <KpiCard label="Active Subs" value={plans.reduce((sum: number, p: any) => sum + (p.subs || 0), 0).toLocaleString()} delta="" trend="up" />
-          <KpiCard label="Active Plans" value={plans.filter((p: any) => p.status === 'Active').length.toString()} delta="" trend="up" />
-          <KpiCard label="Draft Plans" value={plans.filter((p: any) => p.status === 'Draft').length.toString()} delta="" trend="" />
-          <KpiCard label="Total Plans" value={plans.length.toString()} delta="" trend="" />
+          <KpiCard loading={isLoading} label="Active Subs" value={plans.reduce((sum: number, p: any) => sum + (p.subs || 0), 0).toLocaleString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Active Plans" value={plans.filter((p: any) => p.status === 'Active').length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Draft Plans" value={plans.filter((p: any) => p.status === 'Draft').length.toString()} delta="" trend="" />
+          <KpiCard loading={isLoading} label="Total Plans" value={plans.length.toString()} delta="" trend="" />
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-          {isLoading && <div className="text-sm text-muted-foreground p-4 col-span-full">Loading plans...</div>}
+          {isLoading && <CardsSkeleton count={4} label="Loading plans" />}
           {!isLoading && plans.length === 0 && <div className="text-sm text-muted-foreground p-4 col-span-full">No subscription plans found.</div>}
           
           {plans.map((p: any) => (

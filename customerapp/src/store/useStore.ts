@@ -150,7 +150,12 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
       reviewsCount: workerObj.reviews || workerObj.reviewsCount || 0,
       pricePerDay: workerObj.pricePerDay || (workerObj.subcategories?.[0]?.price) || 1000,
       pricePerHour: workerObj.pricePerHour || Math.round((workerObj.subcategories?.[0]?.price || 1000) / 8),
-      distance: workerObj.distance || '2.1 km away',
+      // From the booking's address to the partner's last known position.
+      // Was a fixed '2.1 km away' on every booking, wherever the partner
+      // was; with either position unknown nothing is shown.
+      distance: workerObj.distance || (b.lat != null && b.lng != null && workerObj.lat != null && workerObj.lng != null
+        ? formatWorkerDistance({ latitude: b.lat, longitude: b.lng }, workerObj.lat, workerObj.lng)
+        : ''),
       availability: workerObj.availability || 'Available',
       experienceYears: workerObj.experienceYears || 3,
       jobsCompleted: workerObj.jobsCompleted || workerObj.completedJobs || 0,
@@ -193,6 +198,8 @@ const mapBookingBackendToFrontend = (b: any): Booking => {
     time: b.time,
     address: b.address,
     dropAddress: b.dropAddress,
+    dropLat: b.dropLat,
+    dropLng: b.dropLng,
     notes: b.notes,
     quantity: b.quantity,
     durationHours: b.durationHours || 8,
@@ -1241,6 +1248,9 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
       const res = await apiClient.post('/properties', propertyData);
       created = res.data;
     } catch (err: any) {
+      // The server answered and said no (say, no plan chosen): the poster has
+      // to fix that. Keeping a local copy is only for when it cannot be reached.
+      if (err?.response) throw err;
       console.warn('Backend addProperty failed, storing local copy:', err.message);
       isOffline = true;
       // rating/noBrokerage used to be hardcoded here (5.0 and true), which —

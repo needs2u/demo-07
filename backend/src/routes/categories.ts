@@ -4,6 +4,7 @@ import { authenticateToken, requirePermission } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 import { renameB2BCategoryEverywhere } from '../lib/b2b';
 import { sendCatalog, invalidateCatalogCache } from '../lib/catalogCache';
+import { SERVICE_OPTION_CATEGORY_IDS, withServiceOptions } from '../lib/serviceOptions';
 
 
 const router = express.Router();
@@ -113,7 +114,7 @@ const getSubServices: RequestHandler = async (req, res): Promise<void> => {
   try {
     const subcategoryId = req.params.subId as string;
     await sendCatalog(req, res, `subservices:${subcategoryId}`, async () =>
-      (await prisma.subService.findMany({ where: { subcategoryId }, orderBy: { sortOrder: 'asc' } })).map((s: any) => ({ ...s, _id: s.id })));
+      (await withServiceOptions(await prisma.subService.findMany({ where: { subcategoryId }, orderBy: { sortOrder: 'asc' } }))).map((s: any) => ({ ...s, _id: s.id })));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -126,6 +127,7 @@ const createSubService: RequestHandler = async (req, res): Promise<void> => {
     delete data._id;
     delete data.createdAt;
     delete data.updatedAt;
+    delete data.serviceOptions;
     if (typeof data.serviceCode === 'string' && data.serviceCode.trim() === '') data.serviceCode = null;
     const subService = await prisma.subService.create({ data });
     invalidateCatalogCache();
@@ -148,6 +150,7 @@ const updateSubService: RequestHandler = async (req, res): Promise<void> => {
     delete data.subcategoryId;
     delete data.createdAt;
     delete data.updatedAt;
+    delete data.serviceOptions;
     if (typeof data.serviceCode === 'string' && data.serviceCode.trim() === '') data.serviceCode = null;
     const subService = await prisma.subService.update({ where: { id: req.params.serviceId as string }, data });
     invalidateCatalogCache();
@@ -172,6 +175,119 @@ const deleteSubService: RequestHandler = async (req, res): Promise<void> => {
   }
 };
 
+// What admin can set on a Service Option (lib/serviceOptions.ts).
+const SERVICE_OPTION_FIELDS = [
+  'name', 'description', 'imageUrl', 'price', 'discount', 'discountType', 'strikeoutPrice', 'displayRating', 'displayReviews',
+  'gstRate', 'gstType', 'convenienceRate', 'convenienceType', 'insuranceFee', 'insuranceType', 'platformFee', 'platformFeeType',
+  'visitationFee', 'chargesType', 'advanceRequired', 'advanceAmount', 'estimatedTime', 'serviceCode',
+  'whatsIncluded', 'whatsNotIncluded', 'whyChooseUs', 'trustSafety', 'active', 'sortOrder',
+];
+
+// The sub-service in the address, if options are allowed under it. Answers
+// the request itself and returns null when not.
+const serviceOptionParent = async (req: express.Request, res: express.Response) => {
+  const subService = await prisma.subService.findFirst({
+    where: { id: req.params.serviceId as string, subcategoryId: req.params.subId as string },
+    include: { subcategory: { select: { categoryId: true } }, serviceOptions: { select: { id: true, name: true } } },
+  });
+  if (!subService) {
+    res.status(404).json({ message: 'Sub-service not found' });
+    return null;
+  }
+  if (!SERVICE_OPTION_CATEGORY_IDS.includes(subService.subcategory.categoryId)) {
+    res.status(400).json({ message: 'Service options are only for Skilled Professionals.' });
+    return null;
+  }
+  return subService;
+};
+
+// The fields sent, tidied. Answers the request itself and returns null when
+// the name will not do: bookings carry an option by its name, and join several
+// with commas, so a name must be unique under its sub-service and comma-free.
+const serviceOptionData = (req: express.Request, res: express.Response, siblings: { id: string; name: string }[], ownId?: string) => {
+  const data: Record<string, unknown> = {};
+  for (const field of SERVICE_OPTION_FIELDS) {
+    if (req.body?.[field] !== undefined) data[field] = req.body[field];
+  }
+  if (typeof data.serviceCode === 'string' && data.serviceCode.trim() === '') data.serviceCode = null;
+  if (data.name !== undefined || !ownId) {
+    const name = String(data.name ?? '').trim();
+    if (!name) {
+      res.status(400).json({ message: 'Name is required' });
+      return null;
+    }
+    if (name.includes(',')) {
+      res.status(400).json({ message: 'An option name can\'t contain a comma.' });
+      return null;
+    }
+    if (siblings.some((s) => s.id !== ownId && s.name.trim().toLowerCase() === name.toLowerCase())) {
+      res.status(400).json({ message: 'This sub-service already has an option with that name.' });
+      return null;
+    }
+    data.name = name;
+  }
+  return data;
+};
+
+const serviceOptionSaveError = (error: any, res: express.Response) => {
+  if (error?.code === 'P2002' && error?.meta?.target?.includes?.('serviceCode')) {
+    res.status(400).json({ message: 'That service code is already in use by another service option.' });
+    return;
+  }
+  console.error('Error saving service option:', error);
+  res.status(500).json({ message: 'Error saving service option' });
+};
+
+const createServiceOption: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const parent = await serviceOptionParent(req, res);
+    if (!parent) return;
+    const data = serviceOptionData(req, res, parent.serviceOptions);
+    if (!data) return;
+    const option = await prisma.serviceOption.create({ data: { ...data, subServiceId: parent.id } as any });
+    invalidateCatalogCache();
+    res.status(201).json({ ...option, _id: option.id });
+  } catch (error: any) {
+    serviceOptionSaveError(error, res);
+  }
+};
+
+const updateServiceOption: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const parent = await serviceOptionParent(req, res);
+    if (!parent) return;
+    const optionId = req.params.optionId as string;
+    if (!parent.serviceOptions.some((o) => o.id === optionId)) {
+      res.status(404).json({ message: 'Service option not found' });
+      return;
+    }
+    const data = serviceOptionData(req, res, parent.serviceOptions, optionId);
+    if (!data) return;
+    const option = await prisma.serviceOption.update({ where: { id: optionId }, data: data as any });
+    invalidateCatalogCache();
+    res.json({ ...option, _id: option.id });
+  } catch (error: any) {
+    serviceOptionSaveError(error, res);
+  }
+};
+
+const deleteServiceOption: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const parent = await serviceOptionParent(req, res);
+    if (!parent) return;
+    const optionId = req.params.optionId as string;
+    if (!parent.serviceOptions.some((o) => o.id === optionId)) {
+      res.status(404).json({ message: 'Service option not found' });
+      return;
+    }
+    await prisma.serviceOption.delete({ where: { id: optionId } });
+    invalidateCatalogCache();
+    res.json({ message: 'Deleted' });
+  } catch (error) {
+    res.status(500).json({ message: 'Error deleting service option' });
+  }
+};
+
 // Reads stay public (customer app fetches these); writes are admin-only —
 // these had zero auth, meaning any client could create/edit/delete
 // categories and subcategories, pricing fields included.
@@ -191,6 +307,11 @@ router.get('/:categoryId/subcategories/:subId/services', getSubServices);
 router.post('/:categoryId/subcategories/:subId/services', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, createSubService);
 router.put('/:categoryId/subcategories/:subId/services/:serviceId', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, updateSubService);
 router.delete('/:categoryId/subcategories/:subId/services/:serviceId', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, deleteSubService);
+
+// A sub-service's options come with it in the reads above.
+router.post('/:categoryId/subcategories/:subId/services/:serviceId/options', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, createServiceOption);
+router.put('/:categoryId/subcategories/:subId/services/:serviceId/options/:optionId', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, updateServiceOption);
+router.delete('/:categoryId/subcategories/:subId/services/:serviceId/options/:optionId', authenticateToken as RequestHandler, requirePermission(P.catalog, P.n2u) as RequestHandler, deleteServiceOption);
 
 const getTrendingSubcategories: RequestHandler = async (req, res): Promise<void> => {
   try {
@@ -213,7 +334,7 @@ const getRecommendedSubcategories: RequestHandler = async (req, res): Promise<vo
 const getAllSubServices: RequestHandler = async (req, res): Promise<void> => {
   try {
     await sendCatalog(req, res, 'subservices:all', async () =>
-      (await prisma.subService.findMany({ orderBy: { sortOrder: 'asc' } })).map((s: any) => ({ ...s, _id: s.id })));
+      (await withServiceOptions(await prisma.subService.findMany({ orderBy: { sortOrder: 'asc' } }))).map((s: any) => ({ ...s, _id: s.id })));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }

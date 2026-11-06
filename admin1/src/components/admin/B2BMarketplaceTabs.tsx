@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { TableSkeleton } from "@/components/admin/Loading";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Star, Paperclip } from "lucide-react";
@@ -20,8 +21,8 @@ const money = (v: any) => (v == null ? "—" : `₹${Number(v).toLocaleString("e
 
 const QUOTE_STATUS_CLASS: Record<string, string> = {
   Pending: "bg-yellow-500 text-white",
-  "Quote Received": "bg-blue-600 text-white",
-  Replied: "bg-blue-600 text-white",
+  "Quote Received": "bg-info text-info-foreground",
+  Replied: "bg-info text-info-foreground",
   Confirmed: "bg-green-600 text-white",
   Rejected: "bg-red-600 text-white",
 };
@@ -151,7 +152,7 @@ export function B2BSubCategoriesTab() {
       </div>
 
       {isLoading ? (
-        <div className="flex justify-center p-12 text-sm text-muted-foreground">Loading sub-categories...</div>
+        <TableSkeleton label="Loading sub-categories" />
       ) : (
         <DataTable title="Sub-categories" columns={cols} rows={subCategories} />
       )}
@@ -269,7 +270,7 @@ export function B2BItemsTab() {
       </div>
 
       {isLoading ? (
-        <div className="flex justify-center p-12 text-sm text-muted-foreground">Loading products and services...</div>
+        <TableSkeleton label="Loading products and services" />
       ) : isError ? (
         // An empty table here used to mean either "none listed" or "the list
         // could not be loaded"; the second now says so, with the reason.
@@ -409,7 +410,7 @@ export function B2BQuotesTab() {
     { key: "status", label: "Status", render: (r) => <Badge className={QUOTE_STATUS_CLASS[r.status] || ""}>{r.status}</Badge> },
   ];
 
-  if (isLoading) return <div className="flex justify-center p-12 text-sm text-muted-foreground">Loading quote requests...</div>;
+  if (isLoading) return <TableSkeleton label="Loading quote requests" />;
 
   const row = (label: string, value: any) => (
     <div className="flex justify-between gap-4 text-sm py-1.5 border-b last:border-b-0">
@@ -506,6 +507,6 @@ export function B2BReviewsTab() {
     },
   ];
 
-  if (isLoading) return <div className="flex justify-center p-12 text-sm text-muted-foreground">Loading reviews...</div>;
+  if (isLoading) return <TableSkeleton label="Loading reviews" />;
   return <DataTable title="Reviews" columns={cols} rows={reviews} />;
 }

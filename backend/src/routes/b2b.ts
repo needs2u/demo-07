@@ -7,6 +7,7 @@ import { sendB2BVerificationEmail } from '../utils/emailService';
 import { resolveBusinessType } from '../lib/b2b';
 import { optionalUser, isOpenNow, distanceKm, loadB2BCategoryTree, categoryMatchNames, businessInCategory, resolveMainCategory, notifyUser, isListingLive, ownFileUrl } from '../lib/b2b';
 import { rateLimit } from '../lib/rateLimit';
+import { forBuyers, forgetEntitlements, loadEntitlements, recordProfileView, recordSearchAppearances, visibilityScore } from '../lib/b2bPlans';
 import { logAudit } from '../utils/auditLog';
 import { jwtSecret } from '../lib/jwtSecret';
 
@@ -151,7 +152,7 @@ router.get('/dashboard-stats', authenticateToken as RequestHandler, async (req: 
 // (both apps browse this without login), but includeUnverified must not be.
 router.get('/', async (req: Request, res: Response) => {
   try {
-    const { category, includeUnverified, subCategory, businessType, minRating, q, location, sort, lat, lng, openNow, limit, offset } = req.query;
+    const { category, includeUnverified, subCategory, businessType, minRating, q, location, sort, lat, lng, openNow, limit, offset, track, promoted } = req.query;
 
     // A removed listing kept for its history is never listed.
     let whereClause: any = { archivedAt: null };
@@ -218,10 +219,11 @@ router.get('/', async (req: Request, res: Response) => {
     }
 
     const viewer = optionalUser(req);
-    const [rows, tree, savedRows] = await Promise.all([
+    const [rows, tree, savedRows, entitlements] = await Promise.all([
       prisma.b2BBusiness.findMany({ where: whereClause, orderBy: { createdAt: 'desc' } }),
       loadB2BCategoryTree(),
       viewer ? prisma.b2BSavedBusiness.findMany({ where: { userId: viewer.id }, select: { b2bBusinessId: true } }) : [],
+      loadEntitlements(),
     ]);
     const savedIds = new Set(savedRows.map((r) => r.b2bBusinessId));
     const userLat = Number(lat);
@@ -230,11 +232,15 @@ router.get('/', async (req: Request, res: Response) => {
 
     // The rating used for ordering: nothing until someone has reviewed.
     const earnedRating = (b: { rating?: number | null; reviews?: number | null }) => ((b.reviews || 0) > 0 ? b.rating || 0 : 0);
-    let businesses = rows.map((b) => ({
-      ...b,
+    // Buyers only see a business with a package (lib/b2bPlans.ts), and only
+    // what its package includes. Admin's list keeps every listing and the
+    // saved values, as its form sends the row back.
+    const visibleRows = isAdmin ? rows : rows.filter((b) => entitlements.listed(b.id));
+    let businesses = visibleRows.map((b) => ({
+      ...(isAdmin ? b : forBuyers(b, entitlements.get(b.id))),
       // Whose account a listing belongs to, and the figures kept for the
       // rating sum, are for admins only.
-      ...(isAdmin ? {} : { userId: undefined, seedRating: undefined, seedReviews: undefined }),
+      ...(isAdmin ? {} : { userId: undefined, seedRating: undefined, seedReviews: undefined, freeListing: undefined }),
       // Admin's list keeps the saved value as it is: its edit form sends the
       // row back, which would otherwise save a worked-out type as if chosen.
       businessType: isAdmin ? b.businessType : resolveBusinessType(b),
@@ -261,15 +267,33 @@ router.get('/', async (req: Request, res: Response) => {
       businesses = businesses.filter((b) => wantedTypes.includes(resolveBusinessType(b).toLowerCase()));
     }
 
+    // The Premium Promotion strip on B2B Home.
+    if (promoted === '1') {
+      businesses = businesses
+        .filter((b) => entitlements.get(b.id).features.premiumPromotion?.enabled)
+        // A server without the strip ignores `promoted` and sends everyone,
+        // so the app only shows rows marked as promoted.
+        .map((b) => ({ ...b, isPromoted: true }));
+    }
+
     if (sort === 'rating') {
       businesses.sort((a, b) => earnedRating(b) - earnedRating(a) || (b.reviews || 0) - (a.reviews || 0));
     } else if (sort === 'distance' && hasUserLocation) {
       // Listings with no coordinates go last rather than pretending to be near.
       businesses.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
     } else if (sort === 'relevance') {
-      // Sponsored first, then best rated. Without a sort the list stays
-      // newest-first, as the current app expects.
-      businesses.sort((a, b) => Number(b.isSponsored) - Number(a.isSponsored) || earnedRating(b) - earnedRating(a));
+      // What packages buy first: Top positions in order, then Priority
+      // Listing, Featured and Enhanced Visibility; then best rated. A Top
+      // position counts while the business is still in that category. Without
+      // a sort the list stays newest-first, as the current app expects.
+      const topOf = (b: (typeof businesses)[number]) => {
+        const { topRank, topCategory } = entitlements.get(b.id);
+        const own = (b.mainCategory || b.category || '').trim().toLowerCase();
+        return topRank !== null && (topCategory || '').trim().toLowerCase() === own ? topRank : 1e9;
+      };
+      businesses.sort((a, b) => topOf(a) - topOf(b)
+        || visibilityScore(b, entitlements.get(b.id)) - visibilityScore(a, entitlements.get(a.id))
+        || earnedRating(b) - earnedRating(a));
     }
 
     // A page at a time when the caller asks for one (`limit`, `offset`);
@@ -280,6 +304,18 @@ router.get('/', async (req: Request, res: Response) => {
       businesses = businesses.slice(start, start + Math.min(pageSize, 100));
     }
     res.json(businesses);
+
+    // The app sends track=1 with results it shows a buyer (not with its
+    // live result counts). Each business listed then learns that this buyer
+    // found it, and with what, for the owner's insights (premium plans).
+    const searched = typeof q === 'string' && q.trim() ? q
+      : typeof subCategory === 'string' && subCategory ? subCategory
+      : typeof category === 'string' && category && category !== 'All' ? category
+      : '';
+    if (track === '1' && searched && viewer?.role === 'customer' && !isAdmin) {
+      recordSearchAppearances(viewer.id, searched, businesses.filter((b) => !b.isOwner).map((b) => b.id))
+        .catch((error) => console.warn('Could not record B2B search appearances:', error?.message || error));
+    }
   } catch (error: any) {
     console.error('Error fetching B2B businesses:', error);
     res.status(500).json({ message: 'Error fetching businesses', error: error.message });
@@ -438,9 +474,16 @@ router.post('/', authenticateToken as RequestHandler, async (req: AuthRequest, r
         // approves; admin's own "New Business" form can submit isVerified
         // directly instead of always being silently forced to false.
         isVerified: isAdmin && isVerified !== undefined ? isVerified : false,
+        // A listing posted for the platform (by an agent account, or from
+        // admin with no owner) has nobody to buy a package for it, so it
+        // stays visible without one. Admin can choose either way.
+        freeListing: isAdmin
+          ? (typeof req.body.freeListing === 'boolean' ? req.body.freeListing : !ownerId)
+          : currentUser?.role === 'agent',
         ...pickProfileFields(req.body),
       }
     });
+    if (newBusiness.freeListing) forgetEntitlements();
 
     res.status(201).json(newBusiness);
   } catch (error: any) {
@@ -478,7 +521,7 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
       // rating / reviews are not here: they are calculated from the review
       // rows (lib/b2b.ts refreshBusinessRating). The admin form sends the
       // whole row back on every save, which would overwrite them.
-      'images', 'brochure', 'isSponsored', 'isVerified',
+      'images', 'brochure', 'isSponsored', 'isVerified', 'freeListing',
     ];
     if (existing.archivedAt) {
       res.status(404).json({ message: 'Business not found' });
@@ -520,6 +563,7 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
     if (req.user?.role !== 'admin') {
       delete updateData.isVerified;
       delete updateData.isSponsored;
+      delete updateData.freeListing;
       delete updateData.rating;
       delete updateData.reviews;
     }
@@ -601,6 +645,8 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
       }
     }
 
+    if (updateData.freeListing !== undefined) forgetEntitlements();
+
     res.json({ ...business, sentBackForApproval });
   } catch (error) {
     console.error('Error updating B2B business:', error);
@@ -611,7 +657,9 @@ router.put('/:id', authenticateToken as RequestHandler, async (req: AuthRequest,
 // POST to record a profile view — nothing previously incremented `views`
 // anywhere, so the dashboard's "Profile Views" stat (which sums this field)
 // was always 0. Called by the customer app when a business profile is
-// opened. Doesn't count the owner viewing their own listing.
+// opened. Doesn't count the owner viewing their own listing, an admin, or
+// the same buyer reopening it within half an hour. Who viewed is kept for
+// the owner's insights (premium plans, lib/b2bPlans.ts).
 router.post('/:id/view', authenticateToken as RequestHandler, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
@@ -621,7 +669,11 @@ router.post('/:id/view', authenticateToken as RequestHandler, async (req: AuthRe
       return;
     }
 
-    if (existing.archivedAt || (existing.userId && existing.userId === req.user?.id)) {
+    if (existing.archivedAt || req.user?.role !== 'customer' || (existing.userId && existing.userId === req.user?.id)) {
+      res.json({ views: existing.views });
+      return;
+    }
+    if (!(await recordProfileView(existing.id, req.user.id))) {
       res.json({ views: existing.views });
       return;
     }
@@ -653,9 +705,15 @@ router.post('/:id/quote', authenticateToken as RequestHandler, rateLimit('b2b-qu
     }
 
     const business = await prisma.b2BBusiness.findUnique({ where: { id } });
-    // A listing that is not approved (or was removed) cannot be sent requests.
-    if (!business || !isListingLive(business)) {
+    // A listing that is not approved (or was removed), or has no package,
+    // cannot be sent requests.
+    const entitlements = await loadEntitlements();
+    if (!business || !isListingLive(business) || !entitlements.listed(business.id)) {
       res.status(404).json({ message: 'Business not found' });
+      return;
+    }
+    if (!entitlements.get(business.id).features.leadManagement?.enabled) {
+      res.status(403).json({ message: 'This business is not taking enquiries right now.' });
       return;
     }
     if (business.userId && business.userId === req.user!.id) {
@@ -808,8 +866,13 @@ router.post('/:id/chat', authenticateToken as RequestHandler, rateLimit('b2b-cha
     // The listing must exist and be live. This used to write the message
     // without looking, so an unknown id came back as a server error.
     const business = await prisma.b2BBusiness.findUnique({ where: { id: id as string } });
-    if (!business || !isListingLive(business)) {
+    const entitlements = await loadEntitlements();
+    if (!business || !isListingLive(business) || !entitlements.listed(business.id)) {
       res.status(404).json({ message: 'Business not found' });
+      return;
+    }
+    if (!entitlements.get(business.id).features.leadManagement?.enabled) {
+      res.status(403).json({ message: 'This business is not taking enquiries right now.' });
       return;
     }
     if (business.userId && business.userId === req.user?.id) {

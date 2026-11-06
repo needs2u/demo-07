@@ -18,6 +18,7 @@ import * as ReactNative from 'react-native';
 import * as ExpoSplashScreen from 'expo-splash-screen';
 import * as SystemUI from 'expo-system-ui';
 import { COLORS } from './src/theme/colors';
+import AppOpeningVideo from './src/components/AppOpeningVideo';
 
 const StatusBar: any = RNStatusBar;
 
@@ -341,11 +342,17 @@ export default function App() {
   // splash was already hidden (e.g. preventAutoHideAsync failed silently on
   // some device); it just no-ops.
   const isReadyToShowContent = fontsLoaded || fontError || fontWaitTimedOut;
+  // The opening animation (AppOpeningVideo) plays over all of this on a
+  // phone, so the native splash also hands over to it as soon as its first
+  // frame is up — both are white, so there's no seam. It fades out once it
+  // has played and the in-app splash has moved on to the real first screen.
+  const [openingVisible, setOpeningVisible] = useState(false);
+  const [openingDone, setOpeningDone] = useState(isWeb);
   useEffect(() => {
-    if (isReadyToShowContent) {
+    if (isReadyToShowContent || openingVisible) {
       ExpoSplashScreen.hideAsync().catch(() => {});
     }
-  }, [isReadyToShowContent]);
+  }, [isReadyToShowContent, openingVisible]);
 
   // The store signs out by itself when the saved session has no token or the
   // server rejects it. Only these screens are reachable before login, so any
@@ -475,8 +482,13 @@ export default function App() {
     // Another worker accepted a job we were shown — drop it from the popup
     // (if it's still open) and the Dashboard list, instead of leaving it
     // sitting there looking acceptable until our next incidental refresh.
-    socket.on('job_taken', ({ bookingId }: { bookingId: string }) => {
+    // The server sends this to every partner, the one who took the job
+    // included: that partner's app used to drop its own job here, so the job
+    // was missing when it was finished and never reached Service History.
+    socket.on('job_taken', ({ bookingId, workerId }: { bookingId: string; workerId?: string }) => {
       if (!bookingId) return;
+      const me = useWorkerStore.getState().worker;
+      if (workerId && workerId === (me?._id || (me as any)?.id)) return;
       setIncomingJobData((prev: any) => (prev?.bookingId === bookingId ? null : prev));
       const { bookings, setBookings } = useWorkerStore.getState();
       if (bookings.some(b => (b as any)._id === bookingId || (b as any).id === bookingId)) {
@@ -1325,6 +1337,16 @@ export default function App() {
     </AppContainerComponent>
   );
 
+  // Kept at the same place in both renders below, so it keeps playing when
+  // the fonts finish and the app itself takes over underneath.
+  const openingVideo = !openingDone && (
+    <AppOpeningVideo
+      appReady={!!isReadyToShowContent && activeScreen !== 'Splash'}
+      onVisible={() => setOpeningVisible(true)}
+      onDone={() => setOpeningDone(true)}
+    />
+  );
+
   if (!fontsLoaded && !fontError && !fontWaitTimedOut) {
     // Was `return null` — a genuinely blank white flash between the native
     // splash hiding (as soon as JS takes over) and the custom font finishing
@@ -1332,91 +1354,97 @@ export default function App() {
     // splash (app.json) and the SplashScreen component itself show next, so
     // there's no visible flash/mismatch once fonts resolve and take over.
     return (
-      <View style={styles.preFontSplash}>
-        <Image
-          source={require('./assets/partner-logo.png')}
-          style={styles.preFontLogo}
-          resizeMode="contain"
-        />
+      <View style={styles.root}>
+        <View style={styles.preFontSplash}>
+          <Image
+            source={require('./assets/partner-logo.png')}
+            style={styles.preFontLogo}
+            resizeMode="contain"
+          />
+        </View>
+        {openingVideo}
       </View>
     );
   }
 
   // If running on PC browser, wrap the app inside a gorgeous high-fidelity iPhone Frame Emulator
   return (
-    <SafeAreaProvider>
-      {isWeb && windowWidth > 500 ? (
-        <View style={styles.webWrapper}>
-          <View style={styles.webInfoContainer}>
-            <View style={styles.webLogoRow}>
-              <View style={styles.webLogo}>
-                <Text style={styles.webLogoText}>N2U</Text>
+    <View style={styles.root}>
+      <SafeAreaProvider>
+        {isWeb && windowWidth > 500 ? (
+          <View style={styles.webWrapper}>
+            <View style={styles.webInfoContainer}>
+              <View style={styles.webLogoRow}>
+                <View style={styles.webLogo}>
+                  <Text style={styles.webLogoText}>N2U</Text>
+                </View>
+                <View>
+                  <Text style={styles.webPortalTitle}>Needs2U Partner</Text>
+                  <Text style={styles.webPortalSub}>Helper Hub & Logistics Terminal</Text>
+                </View>
               </View>
-              <View>
-                <Text style={styles.webPortalTitle}>Needs2U Partner</Text>
-                <Text style={styles.webPortalSub}>Helper Hub & Logistics Terminal</Text>
+              
+              <Text style={styles.webDesc}>
+                Welcome to the official developer sandbox and preview console for the **Needs2U Partner** mobile application! 
+                This responsive emulator allows you to click through and interact with the complete worker workflow.
+              </Text>
+
+              <View style={styles.sandboxCredentialsCard}>
+                <Text style={styles.sandboxCredTitle}>Sandbox Test Guide</Text>
+                <Text style={styles.sandboxCredBullet}>• **Splash Screen**: Auto-advances in 2.5s.</Text>
+                <Text style={styles.sandboxCredBullet}>• **Register / Onboarding**: Complete the dynamic 9-step wizard flow, document uploads, and facial verification simulator.</Text>
+                <Text style={styles.sandboxCredBullet}>• **Login**: Enter any 10-digit mobile number, secure password, and mock OTP verification (code: **1234**).</Text>
+                <Text style={styles.sandboxCredBullet}>• **Dashboard**: Go Online/Offline to simulate job alerts, check ratings, and navigate quick actions.</Text>
+                <Text style={styles.sandboxCredBullet}>• **Logistics Catalog**: View all 20 vehicles and register new ones.</Text>
+                <Text style={styles.sandboxCredBullet}>• **Active Job Lifecycle**: Try accepting a job, launching live GPS routing, entering the customer start OTP (**1234**), and raising final invoices!</Text>
               </View>
-            </View>
-            
-            <Text style={styles.webDesc}>
-              Welcome to the official developer sandbox and preview console for the **Needs2U Partner** mobile application! 
-              This responsive emulator allows you to click through and interact with the complete worker workflow.
-            </Text>
 
-            <View style={styles.sandboxCredentialsCard}>
-              <Text style={styles.sandboxCredTitle}>Sandbox Test Guide</Text>
-              <Text style={styles.sandboxCredBullet}>• **Splash Screen**: Auto-advances in 2.5s.</Text>
-              <Text style={styles.sandboxCredBullet}>• **Register / Onboarding**: Complete the dynamic 9-step wizard flow, document uploads, and facial verification simulator.</Text>
-              <Text style={styles.sandboxCredBullet}>• **Login**: Enter any 10-digit mobile number, secure password, and mock OTP verification (code: **1234**).</Text>
-              <Text style={styles.sandboxCredBullet}>• **Dashboard**: Go Online/Offline to simulate job alerts, check ratings, and navigate quick actions.</Text>
-              <Text style={styles.sandboxCredBullet}>• **Logistics Catalog**: View all 20 vehicles and register new ones.</Text>
-              <Text style={styles.sandboxCredBullet}>• **Active Job Lifecycle**: Try accepting a job, launching live GPS routing, entering the customer start OTP (**1234**), and raising final invoices!</Text>
+              <Text style={styles.webFooter}>
+                Designed & Engineered with Expo, TypeScript, and NativeWind styling presets.
+              </Text>
             </View>
 
-            <Text style={styles.webFooter}>
-              Designed & Engineered with Expo, TypeScript, and NativeWind styling presets.
-            </Text>
+            {/* Dynamic Phone Emulator Frame */}
+            <View style={styles.phoneFrame}>
+              {/* Phone Speaker & Camera Bezel Bezel cutout */}
+              <View style={styles.phoneSpeakerCutout} />
+              
+              {/* Phone Side volume/power keys decoration */}
+              <View style={styles.phoneBtnLeft1} />
+              <View style={styles.phoneBtnLeft2} />
+              <View style={styles.phoneBtnRight} />
+
+              {/* Simulated Mobile Status bar */}
+              <View style={[styles.phoneStatusBar, activeScreen === 'Dashboard' && { backgroundColor: '#84a9e6ff' }]}>
+                <Text style={[styles.phoneStatusTime, activeScreen === 'Dashboard' && { color: '#ffffff' }]}>4:20 PM</Text>
+                <View style={styles.phoneStatusIcons}>
+                  <Text style={[styles.phoneStatusText, activeScreen === 'Dashboard' && { color: '#ffffff' }]}>5G  100%</Text>
+                </View>
+              </View>
+
+              {/* Internal App Viewport */}
+              <View style={styles.phoneAppViewport}>
+                {appView}
+              </View>
+
+              {/* iPhone Home Swipe Bar */}
+              <View style={styles.phoneHomeIndicator} />
+            </View>
           </View>
-
-          {/* Dynamic Phone Emulator Frame */}
-          <View style={styles.phoneFrame}>
-            {/* Phone Speaker & Camera Bezel Bezel cutout */}
-            <View style={styles.phoneSpeakerCutout} />
-            
-            {/* Phone Side volume/power keys decoration */}
-            <View style={styles.phoneBtnLeft1} />
-            <View style={styles.phoneBtnLeft2} />
-            <View style={styles.phoneBtnRight} />
-
-            {/* Simulated Mobile Status bar */}
-            <View style={[styles.phoneStatusBar, activeScreen === 'Dashboard' && { backgroundColor: '#84a9e6ff' }]}>
-              <Text style={[styles.phoneStatusTime, activeScreen === 'Dashboard' && { color: '#ffffff' }]}>4:20 PM</Text>
-              <View style={styles.phoneStatusIcons}>
-                <Text style={[styles.phoneStatusText, activeScreen === 'Dashboard' && { color: '#ffffff' }]}>5G  100%</Text>
-              </View>
-            </View>
-
-            {/* Internal App Viewport */}
-            <View style={styles.phoneAppViewport}>
-              {appView}
-            </View>
-
-            {/* iPhone Home Swipe Bar */}
-            <View style={styles.phoneHomeIndicator} />
-          </View>
-        </View>
-      ) : (
-        appView
-      )}
-      <IncomingJobModal 
-        jobData={incomingJobData} 
-        onAccept={handleAcceptIncomingJob} 
-        onDecline={() => {
-          track('job_declined', incomingJobData?.serviceName || 'Service', { source: 'popup', subcategoryId: incomingJobData?.subcategoryId || null });
-          setIncomingJobData(null);
-        }}
-      />
-    </SafeAreaProvider>
+        ) : (
+          appView
+        )}
+        <IncomingJobModal 
+          jobData={incomingJobData} 
+          onAccept={handleAcceptIncomingJob} 
+          onDecline={() => {
+            track('job_declined', incomingJobData?.serviceName || 'Service', { source: 'popup', subcategoryId: incomingJobData?.subcategoryId || null });
+            setIncomingJobData(null);
+          }}
+        />
+      </SafeAreaProvider>
+      {openingVideo}
+    </View>
   );
 }
 
@@ -1645,6 +1673,9 @@ const styles = StyleSheet.create({
   screenBody: {
     flex: 1,
     backgroundColor: COLORS.background,
+  },
+  root: {
+    flex: 1,
   },
   preFontSplash: {
     flex: 1,

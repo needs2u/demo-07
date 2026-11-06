@@ -8,8 +8,9 @@ import { VoiceSearchButton } from '../../components/VoiceSearchButton';
 import { useStore } from '../../store/useStore';
 import { useBottomTabBarClearance } from '../../lib/tabBarShared';
 import useResponsive from '../../lib/useResponsive';
-import { b2bApi, B2BCategory } from './b2bApi';
-import { B, CategoryTile, SearchField, SectionHeader, Loading } from './b2bUi';
+import { b2bApi, B2BBusiness, B2BCategory } from './b2bApi';
+import { B, BusinessCard, CategoryTile, SearchField, SectionHeader, Loading } from './b2bUi';
+import { useSaveToggle } from './useSaveToggle';
 
 // The three ways into the marketplace, straight under the hero.
 const ENTRIES = [
@@ -27,12 +28,20 @@ export default function B2BHomeScreen({ navigation }: any) {
   const { isTablet, gridColumns } = useResponsive();
   const location = useStore((state) => state.location);
   const [categories, setCategories] = useState<B2BCategory[]>([]);
+  // Businesses whose package includes Premium Promotion.
+  const [promoted, setPromoted] = useState<B2BBusiness[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const toggleSave = useSaveToggle(setPromoted);
 
   const load = useCallback(async () => {
     try {
-      setCategories(await b2bApi.categories());
+      const [rows, promotedRows] = await Promise.all([
+        b2bApi.categories(),
+        b2bApi.businesses({ promoted: 1, sort: 'relevance', limit: 10 }).catch(() => [] as B2BBusiness[]),
+      ]);
+      setCategories(rows);
+      setPromoted(promotedRows.filter((row) => row.isPromoted));
     } catch (error) {
       console.warn('Failed to load B2B categories:', error);
     } finally {
@@ -151,6 +160,25 @@ export default function B2BHomeScreen({ navigation }: any) {
             </View>
           )}
         </View>
+
+        {promoted.length > 0 ? (
+          <View style={{ marginTop: 14 }}>
+            <View style={{ paddingHorizontal: 16 }}>
+              <SectionHeader title="Promoted Businesses" />
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}>
+              {promoted.map((business) => (
+                <View key={business.id} style={{ width: 270 }}>
+                  <BusinessCard
+                    business={business}
+                    onPress={() => navigation.navigate('B2BProfile', { id: business.id })}
+                    onToggleSave={() => toggleSave(business)}
+                  />
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
 
         <View style={{ paddingHorizontal: 16, marginTop: 6 }}>
           <TouchableOpacity

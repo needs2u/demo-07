@@ -12,10 +12,13 @@ const tones: Record<string, string> = {
 const mapping: Record<string, keyof typeof tones> = {
   Active: "success", Verified: "success", Completed: "success", Success: "success", Resolved: "success", Online: "success",
   Pending: "warn", "In Review": "warn", "Under Review": "warn", Assigned: "warn", "En route": "info",
-  "In progress": "info", Refunded: "info",
+  "In progress": "info", Refunded: "info", Scheduled: "info", Expired: "muted",
   Failed: "danger", Blocked: "danger", Rejected: "danger", Escalated: "danger", Cancelled: "danger", Emergency: "danger",
   Restricted: "warn", High: "danger", Medium: "warn", Low: "muted", Normal: "muted",
   P1: "danger", P2: "warn", P3: "muted",
+  Paid: "success", "Part paid": "warn", "Not paid": "danger",
+  New: "primary", Contacted: "info", "Package assigned": "success", Declined: "danger",
+  "Payment pending": "warn", "Plan ended": "danger", "On plan": "info", "Plan assigned": "success",
   Booking: "primary", Subscription: "info", Payout: "primary", Refund: "warn",
 };
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { FormSkeleton } from "@/components/admin/Loading";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -146,7 +147,7 @@ export function WalletSettings() {
     }
   };
 
-  if (loading) return <div className="text-sm text-muted-foreground p-4">Loading wallet settings…</div>;
+  if (loading) return <FormSkeleton label="Loading wallet settings" />;
 
   return (
     <div>

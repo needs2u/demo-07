@@ -60,6 +60,8 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
     lng: hasLocation ? userCoordinates!.longitude : undefined,
     limit: PAGE_SIZE,
     offset,
+    // These are shown to the buyer: the businesses listed learn they were found.
+    track: 1,
   }), [params.q, params.category, params.subCategory, params.minRating, params.location, params.openNow, params.businessType, businessType, sort, hasLocation, userCoordinates]);
 
   const load = useCallback(async () => {

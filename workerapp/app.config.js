@@ -21,8 +21,18 @@ module.exports = ({ config }) => {
     );
   }
 
+  // Release builds are shrunk by R8 (android.enableMinifyInReleaseBuilds in
+  // the generated gradle.properties). react-native-maps brings in WorkManager
+  // 2.9 and with it Room 2.5, whose keep rule keeps WorkManager's database
+  // class but not the constructor Room calls by reflection: R8 removed it and
+  // the app closed at launch ("Failed to create an instance of class
+  // androidx.work.impl.WorkDatabase"). Newer Room versions ship this rule.
+  const buildProperties = {
+    android: { extraProguardRules: '-keep class * extends androidx.room.RoomDatabase { void <init>(); }' },
+  };
+
   if (!hasAndroidFile && !hasIosFile) {
-    return config;
+    return { ...config, plugins: [...(config.plugins || []), ['expo-build-properties', buildProperties]] };
   }
 
   return {
@@ -38,7 +48,7 @@ module.exports = ({ config }) => {
       '@react-native-firebase/app',
       '@react-native-firebase/crashlytics',
       // Firebase's iOS SDK is linked as dynamic frameworks.
-      ['expo-build-properties', { ios: { useFrameworks: 'dynamic' } }],
+      ['expo-build-properties', { ...buildProperties, ios: { useFrameworks: 'dynamic' } }],
     ],
   };
 };

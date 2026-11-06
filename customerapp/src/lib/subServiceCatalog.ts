@@ -7,6 +7,7 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import apiClient, { resolveImageUrl } from '../api/client';
+import { mergeServiceOption } from './serviceOptionRow';
 
 export interface SubServiceRow {
   id: string;
@@ -50,6 +51,13 @@ export interface SubServiceRow {
   trustSafety: string[];
   isTrending: boolean;
   isRecommended: boolean;
+  // Service Options (lib/serviceOptionRow.ts). Each one is a row of its own,
+  // in the same lists. On a sub-service: its options' row names, which the
+  // customer chooses from before booking.
+  optionNames: string[];
+  // On an option's row: that it is one, and its short name for its card.
+  isServiceOption: boolean;
+  optionName: string | null;
 }
 
 // A sub-service's fields are null wherever admin left them blank ("inherit
@@ -140,8 +148,9 @@ const fetchAll = (fresh = false): Promise<SubServiceRow[]> => {
   inFlight = apiClient
     .get('/categories/subcategories/services/all')
     .then((res) => {
-      // Sub-services admin has switched off are never offered.
-      const rows: SubServiceRow[] = (res.data || []).filter((s: any) => s.active !== false).map((s: any) => ({
+      // Sub-services and options admin has switched off are never offered.
+      const rows: SubServiceRow[] = (res.data || []).filter((s: any) => s.active !== false).flatMap((s: any) => {
+        const row: SubServiceRow = {
         id: s.id || s._id,
         subcategoryId: s.subcategoryId,
         name: s.name,
@@ -173,7 +182,16 @@ const fetchAll = (fresh = false): Promise<SubServiceRow[]> => {
         trustSafety: s.trustSafety || [],
         isTrending: !!s.isTrending,
         isRecommended: !!s.isRecommended,
-      }));
+        optionNames: [],
+        isServiceOption: false,
+        optionName: null,
+        };
+        const options = (s.serviceOptions || [])
+          .filter((option: any) => option.active !== false)
+          .map((option: any) => mergeServiceOption(row, option));
+        row.optionNames = options.map((option: SubServiceRow) => option.name);
+        return [row, ...options];
+      });
       cache = rows;
       lastLoadFailed = false;
       return rows;
@@ -308,13 +326,16 @@ export function useSubServiceOptions(subcategoryId: string | undefined): SubServ
     imagesByName[r.name] = resolveImageUrl(r.imageUrl);
     rowsByName[normalizeSubServiceName(r.name)] = r;
   });
+  // The list to choose from is the sub-services; a Service Option is chosen on
+  // its sub-service's page, but its row is above for its price and picture.
+  const subServices = matched.filter((r) => !r.isServiceOption);
 
   return {
-    options: matched.map((r) => r.name),
+    options: subServices.map((r) => r.name),
     imagesByName,
     rowsByName,
     loading,
-    hasData: matched.length > 0,
+    hasData: subServices.length > 0,
     loadFailed,
   };
 }

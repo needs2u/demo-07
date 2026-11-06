@@ -1,9 +1,12 @@
+import { useRef } from "react";
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
+import { prefetchPage } from "@/lib/prefetch";
 import {
   LayoutDashboard, Users, HardHat, ClipboardList, Radio, Siren,
   CreditCard, Repeat, Building2, LifeBuoy, Bell, Boxes,
-  BarChart3, ShieldCheck, Settings, ChevronDown, Home, Briefcase, UserX,
+  BarChart3, ShieldCheck, Settings, Home, Briefcase, UserX,
   LogOut, Wallet, Lock, Layers, UserCheck, Store, Tag, Gift, MessageSquare, Landmark, History, Activity,
 } from "lucide-react";
 import {
@@ -92,6 +95,16 @@ export function AppSidebar() {
   const navigate = useNavigate();
   const isActive = (url: string) => (url === "/" ? pathname === "/" : pathname.startsWith(url));
 
+  // A short pause, so moving the mouse down the sidebar doesn't fetch every
+  // page it crosses.
+  const queryClient = useQueryClient();
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancelPrefetch = () => clearTimeout(hoverTimer.current);
+  const prefetchSoon = (url: string) => {
+    cancelPrefetch();
+    hoverTimer.current = setTimeout(() => prefetchPage(queryClient, url), 120);
+  };
+
   const handleLogout = () => {
     logout();
     navigate({ to: "/" });
@@ -105,22 +118,22 @@ export function AppSidebar() {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="border-b border-sidebar-border">
-        <button className="flex w-full items-center gap-2 px-2 py-2 text-left">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground text-xs font-bold">
-            HK
+        <Link to="/" aria-label="Needs2U Admin, go to the dashboard" className="flex w-full items-center gap-2.5 rounded-md py-1 pl-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0">
+          {/* Always on white: the logo's navy would vanish on the sidebar. */}
+          <div className="flex h-9 w-12 shrink-0 items-center justify-center rounded-md bg-white group-data-[collapsible=icon]:h-8 group-data-[collapsible=icon]:w-8">
+            <img src="/brand/logo-mark.webp" alt="" className="h-auto w-10 group-data-[collapsible=icon]:w-7" />
           </div>
           <div className="flex-1 overflow-hidden group-data-[collapsible=icon]:hidden">
-            <div className="text-sm font-semibold text-sidebar-foreground leading-tight">needs2u</div>
-            <div className="text-[11px] text-sidebar-foreground/60 leading-tight">Admin · Bengaluru</div>
+            <div className="text-sm font-semibold text-sidebar-foreground leading-tight">Needs2U</div>
+            <div className="text-[11px] text-sidebar-foreground/70 leading-tight">Admin</div>
           </div>
-          <ChevronDown className="h-3.5 w-3.5 text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden" />
-        </button>
+        </Link>
       </SidebarHeader>
 
       <SidebarContent>
         {visibleGroups.map((g) => (
           <SidebarGroup key={g.label}>
-            <SidebarGroupLabel className="text-[10px] uppercase tracking-wider text-sidebar-foreground/50">
+            <SidebarGroupLabel className="text-[10px] uppercase tracking-wider text-sidebar-foreground/60">
               {g.label}
             </SidebarGroupLabel>
             <SidebarGroupContent>
@@ -133,7 +146,14 @@ export function AppSidebar() {
                       tooltip={item.locked ? `${item.title} (no access)` : item.title}
                       className={item.locked ? "opacity-45 hover:opacity-70" : undefined}
                     >
-                      <Link to={item.url} className="flex items-center gap-2" aria-disabled={item.locked || undefined}>
+                      <Link
+                        to={item.url}
+                        className="flex items-center gap-2"
+                        aria-disabled={item.locked || undefined}
+                        onMouseEnter={item.locked ? undefined : () => prefetchSoon(item.url)}
+                        onMouseLeave={cancelPrefetch}
+                        onFocus={item.locked ? undefined : () => prefetchPage(queryClient, item.url)}
+                      >
                         <item.icon className="h-4 w-4 shrink-0" />
                         <span className="truncate flex-1">{item.title}</span>
                         {item.locked && <Lock className="h-3.5 w-3.5 shrink-0 group-data-[collapsible=icon]:hidden" />}

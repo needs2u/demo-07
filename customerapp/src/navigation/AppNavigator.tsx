@@ -72,6 +72,7 @@ import RentalsSearchScreen from '../screens/rentals/RentalsSearchScreen';
 import RentalsListingScreen from '../screens/rentals/RentalsListingScreen';
 import RentalsPropertyDetailScreen from '../screens/rentals/RentalsPropertyDetailScreen';
 import RentalsPostScreen from '../screens/rentals/RentalsPostScreen';
+import RentalsVacancyScreen from '../screens/rentals/RentalsVacancyScreen';
 import RentalsScheduleScreen from '../screens/rentals/RentalsScheduleScreen';
 import RentalsSavedScreen from '../screens/rentals/RentalsSavedScreen';
 import RentalsChatsScreen from '../screens/rentals/RentalsChatsScreen';
@@ -101,6 +102,7 @@ import B2BEnquiryDetailScreen from '../screens/b2b/B2BEnquiryDetailScreen';
 import B2BCollectionScreen from '../screens/b2b/B2BCollectionScreen';
 import B2BManageItemsScreen from '../screens/b2b/B2BManageItemsScreen';
 import B2BItemFormScreen from '../screens/b2b/B2BItemFormScreen';
+import B2BInsightsScreen from '../screens/b2b/B2BInsightsScreen';
 import { B2BTabBar, B2B_TAB_ROUTES } from '../screens/b2b/B2BTabBar';
 import { startAnalytics, trackScreen } from '../lib/analytics';
 
@@ -784,6 +786,7 @@ export const AppNavigator = () => {
         <Stack.Screen name="RentalsListing" component={RentalsListingScreen} options={{ headerShown: false }} />
         <Stack.Screen name="RentalsPropertyDetail" component={RentalsPropertyDetailScreen} options={{ headerShown: false }} />
         <Stack.Screen name="RentalsPost" component={RentalsPostScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="RentalsVacancy" component={RentalsVacancyScreen} options={{ headerShown: false }} />
         <Stack.Screen name="RentalsMyProperties" component={RentalsMyPropertiesScreen} options={{ headerShown: false }} />
         <Stack.Screen name="RentalsEditProperty" component={RentalsEditPropertyScreen} options={{ headerShown: false }} />
         <Stack.Screen name="RentalsSchedule" component={RentalsScheduleScreen} options={{ headerShown: false }} />
@@ -810,6 +813,7 @@ export const AppNavigator = () => {
         <Stack.Screen name="B2BCollection" component={B2BCollectionScreen} options={{ headerShown: false }} />
         <Stack.Screen name="B2BManageItems" component={B2BManageItemsScreen} options={{ headerShown: false }} />
         <Stack.Screen name="B2BItemForm" component={B2BItemFormScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="B2BInsights" component={B2BInsightsScreen} options={{ headerShown: false }} />
       </Stack.Navigator>
     </NavigationContainer>
     </>

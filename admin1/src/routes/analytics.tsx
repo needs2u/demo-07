@@ -1,9 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { ChartSkeleton } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
 import { DateRangePicker, DateFilter } from "@/components/admin/DateRangePicker";
@@ -18,9 +19,11 @@ function Analytics() {
   const navigate = useNavigate();
   const [dateFilter, setDateFilter] = useState<DateFilter>({ range: "7D" });
 
-  const { data: stats } = useQuery({
+  const { data: stats, isLoading } = useQuery({
     queryKey: ['dashboardStats', dateFilter],
     queryFn: () => api.getDashboardStats(dateFilter),
+    // Changing the date range keeps the last numbers up until the new ones arrive.
+    placeholderData: keepPreviousData,
   });
 
   const cityStats = stats?.cityStats?.map((c: any) => ({ city: c.name, bookings: c.bookings })) || [];
@@ -42,17 +45,17 @@ function Analytics() {
       />
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <KpiCard onClick={() => navigate({ to: "/" })} label="Total Revenue" value={stats?.kpis?.[0]?.value || "₹0"} delta={stats?.kpis?.[0]?.delta || "0%"} trend="up" />
-          <KpiCard onClick={() => navigate({ to: "/bookings" })} label="Total Bookings" value={stats?.kpis?.[1]?.value || "0"} delta={stats?.kpis?.[1]?.delta || "0%"} trend="up" />
-          <KpiCard onClick={() => navigate({ to: "/live-ops" })} label="Active Partners" value={stats?.kpis?.[2]?.value || "0"} delta={stats?.kpis?.[2]?.delta || "0"} trend="up" />
-          <KpiCard onClick={() => navigate({ to: "/users" })} label="Total Users" value={stats?.kpis?.[3]?.value || "0"} delta={stats?.kpis?.[3]?.delta || "0"} trend="up" />
+          <KpiCard onClick={() => navigate({ to: "/" })} loading={isLoading} label="Total Revenue" value={stats?.kpis?.[0]?.value || "₹0"} delta={stats?.kpis?.[0]?.delta || "0%"} trend="up" />
+          <KpiCard onClick={() => navigate({ to: "/bookings" })} loading={isLoading} label="Total Bookings" value={stats?.kpis?.[1]?.value || "0"} delta={stats?.kpis?.[1]?.delta || "0%"} trend="up" />
+          <KpiCard onClick={() => navigate({ to: "/live-ops" })} loading={isLoading} label="Active Partners" value={stats?.kpis?.[2]?.value || "0"} delta={stats?.kpis?.[2]?.delta || "0"} trend="up" />
+          <KpiCard onClick={() => navigate({ to: "/users" })} loading={isLoading} label="Total Users" value={stats?.kpis?.[3]?.value || "0"} delta={stats?.kpis?.[3]?.delta || "0"} trend="up" />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           <div className="rounded-lg border border-border bg-card p-4">
             <div className="text-sm font-semibold">Bookings by City</div>
             <div className="h-[260px] mt-2">
-              <ResponsiveContainer>
+              {isLoading ? <ChartSkeleton className="h-full" /> : <ResponsiveContainer>
                 <BarChart data={cityStats} margin={{ top: 4, right: 8, bottom: 0, left: -10 }}>
                   <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="city" tick={{ fontSize: 11, fill: "var(--color-muted-foreground)" }} axisLine={false} tickLine={false} />
@@ -60,13 +63,13 @@ function Analytics() {
                   <Tooltip contentStyle={{ background: "var(--color-popover)", border: "1px solid var(--color-border)", borderRadius: 6, fontSize: 12 }} />
                   <Bar dataKey="bookings" fill="var(--color-chart-1)" radius={[3,3,0,0]} />
                 </BarChart>
-              </ResponsiveContainer>
+              </ResponsiveContainer>}
             </div>
           </div>
           <div className="rounded-lg border border-border bg-card p-4">
             <div className="text-sm font-semibold">Revenue Trajectory</div>
             <div className="h-[260px] mt-2">
-              <ResponsiveContainer>
+              {isLoading ? <ChartSkeleton className="h-full" /> : <ResponsiveContainer>
                 <LineChart data={revenueSeries} margin={{ top: 4, right: 8, bottom: 0, left: -10 }}>
                   <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="d" tick={{ fontSize: 11, fill: "var(--color-muted-foreground)" }} axisLine={false} tickLine={false} />
@@ -75,7 +78,7 @@ function Analytics() {
                   <Line dataKey="rev" stroke="var(--color-chart-1)" strokeWidth={2} dot={{ r: 3 }} />
                   <Line dataKey="bookings" stroke="var(--color-chart-2)" strokeWidth={2} dot={{ r: 3 }} yAxisId={0} />
                 </LineChart>
-              </ResponsiveContainer>
+              </ResponsiveContainer>}
             </div>
           </div>
         </div>

@@ -39,6 +39,7 @@ export const Route = createFileRoute("/complaints")({
 
 function ComplaintsPage() {
   const [complaints, setComplaints] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selectedTicket, setSelectedTicket] = useState<any | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [statusUpdating, setStatusUpdating] = useState(false);
@@ -58,7 +59,8 @@ function ComplaintsPage() {
         }));
         setComplaints(mappedData);
       })
-      .catch(console.error);
+      .catch(console.error)
+      .finally(() => setLoading(false));
   };
 
   useEffect(() => {
@@ -146,7 +148,7 @@ function ComplaintsPage() {
       render: (r) => (
         <button 
           onClick={() => openTicketDetails(r)}
-          className="flex items-center text-xs text-blue-600 hover:text-blue-700 bg-blue-50 px-2 py-1 rounded-md"
+          className="flex items-center text-xs text-accent-foreground hover:bg-accent/70 bg-accent px-2 py-1 rounded-md"
         >
           <Eye className="w-3 h-3 mr-1" /> View Details
         </button>
@@ -164,7 +166,7 @@ function ComplaintsPage() {
         }
       />
       <div className="p-6">
-        <DataTable title="All Tickets" columns={cols} rows={complaints} />
+        <DataTable title="All Tickets" columns={cols} rows={complaints} loading={loading} />
       </div>
 
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
@@ -187,7 +189,7 @@ function ComplaintsPage() {
                   </div>
                   <div>
                     <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1 block text-right">Issue Type</Label>
-                    <div className="bg-blue-50 text-blue-700 px-2 py-1 rounded-md text-xs font-semibold inline-block">
+                    <div className="bg-accent text-accent-foreground px-2 py-1 rounded-md text-xs font-semibold inline-block">
                       {selectedTicket.issueType}
                     </div>
                   </div>

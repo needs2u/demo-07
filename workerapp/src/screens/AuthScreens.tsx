@@ -1,11 +1,10 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  TextInput,
   ActivityIndicator,
   Animated,
   Easing,
@@ -18,6 +17,7 @@ import { useWorkerStore } from '../store/workerStore';
 import { sendOtp, verifyOtp, googleLogin } from '../lib/api';
 import { signInWithGoogle } from '../lib/googleAuth';
 import { Button, Input, Card } from '../components/UI';
+import { OtpBoxInput } from '../components/OtpBoxInput';
 import { 
   ShieldIcon, 
   AwardIcon, 
@@ -328,16 +328,10 @@ export const OTPScreen: React.FC<OTPScreenProps> = ({
 }) => {
   const insets = useSafeAreaInsets();
   const digitCount = 6;
-  const [otp, setOtp] = useState<string[]>(Array(digitCount).fill(''));
+  const [otp, setOtp] = useState('');
   const [timer, setTimer] = useState(30);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const inputRefs = useRef<Array<any>>([]);
-
-  useEffect(() => {
-    setOtp(Array(digitCount).fill(''));
-    inputRefs.current = Array(digitCount).fill(null);
-  }, [digitCount]);
 
   React.useEffect(() => {
     if (timer > 0) {
@@ -347,15 +341,14 @@ export const OTPScreen: React.FC<OTPScreenProps> = ({
   }, [timer]);
 
   const handleVerify = async () => {
-    const fullOtp = otp.join('');
-    if (fullOtp.length < digitCount) {
+    if (otp.length < digitCount) {
       setError(`Please enter complete ${digitCount}-digit OTP`);
       return;
     }
     setError('');
     setLoading(true);
     try {
-      const response = await verifyOtp(mobile, fullOtp);
+      const response = await verifyOtp(mobile, otp);
       setLoading(false);
       if (response.success) {
         onVerifySuccess({ exists: response.exists, worker: response.worker, token: response.token });
@@ -368,39 +361,14 @@ export const OTPScreen: React.FC<OTPScreenProps> = ({
     }
   };
 
-  const handleOtpInput = (val: string, index: number) => {
-    const cleaned = val.replace(/\D/g, '');
-    const newOtp = [...otp];
-    newOtp[index] = cleaned;
-    setOtp(newOtp);
-    setError('');
-
-    // Auto-focus next input
-    if (cleaned && index < digitCount - 1) {
-      inputRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleKeyPress = (e: any, index: number) => {
-    if (e.nativeEvent.key === 'Backspace') {
-      if (otp[index] === '' && index > 0) {
-        const newOtp = [...otp];
-        newOtp[index - 1] = '';
-        setOtp(newOtp);
-        inputRefs.current[index - 1]?.focus();
-      }
-    }
-  };
-
   const handleResend = async () => {
     setError('');
     setTimer(30);
-    setOtp(Array(digitCount).fill(''));
+    setOtp('');
     try {
       const response = await sendOtp(mobile);
       if (response.success) {
         alert("A new verification code has been generated.");
-        inputRefs.current[0]?.focus();
       } else {
         setError(response.message || 'Failed to resend OTP');
       }
@@ -421,23 +389,15 @@ export const OTPScreen: React.FC<OTPScreenProps> = ({
       </View>
 
       <Card style={styles.authCard}>
-        <View style={styles.otpRow}>
-          {otp.map((digit, idx) => (
-            <TextInput
-              key={idx}
-              ref={(ref) => { inputRefs.current[idx] = ref; }}
-              style={[styles.otpBox, digit ? styles.otpBoxFilled : null]}
-              keyboardType="number-pad"
-              maxLength={1}
-              value={digit}
-              onChangeText={(val: string) => handleOtpInput(val, idx)}
-              onKeyPress={(e) => handleKeyPress(e, idx)}
-              placeholder="-"
-              placeholderTextColor={COLORS.textMuted}
-              blurOnSubmit={false}
-              selectTextOnFocus
-            />
-          ))}
+        {/* The shared boxes: a pasted code, or one read from the SMS, fills
+            all six (these boxes took one character each, so a paste kept
+            only its first digit). */}
+        <View style={styles.otpField}>
+          <OtpBoxInput
+            length={digitCount}
+            value={otp}
+            onChangeText={(val) => { setOtp(val); setError(''); }}
+          />
         </View>
 
         {error ? <Text style={styles.errorTextCenter}>{error}</Text> : null}
@@ -680,26 +640,8 @@ const styles = StyleSheet.create({
     padding: 20,
     paddingTop: 30,
   },
-  otpRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  otpField: {
     marginVertical: 20,
-  },
-  otpBox: {
-    width: 42,
-    height: 52,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    backgroundColor: '#F8FAFC',
-    textAlign: 'center',
-    fontSize: 20,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  otpBoxFilled: {
-    borderColor: COLORS.primary,
-    backgroundColor: COLORS.surface,
   },
   resendRow: {
     alignItems: 'center',

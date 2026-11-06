@@ -27,6 +27,7 @@ import { refundCancelledBooking } from '../lib/refunds';
 import { withPayAfterService } from '../lib/advancePayment';
 import { loadDeliveryPlans, purchaseDeliveryPlan, deliveryPlanStatus, hasActiveDeliveryPlan, isDeliveryServiceName } from '../lib/deliveryPlans';
 import { jwtSecret } from '../lib/jwtSecret';
+import { JOB_RADIUS_KM, hasPosition, jobDistanceKm, partnerPosition, withinJobRadius } from '../lib/jobRadius';
 
 const router = express.Router();
 
@@ -1354,30 +1355,44 @@ router.get('/:id/jobs/available', requireSelfOrAdmin, async (req: AuthRequest, r
       return;
     }
 
+    // A partner with no services registered used to see every pending job.
     const subcategoryIds = worker.subcategories.map(s => s.id);
-
-    // Find pending bookings matching worker's subcategories, or all pending if worker has explicitly been assigned.
-    // Property-visit bookings (propertyId set) always route to the property owner, not a worker — see bookings.ts.
-    let whereClause: any = {
-      status: 'Pending',
-      propertyId: null,
-      OR: [
-        { workerId: null },
-        { workerId: (req.params.id as string) }
-      ]
-    };
-    
-    if (subcategoryIds.length > 0) {
-      whereClause.subcategoryId = { in: subcategoryIds };
+    if (subcategoryIds.length === 0) {
+      res.json([]);
+      return;
     }
-    
+
+    // Where the partner is: the app sends its position with this request;
+    // older app versions don't, and the last saved one is used. A fresh
+    // position is saved, so new-job alerts go by it too.
+    const sent = { lat: req.query.lat, lng: req.query.lng };
+    const here = partnerPosition(sent, worker);
+    if (here && hasPosition(sent) && req.user?.role === 'worker') {
+      prisma.worker.update({ where: { id: worker.id }, data: { lat: here.lat, lng: here.lng } }).catch(() => undefined);
+    }
+
+    // Pending jobs in the partner's services, open or booked with this
+    // partner by name. Property-visit bookings (propertyId set) always route
+    // to the property owner, not a worker — see bookings.ts.
     const bookings = await prisma.booking.findMany({
-      where: whereClause,
+      where: {
+        status: 'Pending',
+        propertyId: null,
+        subcategoryId: { in: subcategoryIds },
+        OR: [
+          { workerId: null },
+          { workerId: worker.id }
+        ]
+      },
       include: { user: true, subcategory: true },
       orderBy: { createdAt: 'desc' }
     });
-    
-    res.json(bookings.map(b => ({ ...partnerFacingBooking(b), _id: b.id })));
+
+    // Open jobs only within JOB_RADIUS_KM (lib/jobRadius.ts); every pending
+    // job anywhere used to be listed. A job booked with this partner by name
+    // is shown wherever it is.
+    const listed = bookings.filter((b) => b.workerId === worker.id || withinJobRadius(b, here));
+    res.json(listed.map(b => ({ ...partnerFacingBooking(b), _id: b.id, distanceKm: jobDistanceKm(b, here) })));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -1419,6 +1434,24 @@ router.post('/:id/jobs/:bookingId/accept', requireSelfOrAdmin, async (req: AuthR
     if (booking.subcategoryId && !worker?.subcategories.some(s => s.id === booking.subcategoryId)) {
       res.status(403).json({ message: 'You are not registered for this service category.' });
       return;
+    }
+
+    // Only a job within JOB_RADIUS_KM of the partner (lib/jobRadius.ts),
+    // unless the customer booked this partner by name. The app sends its
+    // position; older versions don't, and the last saved one is used.
+    if (booking.workerId !== workerId) {
+      const here = partnerPosition({ lat: req.body?.lat, lng: req.body?.lng }, worker);
+      const km = jobDistanceKm(booking, here);
+      if (km === null || km > JOB_RADIUS_KM) {
+        res.status(403).json({
+          message: !hasPosition(booking)
+            ? 'This job has no location, so it cannot be taken from the app. Please contact support.'
+            : km === null
+              ? 'Turn on location so we can check this job is near you, then try again.'
+              : `This job is ${km} km away. You can take jobs within ${JOB_RADIUS_KM} km of where you are.`,
+        });
+        return;
+      }
     }
 
     // Conditional update, not a plain update — the status check above reads
@@ -1472,8 +1505,10 @@ router.post('/:id/jobs/:bookingId/accept', requireSelfOrAdmin, async (req: AuthR
       });
       // Tell every other worker's app this job is gone, so a stale
       // "New Job Request" popup or Dashboard card doesn't sit there looking
-      // acceptable until their next incidental refresh.
-      io.emit('job_taken', { bookingId: updated.id });
+      // acceptable until their next incidental refresh. With who took it:
+      // that partner's own app removed the job too, so it never reached
+      // their Service History.
+      io.emit('job_taken', { bookingId: updated.id, workerId: updated.workerId });
     }
 
     if (worker?.lat && worker?.lng) {

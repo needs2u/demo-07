@@ -13,6 +13,12 @@ const queryClient = new QueryClient({
       // last fetch. 30s means normal back-and-forth navigation reuses the
       // cache instead of re-hitting the backend every time.
       staleTime: 30_000,
+      // Going back to a page shows what it had straight away (refreshing
+      // behind it) for 15 minutes, up from 5.
+      gcTime: 15 * 60_000,
+      // Was 3 retries with growing pauses, so a failed page sat "loading" for
+      // about 7 seconds before saying so.
+      retry: 1,
     },
   },
 });

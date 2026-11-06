@@ -24,6 +24,9 @@ export const MAP_WORKER_ICONS = {
   plumbing: require('../../assets/icons/plumbing.png'),
 };
 
+// Short words are matched whole: "ac" was found inside "Replacement", "Packing"
+// and "Tata Ace", and "ro" inside "Ironing", which gave a partner another
+// trade's icon on the map.
 export function getWorkerMapIconSource(params: {
   serviceName?: string;
   categoryName?: string;
@@ -33,23 +36,15 @@ export function getWorkerMapIconSource(params: {
   const category = (params.categoryName || '').trim().toLowerCase();
   const vehicle = (params.vehicleType || '').trim().toLowerCase();
 
-  const combined = `${service} ${category} ${vehicle}`;
-
-  // 1. Delivery & Logistics Specific Vehicles / Services
-  if (service.includes('bike delivery') || vehicle.includes('bike') || vehicle.includes('2 wheeler') || combined.includes('motorcycle')) {
+  // 1. Delivery vehicles, by the services' own names ("2 Wheeler (Bike)",
+  // "Mini Truck", "14ft Truck (Pro)", "20ft Container (Max)").
+  if (/^(2|two)[ -]?wheeler|bike delivery|motorcycle/.test(service) || /bike|(2|two)[ -]?wheeler|motorcycle/.test(vehicle)) {
     return MAP_WORKER_ICONS.bike_delivery;
   }
-  if (service.includes('auto delivery') || vehicle.includes('auto') || vehicle.includes('3 wheeler') || combined.includes('rickshaw')) {
+  if (/^(3|three)[ -]?wheeler|auto delivery|rickshaw/.test(service) || /\bauto\b|(3|three)[ -]?wheeler|rickshaw/.test(vehicle)) {
     return MAP_WORKER_ICONS.auto_delivery;
   }
-  if (
-    service.includes('mini trolley') ||
-    service.includes('mini truck') ||
-    vehicle.includes('mini trolley') ||
-    vehicle.includes('pickup') ||
-    vehicle.includes('tata ace') ||
-    vehicle.includes('bolero')
-  ) {
+  if (/trolley|mini truck|tata[ -]?ace|bolero|^truck\b|^\d+ ?ft\b/.test(service) || /trolley|truck|pickup|tata|bolero|eicher/.test(vehicle)) {
     return MAP_WORKER_ICONS.mini_trolley_delivery;
   }
   if (category.includes('delivery') || service.includes('delivery')) {
@@ -57,72 +52,32 @@ export function getWorkerMapIconSource(params: {
   }
 
   // 2. Specialized Trades
-  if (service.includes('ac') || service.includes('cooling') || service.includes('air conditioner') || service.includes('hvac')) {
+  if (/\b(ac|a\/c|hvac)\b|cooling|air condition/.test(service)) {
     return MAP_WORKER_ICONS.ac_repair;
   }
-  if (service.includes('plumb') || service.includes('pipe') || service.includes('tap') || service.includes('leak') || service.includes('drainage') || service.includes('basin') || service.includes('borewell')) {
+  if (/plumb|pipe|\btaps?\b|leak|drainage|basin|borewell/.test(service)) {
     return MAP_WORKER_ICONS.plumbing;
   }
-  if (service.includes('electric') || service.includes('wiring') || service.includes('switch') || service.includes('inverter') || service.includes('mcb') || service.includes('fuse') || service.includes('fan installation') || service.includes('door bell')) {
+  if (/electric|wiring|switch|inverter|\bmcb\b|\bfuses?\b|ceiling fan|fan installation|door ?bell/.test(service)) {
     return MAP_WORKER_ICONS.electrical;
   }
-  if (
-    service.includes('carpent') ||
-    service.includes('furniture') ||
-    service.includes('door') ||
-    service.includes('wood') ||
-    service.includes('paint') ||
-    service.includes('weld') ||
-    service.includes('mason') ||
-    service.includes('tile') ||
-    service.includes('ceiling') ||
-    service.includes('glass') ||
-    service.includes('aluminium')
-  ) {
+  if (/carpent|furniture|\bdoors?\b|\bwood|\bpaint|\bweld|\bmason|\btiles?\b|ceiling|\bglass|alumini?um/.test(service)) {
     return MAP_WORKER_ICONS.carpentry;
   }
-  if (service.includes('garden') || service.includes('plant') || service.includes('lawn') || service.includes('weeding') || service.includes('trimming')) {
+  if (/garden|\bplants?\b|\blawn|weeding|trimming/.test(service)) {
     return MAP_WORKER_ICONS.gardening;
   }
 
   // 3. Cleaning & Appliance / House Workers
-  if (
-    service.includes('clean') ||
-    service.includes('sanitization') ||
-    service.includes('scrub') ||
-    service.includes('wash') ||
-    service.includes('appliance') ||
-    service.includes('chimney') ||
-    service.includes('ro') ||
-    service.includes('geyser') ||
-    service.includes('tv') ||
-    service.includes('cctv') ||
-    service.includes('automation') ||
-    service.includes('mobile') ||
-    service.includes('refrigerator') ||
-    service.includes('fridge') ||
-    service.includes('washing machine') ||
-    service.includes('microwave') ||
-    service.includes('purifier') ||
-    service.includes('hob') ||
-    service.includes('gas stove') ||
-    service.includes('dishwasher') ||
-    service.includes('fan') ||
-    service.includes('cooler') ||
-    service.includes('mixer') ||
-    service.includes('induction') ||
-    service.includes('coffee') ||
-    service.includes('generator') ||
-    service.includes('solar')
-  ) {
+  if (/clean|sanitization|pest control|scrub|wash|appliance|chimney|\bro\b|geyser|\btv\b|cctv|automation|mobile|refrigerator|fridge|microwave|purifier|\bhob\b|gas stove|dishwasher|\bfans?\b|cooler|mixer|induction|coffee|generator|solar/.test(service)) {
     return MAP_WORKER_ICONS.cleaning;
   }
 
-  if (category.includes('daily') || service.includes('labor') || service.includes('daily helper') || service.includes('warehouse') || service.includes('loading') || service.includes('event setup') || service.includes('construction')) {
+  if (category.includes('daily') || /labou?r|daily helper|warehouse|loading|event setup|construction/.test(service)) {
     return MAP_WORKER_ICONS.daily_worker;
   }
 
-  if (category.includes('house') || service.includes('house worker') || service.includes('maid') || service.includes('room') || service.includes('packing') || service.includes('move-in')) {
+  if (category.includes('house') || /house worker|\bmaid\b|\broom\b|packing|move-in/.test(service)) {
     return MAP_WORKER_ICONS.house_worker;
   }
 

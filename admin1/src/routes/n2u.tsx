@@ -54,7 +54,7 @@ function N2UPage() {
   // Filter only N2U (B2B) categories
   const categories = allCategories.filter((c: any) => (c._id || '').startsWith('b2b-'));
 
-  const { data: products = [] } = useQuery({
+  const { data: products = [], isLoading: productsLoading } = useQuery({
     queryKey: ["subcategories", selectedCatId],
     queryFn: () => selectedCatId ? api.getSubcategories(selectedCatId) : Promise.resolve([]),
     enabled: !!selectedCatId,
@@ -166,7 +166,7 @@ function N2UPage() {
       className: "text-right",
       render: (r) => (
         <div className="flex justify-end gap-2">
-          <button onClick={() => openProdModal(r)} className="p-1.5 text-blue-500 hover:bg-blue-50 rounded"><Edit size={16}/></button>
+          <button onClick={() => openProdModal(r)} className="p-1.5 text-primary hover:bg-accent rounded"><Edit size={16}/></button>
           <button onClick={() => { if(window.confirm('Delete product?')) deleteProdMutation.mutate(r._id); }} className="p-1.5 text-red-500 hover:bg-red-50 rounded"><Trash2 size={16}/></button>
         </div>
       )
@@ -204,7 +204,7 @@ function N2UPage() {
                   {c.subtitle && <div className="text-xs text-muted-foreground">{c.subtitle}</div>}
                 </div>
                 <div className="flex opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button onClick={(e) => { e.stopPropagation(); openCatModal(c); }} className="p-1.5 text-muted-foreground hover:text-blue-500"><Edit size={14}/></button>
+                  <button onClick={(e) => { e.stopPropagation(); openCatModal(c); }} className="p-1.5 text-muted-foreground hover:text-primary"><Edit size={14}/></button>
                   <button onClick={(e) => { e.stopPropagation(); if(window.confirm('Delete category?')) deleteCatMutation.mutate(c._id); }} className="p-1.5 text-muted-foreground hover:text-red-500"><Trash2 size={14}/></button>
                 </div>
               </div>
@@ -229,7 +229,7 @@ function N2UPage() {
                 </button>
               </div>
               <div className="flex-1 p-4 overflow-y-auto">
-                <DataTable title="" columns={productCols} rows={products} />
+                <DataTable title="" columns={productCols} rows={products} loading={productsLoading} />
               </div>
             </>
           ) : (

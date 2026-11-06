@@ -35,7 +35,7 @@ export default function B2BCategoryScreen({ navigation, route }: any) {
       let cancelled = false;
       Promise.all([
         b2bApi.categories(),
-        b2bApi.businesses({ category: name, sort: 'rating' }),
+        b2bApi.businesses({ category: name, sort: 'relevance' }),
         b2bApi.items({ category: name }),
       ])
         .then(([categories, businessRows, itemRows]) => {

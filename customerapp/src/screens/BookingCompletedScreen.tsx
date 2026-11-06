@@ -125,13 +125,8 @@ export const BookingCompletedScreen: React.FC<RootStackScreenProps<'BookingCompl
               </Text>
             </View>
           </View>
-          {booking.worker?.distance && (
-            <View className="bg-primary-50 px-3 py-1 rounded-full border border-[#083281]/40">
-              <Text className="text-[#083281] text-xxs font-bold uppercase tracking-wider">
-                {booking.worker.distance}
-              </Text>
-            </View>
-          )}
+          {/* No "km away" here: the job is done, so how far the partner
+              is now means nothing (it showed a made-up 2.1 km). */}
         </View>
 
         {/* Invoice Payment Details Card */}

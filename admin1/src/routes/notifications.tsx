@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, useRef } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { TableRowsSkeleton, CardsSkeleton } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -234,7 +235,7 @@ function Notifications() {
     refetchInterval: 10000,
   });
 
-  const { data: stats } = useQuery({
+  const { data: stats, isLoading: statsLoading } = useQuery({
     queryKey: ["notification-stats"],
     queryFn: api.getNotificationStats,
     refetchInterval: 15000,
@@ -370,7 +371,7 @@ function Notifications() {
       case "PROMO":
         return "bg-purple-500/10 text-purple-600 border-purple-500/20";
       case "UPDATE":
-        return "bg-blue-500/10 text-blue-600 border-blue-500/20";
+        return "bg-info/10 text-info border-info/20";
       case "ALERT":
         return "bg-amber-500/10 text-amber-600 border-amber-500/20";
       case "REMINDER":
@@ -421,6 +422,7 @@ function Notifications() {
         {/* KPI Strip */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <KpiCard
+            loading={statsLoading}
             label="Total Notifications"
             value={totalSent.toLocaleString()}
             delta=""
@@ -428,6 +430,7 @@ function Notifications() {
             hint="Delivered across all campaigns"
           />
           <KpiCard
+            loading={statsLoading}
             label="Mobile Push Devices"
             value={pushDevices > 0 ? pushDevices.toLocaleString() : `${stats?.usersWithPush || 0} users`}
             delta=""
@@ -435,6 +438,7 @@ function Notifications() {
             hint="Active registered Expo push tokens"
           />
           <KpiCard
+            loading={statsLoading}
             label="Avg Read Rate"
             value={avgReadRate}
             delta=""
@@ -442,6 +446,7 @@ function Notifications() {
             hint="Opened / total sent"
           />
           <KpiCard
+            loading={statsLoading}
             label="Saved Templates"
             value={templates.length.toString()}
             delta=""
@@ -526,11 +531,7 @@ function Notifications() {
                   </thead>
                   <tbody className="divide-y divide-border">
                     {campaignsLoading && (
-                      <tr>
-                        <td colSpan={8} className="p-8 text-center text-muted-foreground text-xs">
-                          Loading campaigns...
-                        </td>
-                      </tr>
+                      <TableRowsSkeleton columns={8} label="Loading campaigns" />
                     )}
                     {campaigns.length === 0 && !campaignsLoading && (
                       <tr>
@@ -548,7 +549,7 @@ function Notifications() {
                           {c.message || "—"}
                         </td>
                         <td className="px-4 py-3">
-                          <span className="inline-flex items-center gap-1 rounded bg-blue-500/10 px-2 py-0.5 text-[10.5px] font-medium text-blue-600 border border-blue-500/20">
+                          <span className="inline-flex items-center gap-1 rounded bg-info/10 px-2 py-0.5 text-[10.5px] font-medium text-info border border-info/20">
                             <Smartphone className="h-3 w-3" /> Push
                           </span>
                           {typeof c.pushTokens === "number" && (
@@ -589,9 +590,7 @@ function Notifications() {
           <TabsContent value="templates" className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {templatesLoading && (
-                <div className="col-span-full p-8 text-center text-muted-foreground text-xs">
-                  Loading templates...
-                </div>
+                <CardsSkeleton label="Loading templates" />
               )}
               {filteredTemplates.length === 0 && !templatesLoading && (
                 <div className="col-span-full p-12 text-center border border-dashed border-border rounded-xl bg-card">

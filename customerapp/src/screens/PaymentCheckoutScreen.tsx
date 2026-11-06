@@ -16,14 +16,16 @@ import { BackButton } from '../components/BackButton';
 // Params: amount (paise); bookingId, the key the calling screen listens on
 // (PAYMENT_SUCCESS_<bookingId> and so on); purpose 'wallet' for a wallet
 // top-up; billBookingId to pay a finished booking's bill (the server then
-// charges what the booking still owes).
+// charges what the booking still owes); rentalPropertyId, with rentalPlanId if
+// it is paying for a plan, to pay for a rental listing (the server then charges
+// what the listing costs).
 const UPI_APP_LINK = /^(upi|intent|tez|gpay|phonepe|paytmmp|bhim|credpay):/i;
 const WebViewComp: any = WebView;
 
 export const PaymentCheckoutScreen = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { amount, bookingId, purpose, billBookingId, onPaymentSuccess } = route.params || {};
+  const { amount, bookingId, purpose, billBookingId, rentalPropertyId, rentalPlanId, onPaymentSuccess } = route.params || {};
 
   const webViewRef = useRef<any>(null);
   const [paymentUrl, setPaymentUrl] = useState<string | null>(null);
@@ -43,7 +45,7 @@ export const PaymentCheckoutScreen = () => {
   useEffect(() => {
     if (paramError) return;
     let cancelled = false;
-    apiClient.post('/pay/session', { amount: Math.round(Number(amount) || 0), purpose, billBookingId })
+    apiClient.post('/pay/session', { amount: Math.round(Number(amount) || 0), purpose, billBookingId, rentalPropertyId, rentalPlanId })
       .then((res) => {
         if (cancelled) return;
         if (res.data?.paymentUrl) setPaymentUrl(res.data.paymentUrl);
@@ -53,7 +55,7 @@ export const PaymentCheckoutScreen = () => {
         if (!cancelled) setLoadError(error?.response?.data?.message || 'Could not start the payment. Please check your connection and try again.');
       });
     return () => { cancelled = true; };
-  }, [amount, purpose, billBookingId, paramError]);
+  }, [amount, purpose, billBookingId, rentalPropertyId, rentalPlanId, paramError]);
 
   const onMessage = (event: any) => {
     let data: any;

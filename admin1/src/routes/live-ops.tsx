@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import io from "socket.io-client";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { BrandSquares } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -28,7 +29,7 @@ function LiveOps() {
   // Same tickets query emergency.tsx uses — react-query dedupes it against
   // that page's own fetch under the shared 'tickets' key, so opening both
   // doesn't double-fetch.
-  const { data: tickets = [] } = useQuery({
+  const { data: tickets = [], isLoading: ticketsLoading } = useQuery({
     queryKey: ['tickets'],
     queryFn: api.getTickets,
     refetchInterval: 5000,
@@ -118,8 +119,8 @@ function LiveOps() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <KpiCard label="Online Partners" value={workerCount.toString()} delta="" trend="up" />
           <KpiCard label="Live Bookings" value={Object.values(activeWorkers).filter(w => w.bookingId).length.toString()} delta="" trend="up" />
-          <KpiCard label="Active Incidents" value={openIncidents.length.toString()} delta="" trend="warn" hint={`P1: ${p1Count} · P2: ${p2Count}`} />
-          <KpiCard label="Avg Response" value={averageResolutionTime(tickets)} delta="" trend="up" />
+          <KpiCard loading={ticketsLoading} label="Active Incidents" value={openIncidents.length.toString()} delta="" trend="warn" hint={`P1: ${p1Count} · P2: ${p2Count}`} />
+          <KpiCard loading={ticketsLoading} label="Avg Response" value={averageResolutionTime(tickets)} delta="" trend="up" />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
@@ -157,7 +158,9 @@ function LiveOps() {
               <div className="text-[11px] text-muted-foreground">Sorted by SLA breach risk</div>
             </div>
             <ul className="divide-y divide-border max-h-[460px] overflow-y-auto">
-              {openIncidents.length === 0 ? (
+              {ticketsLoading ? (
+                <BrandSquares label="Loading incidents" className="py-8" />
+              ) : openIncidents.length === 0 ? (
                 <div className="p-4 text-xs text-muted-foreground">No active incidents</div>
               ) : (
                 openIncidents.map((i: any) => (

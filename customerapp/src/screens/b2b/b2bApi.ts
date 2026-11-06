@@ -59,6 +59,10 @@ export interface B2BBusiness {
   isSaved?: boolean;
   isOwner?: boolean;
   distanceKm?: number | null;
+  // Bought Premium Promotion; only set on the Home strip's list.
+  isPromoted?: boolean;
+  // For the owner, on the business page: false when buyers cannot see it.
+  listedForBuyers?: boolean;
 }
 
 export interface B2BItem {
@@ -141,6 +145,106 @@ export interface BusinessQuery {
   // One page at a time. An older server ignores these and sends everything.
   limit?: number;
   offset?: number;
+  // Results the buyer is shown (not a live count): each business listed
+  // learns it was found, for its owner's insights.
+  track?: 1;
+  // Only businesses that bought Premium Promotion, for the Home strip.
+  promoted?: 1;
+}
+
+// Packages an owner can ask for from the Subscriptions page (backend
+// routes/b2bPlans.ts). Admin takes the payment outside the app and assigns them.
+// They are set from the packages Excel, so nothing here names a plan or a price.
+// The fields marked optional are missing on a server from before Top positions.
+export interface B2BPlanFeatureInfo {
+  key: string;
+  label: string;
+  limitLabel: string | null;
+  limitHint: string | null;
+}
+export type B2BPlanFeatures = Record<string, { enabled: boolean; limit: number | null }>;
+export interface B2BPlan {
+  id: string;
+  kind?: 'plan' | 'top';
+  rank?: number | null;
+  name: string;
+  description?: string | null;
+  targetCustomer?: string | null;
+  // The listing price; `charges.total` is what the owner pays.
+  price: number;
+  platformFee?: number;
+  gstPercent?: number;
+  charges?: { listingPrice: number; platformFee: number; taxable: number; gstAmount: number; total: number };
+  durationDays: number;
+  bonusDays?: number;
+  validityDays?: number;
+  color: string;
+  sortOrder: number;
+  isFree: boolean;
+  active: boolean;
+  features: B2BPlanFeatures;
+}
+// A place at the top of a category's results, one business per position.
+export interface B2BTopPackage extends B2BPlan {
+  status: 'available' | 'taken' | 'yours';
+  until: string | null;
+}
+export interface B2BTopPackages {
+  category: string | null;
+  durations: { days: number; packages: B2BTopPackage[] }[];
+}
+export interface B2BPlanRequest {
+  id: string;
+  b2bBusinessId: string;
+  // Empty if the package was deleted since; planName stays.
+  planId: string | null;
+  planName: string;
+  planTotal: number;
+  status: 'New' | 'Contacted' | 'Assigned' | 'Declined';
+  createdAt: string;
+  business?: { name: string };
+}
+export interface B2BSubscription {
+  id: string;
+  planId: string;
+  startsAt: string;
+  endsAt: string;
+  status: 'Active' | 'Scheduled' | 'Expired' | 'Cancelled';
+  amountPaid: number;
+  source: 'online' | 'admin';
+  plan?: { name: string; color: string };
+}
+export interface B2BBusinessPlan {
+  business: { id: string; name: string; isVerified?: boolean };
+  plan: B2BPlan | null;
+  subscription: B2BSubscription | null;
+  top?: { planId: string; rank: number; categoryName: string; endsAt: string; name: string } | null;
+  features: B2BPlanFeatures;
+  // Whether buyers can see the business.
+  listed?: boolean;
+  // Visible without a package, for example a listing from before packages.
+  freeListing?: boolean;
+  history: B2BSubscription[];
+}
+export interface B2BInsightPerson {
+  name: string;
+  phone: string | null;
+  lastAt: string;
+  count: number;
+  query?: string | null;
+}
+export interface B2BInsights {
+  business: { id: string; name: string };
+  plan: { id: string; name: string; color: string; isFree: boolean } | null;
+  subscription: { id: string; startsAt: string; endsAt: string } | null;
+  features: B2BPlanFeatures;
+  days: number;
+  maxDays: number;
+  totals: { views: number; viewers: number; searches: number; searchers: number; enquiries: number };
+  viewers: { enabled: boolean; items: B2BInsightPerson[]; hidden: number };
+  searchers: { enabled: boolean; items: B2BInsightPerson[]; hidden: number };
+  keywords: { enabled: boolean; items: { query: string; count: number }[]; hidden: number };
+  series: { day: string; views: number; searches: number; enquiries: number }[] | null;
 }
 
 export interface ItemQuery {
@@ -405,6 +509,20 @@ export const b2bApi = {
   updateItem: (itemId: string, body: Record<string, any>) => apiClient.put(`/b2b/items/${itemId}`, body).then((res) => res.data as B2BItem),
   deleteItem: (itemId: string) => apiClient.delete(`/b2b/items/${itemId}`).then((res) => res.data),
   receivedReviews: () => get<B2BReview[]>('/b2b/received-reviews').catch(emptyIfMissing<B2BReview[]>([])),
+
+  // Packages. A server without them answers with no plans.
+  plans: () => get<{ features: B2BPlanFeatureInfo[]; plans: B2BPlan[] }>('/b2b-plans')
+    .catch(emptyIfMissing({ features: [] as B2BPlanFeatureInfo[], plans: [] as B2BPlan[] })),
+  businessPlan: (businessId: string) => get<B2BBusinessPlan>(`/b2b-plans/business/${businessId}`)
+    .catch(emptyIfMissing<B2BBusinessPlan | null>(null)),
+  // With a business, which positions are free in its category.
+  topPackages: (businessId?: string) => get<B2BTopPackages>(businessId ? `/b2b-plans/top/${businessId}` : '/b2b-plans/top')
+    .catch(emptyIfMissing<B2BTopPackages | null>(null)),
+  requestPlan: (body: { businessId: string; planId: string; contactName: string; contactPhone: string; contactEmail: string; message: string }) =>
+    apiClient.post('/b2b-plans/requests', body).then((res) => res.data as { id: string; status: string }),
+  myPlanRequests: () => get<B2BPlanRequest[]>('/b2b-plans/requests/mine').catch(emptyIfMissing<B2BPlanRequest[]>([])),
+  insights: (businessId: string, days: number) => get<B2BInsights>(`/b2b-plans/insights/${businessId}`, { days })
+    .catch(emptyIfMissing<B2BInsights | null>(null)),
 };
 
 // The server's own explanation when there is one ("You cannot review your

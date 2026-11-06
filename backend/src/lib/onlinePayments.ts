@@ -61,10 +61,10 @@ const hdfcRequest = async (cfg: HdfcConfig, method: 'GET' | 'POST', path: string
 export const HDFC_ORDER_ID = /^N2U[A-Z0-9]{5,14}$/;
 export const newOrderId = (): string => `N2U${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`.toUpperCase();
 
-// What the payment is for, kept on the HDFC order (udf1). A bill is paid
-// off by the return page itself (see routes/pay.ts); the others are made by
-// the app afterwards.
-export type PaymentPurpose = 'booking' | 'wallet' | 'bill';
+// What the payment is for, kept on the HDFC order (udf1). A bill and a rental
+// listing are settled by the return page itself (see routes/pay.ts); the
+// others are made by the app afterwards.
+export type PaymentPurpose = 'booking' | 'wallet' | 'bill' | 'rental';
 
 export class PaymentNotConfigured extends Error {}
 
@@ -74,6 +74,9 @@ export const createHdfcSession = async (opts: {
   payer: { id: string; name?: string | null; email?: string | null; phone?: string | null };
   purpose: PaymentPurpose;
   billBookingId?: string | null;
+  // A rental listing, and the plan if it is paying for one.
+  rentalPropertyId?: string | null;
+  rentalPlanId?: string | null;
   returnUrl: string;
   description: string;
 }): Promise<{ orderId: string; paymentUrl: string }> => {
@@ -98,6 +101,8 @@ export const createHdfcSession = async (opts: {
       udf1: opts.purpose,
       // udf6 onwards may hold the hyphens of a booking id.
       udf6: opts.billBookingId || '',
+      udf7: opts.rentalPropertyId || '',
+      udf8: opts.rentalPlanId || '',
     },
   });
   const paymentUrl = data?.payment_links?.web;
@@ -117,6 +122,8 @@ export type HdfcOrder = {
   txnId: string | null;
   purpose: string;
   billBookingId: string | null;
+  rentalPropertyId: string | null;
+  rentalPlanId: string | null;
 };
 
 // Statuses of a payment that may still go through.
@@ -130,7 +137,7 @@ export const hdfcOrderStatus = async (orderId: string, customerId?: string): Pro
   try {
     const { ok, status, data } = await hdfcRequest(cfg, 'GET', `/orders/${encodeURIComponent(orderId)}`, { customerId });
     if (data?.status === 'NOT_FOUND') {
-      return { orderId, status: 'NOT_FOUND', paidRupees: 0, customerId: '', txnId: null, purpose: '', billBookingId: null };
+      return { orderId, status: 'NOT_FOUND', paidRupees: 0, customerId: '', txnId: null, purpose: '', billBookingId: null, rentalPropertyId: null, rentalPlanId: null };
     }
     if (!ok || typeof data?.status !== 'string' || data.order_id !== orderId) {
       console.error(`[HDFC] Status of ${orderId}: HTTP ${status} ${data?.error_info?.developer_message || ''}`);
@@ -146,6 +153,8 @@ export const hdfcOrderStatus = async (orderId: string, customerId?: string): Pro
       txnId: data.txn_id ? String(data.txn_id) : null,
       purpose: String(data.udf1 || ''),
       billBookingId: data.udf6 ? String(data.udf6) : null,
+      rentalPropertyId: data.udf7 ? String(data.udf7) : null,
+      rentalPlanId: data.udf8 ? String(data.udf8) : null,
     };
   } catch (error) {
     console.error(`[HDFC] Status of ${orderId} could not be read:`, error);

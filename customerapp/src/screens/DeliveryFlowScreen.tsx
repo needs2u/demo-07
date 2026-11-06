@@ -43,7 +43,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { getDeviceLocation } from '../lib/deviceLocation';
 import { MapCustomerMarker } from '../components/MapCustomerMarker';
-import { MapWorkerMarker } from '../components/MapWorkerMarker';
 import apiClient from '../api/client';
 import { BackButton } from '../components/BackButton';
 import { ProhibitedItemsSlider } from '../components/ProhibitedItemsSlider';
@@ -2297,11 +2296,9 @@ export const DeliveryFlowScreen: React.FC<RootStackScreenProps<'DeliveryFlow'>> 
                         anchor={{ x: 0.5, y: 1.0 }}
                         tracksViewChanges={true}
                       >
-                        <MapWorkerMarker
-                          serviceName={selectedVehicle ? (VEHICLES.find(v => v.id === selectedVehicle)?.name || 'Bike Delivery') : 'Bike Delivery'}
-                          categoryName="Delivery & Logistics"
-                          vehicleType={selectedVehicle || 'bike'}
-                        />
+                        {/* A place, not a person: this drew a delivery rider
+                            here, before any partner had even been booked. */}
+                        <MapCustomerMarker label="Dropoff" type="dropoff" />
                       </Marker>
                     )}
                     {pickupCoords && dropoffCoords && tripRoute && (

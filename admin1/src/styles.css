@@ -56,96 +56,111 @@
 :root {
   --radius: 0.5rem;
 
-  /* Enterprise neutral surfaces */
-  --background: oklch(0.985 0.002 247);
-  --foreground: oklch(0.18 0.02 256);
+  /* The logo's colours, measured from it: navy N (#082464), green 2 (#047034),
+     purple U (#7028B4). The theme below is built from these. */
+  --brand-navy: oklch(0.288 0.118 263.1);
+  --brand-green: oklch(0.477 0.128 150.8);
+  --brand-purple: oklch(0.461 0.204 302);
+
+  --background: oklch(0.985 0.004 263);
+  --foreground: oklch(0.21 0.04 263);
 
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0.02 256);
+  --card-foreground: oklch(0.21 0.04 263);
 
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0.02 256);
+  --popover-foreground: oklch(0.21 0.04 263);
 
-  /* Enterprise blue primary */
-  --primary: oklch(0.45 0.16 258);
+  --primary: oklch(0.288 0.118 263.1);
   --primary-foreground: oklch(0.99 0 0);
 
-  --secondary: oklch(0.96 0.006 247);
-  --secondary-foreground: oklch(0.25 0.03 256);
+  --secondary: oklch(0.96 0.008 263);
+  --secondary-foreground: oklch(0.288 0.118 263.1);
 
-  --muted: oklch(0.965 0.005 247);
-  --muted-foreground: oklch(0.52 0.02 256);
+  --muted: oklch(0.965 0.007 263);
+  --muted-foreground: oklch(0.5 0.03 263);
 
-  --accent: oklch(0.95 0.015 252);
-  --accent-foreground: oklch(0.25 0.03 256);
+  --accent: oklch(0.945 0.018 263);
+  --accent-foreground: oklch(0.288 0.118 263.1);
 
   --destructive: oklch(0.55 0.22 27);
   --destructive-foreground: oklch(0.99 0 0);
 
-  --success: oklch(0.62 0.14 155);
+  --success: oklch(0.477 0.128 150.8);
   --success-foreground: oklch(0.99 0 0);
 
   --warning: oklch(0.72 0.16 75);
   --warning-foreground: oklch(0.2 0.02 256);
 
-  --info: oklch(0.6 0.14 235);
+  --info: oklch(0.461 0.204 302);
   --info-foreground: oklch(0.99 0 0);
 
-  --border: oklch(0.91 0.008 247);
-  --input: oklch(0.91 0.008 247);
-  --ring: oklch(0.45 0.16 258);
+  --border: oklch(0.91 0.012 263);
+  --input: oklch(0.91 0.012 263);
+  --ring: oklch(0.461 0.204 302);
 
-  --chart-1: oklch(0.55 0.18 258);
-  --chart-2: oklch(0.62 0.14 155);
-  --chart-3: oklch(0.72 0.16 75);
-  --chart-4: oklch(0.6 0.14 295);
-  --chart-5: oklch(0.6 0.14 15);
+  /* Checked for colour-blind separation against the card colour. */
+  --chart-1: oklch(0.445 0.154 265.9);
+  --chart-2: oklch(0.605 0.164 145.2);
+  --chart-3: oklch(0.54 0.214 303.4);
+  --chart-4: oklch(0.643 0.141 68.2);
+  --chart-5: oklch(0.588 0.201 5.2);
 
-  /* Dark sidebar (enterprise) */
-  --sidebar: oklch(0.21 0.02 256);
-  --sidebar-foreground: oklch(0.85 0.01 247);
-  --sidebar-primary: oklch(0.6 0.18 258);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.28 0.025 256);
-  --sidebar-accent-foreground: oklch(0.97 0.005 247);
-  --sidebar-border: oklch(0.3 0.02 256);
-  --sidebar-ring: oklch(0.6 0.18 258);
+  /* Sidebar in the logo's navy; its highlight is the bright green at the top
+     of the logo's 2, lifted so it reads on navy. */
+  --sidebar: oklch(0.288 0.118 263.1);
+  --sidebar-foreground: oklch(0.94 0.012 263);
+  --sidebar-primary: oklch(0.76 0.19 139);
+  --sidebar-primary-foreground: oklch(0.22 0.09 263);
+  --sidebar-accent: oklch(0.37 0.125 263);
+  --sidebar-accent-foreground: oklch(0.99 0 0);
+  --sidebar-border: oklch(0.37 0.09 263);
+  --sidebar-ring: oklch(0.76 0.19 139);
 }
 
 .dark {
-  --background: oklch(0.16 0.015 256);
-  --foreground: oklch(0.96 0.005 247);
-  --card: oklch(0.2 0.02 256);
-  --card-foreground: oklch(0.96 0.005 247);
-  --popover: oklch(0.2 0.02 256);
-  --popover-foreground: oklch(0.96 0.005 247);
-  --primary: oklch(0.65 0.18 258);
-  --primary-foreground: oklch(0.15 0.02 256);
-  --secondary: oklch(0.26 0.02 256);
-  --secondary-foreground: oklch(0.96 0.005 247);
-  --muted: oklch(0.24 0.02 256);
-  --muted-foreground: oklch(0.65 0.02 256);
-  --accent: oklch(0.28 0.025 256);
-  --accent-foreground: oklch(0.96 0.005 247);
-  --destructive: oklch(0.6 0.22 27);
-  --destructive-foreground: oklch(0.99 0 0);
-  --success: oklch(0.7 0.14 155);
-  --success-foreground: oklch(0.15 0.02 256);
+  /* Navy would vanish on these surfaces, so each logo colour is lifted. */
+  --brand-navy: oklch(0.7 0.13 265);
+  --brand-green: oklch(0.74 0.17 148);
+  --brand-purple: oklch(0.72 0.16 303);
+  --background: oklch(0.17 0.025 265);
+  --foreground: oklch(0.95 0.008 263);
+  --card: oklch(0.22 0.035 265);
+  --card-foreground: oklch(0.95 0.008 263);
+  --popover: oklch(0.22 0.035 265);
+  --popover-foreground: oklch(0.95 0.008 263);
+  --primary: oklch(0.76 0.11 265);
+  --primary-foreground: oklch(0.2 0.07 263);
+  --secondary: oklch(0.27 0.03 265);
+  --secondary-foreground: oklch(0.95 0.008 263);
+  --muted: oklch(0.26 0.03 265);
+  --muted-foreground: oklch(0.74 0.025 263);
+  --accent: oklch(0.3 0.045 265);
+  --accent-foreground: oklch(0.95 0.008 263);
+  --destructive: oklch(0.7 0.19 25);
+  --destructive-foreground: oklch(0.18 0.03 265);
+  --success: oklch(0.74 0.17 148);
+  --success-foreground: oklch(0.18 0.03 265);
   --warning: oklch(0.78 0.16 75);
   --warning-foreground: oklch(0.15 0.02 256);
-  --info: oklch(0.7 0.14 235);
-  --info-foreground: oklch(0.15 0.02 256);
-  --border: oklch(0.3 0.02 256);
-  --input: oklch(0.3 0.02 256);
-  --ring: oklch(0.65 0.18 258);
-  --sidebar: oklch(0.18 0.018 256);
-  --sidebar-foreground: oklch(0.85 0.01 247);
-  --sidebar-primary: oklch(0.65 0.18 258);
-  --sidebar-primary-foreground: oklch(0.15 0.02 256);
-  --sidebar-accent: oklch(0.26 0.02 256);
-  --sidebar-accent-foreground: oklch(0.97 0.005 247);
-  --sidebar-border: oklch(0.28 0.02 256);
-  --sidebar-ring: oklch(0.65 0.18 258);
+  --info: oklch(0.74 0.15 303);
+  --info-foreground: oklch(0.18 0.03 265);
+  --border: oklch(0.33 0.03 265);
+  --input: oklch(0.33 0.03 265);
+  --ring: oklch(0.74 0.15 303);
+  --chart-1: oklch(0.644 0.15 268.3);
+  --chart-2: oklch(0.645 0.153 147.3);
+  --chart-3: oklch(0.643 0.18 302.4);
+  --chart-4: oklch(0.655 0.129 77.4);
+  --chart-5: oklch(0.64 0.174 2.4);
+  --sidebar: oklch(0.2 0.06 265);
+  --sidebar-foreground: oklch(0.92 0.012 263);
+  --sidebar-primary: oklch(0.76 0.19 139);
+  --sidebar-primary-foreground: oklch(0.2 0.07 263);
+  --sidebar-accent: oklch(0.3 0.085 265);
+  --sidebar-accent-foreground: oklch(0.98 0.005 263);
+  --sidebar-border: oklch(0.3 0.05 265);
+  --sidebar-ring: oklch(0.76 0.19 139);
 }
 
 @layer base {
@@ -167,5 +182,73 @@
 @layer utilities {
   .num {
     font-variant-numeric: tabular-nums;
+  }
+  .skeleton {
+    background-image: linear-gradient(
+      100deg,
+      color-mix(in oklab, var(--primary) 9%, var(--card)) 35%,
+      color-mix(in oklab, var(--primary) 3%, var(--card)) 50%,
+      color-mix(in oklab, var(--primary) 9%, var(--card)) 65%
+    );
+    background-size: 250% 100%;
+    animation: skeleton-sweep 1.5s linear infinite;
+  }
+  /* Takes `relative` or `fixed` from where it's used. */
+  .brand-progress-track {
+    height: 3px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: color-mix(in oklab, var(--primary) 12%, transparent);
+  }
+  .brand-progress-track::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 45%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--brand-navy), var(--brand-green), var(--brand-purple));
+    animation: brand-sweep 1.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  }
+  /* The four squares above the U in the logo, in the same places, lighting up
+     from the bottom. */
+  .brand-squares {
+    position: relative;
+    display: inline-block;
+    width: 22px;
+    height: 26px;
+  }
+  .brand-squares i {
+    position: absolute;
+    border-radius: 22%;
+    background: var(--brand-purple);
+    animation: brand-square 1.2s ease-in-out infinite;
+  }
+  .brand-squares i:nth-child(1) { left: 0; bottom: 0; width: 8px; height: 8px; }
+  .brand-squares i:nth-child(2) { right: 3px; bottom: 4px; width: 7px; height: 7px; animation-delay: 0.15s; }
+  .brand-squares i:nth-child(3) { left: 2px; top: 7px; width: 6px; height: 6px; animation-delay: 0.3s; }
+  .brand-squares i:nth-child(4) { right: 0; top: 0; width: 9px; height: 9px; animation-delay: 0.45s; }
+}
+
+@keyframes skeleton-sweep {
+  from { background-position: 125% 0; }
+  to { background-position: -125% 0; }
+}
+@keyframes brand-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(223%); }
+}
+@keyframes brand-square {
+  0%, 100% { opacity: 0.25; transform: scale(0.8); }
+  40% { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .brand-squares i {
+    animation: none;
+  }
+  .brand-progress-track::after {
+    width: 100%;
+    animation: none;
   }
 }

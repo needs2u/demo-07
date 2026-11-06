@@ -32,9 +32,13 @@ export function Login() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="flex min-h-screen items-center justify-center bg-sidebar px-4 py-8">
       <div className="w-full max-w-md rounded-xl border border-border bg-card p-8 shadow-sm">
         <div className="mb-8 text-center">
+          {/* On white in dark mode too: the logo's navy would vanish on a dark card. */}
+          <div className="mx-auto mb-5 w-fit rounded-lg bg-white p-2">
+            <img src="/brand/logo-full.webp" width={132} height={102} alt="Needs2U" />
+          </div>
           <h1 className="text-2xl font-bold text-foreground">Admin Portal</h1>
           <p className="text-sm text-muted-foreground mt-1">Sign in to manage Needs2U</p>
         </div>

@@ -25,7 +25,7 @@ const SECTIONS: Record<string, string> = {
   users: 'Customers', payments: 'Payments', stats: 'Dashboard', chat: 'Chat', tickets: 'Support',
   notifications: 'Notifications', roles: 'Roles & Access', admins: 'Admin Users', 'audit-log': 'Audit Log',
   subscriptions: 'Subscriptions', companies: 'Companies', properties: 'Rentals', favorites: 'Favorites',
-  b2b: 'B2B', razorpay: 'Payments', coupons: 'Coupons', settings: 'Settings', milestones: 'Rewards',
+  b2b: 'B2B', 'b2b-plans': 'B2B', razorpay: 'Payments', coupons: 'Coupons', settings: 'Settings', milestones: 'Rewards',
   membership: 'Rewards', payouts: 'Payouts', refunds: 'Refunds', cart: 'Cart', translate: 'Translate',
   'account-deletion': 'Account Deletions', 'loan-insurance': 'Loans & Insurance',
 };

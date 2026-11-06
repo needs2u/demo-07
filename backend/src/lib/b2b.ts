@@ -133,16 +133,19 @@ export const renameB2BCategoryEverywhere = async (oldName: string, newName: stri
   // match, which used to leave those behind.
   const near = { contains: from, mode: 'insensitive' as const };
   const same = (value: string | null) => (value || '').trim().toLowerCase() === from.toLowerCase();
-  const [categories, subCategories, itemCategories] = await Promise.all([
+  const [categories, subCategories, itemCategories, topCategories] = await Promise.all([
     prisma.b2BBusiness.findMany({ where: { category: near }, select: { category: true }, distinct: ['category'] }),
     prisma.b2BBusiness.findMany({ where: { subCategory: near }, select: { subCategory: true }, distinct: ['subCategory'] }),
     prisma.b2BItem.findMany({ where: { category: near }, select: { category: true }, distinct: ['category'] }),
+    prisma.b2BSubscription.findMany({ where: { categoryName: near }, select: { categoryName: true }, distinct: ['categoryName'] }),
   ]);
   const spellings = (values: (string | null)[]) => values.filter(same) as string[];
   await prisma.$transaction([
     prisma.b2BBusiness.updateMany({ where: { category: { in: spellings(categories.map((row) => row.category)) } }, data: { category: to } }),
     prisma.b2BBusiness.updateMany({ where: { subCategory: { in: spellings(subCategories.map((row) => row.subCategory)) } }, data: { subCategory: to } }),
     prisma.b2BItem.updateMany({ where: { category: { in: spellings(itemCategories.map((row) => row.category)) } }, data: { category: to } }),
+    // A Top position stays with its category.
+    prisma.b2BSubscription.updateMany({ where: { categoryName: { in: spellings(topCategories.map((row) => row.categoryName)) } }, data: { categoryName: to } }),
   ]);
 };
 

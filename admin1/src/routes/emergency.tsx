@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { TableRowsSkeleton } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { KpiCard } from "@/components/admin/KpiCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -64,10 +65,10 @@ function Emergency() {
       />
       <div className="p-6 space-y-5">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <KpiCard label="Open Tickets" value={tickets.filter((t: any) => t.status !== 'Resolved').length.toString()} delta="" trend="warn" hint="Active" />
-          <KpiCard label="Resolved Tickets" value={tickets.filter((t: any) => t.status === 'Resolved').length.toString()} delta="" trend="up" />
-          <KpiCard label="Avg Dispatch" value={averageResolutionTime(tickets)} delta="" trend="up" />
-          <KpiCard label="Resolved (24h)" value={tickets.filter((t: any) => t.status === 'Resolved').length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Open Tickets" value={tickets.filter((t: any) => t.status !== 'Resolved').length.toString()} delta="" trend="warn" hint="Active" />
+          <KpiCard loading={isLoading} label="Resolved Tickets" value={tickets.filter((t: any) => t.status === 'Resolved').length.toString()} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Avg Dispatch" value={averageResolutionTime(tickets)} delta="" trend="up" />
+          <KpiCard loading={isLoading} label="Resolved (24h)" value={tickets.filter((t: any) => t.status === 'Resolved').length.toString()} delta="" trend="up" />
         </div>
 
         <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4">
@@ -89,7 +90,7 @@ function Emergency() {
               </tr>
             </thead>
             <tbody>
-              {isLoading && <tr><td colSpan={9} className="p-4 text-center text-muted-foreground text-xs">Loading incidents...</td></tr>}
+              {isLoading && <TableRowsSkeleton columns={9} label="Loading incidents" />}
               {tickets.length === 0 && !isLoading && <tr><td colSpan={9} className="p-4 text-center text-muted-foreground text-xs">No active incidents found.</td></tr>}
               {tickets.map((i: any) => (
                 <tr key={i.id} className="border-t border-border hover:bg-accent/40">

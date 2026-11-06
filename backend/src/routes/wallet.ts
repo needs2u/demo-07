@@ -1,7 +1,7 @@
 import express, { Response, RequestHandler } from 'express';
 import prisma from '../prismaClient';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
-import { BOOKING_PAYMENT, lockOrder, walletTopUpBlocked } from '../lib/razorpayOrders';
+import { B2B_PLAN_PAYMENT, BOOKING_PAYMENT, RENTAL_PAYMENT, lockOrder, walletTopUpBlocked } from '../lib/razorpayOrders';
 import { confirmOnlinePayment } from '../lib/onlinePayments';
 
 
@@ -15,7 +15,7 @@ const getTransactions: RequestHandler = async (req: AuthRequest, res: Response):
     }
     const transactions = await prisma.transaction.findMany({
       // A refund on its way back to a card or UPI is not a wallet movement.
-      where: { userId: req.user.id, type: { notIn: ['refund', BOOKING_PAYMENT] } },
+      where: { userId: req.user.id, type: { notIn: ['refund', BOOKING_PAYMENT, B2B_PLAN_PAYMENT, RENTAL_PAYMENT] } },
       orderBy: { createdAt: 'desc' }
     });
     // The Transaction model only has createdAt, but the app's Transaction

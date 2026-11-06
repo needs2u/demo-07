@@ -171,7 +171,7 @@ export const TicketsScreen: React.FC<RootStackScreenProps<'Tickets'>> = ({ route
       : [];
     
     const storeList = subServices.filter(
-      (ss) => ss.subcategoryId === selectedSubcategoryId || String(ss.subcategoryId).toLowerCase() === String(selectedSubcategoryId).toLowerCase()
+      (ss) => !ss.isServiceOption && (ss.subcategoryId === selectedSubcategoryId || String(ss.subcategoryId).toLowerCase() === String(selectedSubcategoryId).toLowerCase())
     );
 
     // Merge and deduplicate by id/name

@@ -18,6 +18,12 @@ type Db = Pick<Prisma.TransactionClient, 'booking' | 'transaction'>;
 // another order (the advance's) that must stay recorded against it. Not a
 // wallet movement: left out of the wallet and Payments lists.
 export const BOOKING_PAYMENT = 'booking-payment';
+// A B2B package paid for online, before packages moved to admin assigning them
+// by hand. None are made now; old rows still must not count as wallet money.
+export const B2B_PLAN_PAYMENT = 'b2b-plan';
+// A rental listing or plan paid for in the app (lib/rentalCosts.ts). Not a
+// wallet movement either.
+export const RENTAL_PAYMENT = 'rental-listing';
 
 export const lockOrder = (tx: Prisma.TransactionClient, orderId: string) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderId}))`;
@@ -27,8 +33,8 @@ export const amountAppliedToOrder = async (db: Db, orderId: string): Promise<num
   const [paidAgg, advanceAgg, recordedAgg] = await Promise.all([
     db.booking.aggregate({ where: { razorpayOrderId: orderId, paymentStatus: 'Paid' }, _sum: { totalAmount: true } }),
     db.booking.aggregate({ where: { razorpayOrderId: orderId, paymentStatus: ADVANCE_PAID }, _sum: { advanceAmount: true } }),
-    // Wallet top-ups (customer or partner) and bills paid from this order.
-    db.transaction.aggregate({ where: { razorpayOrderId: orderId, type: { in: ['credit', BOOKING_PAYMENT] } }, _sum: { amount: true } }),
+    // Wallet top-ups (customer or partner), bills and B2B plans paid from this order.
+    db.transaction.aggregate({ where: { razorpayOrderId: orderId, type: { in: ['credit', BOOKING_PAYMENT, B2B_PLAN_PAYMENT, RENTAL_PAYMENT] } }, _sum: { amount: true } }),
   ]);
   return (paidAgg._sum.totalAmount || 0) + (advanceAgg._sum.advanceAmount || 0) + (recordedAgg._sum.amount || 0);
 };

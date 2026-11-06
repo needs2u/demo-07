@@ -78,8 +78,6 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
-import { supabase } from './supabase';
-
 export const api = {
   // Auth
   adminLogin: (data: any) => apiClient.post('/auth/admin/login', data).then(res => res.data),
@@ -92,6 +90,9 @@ export const api = {
       const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
       const filePath = `${fileName}`;
 
+      // Fetched on the first upload: the Supabase library was about a quarter
+      // of the download every page waited for, and only this uses it.
+      const { supabase } = await import('./supabase');
       const { error } = await supabase.storage.from('images').upload(filePath, file);
       if (!error) {
         const { data } = supabase.storage.from('images').getPublicUrl(filePath);
@@ -127,6 +128,11 @@ export const api = {
   createSubService: (categoryId: string, subId: string, data: any) => apiClient.post(`/categories/${categoryId}/subcategories/${subId}/services`, data).then(res => res.data),
   updateSubService: (categoryId: string, subId: string, serviceId: string, data: any) => apiClient.put(`/categories/${categoryId}/subcategories/${subId}/services/${serviceId}`, data).then(res => res.data),
   deleteSubService: (categoryId: string, subId: string, serviceId: string) => apiClient.delete(`/categories/${categoryId}/subcategories/${subId}/services/${serviceId}`).then(res => res.data),
+
+  // Service Options (the layer under a sub-service, for Skilled Professionals). They come with getSubServices.
+  createServiceOption: (categoryId: string, subId: string, serviceId: string, data: any) => apiClient.post(`/categories/${categoryId}/subcategories/${subId}/services/${serviceId}/options`, data).then(res => res.data),
+  updateServiceOption: (categoryId: string, subId: string, serviceId: string, optionId: string, data: any) => apiClient.put(`/categories/${categoryId}/subcategories/${subId}/services/${serviceId}/options/${optionId}`, data).then(res => res.data),
+  deleteServiceOption: (categoryId: string, subId: string, serviceId: string, optionId: string) => apiClient.delete(`/categories/${categoryId}/subcategories/${subId}/services/${serviceId}/options/${optionId}`).then(res => res.data),
 
   // Workers
   // /workers/admin/all (not the public /workers list) — returns full KYC/
@@ -251,6 +257,42 @@ export const api = {
   setB2BQuoteStatus: (id: string, status: 'Rejected') => apiClient.put(`/b2b/quotes/${id}/status`, { status }).then(res => res.data),
   getB2BReviews: () => apiClient.get('/b2b/admin/reviews').then(res => res.data),
   deleteB2BReview: (id: string) => apiClient.delete(`/b2b/reviews/${id}`).then(res => res.data),
+
+  // B2B premium plans: the plans and their features, the businesses on them, analytics
+  getB2BPlans: () => apiClient.get('/b2b-plans/admin/plans').then(res => res.data),
+  createB2BPlan: (data: any) => apiClient.post('/b2b-plans/admin/plans', data).then(res => res.data),
+  updateB2BPlan: (id: string, data: any) => apiClient.put(`/b2b-plans/admin/plans/${id}`, data).then(res => res.data),
+  deleteB2BPlan: (id: string) => apiClient.delete(`/b2b-plans/admin/plans/${id}`).then(res => res.data),
+  getB2BSubscriptions: () => apiClient.get('/b2b-plans/admin/subscriptions').then(res => res.data),
+  giveB2BPlan: (data: { businessId: string; planId: string; requestId?: string; days?: number; amountDue?: number; amountPaid?: number; paymentMethod?: string; paymentReference?: string; paidAt?: string; note?: string }) =>
+    apiClient.post('/b2b-plans/admin/subscriptions', data).then(res => res.data),
+  updateB2BSubscription: (id: string, data: { endsAt?: string; cancel?: boolean; note?: string; amountDue?: number; amountPaid?: number; paymentMethod?: string; paymentReference?: string; paidAt?: string | null }) =>
+    apiClient.put(`/b2b-plans/admin/subscriptions/${id}`, data).then(res => res.data),
+  getB2BPlansOverview: (days: number) => apiClient.get('/b2b-plans/admin/overview', { params: { days } }).then(res => res.data),
+  getRentalCosts: () => apiClient.get('/rental-costs/admin').then(res => res.data),
+  saveRentalCosts: (data: { gstPercent?: number; costs?: { propertyType: string; band: string; price: number; minimum: number }[] }) => apiClient.put('/rental-costs/admin/costs', data).then(res => res.data),
+  createRentalPlan: (data: any) => apiClient.post('/rental-costs/admin/plans', data).then(res => res.data),
+  updateRentalPlan: (id: string, data: any) => apiClient.put(`/rental-costs/admin/plans/${id}`, data).then(res => res.data),
+  deleteRentalPlan: (id: string) => apiClient.delete(`/rental-costs/admin/plans/${id}`).then(res => res.data),
+  getRentalPlanRequests: () => apiClient.get('/rental-costs/admin/requests').then(res => res.data),
+  updateRentalPlanRequest: (id: string, data: { status?: string; adminNote?: string }) => apiClient.put(`/rental-costs/admin/requests/${id}`, data).then(res => res.data),
+  getRentalSubscriptions: () => apiClient.get('/rental-costs/admin/subscriptions').then(res => res.data),
+  assignRentalPlan: (data: any) => apiClient.post('/rental-costs/admin/subscriptions', data).then(res => res.data),
+  updateRentalSubscription: (id: string, data: any) => apiClient.put(`/rental-costs/admin/subscriptions/${id}`, data).then(res => res.data),
+  getB2BPlanRequests: () => apiClient.get('/b2b-plans/admin/requests').then(res => res.data),
+  updateB2BPlanRequest: (id: string, data: { status?: string; adminNote?: string }) => apiClient.put(`/b2b-plans/admin/requests/${id}`, data).then(res => res.data),
+  // The packages Excel. Without `apply` it only says what the file would do.
+  importB2BPackages: (file: File, apply: boolean) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiClient.post('/b2b-plans/admin/import', form, {
+      params: apply ? { apply: 1 } : undefined,
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then(res => res.data);
+  },
+  addB2BFeature: (label: string) => apiClient.post('/b2b-plans/admin/features', { label }).then(res => res.data),
+  renameB2BFeature: (key: string, label: string) => apiClient.put(`/b2b-plans/admin/features/${key}`, { label }).then(res => res.data),
+  deleteB2BFeature: (key: string) => apiClient.delete(`/b2b-plans/admin/features/${key}`).then(res => res.data),
 
   // Coupons
   getCoupons: () => apiClient.get('/coupons').then(res => res.data),

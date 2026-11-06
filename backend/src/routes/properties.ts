@@ -5,6 +5,7 @@ import { sendRentalVerificationEmail } from '../utils/emailService';
 import { authenticateToken, adminHasPage, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 import { jwtSecret } from '../lib/jwtSecret';
+import { cleanOccupancy, isListingLive, listingStateForNew, liveListingWhere, planTypeOf, quoteListing, refundRejectedListing, rentalTypeOf } from '../lib/rentalCosts';
 
 const router = Router();
 
@@ -39,11 +40,14 @@ const redactOwnerContact = <T extends { ownerId?: string | null; owner?: any; ow
 ): T => {
   const isOwner = requester.id && property.ownerId === requester.id;
   const hasPaidBooking = paidPropertyIds.has((property as any)[propertyIdKey]);
-  if (isOwner || requester.isAdmin || hasPaidBooking) return property;
+  if (isOwner || requester.isAdmin) return property;
+  // What the owner paid to list it is nobody else's business.
+  const listingPrivate = { listingAmount: undefined, listingOrderId: undefined, listingPaymentId: undefined, listingPaidAt: undefined, rentalPlanId: undefined, rentalSubscriptionId: undefined, subscription: undefined };
+  if (hasPaidBooking) return { ...property, ...listingPrivate };
 
   // Name stays visible either way (same as owner.name below) — only the
   // phone number is the actual bypass risk.
-  const redacted: T = { ...property, ownerPhone: null, ownerAltPhone: null };
+  const redacted: T = { ...property, ...listingPrivate, ownerPhone: null, ownerAltPhone: null };
   if (property.owner) {
     redacted.owner = { ...property.owner, phone: null, email: null };
   }
@@ -76,6 +80,8 @@ router.get('/', async (req, res) => {
     // unverified listing. Anyone else (no token, or requesting a different
     // user's `userId` without being that user) gets verified-only, same as
     // if the flag was never sent.
+    //
+    // Buyers only see a listing that is also paid for: see lib/rentalCosts.ts.
     let whereClause: any = {};
     const wantsUnverified = includeUnverified === 'true';
 
@@ -85,9 +91,9 @@ router.get('/', async (req, res) => {
     if (wantsUnverified && adminCanSeeAll) {
       if (userId) whereClause.ownerId = userId as string;
     } else if (wantsUnverified && requester.id && (!userId || userId === requester.id)) {
-      whereClause = { OR: [{ verified: true }, { ownerId: requester.id }] };
+      whereClause = { OR: [liveListingWhere(), { ownerId: requester.id }] };
     } else {
-      whereClause.verified = true;
+      whereClause = liveListingWhere();
       if (userId) whereClause.ownerId = userId as string;
     }
 
@@ -101,7 +107,8 @@ router.get('/', async (req, res) => {
             phone: true,
             email: true,
           }
-        }
+        },
+        subscription: { select: { id: true, endsAt: true, cancelledAt: true, plan: { select: { id: true, name: true, propertyType: true, maxRooms: true, maxBeds: true, maxFlats: true } } } },
       },
       orderBy: { createdAt: 'desc' }
     });
@@ -135,7 +142,8 @@ router.get('/:id', async (req, res) => {
             phone: true,
             email: true,
           }
-        }
+        },
+        subscription: { select: { id: true, endsAt: true, cancelledAt: true, plan: { select: { id: true, name: true, propertyType: true, maxRooms: true, maxBeds: true, maxFlats: true } } } },
       }
     });
 
@@ -152,7 +160,7 @@ router.get('/:id', async (req, res) => {
     // owner-contact redaction was already handled separately. 404, not 403,
     // so a stranger can't tell the difference between "never existed" and
     // "exists but isn't public."
-    if (!property.verified && !isOwner && !requester.isAdmin) {
+    if (!isListingLive(property) && !isOwner && !requester.isAdmin) {
       return res.status(404).json({ error: 'Property not found' });
     }
 
@@ -236,7 +244,10 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
       hasKitchen,
       hasDiningArea,
       hasBalcony,
-      familyMembers
+      familyMembers,
+      homeSize,
+      occupancy,
+      rentalPlanId
     } = req.body || {};
 
     const propertyData: any = {
@@ -286,7 +297,24 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
       ownerPhone: ownerPhone ? String(ownerPhone) : null,
       ownerAltPhone: ownerAltPhone ? String(ownerAltPhone) : null,
       ownerId: req.user.id,
+      homeSize: homeSize === '1RK' ? '1RK' : null,
     };
+    const cleanedOccupancy = cleanOccupancy(occupancy);
+    if (rentalTypeOf(propertyData.type) === 'PG/Hostel' && cleanedOccupancy.length > 0) {
+      propertyData.occupancy = cleanedOccupancy;
+      propertyData.sharing = cleanedOccupancy.map((r) => String(r.sharing));
+    }
+
+    // What this listing costs is worked out here, never taken from the app. An
+    // agent lists for the platform, so there is nobody to charge.
+    if (!isAdmin && !isAgent) {
+      const listing = await listingStateForNew({ ...propertyData, rentalPlanId }, req.user.id);
+      if ('error' in listing) {
+        res.status(400).json({ error: listing.error });
+        return;
+      }
+      Object.assign(propertyData, listing.data);
+    }
 
     const property = await prisma.property.create({
       data: propertyData
@@ -297,7 +325,9 @@ const createProperty: RequestHandler = async (req: AuthRequest, res: Response): 
         data: {
           userId: property.ownerId,
           title: 'Listing Submitted',
-          message: `"${property.title}" has been submitted and is pending admin review.`,
+          message: property.listingPayment === 'Pending'
+            ? `"${property.title}" is saved. Pay for it from My Properties to send it for admin review.`
+            : `"${property.title}" has been submitted and is pending admin review.`,
           type: 'system'
         }
       });
@@ -348,6 +378,38 @@ const updateProperty: RequestHandler = async (req: AuthRequest, res: Response): 
     delete updateData.postedByAgent;
     delete updateData.createdAt;
     delete updateData.updatedAt;
+    delete updateData.subscription;
+    delete updateData.listingAmount;
+    delete updateData.listingOrderId;
+    delete updateData.listingPaymentId;
+    delete updateData.listingPaidAt;
+    delete updateData.rentalPlanId;
+    delete updateData.rentalSubscriptionId;
+    if ('homeSize' in updateData) updateData.homeSize = updateData.homeSize === '1RK' ? '1RK' : null;
+
+    // What a listing has paid is not the owner's to change. Admin can only
+    // waive it, by setting it Free.
+    if (!isAdmin || updateData.listingPayment !== 'Free') delete updateData.listingPayment;
+    // Vacancy has its own route, which checks the plan's limits.
+    // Admin's form sends the whole row back, and a null is not a value for it.
+    if (!isAdmin || updateData.occupancy == null) delete updateData.occupancy;
+
+    // A size or type that costs more than was paid for cannot be changed into.
+    if (!isAdmin && existing.listingPayment !== 'Free' && ['type', 'hostelType', 'bedrooms', 'homeSize', 'area'].some((field) => field in updateData)) {
+      const after = { ...existing, ...updateData };
+      const sameType = rentalTypeOf(after.type) === rentalTypeOf(existing.type) && planTypeOf(after.type, after.hostelType) === planTypeOf(existing.type, existing.hostelType);
+      if (!sameType) {
+        res.status(400).json({ error: 'A paid listing cannot change its property type. Please remove it and post a new one.' });
+        return;
+      }
+      const quote = await quoteListing(after, null);
+      const total = quote.mode === 'perProperty' ? quote.charges?.total : undefined;
+      if (existing.listingPayment === 'Paid' && !existing.rentalSubscriptionId && total !== undefined && total > (existing.listingAmount || 0) + 1) {
+        res.status(400).json({ error: `This change raises the listing cost from ₹${existing.listingAmount} to ₹${total}. Please contact support to change it.` });
+        return;
+      }
+      if (existing.listingPayment === 'Pending' && !existing.rentalPlanId && total !== undefined) updateData.listingAmount = total;
+    }
 
     // Only an admin may move a listing between Pending/Verified/Rejected —
     // an owner editing their own title/price/photos can't self-approve.
@@ -355,6 +417,10 @@ const updateProperty: RequestHandler = async (req: AuthRequest, res: Response): 
       delete updateData.verified;
       delete updateData.rejected;
     } else {
+      if (updateData.verified === true && !existing.verified && existing.listingPayment === 'Pending' && updateData.listingPayment !== 'Free') {
+        res.status(400).json({ error: 'This listing is not paid for yet. Wait for the owner to pay, or waive the payment first.' });
+        return;
+      }
       // Verified and rejected are mutually exclusive statuses.
       if (updateData.verified === true) updateData.rejected = false;
       if (updateData.rejected === true) updateData.verified = false;
@@ -386,11 +452,12 @@ const updateProperty: RequestHandler = async (req: AuthRequest, res: Response): 
         }
       });
     } else if (isAdmin && !existing.rejected && updateData.rejected === true) {
+      const refund = await refundRejectedListing(property.id);
       await prisma.notification.create({
         data: {
           userId: property.ownerId,
           title: 'Listing Not Approved',
-          message: `"${property.title}" was not approved by our team. Please review and edit your listing, or contact support for details.`,
+          message: `"${property.title}" was not approved by our team.${refund > 0 ? ` Your payment of ₹${refund} will be refunded.` : ''} Please review and edit your listing, or contact support for details.`,
           type: 'system'
         }
       });

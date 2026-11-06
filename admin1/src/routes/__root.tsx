@@ -13,6 +13,7 @@ import { AccessRestricted } from "../components/admin/RequirePermission";
 
 import { AuthProvider, useAuth } from "../lib/auth";
 import { Login } from "../components/admin/Login";
+import { BrandLoader, TopProgress } from "../components/admin/Loading";
 import { Toaster } from "sonner";
 
 function NotFoundComponent() {
@@ -83,6 +84,7 @@ function RootComponent() {
 
   return (
     <AuthProvider>
+      <TopProgress />
       <AuthGuard />
       <Toaster position="top-right" richColors />
     </AuthProvider>
@@ -93,11 +95,7 @@ function AuthGuard() {
   const { admin, loading } = useAuth();
 
   if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-      </div>
-    );
+    return <BrandLoader />;
   }
 
   if (!admin) {

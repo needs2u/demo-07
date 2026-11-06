@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  ScrollView, 
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
   TouchableOpacity,
-  Alert
+  Alert,
+  RefreshControl
 } from 'react-native';
 import * as Print from 'expo-print';
 import { renderPrintDocument, PrintRow } from '../lib/printDocument';
@@ -34,13 +35,28 @@ interface JobHistoryScreenProps {
 export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo }) => {
   const { isTablet, layout } = useResponsive();
   const centerOnTablet = isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' as const } : undefined;
-  const { bookings } = useWorkerStore(
+  const { bookings, refreshWorker } = useWorkerStore(
     useShallow((state) => ({
       bookings: state.bookings,
+      refreshWorker: state.refreshWorker,
     }))
   );
   const { tName } = useTranslation();
   const [activeTab, setActiveTab] = useState<'completed' | 'cancelled'>('completed');
+
+  // History is read from the server each time it opens (and on pull down),
+  // not only from the jobs this phone kept in memory: a job finished after
+  // it had dropped out of that list (deliveries, mostly) never showed here.
+  const [refreshing, setRefreshing] = useState(false);
+  const reload = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refreshWorker();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshWorker]);
+  useEffect(() => { reload(); }, [reload]);
 
   // Filter bookings to ONLY show past history (Completed, Cancelled, Rejected)
   const historyBookings = bookings.filter(b => 
@@ -190,6 +206,7 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
         style={[styles.scroll, centerOnTablet]}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} tintColor={COLORS.primary} colors={[COLORS.primary]} />}
       >
         {displayBookings.length === 0 ? (
           <View style={styles.emptyContainer}>
