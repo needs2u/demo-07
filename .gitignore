@@ -11,3 +11,4 @@ build/
 .vscode/
 # Payment gateway credentials downloaded from the HDFC SmartGateway dashboard
 /config.json
+Needs2u-Latest/
