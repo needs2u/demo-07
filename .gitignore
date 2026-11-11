@@ -12,3 +12,6 @@ build/
 # Payment gateway credentials downloaded from the HDFC SmartGateway dashboard
 /config.json
 Needs2u-Latest/
+*google-services*.json
+customerapp/*.mp4
+workerapp/*.mp4
