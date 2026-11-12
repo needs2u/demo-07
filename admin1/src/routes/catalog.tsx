@@ -89,11 +89,6 @@ type Service = {
   advanceRequired?: boolean;
   advanceAmount?: number | string;
   freeVisitsPerUser?: number;
-  // Edit-form only: these hold the input's text while it is being typed
-  // (so they can be ""), and are converted to numbers on save.
-  deliveryBasePrice?: number | string;
-  deliveryBaseKm?: number | string;
-  deliveryPerKmRate?: number | string;
   serviceRequestType?: "Direct Worker" | "Our Team";
   serviceCode?: string | null;
   active: boolean;
@@ -121,30 +116,6 @@ function Catalog() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
-
-  const [deliveryDistanceSettings, setDeliveryDistanceSettings] = useState({
-    baseKm: 2,
-    bikeBase: 40,
-    bikePerKm: 12,
-    autoBase: 90,
-    autoPerKm: 22,
-    trolleyBase: 250,
-    trolleyPerKm: 40,
-    truckBase: 500,
-    truckPerKm: 70,
-  });
-
-  const getDeliveryPricingForService = (serviceName: string) => {
-    const nameLower = (serviceName || '').toLowerCase();
-    if (nameLower.includes('bike')) {
-      return { basePrice: deliveryDistanceSettings.bikeBase, perKm: deliveryDistanceSettings.bikePerKm, baseKm: deliveryDistanceSettings.baseKm, keyPrefix: 'BIKE' };
-    } else if (nameLower.includes('auto')) {
-      return { basePrice: deliveryDistanceSettings.autoBase, perKm: deliveryDistanceSettings.autoPerKm, baseKm: deliveryDistanceSettings.baseKm, keyPrefix: 'AUTO' };
-    } else if (nameLower.includes('truck') || nameLower.includes('heavy') || nameLower.includes('eicher')) {
-      return { basePrice: deliveryDistanceSettings.truckBase, perKm: deliveryDistanceSettings.truckPerKm, baseKm: deliveryDistanceSettings.baseKm, keyPrefix: 'TRUCK' };
-    }
-    return { basePrice: deliveryDistanceSettings.trolleyBase, perKm: deliveryDistanceSettings.trolleyPerKm, baseKm: deliveryDistanceSettings.baseKm, keyPrefix: 'TROLLEY' };
-  };
 
   const [expandedCat, setExpandedCat] = useState<string | null>(null);
 
@@ -191,28 +162,11 @@ function Catalog() {
     if (silent && isModalOpenRef.current) return;
     try {
       if (!silent) setLoading(true);
-      const [cats, subs, settingsData] = await Promise.all([
+      const [cats, subs] = await Promise.all([
         api.getCategories(),
         api.getAllSubcategories(),
-        api.getSettings().catch(() => [])
       ]);
 
-      if (Array.isArray(settingsData)) {
-        const mapped: Record<string, string> = {};
-        settingsData.forEach((s: any) => mapped[s.key] = s.value);
-        setDeliveryDistanceSettings(prev => ({
-          ...prev,
-          baseKm: mapped.DELIVERY_BASE_KM ? Number(mapped.DELIVERY_BASE_KM) : prev.baseKm,
-          bikeBase: mapped.DELIVERY_BIKE_BASE_PRICE ? Number(mapped.DELIVERY_BIKE_BASE_PRICE) : prev.bikeBase,
-          bikePerKm: mapped.DELIVERY_BIKE_PER_KM ? Number(mapped.DELIVERY_BIKE_PER_KM) : prev.bikePerKm,
-          autoBase: mapped.DELIVERY_AUTO_BASE_PRICE ? Number(mapped.DELIVERY_AUTO_BASE_PRICE) : prev.autoBase,
-          autoPerKm: mapped.DELIVERY_AUTO_PER_KM ? Number(mapped.DELIVERY_AUTO_PER_KM) : prev.autoPerKm,
-          trolleyBase: mapped.DELIVERY_TROLLEY_BASE_PRICE ? Number(mapped.DELIVERY_TROLLEY_BASE_PRICE) : prev.trolleyBase,
-          trolleyPerKm: mapped.DELIVERY_TROLLEY_PER_KM ? Number(mapped.DELIVERY_TROLLEY_PER_KM) : prev.trolleyPerKm,
-          truckBase: mapped.DELIVERY_TRUCK_BASE_PRICE ? Number(mapped.DELIVERY_TRUCK_BASE_PRICE) : prev.truckBase,
-          truckPerKm: mapped.DELIVERY_TRUCK_PER_KM ? Number(mapped.DELIVERY_TRUCK_PER_KM) : prev.truckPerKm,
-        }));
-      }
       
       const MAIN_CATEGORY_IDS = [
         'house-workers',
@@ -220,7 +174,6 @@ function Catalog() {
         'daily-workers',
         'apartment-community',
         'rentals',
-        'delivery-logistics',
         'b2b'
       ];
 
@@ -622,58 +575,6 @@ function Catalog() {
         payload.trustSafety = (editingSrv.trustSafetyStr || '').split('\n').map(s => s.trim()).filter(Boolean);
       }
 
-      const targetCat = categories.find(c => c.id === editingSrv.categoryId);
-      const targetCatTitle = (targetCat?.title || '').toLowerCase();
-      const targetCatId = (targetCat?.id || '').toLowerCase();
-      const isTargetDelivery = targetCatTitle.includes('delivery') || targetCatId.includes('delivery');
-
-      if (isTargetDelivery) {
-        // Real vehicle names (customerapp/src/screens/DeliveryFlowScreen.tsx)
-        // are "2 Wheeler", "3 Wheeler", "Mini Truck", "Truck",
-        // "14ft Truck (Pro)", "20ft Container (Max)" — this substring match
-        // never actually matched "2 Wheeler"/"3 Wheeler" (no "bike"/"auto"
-        // in the name) and matched "Mini Truck" against the wrong (TRUCK)
-        // key via its "truck" substring, so editing one vehicle's price
-        // silently changed a different vehicle's real settings. Order
-        // matters: "mini truck" must be checked before the generic "truck"
-        // check, since it also contains that substring.
-        const srvNameLower = (editingSrv.name || '').toLowerCase();
-        let baseKey = 'DELIVERY_TROLLEY_BASE_PRICE';
-        let perKmKey = 'DELIVERY_TROLLEY_PER_KM';
-
-        if (srvNameLower.includes('2 wheeler') || srvNameLower.includes('bike')) {
-          baseKey = 'DELIVERY_BIKE_BASE_PRICE';
-          perKmKey = 'DELIVERY_BIKE_PER_KM';
-        } else if (srvNameLower.includes('3 wheeler') || srvNameLower.includes('auto')) {
-          baseKey = 'DELIVERY_AUTO_BASE_PRICE';
-          perKmKey = 'DELIVERY_AUTO_PER_KM';
-        } else if (srvNameLower.includes('mini truck')) {
-          baseKey = 'DELIVERY_TROLLEY_BASE_PRICE';
-          perKmKey = 'DELIVERY_TROLLEY_PER_KM';
-        } else if (srvNameLower.includes('truck') || srvNameLower.includes('container') || srvNameLower.includes('heavy') || srvNameLower.includes('eicher')) {
-          baseKey = 'DELIVERY_TRUCK_BASE_PRICE';
-          perKmKey = 'DELIVERY_TRUCK_PER_KM';
-        }
-
-        const baseVal = editingSrv.deliveryBasePrice !== undefined && editingSrv.deliveryBasePrice !== "" 
-          ? Number(editingSrv.deliveryBasePrice) 
-          : (numOrZero(editingSrv.price) || 40);
-        const perKmVal = editingSrv.deliveryPerKmRate !== undefined && editingSrv.deliveryPerKmRate !== "" 
-          ? Number(editingSrv.deliveryPerKmRate) 
-          : 12;
-        const baseKmVal = editingSrv.deliveryBaseKm !== undefined && editingSrv.deliveryBaseKm !== "" 
-          ? Number(editingSrv.deliveryBaseKm) 
-          : 2;
-
-        payload.price = baseVal;
-
-        await api.updateSettings([
-          { key: baseKey, value: baseVal.toString() },
-          { key: perKmKey, value: perKmVal.toString() },
-          { key: 'DELIVERY_BASE_KM', value: baseKmVal.toString() }
-        ]).catch(() => {});
-      }
-
       if (editingSrv.id) {
         await api.updateSubcategory(editingSrv.categoryId, editingSrv.id, payload);
         toast.success("Service updated");
@@ -743,7 +644,6 @@ function Catalog() {
   };
 
   const openEditService = (srv: Service) => {
-    const pricing = getDeliveryPricingForService(srv.name);
     setEditingSrv({
       ...srv,
       price: srv.price ?? ("" as any),
@@ -756,9 +656,6 @@ function Catalog() {
       visitationFee: srv.visitationFee ?? ("" as any),
       freeVisitsPerUser: srv.freeVisitsPerUser ?? ("" as any),
       advanceAmount: srv.advanceAmount ? srv.advanceAmount : "",
-      deliveryBasePrice: (pricing.basePrice ?? "") as any,
-      deliveryPerKmRate: (pricing.perKm ?? "") as any,
-      deliveryBaseKm: (pricing.baseKm ?? "") as any,
       whatsIncludedStr: (srv.whatsIncluded || []).join('\n'),
       whatsNotIncludedStr: (srv.whatsNotIncluded || []).join('\n'),
       whyChooseUsStr: (srv.whyChooseUs || []).join('\n'),
@@ -772,13 +669,12 @@ function Catalog() {
   const activeCategoryId = activeCategory?.id?.toLowerCase() || '';
   const isB2BCategory = activeCategoryTitle.includes('b2b') || activeCategoryId.includes('b2b');
   const isRentalsCategory = activeCategoryTitle.includes('rental') || activeCategoryId.includes('rental');
-  const isDeliveryCategory = activeCategoryTitle.includes('delivery') || activeCategoryId.includes('delivery');
-  const isStandardService = !isB2BCategory && !isRentalsCategory && !isDeliveryCategory;
+  const isStandardService = !isB2BCategory && !isRentalsCategory;
 
   // Whether a service in this category has the four detail sections
   // (What's Included, What's Not Included, Why Choose, Trust & Safety).
   // The customer app shows them on its service detail page, which every
-  // category uses except B2B, Rentals and Delivery (those have their own
+  // category uses except B2B and Rentals (those have their own
   // screens). This used to be limited to the four original categories by id
   // or by a word in the title, so a category added later had no boxes to
   // fill in, and renaming one could make its boxes disappear.
@@ -788,7 +684,7 @@ function Catalog() {
     if (FOUR_CATEGORIES.includes(idLower)) return true;
     const cat = categories.find(c => c.id === catId);
     const titleLower = (cat?.title || '').toLowerCase();
-    const isOtherFlow = ['b2b', 'rental', 'delivery'].some(word => idLower.includes(word) || titleLower.includes(word));
+    const isOtherFlow = ['b2b', 'rental'].some(word => idLower.includes(word) || titleLower.includes(word));
     return !isOtherFlow;
   };
 
@@ -921,32 +817,7 @@ function Catalog() {
                                 </span>
                               </div>
                               <div className="text-[10px] text-muted-foreground/70 font-mono mt-0.5" title={srv.id}>Service ID: {srv.id}</div>
-                              {cat.title.toLowerCase().includes('delivery') || cat.id.toLowerCase().includes('delivery') ? (
-                                (() => {
-                                  const dPricing = getDeliveryPricingForService(srv.name);
-                                  return (
-                                    <div className="mt-2.5 rounded-lg border border-emerald-500/20 bg-emerald-50/60 p-2 space-y-1 text-[11px]">
-                                      <div className="flex items-center justify-between">
-                                        <span className="font-semibold text-slate-500">Pricing Model:</span>
-                                        <span className="font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded text-[9.5px]">
-                                          📍 Distance (KM)
-                                        </span>
-                                      </div>
-                                      <div className="flex items-center justify-between text-slate-800 font-bold">
-                                        <span>Base Fare:</span>
-                                        <span className="text-emerald-700">₹{dPricing.basePrice} <span className="text-[9.5px] text-slate-500 font-normal">(First {dPricing.baseKm} km)</span></span>
-                                      </div>
-                                      <div className="flex items-center justify-between text-slate-800 font-bold">
-                                        <span>Distance Rate:</span>
-                                        <span className="text-emerald-700">₹{dPricing.perKm} / km</span>
-                                      </div>
-                                      <div className="text-[10px] text-slate-500 pt-0.5">
-                                        Est. Time: {srv.estimatedTime || '15-20 mins'}
-                                      </div>
-                                    </div>
-                                  );
-                                })()
-                              ) : isStandard ? (
+                              {isStandard ? (
                                 <>
                                   <div className="mt-2 text-[11px] flex items-center gap-1.5 text-muted-foreground">
                                     <IndianRupee className="h-3 w-3" /> Base: ₹{srv.price}
@@ -1099,86 +970,6 @@ function Catalog() {
                     ? "New requests go to admin first (call the customer, then assign a worker)."
                     : "New requests broadcast directly to matching workers, as today."}
                 </p>
-              </div>
-            )}
-
-            {isDeliveryCategory && (
-              <div className="rounded-lg border border-emerald-500/30 bg-emerald-50/60 p-4 space-y-3">
-                <div className="text-xs font-bold text-emerald-800 flex items-center justify-between">
-                  <span>📍 Distance-Based Delivery Rates (KM Pricing)</span>
-                  <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Distance Rule</span>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Base Fare (₹)</Label>
-                    <Input
-                      type="number"
-                      value={editingSrv.deliveryBasePrice ?? editingSrv.price ?? ""}
-                      onChange={e => setEditingSrv(s => ({ ...s, deliveryBasePrice: e.target.value as any }))}
-                      placeholder="e.g. 40"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Included Base Distance (KM)</Label>
-                    <Input
-                      type="number"
-                      value={editingSrv.deliveryBaseKm ?? ""}
-                      onChange={e => setEditingSrv(s => ({ ...s, deliveryBaseKm: e.target.value as any }))}
-                      placeholder="e.g. 2"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Rate per KM (₹/km)</Label>
-                    <Input
-                      type="number"
-                      value={editingSrv.deliveryPerKmRate ?? ""}
-                      onChange={e => setEditingSrv(s => ({ ...s, deliveryPerKmRate: e.target.value as any }))}
-                      placeholder="e.g. 12"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Est. Delivery SLA</Label>
-                    <Input
-                      value={editingSrv.estimatedTime || "15-20 mins"}
-                      onChange={e => setEditingSrv(s => ({ ...s, estimatedTime: e.target.value }))}
-                      placeholder="e.g. 15-20 mins"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs">GST Tax Rate</Label>
-                    <div className="flex gap-2">
-                      <Input type="number" className="flex-1" value={editingSrv.gstRate ?? ""} onChange={e => setEditingSrv(s => ({...s, gstRate: e.target.value as any}))} placeholder="e.g. 18" />
-                      <select className="w-20 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.gstType || "percent"} onChange={e => setEditingSrv(s => ({...s, gstType: e.target.value as "percent"|"flat"}))}>
-                        <option value="percent">%</option>
-                        <option value="flat">₹</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Convenience Fee Rate</Label>
-                    <div className="flex gap-2">
-                      <Input type="number" className="flex-1" value={editingSrv.convenienceRate ?? ""} onChange={e => setEditingSrv(s => ({...s, convenienceRate: e.target.value as any}))} placeholder="e.g. 10" />
-                      <select className="w-20 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.convenienceType || "percent"} onChange={e => setEditingSrv(s => ({...s, convenienceType: e.target.value as "percent"|"flat"}))}>
-                        <option value="percent">%</option>
-                        <option value="flat">₹</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Platform Fee</Label>
-                  <div className="flex gap-2">
-                    <Input type="number" className="flex-1" value={editingSrv.platformFee ?? ""} onChange={e => setEditingSrv(s => ({...s, platformFee: e.target.value as any}))} placeholder="e.g. 0" />
-                    <select className="w-20 h-9 rounded-md border border-input bg-background px-2 text-sm" value={editingSrv.platformFeeType || "flat"} onChange={e => setEditingSrv(s => ({...s, platformFeeType: e.target.value as "percent"|"flat"}))}>
-                      <option value="flat">₹</option>
-                      <option value="percent">%</option>
-                    </select>
-                  </div>
-                </div>
               </div>
             )}
 

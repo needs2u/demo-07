@@ -46,14 +46,13 @@ import {
   StarIcon,
   XCircleIcon,
   ClockIcon,
-  CheckIcon,
   AlertTriangleIcon
 } from '../components/CustomIcons';
 import { VoiceSearchButton } from '../components/VoiceSearchButton';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
-import { updateBookingStatus, acceptJob, cancelJob, uploadImage, getNetWorkerPayout, getCustomerTotal, toFiniteNumber, isParcelDelivery, ParcelDeclaration } from '../lib/api';
+import { updateBookingStatus, acceptJob, cancelJob, uploadImage, getNetWorkerPayout, getCustomerTotal, toFiniteNumber } from '../lib/api';
 import { JobPrice } from '../components/JobPrice';
 import SupportTicketModal from '../components/SupportTicketModal';
 import { CancelJobModal } from '../components/CancelJobModal';
@@ -149,13 +148,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const [routeDuration, setRouteDuration] = useState<number | null>(null);
 
   const [beforePhoto, setBeforePhoto] = useState<string | null>(null);
-  // Parcel pickup declaration — delivery jobs only, confirmed on the start
-  // step before the ride can begin. Cleared whenever a different job opens.
-  const EMPTY_DECLARATION: ParcelDeclaration = { noProhibitedItems: false, invoiceIncluded: false, matchesPhoto: false };
-  const [parcelDeclaration, setParcelDeclaration] = useState<ParcelDeclaration>(EMPTY_DECLARATION);
-  useEffect(() => {
-    setParcelDeclaration(EMPTY_DECLARATION);
-  }, [selectedJob?.id]);
   const [afterPhoto, setAfterPhoto] = useState<string | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [addNotes, setAddNotes] = useState('');
@@ -308,12 +300,10 @@ export const JobScreens: React.FC<JobScreensProps> = ({
   const bookingLng = selectedJob?.rawBooking?.lng;
   const bookingAddress: string = selectedJob?.rawBooking?.address || selectedJob?.address || '';
   // The pins on this job's maps, one look per role. The booking's position is
-  // the customer's address, except on a delivery, where it is the pickup. The
-  // partner's icon goes by the service's own name and category: serviceType
-  // can be translated, and tag is "Urgent" or "Nearby", not a category, so a
-  // delivery partner fell back to the general worker icon.
-  const bookingPinType: 'customer' | 'pickup' =
-    selectedJob?.rawBooking?.dropLat != null || isParcelDelivery(selectedJob?.rawBooking) ? 'pickup' : 'customer';
+  // the customer's address. The partner's icon goes by the service's own name
+  // and category: serviceType can be translated, and tag is "Urgent" or
+  // "Nearby", not a category.
+  const bookingPinType = 'customer' as const;
   const partnerPin = {
     serviceName: selectedJob?.rawBooking?.subcategory?.name || selectedJob?.rawBooking?.serviceName || selectedJob?.serviceType,
     categoryName: selectedJob?.rawBooking?.subcategory?.categoryId,
@@ -796,9 +786,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
     if (name.includes('repair') || name.includes('ac ') || name.includes('plumb') || name.includes('electric')) {
       return ['Additional parts required but customer refuses to pay', 'Location unsafe', 'Customer not present', 'Other'];
     }
-    if (name.includes('bike') || name.includes('truck') || name.includes('delivery') || name.includes('logistic') || name.includes('courier')) {
-      return ['Customer unreachable', 'Package too heavy/large', 'Customer refuses to pay', 'Vehicle breakdown', 'Other'];
-    }
     return ['Customer unreachable', 'Location unsafe', 'Payment dispute', 'Other'];
   };
 
@@ -996,19 +983,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               <Text style={styles.detailAddressText}>{selectedJob.address}</Text>
             </View>
 
-            {/* Delivery/logistics jobs only — pickup and drop-off are
-                different places, so the worker needs the destination shown
-                explicitly, not just the pickup address above. */}
-            {!!selectedJob.rawBooking?.dropAddress && (
-              <>
-                <Text style={[styles.detailSectionLabel, { marginTop: 12 }]}>{t('jobs_dropoff_location_address')}</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
-                  <MapPinIcon color={COLORS.danger} size={18} />
-                  <Text style={styles.detailAddressText}>{selectedJob.rawBooking.dropAddress}</Text>
-                </View>
-              </>
-            )}
-
             {/* Service Location Map Preview — real map centered on the
                 customer's actual coordinates, widened to include the
                 worker's last-known position when available. */}
@@ -1034,14 +1008,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                 <Marker coordinate={customerLocation} anchor={{ x: 0.5, y: 1.0 }}>
                   <MapCustomerMarker label={t('jobs_service_location_label')} type={bookingPinType} size={20} />
                 </Marker>
-                {selectedJob.rawBooking?.dropLat != null && selectedJob.rawBooking?.dropLng != null && (
-                  <Marker
-                    coordinate={{ latitude: selectedJob.rawBooking.dropLat, longitude: selectedJob.rawBooking.dropLng }}
-                    anchor={{ x: 0.5, y: 1.0 }}
-                  >
-                    <MapCustomerMarker label={t('jobs_dropoff_location_label')} type="dropoff" size={20} />
-                  </Marker>
-                )}
                 {worker?.lat != null && worker?.lng != null && (
                   <Marker coordinate={{ latitude: worker.lat, longitude: worker.lng }} anchor={{ x: 0.5, y: 1.0 }}>
                     <MapWorkerMarker {...partnerPin} size={32} />
@@ -1447,63 +1413,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               )}
             </TouchableOpacity>
 
-            {isParcelDelivery(selectedJob.rawBooking) && (
-              <View style={styles.declarationCard}>
-                <View style={styles.declarationHead}>
-                  <AlertTriangleIcon color="#B45309" size={18} />
-                  <Text style={styles.declarationTitle}>Parcel Pickup Declaration</Text>
-                </View>
-                <Text style={styles.declarationIntro}>
-                  Check the parcel with the sender before you pick it up. Do not carry it if any of these is not true.
-                </Text>
-
-                {([
-                  {
-                    key: 'noProhibitedItems',
-                    label: 'No illegal or prohibited items',
-                    sub: 'No drugs, weapons, explosives, fuel or gas, hazardous chemicals, live animals, cash or jewellery.',
-                  },
-                  {
-                    key: 'invoiceIncluded',
-                    label: 'Invoice / bill is included',
-                    sub: 'The sender has given the invoice or bill for the goods, and it travels with the parcel.',
-                  },
-                  {
-                    key: 'matchesPhoto',
-                    label: 'Parcel matches the photo',
-                    sub: 'It is packed and sealed, and it is the same parcel shown in the pickup photo above.',
-                  },
-                ] as const).map((item) => {
-                  const checked = parcelDeclaration[item.key];
-                  return (
-                    <TouchableOpacity
-                      key={item.key}
-                      style={[styles.declarationRow, checked && styles.declarationRowChecked]}
-                      onPress={() => {
-                        setParcelDeclaration((prev) => ({ ...prev, [item.key]: !prev[item.key] }));
-                        setOtpError('');
-                      }}
-                      activeOpacity={0.8}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked }}
-                    >
-                      <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
-                        {checked ? <CheckIcon color="#FFFFFF" size={14} /> : null}
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.declarationLabel}>{item.label}</Text>
-                        <Text style={styles.declarationSub}>{item.sub}</Text>
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })}
-
-                <Text style={styles.declarationFootnote}>
-                  By starting the ride you confirm the above. It is saved with this booking.
-                </Text>
-              </View>
-            )}
-
             <Button
               title={isStartingService ? t('start_starting_service') : t('start_service_now')}
               loading={isStartingService}
@@ -1511,11 +1420,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
               onPress={async () => {
                 if (!beforePhoto) {
                   setOtpError(t('start_photo_required_error'));
-                  return;
-                }
-                const isDelivery = isParcelDelivery(selectedJob?.rawBooking);
-                if (isDelivery && !(parcelDeclaration.noProhibitedItems && parcelDeclaration.invoiceIncluded && parcelDeclaration.matchesPhoto)) {
-                  setOtpError('Confirm all three points of the Parcel Pickup Declaration before starting the ride.');
                   return;
                 }
                 if (!otpValue || otpValue.trim().length !== 4) {
@@ -1539,10 +1443,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
                     // it in the background.
                     await updateBookingStatus(
                       worker._id, selectedJob.id, 'InProgress', otpValue, nowIso, beforePhoto || undefined,
-                      undefined, undefined, undefined, undefined,
-                      isDelivery ? parcelDeclaration : undefined,
                     );
-                    track('job_started', selectedJob.serviceType, { delivery: isDelivery });
+                    track('job_started', selectedJob.serviceType);
 
                     setSelectedJob((prev: any) => prev ? {
                       ...prev,
@@ -1595,9 +1497,8 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           6. WORK IN PROGRESS (WIP) SCREEN
           ========================================== */}
       {jobFlowStep === 'wip' && selectedJob && (
-        // Scrolls, like the Start and Complete steps: with a delivery's map
-        // on top it is taller than the screen, and End Service sat out of
-        // reach under the tab bar. Still centred when it is short.
+        // Scrolls, like the Start and Complete steps, so End Service never
+        // sits out of reach under the tab bar. Still centred when it is short.
         <KeyboardAwareScrollView
           style={styles.scroll}
           contentContainerStyle={[styles.scrollContent, { flexGrow: 1, justifyContent: 'center' }]}
@@ -1606,77 +1507,6 @@ export const JobScreens: React.FC<JobScreensProps> = ({
           extraScrollHeight={20}
         >
           <Card style={styles.flowCard}>
-            {(() => {
-              // Delivery & Logistics bookings have a separate drop-off point
-              // from the pickup address/coords already shown on the details
-              // screen. Only that category actually has a drop location to
-              // show, and only once it's actually present on the booking.
-              const rawBooking = selectedJob.rawBooking || {};
-              const isDeliveryJob = rawBooking.subcategory?.categoryId === 'delivery-logistics';
-              const dropLat = rawBooking.dropLat;
-              const dropLng = rawBooking.dropLng;
-              if (!isDeliveryJob || dropLat == null || dropLng == null) return null;
-
-              const pickupLat = rawBooking.lat;
-              const pickupLng = rawBooking.lng;
-              const hasPickup = pickupLat != null && pickupLng != null;
-              const dropPoint = { latitude: dropLat, longitude: dropLng };
-              const pickupPoint = hasPickup ? { latitude: pickupLat, longitude: pickupLng } : dropPoint;
-
-              return (
-                <>
-                  {/* Only to look at: touches go through to the page, so a
-                      drag that starts on the map still scrolls it. */}
-                  <View style={styles.mockMapContainer} pointerEvents="none">
-                    <MapView
-                      style={{ flex: 1 }}
-                      scrollEnabled={false}
-                      zoomEnabled={false}
-                      rotateEnabled={false}
-                      pitchEnabled={false}
-                      initialRegion={{
-                        latitude: (pickupPoint.latitude + dropPoint.latitude) / 2,
-                        longitude: (pickupPoint.longitude + dropPoint.longitude) / 2,
-                        latitudeDelta: Math.max(0.02, Math.abs(pickupPoint.latitude - dropPoint.latitude) * 2.2),
-                        longitudeDelta: Math.max(0.02, Math.abs(pickupPoint.longitude - dropPoint.longitude) * 2.2),
-                      }}
-                    >
-                      {hasPickup && (
-                        <Marker coordinate={pickupPoint} anchor={{ x: 0.5, y: 1.0 }}>
-                          <MapCustomerMarker type="pickup" size={20} />
-                        </Marker>
-                      )}
-                      <Marker coordinate={dropPoint} anchor={{ x: 0.5, y: 1.0 }}>
-                        <MapCustomerMarker label={t('wip_drop_location_label')} type="dropoff" size={20} />
-                      </Marker>
-                      {/* Where the partner really is. This icon used to stay
-                          on the pickup point the whole ride. */}
-                      {workerLocation && (
-                        <Marker coordinate={workerLocation} anchor={{ x: 0.5, y: 1.0 }}>
-                          <MapWorkerMarker {...partnerPin} size={28} />
-                        </Marker>
-                      )}
-                      {hasPickup && (
-                        <Polyline
-                          coordinates={[pickupPoint, dropPoint]}
-                          strokeWidth={4}
-                          strokeColor={COLORS.primary}
-                          lineDashPattern={[6, 6]}
-                        />
-                      )}
-                    </MapView>
-                  </View>
-                  <TouchableOpacity
-                    style={styles.wipDropRouteBtn}
-                    onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${dropLat},${dropLng}`)}
-                  >
-                    <MapPinIcon color="#fff" size={16} />
-                    <Text style={styles.wipDropRouteBtnText}>{t('wip_open_route_to_drop')}</Text>
-                  </TouchableOpacity>
-                </>
-              );
-            })()}
-
             {/* Clean Timer Display without Ring */}
             <View style={{ alignItems: 'center', marginVertical: 12 }}>
               <Text style={{ fontSize: 32, fontWeight: '900', color: COLORS.textPrimary, letterSpacing: 1 }}>
@@ -2424,21 +2254,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderRadius: 6,
   },
-  wipDropRouteBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.primary,
-    borderRadius: 12,
-    paddingVertical: 10,
-    marginBottom: 12,
-  },
-  wipDropRouteBtnText: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '700',
-    marginLeft: 6,
-  },
 
   // 3. Job Accepted Screen
   flowCard: {
@@ -2753,78 +2568,6 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     marginTop: 2,
     marginBottom: 8,
-  },
-  declarationCard: {
-    alignSelf: 'stretch',
-    marginTop: 18,
-    padding: 14,
-    borderRadius: 14,
-    backgroundColor: '#FFFBEB',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-  },
-  declarationHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  declarationTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  declarationIntro: {
-    fontSize: 11.5,
-    color: COLORS.textSecondary,
-    marginTop: 4,
-    marginBottom: 10,
-    lineHeight: 16,
-  },
-  declarationRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    padding: 10,
-    borderRadius: 12,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    marginBottom: 8,
-  },
-  declarationRowChecked: {
-    borderColor: COLORS.success,
-    backgroundColor: '#F0FDF4',
-  },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: COLORS.textMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 1,
-  },
-  checkboxChecked: {
-    backgroundColor: COLORS.success,
-    borderColor: COLORS.success,
-  },
-  declarationLabel: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  declarationSub: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    marginTop: 2,
-    lineHeight: 15,
-  },
-  declarationFootnote: {
-    fontSize: 10.5,
-    color: '#92400E',
-    fontWeight: '600',
-    marginTop: 2,
   },
   otpVerifyContainer: {
     flexDirection: 'row',

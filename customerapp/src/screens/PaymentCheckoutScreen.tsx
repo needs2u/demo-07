@@ -6,12 +6,12 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import apiClient from '../api/client';
 import { BackButton } from '../components/BackButton';
 
-// Online payment through HDFC SmartGateway. The server makes the payment
+// Online payment through Razorpay. The server makes the Razorpay order
 // (POST /pay/session, which knows who is paying from the sign-in) and gives
-// back HDFC's payment page, shown here. When the customer is done, HDFC
+// back its checkout page, shown here. When the customer has paid, Razorpay
 // sends the page to the server's /pay/return, which checks the payment with
-// HDFC and posts payment.success / payment.failed / payment.cancelled back
-// here — the same messages the old Razorpay checkout page sent.
+// Razorpay and posts payment.success / payment.failed / payment.cancelled
+// back here (closing the checkout posts payment.cancelled).
 //
 // Params: amount (paise); bookingId, the key the calling screen listens on
 // (PAYMENT_SUCCESS_<bookingId> and so on); purpose 'wallet' for a wallet
@@ -73,7 +73,7 @@ export const PaymentCheckoutScreen = () => {
       if (onPaymentSuccess) onPaymentSuccess(data.paymentId);
       // The booking is only ever created after this fires (see each
       // screen's PAYMENT_SUCCESS_ listener). The server confirms the
-      // payment with HDFC again when it makes the booking; nothing here is
+      // payment with Razorpay again when it makes the booking; nothing here is
       // taken on trust.
       DeviceEventEmitter.emit(`PAYMENT_SUCCESS_${bookingId}`, {
         paymentId: data.paymentId,

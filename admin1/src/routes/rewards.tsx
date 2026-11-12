@@ -75,7 +75,6 @@ function RewardsPage() {
         'daily-workers',
         'apartment-community',
         'rentals',
-        'delivery-logistics',
         'b2b'
       ];
       

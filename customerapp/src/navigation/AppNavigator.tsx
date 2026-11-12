@@ -48,7 +48,6 @@ import ServiceFormScreen from '../screens/ServiceFormScreen';
 import { HouseWorkerDetailsScreen } from '../screens/HouseWorkerDetailsScreen'; // Premium detailed onboarding details
 import CartScreen from '../screens/CartScreen';
 import SubscriptionsScreen from '../screens/SubscriptionsScreen'; // verified import
-import DeliveryFlowScreen from '../screens/DeliveryFlowScreen';
 import RegisterScreen from '../screens/RegisterScreen';
 import { LoginScreen } from '../screens/LoginScreen';
 import { AddressScreen } from '../screens/AddressScreen';
@@ -746,7 +745,6 @@ export const AppNavigator = () => {
         {/* Core Sub Pages */}
         <Stack.Screen name="Categories" component={CategoriesScreen} />
         <Stack.Screen name="Subcategory" component={SubcategoryScreen} />
-        <Stack.Screen name="DeliveryFlow" component={DeliveryFlowScreen} />
         <Stack.Screen name="WorkerList" component={WorkerListScreen} />
         <Stack.Screen name="WorkerDetails" component={WorkerDetailsScreen} />
         <Stack.Screen name="Booking" component={BookingScreen} />

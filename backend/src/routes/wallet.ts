@@ -35,8 +35,8 @@ const getTransactions: RequestHandler = async (req: AuthRequest, res: Response):
 // account. The payment is now confirmed with the gateway itself (made by
 // this customer, and paid), and the *paid* amount is the gateway's, not
 // anything the client claims, so a tampered amount can't slip in.
-// The proof keeps its old field names (razorpay_order_id and so on) for
-// both gateways; see lib/onlinePayments.ts.
+// The proof is Razorpay's (razorpay_order_id, razorpay_payment_id,
+// razorpay_signature); see lib/onlinePayments.ts.
 const addFunds: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!req.user?.id) {

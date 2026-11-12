@@ -26,7 +26,6 @@ import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../constants/translations';
 import { getWorkerEarnings, getWorkerBankInfo, getNetWorkerPayout, requestWorkerWithdrawal, addWorkerWalletFunds, createWalletPayment, resolveImageUrl } from '../lib/api';
-import { DeliveryPlans } from '../components/DeliveryPlans';
 
 interface EarningsScreenProps {
   onNavigateTo: (screen: string) => void;
@@ -82,7 +81,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
   const [addMoneyModalVisible, setAddMoneyModalVisible] = useState(false);
   const [addAmount, setAddAmount] = useState('500');
   const [isAddingMoney, setIsAddingMoney] = useState(false);
-  // Real online checkout (HDFC SmartGateway), opened once an amount is
+  // Real online checkout (Razorpay), opened once an amount is
   // confirmed — the same WebView pattern customerapp's PaymentCheckoutScreen
   // uses, inlined here as a modal since this app navigates via plain
   // screen-name strings rather than a stack that can pass/return params
@@ -127,11 +126,8 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
   }, [worker?._id]);
 
   const [refreshing, setRefreshing] = useState(false);
-  // Reloads the delivery plans along with the rest of the screen.
-  const [plansRefreshKey, setPlansRefreshKey] = useState(0);
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    setPlansRefreshKey((key) => key + 1);
     await refreshWorker();
     if (worker?._id) {
       try {
@@ -569,18 +565,6 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({ onNavigateTo }) 
                 <ChevronRight size={14} color="#0B3A8F" />
               </View>
             </TouchableOpacity>
-
-            {/* Recharge plans for delivery partners: 0 commission while one runs. */}
-            <DeliveryPlans
-              workerId={worker?._id}
-              walletBalance={walletBalance}
-              refreshKey={plansRefreshKey}
-              onPurchased={(balance) => {
-                setWalletBalance(balance);
-                onRefresh();
-              }}
-              onAddMoney={() => setAddMoneyModalVisible(true)}
-            />
 
             {/* Quick actions */}
             <Text style={ui.sectionTitle}>Quick Actions</Text>

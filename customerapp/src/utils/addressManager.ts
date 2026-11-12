@@ -25,7 +25,7 @@ const SELECTED_ADDRESS_KEY = 'selected_full_address';
  * Builds a genuinely complete address string from an expo-location
  * reverse-geocode result. Was duplicated (and incomplete — silently
  * dropping streetNumber/region/country) across HomeScreen.tsx,
- * DeliveryFlowScreen.tsx, RentalsPostScreen.jsx, and AddressScreen.tsx,
+ * RentalsPostScreen.jsx, and AddressScreen.tsx,
  * each with its own slightly different, equally-incomplete inline
  * version — B2B's location field reads the same shared store value
  * HomeScreen writes here, so the same gap silently showed up there too.

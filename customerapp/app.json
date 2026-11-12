@@ -15,7 +15,7 @@
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Needs2U requires microphone access for voice search and hands-free service queries.",
         "NSSpeechRecognitionUsageDescription": "Needs2U uses speech recognition to convert your spoken words into search queries.",
-        "NSLocationWhenInUseUsageDescription": "Needs2U needs location access to detect your delivery address and show nearby workers.",
+        "NSLocationWhenInUseUsageDescription": "Needs2U needs location access to detect your service address and show nearby workers.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Needs2U uses your location for real-time tracking of bookings and worker arrival.",
         "NSCameraUsageDescription": "Needs2U requires camera access to capture photos for booking verification.",
         "NSPhotoLibraryUsageDescription": "Needs2U requires photo library access to upload images.",
@@ -75,8 +75,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Needs2U needs location access to detect your delivery address and track worker arrival.",
-          "locationWhenInUsePermission": "Needs2U needs location access to detect your delivery address and show nearby workers."
+          "locationAlwaysAndWhenInUsePermission": "Needs2U needs location access to detect your service address and track worker arrival.",
+          "locationWhenInUsePermission": "Needs2U needs location access to detect your service address and show nearby workers."
         }
       ],
       [

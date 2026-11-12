@@ -30,11 +30,6 @@ export const SERVICE_IMAGES: Record<string, string> = {
   false_ceiling: '/n2pics/flasecealing.png',
   glass_aluminium: '/n2pics/glasswork.png',
 
-  // Delivery & Logistics
-  delivery_bike: '/n2pics/bike.png',
-  delivery_auto: '/n2pics/auto.png',
-  delivery_trolley: '/n2pics/8ft.png',
-
   // Daily Workers
   construction_labor: '/n2pics/constructionhelper.png',
   loading_unloading: '/n2pics/loadunload.png',

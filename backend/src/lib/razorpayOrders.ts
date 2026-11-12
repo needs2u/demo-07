@@ -1,4 +1,3 @@
-import fetch from 'node-fetch';
 import type { Prisma } from '@prisma/client';
 import { ADVANCE_PAID } from './advancePayment';
 
@@ -46,21 +45,3 @@ export const walletTopUpBlocked = async (db: Db, orderId: string): Promise<strin
   return null;
 };
 
-// What Razorpay says was paid on this order, in rupees; null if it cannot
-// be asked (keys missing, network).
-export const orderPaidRupees = async (orderId: string): Promise<number | null> => {
-  const keyId = process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY;
-  const keySecret = process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET;
-  if (!keyId || !keySecret) return null;
-  try {
-    const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(orderId)}`, {
-      headers: { Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}` },
-    });
-    const orderData: any = await orderRes.json();
-    if (!orderRes.ok || typeof orderData?.amount_paid !== 'number') return null;
-    return orderData.amount_paid / 100;
-  } catch (error) {
-    console.error('Razorpay order lookup failed:', error);
-    return null;
-  }
-};

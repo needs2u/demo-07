@@ -156,21 +156,6 @@ export const BENTO_CONFIG: Record<string, {
     gradient: ['#EEF2FF', '#E0E7FF'], // Light indigo
     rating: '4.7'
   },
-  'delivery-logistics': {
-    image: require('../../assets/n2pics/delivery.png'),
-    badge: 'Fast Dispatch',
-    badgeBg: '#FEE2E2',
-    badgeTextColor: '#991B1B',
-    description: 'Delivery boys and parcel dispatch logistics.',
-    subTitle: 'Courier, Parcel, Moving',
-    professionals: '110+ Drivers',
-    startingPrice: '₹49/km',
-    icon: 'Truck',
-    iconBg: '#FFFBEB',
-    iconColor: '#184ec2ff', // Dark pink
-    gradient: ['#FDF2F8', '#FCE7F3'], // Light pink
-    rating: '4.7'
-  },
   'b2b': {
     image: require('../../assets/n2pics/b2b.jpeg'),
     badge: 'Bulk Orders',
@@ -271,18 +256,6 @@ const HERO_CATEGORY_SLIDES: Array<{
     buttonBgColor: '#9a3412',
   },
   {
-    id: 'delivery',
-    categoryId: 'delivery-logistics',
-    image: require('../../assets/delivery1.jpeg'),
-    eyebrow: 'Intra-City Express Logistics',
-    headline: 'Swift Parcel Delivery',
-    description: 'Doorstep courier dispatch, vehicle freight moving & local mini-truck transport.',
-    ctaText: 'Send Delivery Now',
-    headlineFontFamily: 'ChakraPetch_700Bold_Italic',
-    headlineColor: '#0f172a',
-    buttonBgColor: '#1e3a8a',
-  },
-  {
     id: 'b2b',
     categoryId: 'b2b',
     image: require('../../assets/b2b1.jpeg'),
@@ -376,7 +349,6 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     'Search rentals, PG, hostels, commercial...',
     'Search electricians, plumbers, carpenters...',
     'Search daily helpers, loaders, farm staff...',
-    'Search delivery bike, auto, mini trolley...',
     'Search maids, cooks, babysitters...'
   ];
   const [placeholderIndex, setPlaceholderIndex] = useState(0);
@@ -435,7 +407,6 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
     'daily-workers',
     'apartment-community',
     'rentals',
-    'delivery-logistics',
     'b2b'
   ];
 
@@ -481,9 +452,6 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
   const handleCategoryNavigation = (category: any) => {
     if (category.id === 'rentals') {
       navigation.navigate('RentalsHome');
-    } else if (category.id === 'delivery-logistics') {
-      setSelectedCategory(category);
-      navigation.navigate('DeliveryFlow');
     } else if (category.id === 'b2b') {
       navigation.navigate('B2BMain');
     } else {
@@ -596,15 +564,10 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
       navigation.navigate('HouseWorkerDetails', { subcategoryId: subcat.id });
     } else {
       const needsForm = subcat.categoryId === 'skilled-professionals' ||
-        subcat.categoryId === 'delivery-logistics' ||
         subcat.categoryId === 'apartment-community';
 
       if (needsForm) {
-        if (subcat.categoryId === 'delivery-logistics') {
-          navigation.navigate('DeliveryFlow');
-        } else {
-          navigation.navigate('ServiceForm', { subcategoryId: subcat.id });
-        }
+        navigation.navigate('ServiceForm', { subcategoryId: subcat.id });
       } else {
         setSelectedSubcategory(subcat);
         navigation.navigate('Booking', { workerId: 'broadcast' });
@@ -858,7 +821,7 @@ export const ServicesScreen: React.FC<any> = ({ navigation }) => {
                 transition and tap-to-open-category, same component used on
                 the Home screen's "Popular Services" banner.
                 These images are ~4.14:1 wide banner strips natively
-                (apartments1/b2b1/delivery1/house1.jpeg are all ~1600x380).
+                (apartments1/b2b1/house1.jpeg are all ~1600x380).
                 Fitting the box exactly to that ratio (contentFit="contain",
                 no crop) made it only ~94px tall on a typical phone — too
                 short a swipe target for the horizontal gesture to reliably

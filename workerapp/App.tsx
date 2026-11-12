@@ -37,7 +37,7 @@ ExpoSplashScreen.preventAutoHideAsync().catch(() => {});
 // native theme at build time) takes over. This JS-side call is belt-and-
 // suspenders for any later runtime reveal of the root view.
 SystemUI.setBackgroundColorAsync('#ffffff').catch(() => {});
-import { getWorkerById, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, addWorkerVehicle, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs, getNetWorkerPayout, getCustomerTotal } from './src/lib/api';
+import { getWorkerById, registerWorker, uploadImage, updateWorkerProfile, updateWorkerKyc, updateWorkerBankInfo, acceptJob, updateWorkerPushToken, getSubcategories, getAvailableJobs, getNetWorkerPayout, getCustomerTotal } from './src/lib/api';
 import { socket } from './src/lib/socket';
 import { useWorkerStore } from './src/store/workerStore';
 import { setCrashUser } from './src/lib/crashReporting';
@@ -136,7 +136,6 @@ Notifications.setNotificationHandler({
 // Import Icons
 import {
   ChevronLeftIcon,
-  TruckIcon,
   HelpCircleIcon, BellIcon} from './src/components/CustomIcons';
 import { PartnerTabBar } from './src/components/PartnerTabBar';
 
@@ -147,7 +146,6 @@ import { DashboardScreen } from './src/screens/DashboardScreen';
 import { JobScreens } from './src/screens/JobScreens';
 import { EarningsScreen } from './src/screens/EarningsScreen';
 import { SheetTop } from './src/components/UI';
-import { VehicleScreen } from './src/screens/VehicleScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { UtilityScreens } from './src/screens/UtilityScreens';
 import { KycScreen } from './src/screens/KycScreen';
@@ -266,7 +264,7 @@ export default function App() {
   const { width: windowWidth } = useWindowDimensions();
   // Navigation State
   const [activeScreen, setActiveScreen] = useState<
-    'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Vehicles' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory' | 'ActiveJobs' | 'LoanApplication' | 'InsuranceApplication' | 'ApplicationStatus' | 'AccountSettings'
+    'Splash' | 'Welcome' | 'Login' | 'OTP' | 'Onboarding' | 'Dashboard' | 'Jobs' | 'Wallet' | 'Earnings' | 'Notifications' | 'Profile' | 'Support' | 'Kyc' | 'BankInfo' | 'EditProfile' | 'RegisteredServices' | 'Settings' | 'JobHistory' | 'ActiveJobs' | 'LoanApplication' | 'InsuranceApplication' | 'ApplicationStatus' | 'AccountSettings'
   >('Splash');
   
   // App Global States
@@ -715,7 +713,6 @@ export default function App() {
         'Profile': 'Dashboard',
         'Support': 'Dashboard',
         'Earnings': 'Wallet',
-        'Vehicles': 'Profile',
         'Kyc': 'Profile',
         'BankInfo': 'Profile',
         'EditProfile': 'AccountSettings',
@@ -922,9 +919,6 @@ export default function App() {
                   panUrl,
                   drivingLicenseUrl,
                   drivingLicenseBackUrl,
-                  rcImageUrl,
-                  rcBackImageUrl,
-                  vehicleImageUrl,
                   workerData,
                   dbSubcategories,
                 ] = await Promise.all([
@@ -934,9 +928,6 @@ export default function App() {
                   uploadOrEmpty(data?.docs?.panCard?.uri, 'PAN'),
                   uploadOrEmpty(data?.docs?.drivingLicense?.uri, 'Driving License'),
                   uploadOrEmpty(data?.docs?.drivingLicenseBack?.uri, 'Driving License Back'),
-                  uploadOrEmpty(data?.docs?.vehicleRc?.uri, 'Vehicle RC'),
-                  uploadOrEmpty(data?.docs?.vehicleRcBack?.uri, 'Vehicle RC Back'),
-                  uploadOrEmpty(data?.docs?.vehiclePhoto?.uri, 'Vehicle Photo'),
                   // 2. Register worker — a real failure here must still
                   // abort the whole flow (unlike the uploads above, which
                   // always resolve so one bad photo can't sink registration
@@ -1104,32 +1095,7 @@ export default function App() {
                     })
                   : Promise.resolve();
 
-                // Was hardcoded to 'Motorcycle' / 'Honda Activa 6G' / 'Up to
-                // 20 kg' for every delivery worker regardless of what they
-                // actually drive, since onboarding never collected a real
-                // type — it now does (OnboardingScreen's vehicleType).
-                // Same model/capacity mapping VehicleScreen.tsx uses.
-                const vehicleUpdatePromise = data?.vehicleNumber
-                  ? (() => {
-                      const vType = data?.vehicleType || 'Motorcycle';
-                      const vModel = vType === 'Tata Ace (Open)' ? 'Tata Ace' : vType === 'Pickup Truck (Open)' ? 'Mahindra Bolero' : 'Honda Activa 6G';
-                      const vCapacity = vType.includes('Ace') ? 'Up to 850 kg' : vType.includes('Pickup') ? 'Up to 1.5 Tons' : 'Up to 20 kg';
-                      return addWorkerVehicle(workerId, {
-                        type: vType,
-                        model: vModel,
-                        plate: data.vehicleNumber.trim().toUpperCase(),
-                        capacity: vCapacity,
-                        rcImage: rcImageUrl,
-                        rcBackImage: rcBackImageUrl,
-                        vehicleImage: vehicleImageUrl
-                      }).catch((err) => {
-                        console.log('Vehicle info update failed:', err);
-                        submissionWarnings.push('vehicle details');
-                      });
-                    })()
-                  : Promise.resolve();
-
-                await Promise.all([profileUpdatePromise, kycUpdatePromise, bankUpdatePromise, vehicleUpdatePromise]);
+                await Promise.all([profileUpdatePromise, kycUpdatePromise, bankUpdatePromise]);
 
                 // 8. Fetch the full record now that profile/KYC/bank/vehicle
                 // are all saved — reuses the token already issued by
@@ -1186,8 +1152,6 @@ export default function App() {
       case 'Wallet':
       case 'Earnings':
         return <EarningsScreen onNavigateTo={(screen) => navigateTo(screen)} />;
-      case 'Vehicles':
-        return <VehicleScreen />;
       case 'Notifications':
         return <UtilityScreens activeModule="notifications" />;
       case 'Profile':
@@ -1246,22 +1210,11 @@ export default function App() {
       case 'Notifications': return 'Notifications';
       case 'Profile': return 'Partner Profile';
       case 'Support': return 'FAQ & Support';
-      case 'Vehicles': return 'My Vehicles';
       default: return 'Needs2U Partner';
     }
   };
 
   const renderHeaderRight = () => {
-    if (activeScreen === 'Profile') {
-      return (
-        <TouchableOpacity style={styles.headerOptionBtn} onPress={() => navigateTo('Vehicles')}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <TruckIcon color={COLORS.primaryDark} size={11} />
-            <Text style={[styles.headerOptionBtnText, { marginLeft: 4 }]}>Vehicles</Text>
-          </View>
-        </TouchableOpacity>
-      );
-    }
     if (activeScreen === 'Dashboard') {
       return (
         <TouchableOpacity style={styles.headerOptionBtn} onPress={() => navigateTo('Support')}>
@@ -1288,7 +1241,7 @@ export default function App() {
 
   // Pages whose header is drawn here, and pages that draw the same blue
   // header themselves. On all of them the blue runs up behind the status bar.
-  const hasShellHeader = ['Wallet', 'Earnings', 'Notifications', 'Profile', 'Support', 'Vehicles'].includes(activeScreen);
+  const hasShellHeader = ['Wallet', 'Earnings', 'Notifications', 'Profile', 'Support'].includes(activeScreen);
   const hasBlueHeader = hasShellHeader || ['Jobs', 'Kyc', 'BankInfo', 'EditProfile', 'AccountSettings', 'RegisteredServices', 'Settings', 'JobHistory', 'ActiveJobs', 'LoanApplication', 'InsuranceApplication', 'ApplicationStatus'].includes(activeScreen);
 
   const appView = (
@@ -1305,7 +1258,7 @@ export default function App() {
           <TouchableOpacity
             style={styles.walletHeaderBtn}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            onPress={() => navigateTo(activeScreen === 'Earnings' ? 'Wallet' : activeScreen === 'Vehicles' ? 'Profile' : 'Dashboard')}
+            onPress={() => navigateTo(activeScreen === 'Earnings' ? 'Wallet' : 'Dashboard')}
           >
             <ChevronLeftIcon color="#FFFFFF" size={24} strokeWidth={2.5} />
           </TouchableOpacity>
@@ -1380,7 +1333,7 @@ export default function App() {
                 </View>
                 <View>
                   <Text style={styles.webPortalTitle}>Needs2U Partner</Text>
-                  <Text style={styles.webPortalSub}>Helper Hub & Logistics Terminal</Text>
+                  <Text style={styles.webPortalSub}>Helper Hub</Text>
                 </View>
               </View>
               
@@ -1395,7 +1348,6 @@ export default function App() {
                 <Text style={styles.sandboxCredBullet}>• **Register / Onboarding**: Complete the dynamic 9-step wizard flow, document uploads, and facial verification simulator.</Text>
                 <Text style={styles.sandboxCredBullet}>• **Login**: Enter any 10-digit mobile number, secure password, and mock OTP verification (code: **1234**).</Text>
                 <Text style={styles.sandboxCredBullet}>• **Dashboard**: Go Online/Offline to simulate job alerts, check ratings, and navigate quick actions.</Text>
-                <Text style={styles.sandboxCredBullet}>• **Logistics Catalog**: View all 20 vehicles and register new ones.</Text>
                 <Text style={styles.sandboxCredBullet}>• **Active Job Lifecycle**: Try accepting a job, launching live GPS routing, entering the customer start OTP (**1234**), and raising final invoices!</Text>
               </View>
 

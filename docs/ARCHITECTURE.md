@@ -35,7 +35,7 @@ flowchart TB
     DB[(PostgreSQL via Prisma)]
 
     subgraph ThirdParty["Third-party services"]
-        RZP["HDFC SmartGateway (online payments)"]
+        RZP["Razorpay (online payments)"]
         TWL["Twilio Voice (in-app calling)"]
         RSD["Resend (transactional email + OTP)"]
         SB["Supabase Storage (image uploads, admin/worker apps)"]
@@ -87,7 +87,7 @@ Each client app re-implements its own connection/room-join logic rather than sha
 
 ## 5. Payments
 
-- **HDFC SmartGateway** — online payments in `customerapp` (bookings, advances, bills, wallet top-ups) and `workerapp` (wallet top-ups): HDFC's payment page in a WebView, confirmed server-side with HDFC (see [BACKEND.md §5](BACKEND.md)). Razorpay is still accepted from app versions from before it.
+- **Razorpay** — online payments in `customerapp` (bookings, advances, bills, rentals, wallet top-ups) and `workerapp` (wallet top-ups): Razorpay Checkout in a WebView, confirmed server-side with Razorpay (see [BACKEND.md §5](BACKEND.md)).
 - **RazorpayX Payouts** — used by `backend`/`workerapp` to disburse worker earnings to bank/UPI.
 - **Wallet + reward coins** — an in-house ledger (`Transaction` model) layered on top, redeemable at checkout.
 - Fee composition (GST, convenience fee, insurance fee, platform commission) is configured per-`Subcategory` in the database and, for most booking types, **trusted from the client rather than recomputed server-side** — a real payment-integrity gap, see [KNOWN-ISSUES.md](KNOWN-ISSUES.md).

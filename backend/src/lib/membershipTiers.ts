@@ -3,7 +3,7 @@ import prisma from '../prismaClient';
 // Customer membership tiers (admin: Rewards > Membership Tiers). Each tier
 // is a milestone on the number of COMPLETED bookings: e.g. Standard from 0,
 // Silver from 10, Gold from 25, Platinum from 50. Stored as JSON in the
-// key/value Setting table, the same way delivery plans are.
+// key/value Setting table.
 export const MEMBERSHIP_TIERS_KEY = 'MEMBERSHIP_TIERS';
 
 export interface MembershipTier {

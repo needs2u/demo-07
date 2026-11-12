@@ -446,14 +446,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
   const [experience, setExperience] = useState('');
   const [languages, setLanguages] = useState<string[]>([]);
   const [prefArea, setPrefArea] = useState('');
-  const [vehicleNumber, setVehicleNumber] = useState('');
-  // Previously not collected at all — onboarding's submit handler in
-  // App.tsx hardcoded every delivery worker's vehicle as "Motorcycle" /
-  // "Honda Activa 6G" / "Up to 20 kg" regardless of what they actually
-  // drive. Same 4 options + capacity mapping VehicleScreen.tsx already
-  // uses post-onboarding, so a delivery worker's real vehicle is
-  // registered from day one instead of a placeholder.
-  const [vehicleType, setVehicleType] = useState('Motorcycle');
   const [langDropdownOpen, setLangDropdownOpen] = useState(false);
 
   // Step 3: Address
@@ -484,36 +476,16 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
     aadhaarBack: { uploaded: false, progress: 0 },
     panCard: { uploaded: false, progress: 0 },
     profilePhoto: { uploaded: false, progress: 0 },
-    drivingLicense: { uploaded: false, progress: 0 },
-    drivingLicenseBack: { uploaded: false, progress: 0 },
-    vehicleRc: { uploaded: false, progress: 0 },
-    vehicleRcBack: { uploaded: false, progress: 0 },
-    vehiclePhoto: { uploaded: false, progress: 0 }
   });
 
   // Helper getters
   const activeCategories = categoriesList.filter(c => selectedCatIds.includes(c.id));
-
-  // The dynamic catalog uses the real category id 'delivery-logistics', but
-  // some legacy checks in this file only matched the static fallback id
-  // 'cat_delivery_logistics' — matching all known variants here so
-  // delivery-specific fields actually show up for real workers.
-  const isDeliverySelected = selectedCatIds.some(id =>
-    ['delivery-logistics', 'cat_delivery_logistics', 'delivery_logistics'].includes(id)
-  );
 
   const documentFields: { label: string; key: keyof typeof docs; optional?: boolean }[] = [
     { label: 'Aadhaar Card Front', key: 'aadhaarFront' },
     { label: 'Aadhaar Card Back', key: 'aadhaarBack' },
     { label: 'PAN Card Front', key: 'panCard', optional: true },
     { label: 'Passport Profile Photo', key: 'profilePhoto' },
-    ...(isDeliverySelected ? [
-      { label: 'Driving License Front', key: 'drivingLicense' as const },
-      { label: 'Driving License Back', key: 'drivingLicenseBack' as const },
-      { label: 'Vehicle RC Front (Registration)', key: 'vehicleRc' as const },
-      { label: 'Vehicle RC Back (Registration)', key: 'vehicleRcBack' as const },
-      { label: 'Vehicle Photo', key: 'vehiclePhoto' as const }
-    ] : [])
   ];
 
   const toggleSelectAllForCategory = (cat: ServiceCategory) => {
@@ -709,14 +681,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
       }
       if (documentFields.some(d => !d.optional && !docs[d.key].uploaded)) {
         alert('Please upload all required documents.');
-        return;
-      }
-      if (isDeliverySelected && !vehicleNumber.trim()) {
-        alert('Please enter your vehicle registration number.');
-        return;
-      }
-      if (isDeliverySelected && !vehicleType) {
-        alert('Please select your vehicle type.');
         return;
       }
     }
@@ -1323,33 +1287,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
             <Text style={styles.stepTitle}>Upload Documents</Text>
             <Text style={styles.stepDesc}>Please upload clear photos of official documents. Payouts require successful verification.</Text>
             <Card style={styles.formCard}>
-              {isDeliverySelected && (
-                <>
-                  <Text style={[styles.dropdownLabel, { marginBottom: 8 }]}>Vehicle Type<Text style={styles.requiredAsterisk}> *</Text></Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 16 }}>
-                    {['Motorcycle', 'Scooty', 'Tata Ace (Open)', 'Pickup Truck (Open)'].map((type) => (
-                      <TouchableOpacity
-                        key={type}
-                        style={[styles.vehicleTypePill, vehicleType === type ? styles.vehicleTypePillActive : null]}
-                        onPress={() => setVehicleType(type)}
-                      >
-                        <Text style={[styles.vehicleTypePillText, vehicleType === type ? styles.vehicleTypePillTextActive : null]}>{type}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </>
-              )}
-              {isDeliverySelected && (
-                <Input
-                  label="Vehicle Registration Number"
-                  required
-                  placeholder="e.g. KA-03-HA-1234"
-                  value={vehicleNumber}
-                  onChangeText={(text) => setVehicleNumber(text.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-                  autoCapitalize="characters"
-                  style={{ marginBottom: 16 }}
-                />
-              )}
               <Input
                 label="Aadhaar Number"
                 required
@@ -1503,9 +1440,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                 <Text style={styles.summaryText}>Experience: <Text style={styles.summaryVal}>{experience}</Text></Text>
                 <Text style={styles.summaryText}>Selected Services: <Text style={styles.summaryVal}>{selectedSubs.length} Selected</Text></Text>
                 <Text style={styles.summaryText}>Preferred Area: <Text style={styles.summaryVal}>{prefArea}</Text></Text>
-                {isDeliverySelected && (
-                  <Text style={styles.summaryText}>Vehicle Number: <Text style={styles.summaryVal}>{vehicleNumber || 'Not Entered'}</Text></Text>
-                )}
               </View>
             </Card>
 
@@ -1649,8 +1583,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
                     experience,
                     languages,
                     prefArea,
-                    vehicleNumber,
-                    vehicleType,
                     address,
                     city,
                     state,
@@ -1872,29 +1804,6 @@ const styles = StyleSheet.create({
   },
   requiredAsterisk: {
     color: COLORS.danger,
-    fontWeight: '700',
-  },
-  vehicleTypePill: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 16,
-    backgroundColor: COLORS.background,
-    marginRight: 6,
-    marginBottom: 6,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  vehicleTypePillActive: {
-    backgroundColor: COLORS.primaryLight,
-    borderColor: COLORS.primary,
-  },
-  vehicleTypePillText: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-    fontWeight: '600',
-  },
-  vehicleTypePillTextActive: {
-    color: COLORS.primaryDark,
     fontWeight: '700',
   },
   eligibilityText: {

@@ -37,7 +37,6 @@ import b2bRoutes from './routes/b2b';
 import b2bMarketplaceRoutes from './routes/b2bMarketplace';
 import b2bPlansRoutes from './routes/b2bPlans';
 import { autoSetPackagesFromFile } from './lib/b2bPackagesSheet';
-import razorpayRoutes from './routes/razorpay';
 import payRoutes from './routes/pay';
 import couponsRoutes from './routes/coupons';
 import settingsRoutes from './routes/settings';
@@ -171,9 +170,8 @@ app.use('/api/b2b', b2bRoutes);
 // After b2bRoutes on purpose — see the note at the top of b2bMarketplace.ts.
 app.use('/api/b2b', b2bMarketplaceRoutes);
 app.use('/api/b2b-plans', b2bPlansRoutes);
-// Online payment: HDFC SmartGateway; Razorpay for app versions from before it.
+// Online payment: Razorpay (lib/onlinePayments.ts).
 app.use('/api/pay', payRoutes);
-app.use('/api/razorpay', razorpayRoutes);
 app.use('/api/coupons', couponsRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/milestones', milestonesRoutes);
@@ -739,13 +737,9 @@ const ensureDatabaseColumns = async () => {
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "insuranceFee" DOUBLE PRECISION DEFAULT 0;`,
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "platformFee" DOUBLE PRECISION DEFAULT 0;`,
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "chargesType" TEXT DEFAULT 'Inclusive';`,
-    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "dropAddress" TEXT;`,
-    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "dropLat" DOUBLE PRECISION;`,
-    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "dropLng" DOUBLE PRECISION;`,
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "priorityFee" DOUBLE PRECISION DEFAULT 0;`,
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "additionalCharges" DOUBLE PRECISION DEFAULT 0;`,
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "additionalChargesNote" TEXT;`,
-    `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "parcelDeclaration" JSONB;`,
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "subServicePreference" TEXT;`,
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "qualityStatus" TEXT;`,
     `ALTER TABLE "Booking" ADD COLUMN IF NOT EXISTS "propertyId" TEXT;`,
@@ -864,8 +858,8 @@ const ensureDatabaseColumns = async () => {
       console.warn(`[DB Sync] Notice executing command:`, err?.message || err);
     }
   }
-  // The newer tables and columns (B2B marketplace, wallet offers, delivery
-  // plans, card ratings, orders, ...) are listed in one place,
+  // The newer tables and columns (B2B marketplace, wallet offers,
+  // card ratings, orders, ...) are listed in one place,
   // prisma/b2b_marketplace_migration.sql, which is also what is run by hand
   // in the SQL editor. It is applied here as well, so a deploy that reaches
   // production before anyone has run it does not leave the code looking for

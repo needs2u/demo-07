@@ -97,7 +97,7 @@ const isTimeInPast = (slotStr?: string) => {
 
 // Was local to this screen; promoted to utils/addressManager.ts as
 // formatGeocodedAddress so every screen that reverse-geocodes GPS
-// coordinates (Home, Address, DeliveryFlow, RentalsPost) builds the same
+// coordinates (Home, Address, RentalsPost) builds the same
 // genuinely complete address instead of each having its own, different,
 // incomplete version.
 const buildFullAddressFromGeocode = formatGeocodedAddress;
@@ -877,8 +877,6 @@ export const BookingScreen: React.FC<RootStackScreenProps<'Booking'>> = ({ route
                 serviceImg = SERVICE_IMAGES['ac_cooling'];
               } else if (nameLower.includes('appliance') || idLower.includes('appliance') || nameLower.includes('repair') || idLower.includes('repair')) {
                 serviceImg = SERVICE_IMAGES['appliance_repair'];
-              } else if (nameLower.includes('delivery') || idLower.includes('delivery') || nameLower.includes('logistic') || idLower.includes('logistic')) {
-                serviceImg = SERVICE_IMAGES['delivery_bike'];
               }
             }
 

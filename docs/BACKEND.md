@@ -81,8 +81,7 @@ Full CRUD on categories and `/​:categoryId/subcategories`, plus `GET /subcateg
 
 ### Payments & payouts ⚠
 - `/api/payments` — `GET /` unified feed of completed bookings + transactions (admin table)
-- `/api/pay` — HDFC SmartGateway: `POST /session` (signed-in customer or partner; returns the HDFC payment page for an amount, or for a booking's bill), `GET|POST /return` (where HDFC sends the customer back; reads the order's status from HDFC and tells the app)
-- `/api/razorpay` — only for app versions from before HDFC: `POST /create-order`, `/verify-payment`, `GET /key`, used by `public/checkout.html`. Works while the `RAZORPAY_*` variables are set
+- `/api/pay` — Razorpay: `POST /session` (signed-in customer or partner; creates a Razorpay order for an amount, or for a booking's bill or a rental listing, and returns the checkout page URL), `GET /checkout/:orderId` (the Razorpay Checkout page the app opens in a WebView; the URL carries a signed token), `GET|POST /return` (Razorpay's callback; checks the signature and the payment with Razorpay, captures it if only authorized, and tells the app)
 - `/api/payouts` — `GET/PUT /settings`, `POST /disburse` (real RazorpayX payout call), `POST /batch-disburse` (**stub — counts eligible workers, does not actually pay anyone**)
 
 ### Users (`/api/users`) ⚠
@@ -147,8 +146,7 @@ stateDiagram-v2
 
 ## 5. Payments & fees
 
-- **HDFC SmartGateway** (run by Juspay) takes online payments (UPI, cards, netbanking) — see `lib/onlinePayments.ts`. The app gets a payment page from `POST /api/pay/session` and opens it in a WebView; HDFC sends the customer back to `/api/pay/return`; the booking or wallet top-up the app then makes is confirmed with HDFC's order status API (paid, by this customer, for how much). One payment can only be used once (`lib/razorpayOrders.ts`). The `razorpayOrderId`/`razorpayPaymentId` columns hold HDFC's order and transaction ids too.
-- **Razorpay** proofs from older app versions are still accepted while `RAZORPAY_KEY_SECRET` is set.
+- **Razorpay** takes online payments (UPI, cards, netbanking, wallets) — see `lib/onlinePayments.ts`. The app gets a checkout page from `POST /api/pay/session` and opens it in a WebView; Razorpay posts the payment to `/api/pay/return`; the booking or wallet top-up the app then makes is confirmed with Razorpay's signature and its payments API (captured, by this customer — the order's `notes.payerId` — for how much, less refunds).
 - **RazorpayX Payouts** moves worker earnings to bank/UPI, logged to `Transaction`. Batch disbursement is unimplemented.
 - **Fee computation** (`gstRate`, `convenienceRate`, `insuranceFee`, `platformCommission` from `Subcategory`) is only authoritatively recomputed server-side for the wallet + property-visit booking path. For standard bookings, **the client sends the final amounts and the server trusts them** — a payment-integrity gap worth fixing before scaling transaction volume.
 - **Wallet & reward coins**: `Transaction` ledger for wallet top-ups/debits; reward coins earned on booking completion per the `REWARD_EARN_PERCENTAGE` setting, spendable as `coinsUsed` at checkout (coin *spends* don't get their own transaction record, unlike wallet debits — an inconsistency in the ledger).
@@ -159,8 +157,7 @@ stateDiagram-v2
 | Service | Used for | Where |
 |---|---|---|
 | Twilio Voice | In-app calling (Access Tokens, TwiML routing, call recording) | `routes/voice.ts` |
-| HDFC SmartGateway | Online payments | `lib/onlinePayments.ts`, `routes/pay.ts` |
-| Razorpay | Payments from app versions from before HDFC | `routes/razorpay.ts`, `public/checkout.html` |
+| Razorpay | Online payments | `lib/onlinePayments.ts`, `routes/pay.ts` |
 | Resend | Transactional email: OTP codes, KYC approve/reject notices, invoices, earning statements, B2B/rental verification | `lib/twilioVerify.ts`, `utils/email.ts`, `utils/emailService.ts` — **three files hardcode inconsistent API keys instead of reading one shared env var**, see [KNOWN-ISSUES.md](KNOWN-ISSUES.md) |
 | Puppeteer (`@sparticuz/chromium` in prod) | Invoice / earning-statement PDF generation | `utils/pdfGenerator.ts` |
 | Expo Push API | Notifying nearby eligible workers of new jobs | `routes/bookings.ts` (raw `fetch` to `exp.host`) |
@@ -179,11 +176,9 @@ No `.env`/`.env.example` currently exists in `backend/` — this list is reconst
 | `NODE_ENV` | Toggles prod behavior (Prisma logging, serverless Chromium path) |
 | `JWT_SECRET` | JWT signing secret — **falls back to a hardcoded `'fallback_secret'` if unset; must be set in every environment** |
 | `RESEND_API_KEY` | Resend email API key — only actually read in `lib/twilioVerify.ts`; the other two email utils hardcode separate keys (fix before rotating any key) |
-| `HDFC_API_KEY`, `HDFC_MERCHANT_ID`, `HDFC_PAYMENT_PAGE_CLIENT_ID`, `HDFC_RESPONSE_KEY` | HDFC SmartGateway: `API_KEY`, `MERCHANT_ID`, `PAYMENT_PAGE_CLIENT_ID`, `RESPONSE_KEY` from the `config.json` the SmartGateway dashboard downloads (Payments > Settings > Security) |
-| `HDFC_BASE_URL` | `https://smartgateway.hdfcuat.bank.in` (sandbox) or `https://smartgateway.hdfc.bank.in` (live) |
-| `PUBLIC_BASE_URL` | This server's public address, for HDFC's return URL (else `https://$RAILWAY_PUBLIC_DOMAIN`, else the request's host) |
-| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY` | Razorpay key ID, for app versions from before HDFC (both names accepted) |
-| `RAZORPAY_KEY_SECRET` / `RAZORPAY_SECRET` | Razorpay key secret, as above; unset it to stop accepting Razorpay payments |
+| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY` | Razorpay key ID (`rzp_test_…` or `rzp_live_…`, Dashboard > Account & Settings > API Keys; both names accepted) |
+| `RAZORPAY_KEY_SECRET` / `RAZORPAY_SECRET` | Razorpay key secret; without it online payment is switched off |
+| `PUBLIC_BASE_URL` | This server's public address, for the checkout page and Razorpay's callback URL (else `https://$RAILWAY_PUBLIC_DOMAIN`, else the request's host) |
 | `RAZORPAY_X_ACCOUNT_NUMBER` | RazorpayX virtual account used as the payout source |
 | `TWILIO_ACCOUNT_SID` | Twilio account SID |
 | `TWILIO_AUTH_TOKEN` | Twilio auth token (currently read but unused after assignment) |

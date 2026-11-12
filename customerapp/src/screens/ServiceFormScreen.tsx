@@ -1001,13 +1001,6 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
 
 
 
-  // Delivery & Logistics states
-  const isDelivery = subcat?.categoryId === 'delivery-logistics';
-  const [packages, setPackages] = useState<number>(1);
-  const [weight, setWeight] = useState<number>(
-    subcategoryId === 'delivery-bike' ? 10 : subcategoryId === 'delivery-auto' ? 45 : 120
-  );
-
   // Apartment states
   const [numWorkers, setNumWorkers] = useState<number>(1);
 
@@ -1043,7 +1036,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
 
   // Nothing to pick from: go straight to the service's own detail page
   // instead of showing an empty picker.
-  const hasNoSubServices = !!subcat && !isDelivery && !isHouseWorkersDefault &&
+  const hasNoSubServices = !!subcat && !isHouseWorkersDefault &&
     !subServiceCatalog.loading && !subServiceCatalog.hasData &&
     // Only when the list really is empty. If it merely failed to load, the
     // picker is kept (with a message) rather than skipped.
@@ -1098,7 +1091,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
         {/* Search Bar — only for the nested sub-services list (e.g. Fan
             Installation, Switch Board Repair under Electrician), which has
             no other way to filter a potentially long list of options. */}
-        {!isDelivery && !isHouseWorkersDefault && activeFilter.options.length > 1 && (
+        {!isHouseWorkersDefault && activeFilter.options.length > 1 && (
           <View className="pt-3">
             <View className="bg-white flex-row items-center px-3.5 py-1.5 rounded-[20px] border border-[#083281]/25 shadow-md shadow-slate-900/8">
               <LucideIcon name="Search" size={15} color="#94a3b8" className="mr-2" />
@@ -1126,177 +1119,7 @@ export const ServiceFormScreen: React.FC<RootStackScreenProps<'ServiceForm'>> = 
 
       <ScrollView showsVerticalScrollIndicator={false} className="flex-1 px-5 pt-5" style={isTablet ? { width: layout.maxContentWidth, alignSelf: 'center' } : undefined}>
 
-        {isDelivery ? (
-          <View className="flex-1">
-            {/* Delivery Section 1: Selected Vehicle Info */}
-            <View className="bg-white rounded-[28px] p-5.5 mb-5 border border-slate-100/80 shadow-md shadow-slate-100/30">
-              <Text className="text-slate-800 font-black text-sm uppercase tracking-wider mb-1">{t('selected_transport')}</Text>
-              <Text className="text-slate-400 text-xs font-bold mb-4">{t('selected_vehicle_desc')}</Text>
-              <View className="bg-primary-50/50 border border-[#083281]/50 rounded-[20px] p-4 flex-row items-center">
-                <View className="bg-primary-50 p-3 rounded-[18px] mr-4 border border-[#083281]/10">
-                  <LucideIcon name={subcat?.icon || 'Truck'} size={28} color="#083281" />
-                </View>
-                <View className="flex-1">
-                  <Text className="text-slate-800 font-extrabold text-base">
-                    {tName(subcat?.id, subcat?.name) || subcat?.name}
-                  </Text>
-                  <Text className="text-slate-500 text-xs font-semibold mt-0.5">
-                    {t((subcat?.id || '') + '_desc') || subcat?.description}
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            <View style={isTablet ? { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' } : {}}>
-              {/* Delivery Section 2: Number of Packages */}
-              <View style={isTablet ? { width: '48%' } : {}} className="bg-white rounded-[28px] p-5.5 mb-5 border border-slate-100/80 shadow-md shadow-slate-100/30">
-                <Text className="text-slate-800 font-black text-sm uppercase tracking-wider mb-1">{t('number_packages')}</Text>
-                <Text className="text-slate-400 text-xs font-bold mb-4">{t('packages_desc')}</Text>
-
-                <View className="flex-row justify-between items-center bg-slate-50 rounded-[20px] p-4 border border-slate-100/80">
-                  <View className="flex-1 pr-2">
-                    <Text className="text-slate-800 font-extrabold text-sm">{t('total_packages')}</Text>
-                    <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{t('click_adjust')}</Text>
-                  </View>
-                  <View className="flex-row items-center bg-white rounded-2xl p-1.5 border border-slate-200/80">
-                    <TouchableOpacity
-                      onPress={() => setPackages(Math.max(1, packages - 1))}
-                      className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/60 active:scale-90"
-                    >
-                      <LucideIcon name="Minus" size={12} color="#475569" />
-                    </TouchableOpacity>
-                    <Text className="text-slate-800 font-extrabold text-base mx-4 min-w-[24px] text-center">
-                      {packages}
-                    </Text>
-                    <TouchableOpacity
-                      onPress={() => setPackages(packages + 1)}
-                      className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/60 active:scale-90"
-                    >
-                      <LucideIcon name="Plus" size={12} color="#475569" />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              </View>
-
-              {/* Delivery Section 3: Cargo Total Weight */}
-              <View style={isTablet ? { width: '48%' } : {}} className="bg-white rounded-[28px] p-5.5 mb-8 border border-slate-100/80 shadow-md shadow-slate-100/30">
-                <Text className="text-slate-800 font-black text-sm uppercase tracking-wider mb-1">{t('cargo_weight')}</Text>
-                <Text className="text-slate-400 text-xs font-bold mb-4">{t('set_cargo_weight')}</Text>
-
-                <View className="flex-row justify-between items-center bg-slate-50 rounded-[20px] p-4 border border-slate-100/80 mb-4">
-                  <View className="flex-1 pr-2">
-                    <Text className="text-slate-800 font-extrabold text-sm">{t('estimated_total_weight')}</Text>
-                    <Text className="text-slate-400 text-[10px] font-bold mt-0.5">{t('adjust_weight_kg')}</Text>
-                  </View>
-                  <View className="flex-row items-center bg-white rounded-2xl p-1.5 border border-slate-200/80">
-                    <TouchableOpacity
-                      onPress={() => setWeight(Math.max(1, weight - 5))}
-                      className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/60 active:scale-90"
-                    >
-                      <LucideIcon name="Minus" size={12} color="#475569" />
-                    </TouchableOpacity>
-                    <Text className="text-slate-800 font-extrabold text-base mx-4 min-w-[50px] text-center">
-                      {weight} kg
-                    </Text>
-                    <TouchableOpacity
-                      onPress={() => setWeight(weight + 5)}
-                      className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/60 active:scale-90"
-                    >
-                      <LucideIcon name="Plus" size={12} color="#475569" />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* Dynamic Recommendation Panel */}
-                <View className="bg-slate-50 rounded-3xl p-4.5 border border-slate-100/80">
-                  <Text className="text-slate-500 font-extrabold text-[10px] mb-3.5 uppercase tracking-widest">
-                    {translateFormText('smart_recommendation')}
-                  </Text>
-
-                  {/* Bike Recommendation */}
-                  <View className={`flex-row items-center mb-2.5 p-3 rounded-[20px] border ${weight <= 20
-                    ? 'bg-[#eaf5e8]/70 border-[#2CA01C]'
-                    : 'bg-white border-slate-100 opacity-60'
-                    }`}>
-                    <View className={`p-1.5 rounded-xl mr-3 ${weight <= 20 ? 'bg-[#eaf5e8]' : 'bg-slate-100'}`}>
-                      <LucideIcon name="Bike" size={14} color={weight <= 20 ? '#059669' : '#64748b'} />
-                    </View>
-                    <View className="flex-1">
-                      <Text className={`font-extrabold text-xs ${weight <= 20 ? 'text-[#2CA01C]' : 'text-slate-600'}`}>
-                        {translateFormText('bike_preferred')}
-                      </Text>
-                      {weight <= 20 && (
-                        <Text className="text-[#2CA01C] text-[10px] font-bold mt-0.5">
-                          {translateFormText('highly_recommended')}
-                        </Text>
-                      )}
-                    </View>
-                    {weight <= 20 && <LucideIcon name="CheckCircle2" size={16} color="#059669" />}
-                  </View>
-
-                  {/* Auto Recommendation */}
-                  <View className={`flex-row items-center mb-2.5 p-3 rounded-[20px] border ${weight > 70 && weight <= 100
-                    ? 'bg-amber-50/70 border-amber-200'
-                    : 'bg-white border-slate-100 opacity-60'
-                    }`}>
-                    <View className={`p-1.5 rounded-xl mr-3 ${weight > 70 && weight <= 100 ? 'bg-amber-100/80' : 'bg-slate-100'}`}>
-                      <LucideIcon name="Car" size={14} color={weight > 70 && weight <= 100 ? '#d97706' : '#64748b'} />
-                    </View>
-                    <View className="flex-1">
-                      <Text className={`font-extrabold text-xs ${weight > 70 && weight <= 100 ? 'text-amber-800' : 'text-slate-600'}`}>
-                        {translateFormText('auto_preferred')}
-                      </Text>
-                      {weight > 70 && weight <= 100 && (
-                        <Text className="text-amber-600 text-[10px] font-bold mt-0.5">
-                          {translateFormText('excellent_capacity')}
-                        </Text>
-                      )}
-                    </View>
-                    {weight > 70 && weight <= 100 && <LucideIcon name="CheckCircle2" size={16} color="#d97706" />}
-                  </View>
-
-                  {/* Mini Trolley Recommendation */}
-                  <View className={`flex-row items-center p-3 rounded-[20px] border ${weight > 100
-                    ? 'bg-primary-50/70 border-[#083281]'
-                    : 'bg-white border-slate-100 opacity-60'
-                    }`}>
-                    <View className={`p-1.5 rounded-xl mr-3 ${weight > 100 ? 'bg-primary-50' : 'bg-slate-100'}`}>
-                      <LucideIcon name="Truck" size={14} color={weight > 100 ? '#083281' : '#64748b'} />
-                    </View>
-                    <View className="flex-1">
-                      <Text className={`font-extrabold text-xs ${weight > 100 ? 'text-[#083281]' : 'text-slate-600'}`}>
-                        {translateFormText('trolley_preferred')}
-                      </Text>
-                      {weight > 100 && (
-                        <Text className="text-[#083281] text-[10px] font-bold mt-0.5">
-                          {translateFormText('trolley_recommendation')}
-                        </Text>
-                      )}
-                    </View>
-                    {weight > 100 && <LucideIcon name="CheckCircle2" size={16} color="#083281" />}
-                  </View>
-
-                  {/* Mismatched vehicle Warning Box */}
-                  {((subcategoryId === 'delivery-bike' && weight > 20) ||
-                    (subcategoryId === 'delivery-auto' && weight > 100) ||
-                    (subcategoryId === 'delivery-trolley' && weight <= 20)) && (
-                      <View className="bg-rose-50 border border-rose-100 rounded-[20px] p-4.5 mt-3.5 flex-row items-start">
-                        <LucideIcon name="AlertTriangle" size={16} color="#e11d48" className="mr-2 mt-0.5" />
-                        <View className="flex-1 ml-2.5">
-                          <Text className="text-rose-800 font-black text-xs uppercase tracking-wider">{translateFormText('vehicle_mismatch')}</Text>
-                          <Text className="text-rose-600 text-[10px] font-bold mt-1">
-                            {subcategoryId === 'delivery-bike' && translateFormText('bike_warning')}
-                            {subcategoryId === 'delivery-auto' && weight > 100 && translateFormText('auto_warning')}
-                            {subcategoryId === 'delivery-trolley' && weight <= 20 && translateFormText('trolley_warning')}
-                          </Text>
-                        </View>
-                      </View>
-                    )}
-                </View>
-              </View>
-            </View>
-          </View>
-        ) : (
+        {(
           <View className="flex-1">
             {/* 1. Booking Duration Selection */}
             {false && (

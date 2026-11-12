@@ -126,8 +126,7 @@ export const SplashScreen: React.FC<RootStackScreenProps<'Splash'>> = ({ navigat
           too small) for the gesture-nav area even though it's still there
           on screen — plain `16 + insets.bottom` degrades to just 16px on
           those devices, not enough clearance, so this floors it at the
-          same 20px minimum already used elsewhere in the app
-          (DeliveryFlowScreen.tsx) for the same reason. */}
+          same 20px minimum. */}
       <View className="w-full" style={{ minHeight: 120, justifyContent: 'flex-end', marginBottom: 16 + Math.max(insets.bottom, 20) }}>
         {!(isAuthLoading || isAuthenticated) && (
           <View className="w-full space-y-4">

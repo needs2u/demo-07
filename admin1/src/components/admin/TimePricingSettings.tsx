@@ -170,7 +170,7 @@ export function TimePricingSettings() {
           <div className="text-xs text-muted-foreground mt-0.5">
             Raise or lower service prices for bookings that start inside a period of the day. The change applies to the
             service price before GST and fees. <strong>Any time not covered by a period is charged the normal price</strong>,
-            so leave a time uncovered (or add no periods) to keep normal pricing. Delivery fares use per-km rates and are not affected.
+            so leave a time uncovered (or add no periods) to keep normal pricing.
           </div>
         </div>
 

@@ -243,7 +243,6 @@ export const SubcategoryScreen: React.FC<RootStackScreenProps<'Subcategory'>> = 
             const isInCart = cart.some(x => x.id === subcat.id);
             const needsForm = subcat.categoryId === 'house-workers' ||
                               subcat.categoryId === 'skilled-professionals' ||
-                              subcat.categoryId === 'delivery-logistics' ||
                               subcat.categoryId === 'apartment-community';
 
             // Custom dynamic styles matching mockup details

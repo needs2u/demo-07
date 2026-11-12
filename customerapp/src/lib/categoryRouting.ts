@@ -1,4 +1,4 @@
-// The seven categories the app ships dedicated tiles/flows for. Anything else
+// The categories the app ships dedicated tiles/flows for. Anything else
 // admin creates in the catalog is a "custom" category: it has no bespoke
 // flow, so it is listed generically and its services open the shared detail
 // page (which also lists their sub-services).
@@ -8,7 +8,6 @@ export const BUILT_IN_CATEGORY_IDS = [
   'daily-workers',
   'apartment-community',
   'rentals',
-  'delivery-logistics',
   'b2b',
 ];
 

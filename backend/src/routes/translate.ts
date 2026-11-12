@@ -13,8 +13,7 @@ const router = Router();
 // acceptable trade-off to support both apps consistently.
 const hashText = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
 
-// MyMemory is a free, keyless translation API — see checkout.html/razorpay.ts
-// for the pattern of calling an external HTTP API directly. Passing an email
+// MyMemory is a free, keyless translation API, called directly over HTTP. Passing an email
 // (MYMEMORY_EMAIL) raises the free daily word limit; without one it still
 // works, just at a lower limit. A failed/timed-out call falls back to the
 // original text rather than throwing, so a translation hiccup never breaks

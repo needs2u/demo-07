@@ -35,7 +35,7 @@ Run locally: `npx expo start` (see `customerapp/eas.json` for build profiles: `d
 
 ## 4. Payments
 
-`PaymentCheckoutScreen` takes online payments through HDFC SmartGateway. It asks the backend for a payment page (`POST /api/pay/session`), opens it in a WebView, and listens for the `postMessage` result from the backend's return page, which is re-broadcast locally via `DeviceEventEmitter` so `BookingScreen`/`CartScreen`/`DeliveryFlowScreen`/`WalletScreen` can finalize the booking or top-up after payment (the backend confirms the payment with HDFC again). UPI app links (`upi://`, `intent://`, `tez://`, `gpay://`, `phonepe://`, `paytmmp://`, …) are intercepted and opened natively.
+`PaymentCheckoutScreen` takes online payments through Razorpay. It asks the backend for a checkout page (`POST /api/pay/session`), opens it in a WebView, and listens for the `postMessage` result from the backend's return page, which is re-broadcast locally via `DeviceEventEmitter` so `BookingScreen`/`CartScreen`/`WalletScreen` can finalize the booking or top-up after payment (the backend confirms the payment with Razorpay again). UPI app links (`upi://`, `intent://`, `tez://`, `gpay://`, `phonepe://`, `paytmmp://`, …) are intercepted and opened natively.
 
 ## 5. App config
 
@@ -56,4 +56,4 @@ Run locally: `npx expo start` (see `customerapp/eas.json` for build profiles: `d
 
 ## 7. Known rough edges specific to this app
 
-See [KNOWN-ISSUES.md](KNOWN-ISSUES.md) for the full, prioritized list; highlights: a hardcoded **live** Razorpay key fallback in source; a silent OTP-send-failure bug that shows a false "OTP sent" success state; every data loader in the Zustand store silently falls back to mock data on any network failure (so backend outages are invisible to users); a dead duplicate `N2UCategoriesScreen`; an unused Supabase client with hardcoded credentials; wallet debits are applied optimistically client-side with no server confirmation.
+See [KNOWN-ISSUES.md](KNOWN-ISSUES.md) for the full, prioritized list; highlights: a silent OTP-send-failure bug that shows a false "OTP sent" success state; every data loader in the Zustand store silently falls back to mock data on any network failure (so backend outages are invisible to users); a dead duplicate `N2UCategoriesScreen`; an unused Supabase client with hardcoded credentials; wallet debits are applied optimistically client-side with no server confirmation.

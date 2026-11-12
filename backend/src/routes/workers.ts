@@ -25,7 +25,6 @@ import { getPartnerMinWalletBalance } from '../lib/walletSettings';
 import { closeUnansweredAddOns, cancelAllAddOns } from '../lib/addons';
 import { refundCancelledBooking } from '../lib/refunds';
 import { withPayAfterService } from '../lib/advancePayment';
-import { loadDeliveryPlans, purchaseDeliveryPlan, deliveryPlanStatus, hasActiveDeliveryPlan, isDeliveryServiceName } from '../lib/deliveryPlans';
 import { jwtSecret } from '../lib/jwtSecret';
 import { JOB_RADIUS_KM, hasPosition, jobDistanceKm, partnerPosition, withinJobRadius } from '../lib/jobRadius';
 
@@ -834,7 +833,7 @@ router.get('/:id/bookings', requireSelfOrAdmin, async (req: AuthRequest, res: Re
 // Update booking status
 router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { status, otp, startedAt, beforeImage, afterImage, customerRating, cancelReason, additionalCharges, additionalChargesNote, parcelDeclaration } = req.body;
+    const { status, otp, startedAt, beforeImage, afterImage, customerRating, cancelReason, additionalCharges, additionalChargesNote } = req.body;
 
     // requireSelfOrAdmin's admin branch only checks `role === 'admin'`, not
     // the admin's assigned Role permissions — an admin scoped to e.g.
@@ -912,19 +911,6 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
       return;
     }
 
-    // Delivery pickup declaration (partner app's start step): the partner
-    // confirms the parcel holds no illegal/prohibited items, the invoice is
-    // with it, and it matches the pickup photo. Stored as given, stamped
-    // with the server's time, only when the ride actually starts.
-    const parsedParcelDeclaration = status === 'InProgress' && parcelDeclaration && typeof parcelDeclaration === 'object'
-      ? {
-          noProhibitedItems: parcelDeclaration.noProhibitedItems === true,
-          invoiceIncluded: parcelDeclaration.invoiceIncluded === true,
-          matchesPhoto: parcelDeclaration.matchesPhoto === true,
-          confirmedAt: new Date().toISOString(),
-        }
-      : null;
-
     // Entered by the worker on the Complete-Job screen ("Additional Material
     // Charges") — previously computed into the invoice shown to the worker
     // but never actually sent to the backend, so it never affected the real
@@ -947,7 +933,6 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
         ...(startedAt && { startedAt }),
         ...(status === 'Completed' && { completedAt: new Date() }),
         ...(beforeImage && { beforeImage }),
-        ...(parsedParcelDeclaration && { parcelDeclaration: parsedParcelDeclaration }),
         ...(afterImage && { afterImage }),
         ...(customerRating !== undefined && { customerRating }),
         ...(status === 'Cancelled' && { cancelReason: cancelReason || null }),
@@ -990,19 +975,7 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
         // The charge for the customer's payment method (admin: Settings >
         // Payments) is on top of the price and stays with the platform.
         const paymentCharge = booking.paymentFee || 0;
-        // A delivery job finished by a partner on a recharge plan (admin:
-        // Settings > Delivery Plans) is paid out whole: nothing is taken
-        // from the fare.
-        const zeroCommission = isDeliveryServiceName(booking.subcategory?.name) && hasActiveDeliveryPlan(booking.worker);
-        const netPayout = zeroCommission
-          ? Math.max(0, Math.round((gross - paymentCharge) * 100) / 100)
-          : Math.max(0, Math.round((gross - gst - conv - ins - platform - paymentCharge) * 100) / 100);
-        if (zeroCommission) {
-          // Kept on the booking so the partner app shows the same amount later,
-          // after the plan has ended.
-          await prisma.booking.update({ where: { id: booking.id }, data: { zeroCommission: true } })
-            .catch((e) => console.error('Failed to mark zero-commission booking:', e));
-        }
+        const netPayout = Math.max(0, Math.round((gross - gst - conv - ins - platform - paymentCharge) * 100) / 100);
 
         await prisma.worker.update({
           where: { id: booking.workerId },
@@ -1017,7 +990,7 @@ router.patch('/:id/bookings/:bookingId/status', requireSelfOrAdmin, async (req: 
             data: {
               workerId: booking.workerId,
               amount: netPayout,
-              title: `Job earnings — ${booking.subcategory?.name || 'Service'} (Booking #${booking.id.slice(-6)})${zeroCommission ? ' · 0% commission plan' : ''}`,
+              title: `Job earnings — ${booking.subcategory?.name || 'Service'} (Booking #${booking.id.slice(-6)})`,
               type: 'earning',
               status: 'Completed',
             }
@@ -1207,55 +1180,11 @@ router.get('/:id/earnings', requireSelfOrAdmin, async (req: AuthRequest, res: Re
   try {
     const worker = await prisma.worker.findUnique({
       where: { id: (req.params.id as string) },
-      select: { walletBalance: true, completedJobs: true, deliveryPlanName: true, deliveryPlanExpiresAt: true, transactions: { orderBy: { createdAt: 'desc' } } }
+      select: { walletBalance: true, completedJobs: true, transactions: { orderBy: { createdAt: 'desc' } } }
     });
-    // The balance admin requires partners to keep (Settings > Wallet), and
-    // the partner's delivery recharge plan.
-    res.json(worker ? { ...worker, minWalletBalance: await getPartnerMinWalletBalance(), deliveryPlan: deliveryPlanStatus(worker) } : worker);
+    // The balance admin requires partners to keep (Settings > Wallet).
+    res.json(worker ? { ...worker, minWalletBalance: await getPartnerMinWalletBalance() } : worker);
   } catch (error) {
-    res.status(500).json({ message: 'Server error' });
-  }
-});
-
-// Delivery & Logistics recharge plans: what is on sale, and what this
-// partner has.
-router.get('/:id/delivery-plan', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
-  try {
-    const worker = await prisma.worker.findUnique({
-      where: { id: (req.params.id as string) },
-      select: { walletBalance: true, deliveryPlanName: true, deliveryPlanExpiresAt: true }
-    });
-    if (!worker) {
-      res.status(404).json({ message: 'Partner not found' });
-      return;
-    }
-    const plans = (await loadDeliveryPlans()).filter((plan) => plan.active).sort((a, b) => a.days - b.days);
-    res.json({ plans, current: deliveryPlanStatus(worker), walletBalance: worker.walletBalance });
-  } catch (error) {
-    res.status(500).json({ message: 'Server error' });
-  }
-});
-
-// Buys a plan from the partner's wallet balance (money already collected
-// through Add Money), so there is nothing here to verify with a gateway.
-router.post('/:id/delivery-plan/purchase', requireSelfOrAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
-  try {
-    const planId = String(req.body?.planId || '');
-    if (!planId) {
-      res.status(400).json({ message: 'Choose a plan.' });
-      return;
-    }
-    const result = await purchaseDeliveryPlan(req.params.id as string, planId);
-    if (!result.ok) {
-      res.status(result.status).json({ message: result.message });
-      return;
-    }
-    res.json({
-      walletBalance: result.walletBalance,
-      current: { active: true, name: result.plan.name, expiresAt: result.expiresAt },
-    });
-  } catch (error) {
-    console.error('Delivery plan purchase error:', error);
     res.status(500).json({ message: 'Server error' });
   }
 });
