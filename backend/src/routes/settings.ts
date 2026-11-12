@@ -5,11 +5,10 @@ import { ADMIN_PAGES as P } from '../lib/adminPages';
 
 const router = express.Router();
 
-// GET stays public — customerapp's own DeliveryFlowScreen reads pricing
-// settings with no login (a customer browsing delivery pricing has no
-// admin token to send). PUT had NO auth at all before this — anyone,
-// logged in or not, could overwrite platform settings (delivery pricing,
-// reward rates, etc.); now gated behind 'settings.write', the permission
+// GET stays public — the customer app reads pricing settings with no login
+// (a customer browsing prices has no admin token to send). PUT had NO auth
+// at all before this — anyone, logged in or not, could overwrite platform
+// settings (pricing, reward rates, etc.); now gated behind 'settings.write', the permission
 // the Roles & Access matrix already defined for this but never enforced.
 router.get('/', getSettings);
 router.put('/', authenticateToken, requirePermission(P.settings, P.catalog, P.rewards), updateSettings);

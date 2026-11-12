@@ -56,16 +56,6 @@ const HELP_SLIDES = [
     btnText: 'Explore',
     image: require('../../assets/inskill.jpeg'),
     catId: 'skilled-professionals',
-  },
-  {
-    id: 3,
-    badge: 'Fast Dispatch',
-    title: 'Instant Deliveries',
-    subtitle: 'Send goods, cargo and packages locally in minutes.',
-    bgColor: '#10B981', // Solid green button
-    btnText: 'Send Now',
-    image: require('../../assets/indel.jpeg'),
-    catId: 'delivery-logistics',
   }
 ];
 
@@ -80,8 +70,7 @@ const HELP_SLIDES = [
 // the active slide — the search bar itself doesn't move, but what it
 // suggests searching for follows whichever category is currently showing.
 // titleFontFamily was previously a different distinctive font per category;
-// now every slide uses the same font (the delivery slide's Chakra Petch Bold
-// Italic) so the hero carousel reads consistently instead of each slide
+// now every slide uses the same font (Chakra Petch Bold Italic) so the hero carousel reads consistently instead of each slide
 // looking like a different size/weight. The visual slant is cancelled with a
 // counter-skew transform in HomeHeroSlider.tsx (see slide.titleFontFamily's
 // '_Italic' check there), keeping the exact same glyphs/spacing.
@@ -129,18 +118,6 @@ const PHOTO_HERO_SLIDES = [
     image: require('../../assets/rentals.png'),
     catId: 'rentals',
     placeholder: 'Search flats, PG hostels...',
-  },
-  {
-    id: 'delivery',
-    // Exact copy from the provided reference screenshot.
-    title: 'Fast City Delivery &\nLogistics Support',
-    subtitle: 'Parcel delivery, mini-trucks & packers..',
-    titleColor: '#7C2D12',
-    subtitleColor: '#B45309',
-    titleFontFamily: 'ChakraPetch_700Bold_Italic',
-    image: require('../../assets/delivery.png'),
-    catId: 'delivery-logistics',
-    placeholder: 'Search parcel delivery...',
   },
   {
     id: 'b2b',
@@ -223,15 +200,6 @@ export const TOP_CATEGORIES_DATA = [
     iconType: 'rentals',
     image: require('../../assets/n2pics/welcome1.png'),
     rating: '4.8'
-  },
-  {
-    id: 'delivery-logistics',
-    title: 'Delivery & Logistics',
-    bgColor: '#FFF1F2', // light rose
-    iconColor: '#D97706', // orange/yellow
-    iconType: 'delivery',
-    image: require('../../assets/picsn/del.png'),
-    rating: '4.7'
   },
   {
     id: 'b2b',
@@ -688,8 +656,6 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
     if (item.categoryId === 'rentals') {
       navigation.navigate('RentalsListing', { selectedType: item.subcatName });
-    } else if (item.categoryId === 'delivery-logistics') {
-      navigation.navigate('DeliveryFlow');
     } else if (
       item.categoryId === 'house-workers' ||
       item.categoryId === 'daily-workers' ||
@@ -826,8 +792,6 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
     setSelectedCategory(category);
     if (category.id === 'rentals') {
       navigation.navigate('RentalsHome');
-    } else if (category.id === 'delivery-logistics') {
-      navigation.navigate('DeliveryFlow');
     } else if (category.id === 'b2b') {
       navigation.navigate('B2BMain');
     } else {
@@ -843,7 +807,6 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
       const fallbackCategory = {
         id: catId,
         title: catId === 'apartment-community' ? 'Apartment' :
-          catId === 'delivery-logistics' ? 'Delivery' :
             catId.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
       };
       handleCategoryPress(fallbackCategory);
@@ -880,8 +843,6 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
 
     if (subcat.categoryId === 'rentals') {
       navigation.navigate('RentalsListing', { selectedType: subcat.name });
-    } else if (subcat.categoryId === 'delivery-logistics') {
-      navigation.navigate('DeliveryFlow');
     } else if (
       subcat.categoryId === 'house-workers' ||
       subcat.categoryId === 'daily-workers' ||
@@ -1517,10 +1478,10 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                 </TouchableOpacity>
               </LinearGradient>
 
-              {/* Delivery Address Section Header */}
+              {/* Service Address Section Header */}
               <View className="px-6 pt-6 pb-3 flex-row items-center justify-between">
                 <View>
-                  <Text className="text-slate-800 text-sm font-bold">Delivery Address</Text>
+                  <Text className="text-slate-800 text-sm font-bold">Service Address</Text>
                   <Text className="text-slate-400 text-[10px] font-semibold mt-0.5">Choose where you want our professional to arrive.</Text>
                 </View>
                 <TouchableOpacity onPress={() => {
@@ -1618,7 +1579,7 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                     <View className="flex-row items-center justify-between pb-3.5">
                       <View>
                         <Text className="text-slate-800 font-extrabold text-sm">Address Details</Text>
-                        <Text className="text-slate-400 font-semibold text-[10px] mt-0.5">Enter your complete delivery address</Text>
+                        <Text className="text-slate-400 font-semibold text-[10px] mt-0.5">Enter your complete service address</Text>
                       </View>
                       <TouchableOpacity onPress={() => setShowManualForm(false)}>
                         <Text className="text-slate-400 text-xs font-extrabold">Cancel</Text>

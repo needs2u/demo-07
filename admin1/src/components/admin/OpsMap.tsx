@@ -11,15 +11,10 @@ const HYD_CENTER: [number, number] = [17.385, 78.4867];
 const getAdminWorkerMapIcon = (service?: string, category?: string) => {
   const s = (service || "").toLowerCase();
   const c = (category || "").toLowerCase();
-  const combined = `${s} ${c}`;
 
   let iconName = "daily_worker";
 
-  if (s.includes("bike") || combined.includes("2 wheeler")) iconName = "bike_delivery";
-  else if (s.includes("auto") || combined.includes("3 wheeler")) iconName = "auto_delivery";
-  else if (s.includes("mini trolley") || s.includes("mini truck") || s.includes("pickup")) iconName = "mini_trolley_delivery";
-  else if (c.includes("delivery") || s.includes("delivery")) iconName = "delivery_logistics";
-  else if (s.includes("ac") || s.includes("cooling")) iconName = "ac_repair";
+  if (s.includes("ac") || s.includes("cooling")) iconName = "ac_repair";
   else if (s.includes("plumb") || s.includes("pipe") || s.includes("tap")) iconName = "plumbing";
   else if (s.includes("electric") || s.includes("wiring") || s.includes("switch")) iconName = "electrical";
   else if (s.includes("carpent") || s.includes("furniture") || s.includes("paint") || s.includes("weld") || s.includes("mason")) iconName = "carpentry";

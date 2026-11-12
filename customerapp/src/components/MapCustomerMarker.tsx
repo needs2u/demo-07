@@ -12,8 +12,8 @@ export interface MapCustomerMarkerProps {
 }
 
 // One look per role, the same on every map in both apps: blue with a person
-// for the customer's service address, green for where a delivery is
-// collected, red for where it goes. The partner is never one of these: that
+// for the customer's service address, green for a plain location pin, red
+// for a destination. The partner is never one of these: that
 // is MapWorkerMarker, at the partner's real position. (The customer's address
 // and a pickup used to look the same.)
 const PINS = {

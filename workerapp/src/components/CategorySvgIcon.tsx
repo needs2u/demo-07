@@ -3,8 +3,8 @@ import Svg, { Path, Rect, Circle, Ellipse, G } from 'react-native-svg';
 
 // Ported from customerapp/src/screens/HomeScreen.tsx's CategorySvgIcon so the
 // worker app's category picker matches the exact illustrations customers see
-// for the same 7 top-level categories, instead of generic line icons.
-export type CategoryIconType = 'house' | 'skilled' | 'daily' | 'apartment' | 'rentals' | 'delivery' | 'briefcase';
+// for the same top-level categories, instead of generic line icons.
+export type CategoryIconType = 'house' | 'skilled' | 'daily' | 'apartment' | 'rentals' | 'briefcase';
 
 export const CATEGORY_ICON_TYPE_MAP: Record<string, CategoryIconType> = {
   'house-workers': 'house',
@@ -16,9 +16,6 @@ export const CATEGORY_ICON_TYPE_MAP: Record<string, CategoryIconType> = {
   'apartment-community': 'apartment',
   'apartment_community': 'apartment',
   'rentals': 'rentals',
-  'delivery-logistics': 'delivery',
-  'delivery_logistics': 'delivery',
-  'cat_delivery_logistics': 'delivery',
   'b2b': 'briefcase',
 };
 
@@ -87,18 +84,6 @@ export const CategorySvgIcon: React.FC<{ type: CategoryIconType; color: string; 
           <Path d="M11,24 L24,11 L37,24" fill="none" stroke="#7C3AED" strokeWidth="3" strokeLinecap="round" />
           <Rect x="21" y="30" width="6" height="10" rx="1" fill="#FFFFFF" />
           <Rect x="22" y="20" width="4" height="4" rx="0.5" fill="#FFFFFF" />
-        </Svg>
-      );
-    case 'delivery':
-      return (
-        <Svg width={size} height={size} viewBox="0 0 48 48">
-          <Path d="M30,22 L37,25 L37,34 L30,34 Z" fill="#047857" />
-          <Rect x="30" y="25" width="5" height="4" fill="#E2E8F0" />
-          <Rect x="10" y="18" width="22" height="16" rx="2" fill={color} />
-          <Circle cx="16" cy="34" r="3.5" fill="#1E293B" />
-          <Circle cx="31" cy="34" r="3.5" fill="#1E293B" />
-          <Path d="M6,22 L8,22" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
-          <Path d="M4,27 L7,27" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
         </Svg>
       );
     case 'briefcase':

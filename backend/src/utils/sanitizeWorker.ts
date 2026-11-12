@@ -20,7 +20,7 @@ export function sanitizeBookingWorker<T extends { worker?: any }>(booking: T): T
 // The booking's customer still gets the partner's name, photo, phone (to
 // call them) and location; GET /workers and GET /workers/:id are public and
 // get none of the contact details (see publicWorker).
-const CUSTOMER_HIDDEN_FIELDS = ['passwordHash', 'walletBalance', 'address', 'dob', 'expoPushToken', 'deliveryPlanName', 'deliveryPlanExpiresAt', 'isDeleted', 'deletedAt', 'permanentDeleteAt'] as const;
+const CUSTOMER_HIDDEN_FIELDS = ['passwordHash', 'walletBalance', 'address', 'dob', 'expoPushToken', 'isDeleted', 'deletedAt', 'permanentDeleteAt'] as const;
 const PUBLIC_HIDDEN_FIELDS = [...CUSTOMER_HIDDEN_FIELDS, 'email', 'phone', 'qrCode'] as const;
 
 const without = (worker: Record<string, any>, fields: readonly string[]) => {

@@ -275,7 +275,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
   const handleDeleteAddress = async (id: string) => {
     Alert.alert(
       'Delete Address',
-      'Are you sure you want to remove this delivery address?',
+      'Are you sure you want to remove this address?',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -451,13 +451,13 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
     <SafeAreaView className="flex-1 bg-white" edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
       
-      {/* ------------------- SCREEN 1: DELIVERY ADDRESS OVERVIEW ------------------- */}
+      {/* ------------------- SCREEN 1: SERVICE ADDRESS OVERVIEW ------------------- */}
       {currentView === 'overview' && (
         <View className="flex-1">
           {/* Header */}
           <View className="bg-[#F7F9FC] px-6 py-4 flex-row items-center">
             <BackButton onPress={() => navigation.goBack()} style={{ marginRight: 16 }} />
-            <Text className="text-[#0F172A] font-extrabold text-[20px] tracking-tight">Delivery Address</Text>
+            <Text className="text-[#0F172A] font-extrabold text-[20px] tracking-tight">Service Address</Text>
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 110 }}>
@@ -627,7 +627,7 @@ export const AddressScreen: React.FC<RootStackScreenProps<'Address'>> = ({ navig
                 </View>
                 <View className="flex-1">
                   <Text className="text-slate-800 font-extrabold text-sm">Address Details</Text>
-                  <Text className="text-slate-400 font-semibold text-[10px] mt-0.5">Enter your complete delivery address</Text>
+                  <Text className="text-slate-400 font-semibold text-[10px] mt-0.5">Enter your complete service address</Text>
                 </View>
               </View>
 

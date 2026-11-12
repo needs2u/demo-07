@@ -13,7 +13,6 @@ import { ADVANCE_PAID, resolveAdvanceAmount, payAfterServiceFor } from '../lib/a
 import { loadPaymentCharges, expectedPaymentCharge, isFlatPaymentCharge, CHECKOUT_WINDOW_MS } from '../lib/paymentCharges';
 import { authenticateToken, requirePermission, adminHasPage, AuthRequest } from '../middleware/auth';
 import { BOOKING_PAGES } from '../lib/adminPages';
-import { getDistanceFromLatLonInKm } from '../utils/geo';
 import { hasPosition, withinJobRadius } from '../lib/jobRadius';
 import { sanitizeWorker, customerFacingWorker, workerSummary } from '../utils/sanitizeWorker';
 import { matchServicePicks, withServiceOptions, ServicePick } from '../lib/serviceOptions';
@@ -422,20 +421,6 @@ const resolveExpectedTotal = (pricing: any, base: number): number => {
   return base + convenience + platform + insurance + visitation + gst;
 };
 
-// Delivery/Logistics vehicle types price from distance + admin-configured
-// per-km Settings rows, not subcategory.price — shared by both the general
-// price-floor check and the delivery-specific one below so a delivery
-// booking is never double-validated against subcategory.price too (which
-// isn't how its fare is actually computed and would produce a bogus floor).
-const DELIVERY_VEHICLE_RATE_KEYS: Record<string, { baseKey: string; perKmKey: string }> = {
-  '2 wheeler': { baseKey: 'DELIVERY_BIKE_BASE_PRICE', perKmKey: 'DELIVERY_BIKE_PER_KM' },
-  '3 wheeler': { baseKey: 'DELIVERY_AUTO_BASE_PRICE', perKmKey: 'DELIVERY_AUTO_PER_KM' },
-  'mini truck': { baseKey: 'DELIVERY_TROLLEY_BASE_PRICE', perKmKey: 'DELIVERY_TROLLEY_PER_KM' },
-  'truck': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
-  '14ft truck (pro)': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
-  '20ft container (max)': { baseKey: 'DELIVERY_TRUCK_BASE_PRICE', perKmKey: 'DELIVERY_TRUCK_PER_KM' },
-};
-
 // Checks an online payment the app says it made for `amount` rupees of this
 // booking: a full UPI/Card payment, or the advance of a Cash on Delivery one.
 // Returns why it fails (and the HTTP status for it), or the payment's id and
@@ -495,7 +480,7 @@ const createdBookingResponse = (booking: any) => ({
 
 const createBooking: RequestHandler = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, notes, totalAmount, paymentMethod, priorityFee, lat, lng, dropAddress, dropLat, dropLng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, visitationFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, codFee, checkoutId, razorpayOrderId, razorpayPaymentId, razorpaySignature, walletDiscount, advanceAmount, paymentFee } = req.body;
+    const { subcategoryId, workerId, propertyId, propertyOwnerId, date, time, address, notes, totalAmount, paymentMethod, priorityFee, lat, lng, baseAmount, gstAmount, convenienceFee, insuranceFee, platformFee, visitationFee, chargesType, subServicePreference, couponCode, discountAmount, coinsUsed, finalAmount, quantity, codFee, checkoutId, razorpayOrderId, razorpayPaymentId, razorpaySignature, walletDiscount, advanceAmount, paymentFee } = req.body;
 
     // Ensure user exists before connecting
     if (!req.user?.id) {
@@ -719,8 +704,6 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       }
     }
 
-    const isDeliveryVehicle = !!(subcategory && DELIVERY_VEHICLE_RATE_KEYS[subcategory.name.trim().toLowerCase()]);
-
     // subServicePreference is only ever a display name (no real sub-service
     // id is threaded through the booking flow), so this is a best-effort
     // case-insensitive match within the subcategory — same convention the
@@ -782,17 +765,15 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         ? bundlePicks.reduce((sum, pick) => sum + resolveAdvanceAmount(resolvePickPricing(pick, subcategory)), 0)
         : resolveAdvanceAmount(effectivePricing);
 
-    // Secure calculation for regular service bookings (not a property visit,
-    // not delivery — that has its own distance-based floor check below,
-    // since its fare doesn't come from subcategory.price at all).
+    // Secure calculation for regular service bookings (not a property visit).
     // Previously the server just trusted whatever gstAmount/convenienceFee/
     // totalAmount the client sent for this, the most common booking type —
-    // a tampered request could under-report fees or the total outright. As
-    // with the delivery check, this only rejects a total LOWER than what
+    // a tampered request could under-report fees or the total outright. This
+    // only rejects a total LOWER than what
     // the selected sub-service's (or, absent one, the subcategory's) own
     // configured price/rates produce, rather than requiring an exact match,
     // since legitimate extras (priorityFee, quantity) can push it higher.
-    if (!propertyId && !isDeliveryVehicle && (combinedSubServicesFloor != null || (effectivePricing && effectivePricing.price != null))) {
+    if (!propertyId && (combinedSubServicesFloor != null || (effectivePricing && effectivePricing.price != null))) {
       // A bundled multi-item group's own summed price stands in for
       // effectivePricing.price × quantity — quantity there means "this one
       // sub-service repeated N times", which doesn't apply to a bundle of
@@ -813,60 +794,19 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
       }
     }
 
-    // Price floor for Delivery/Logistics bookings — the client computes the
-    // fare from admin-configurable per-km rates plus the trip distance, and
-    // (unlike property visits) that was never checked server-side, so a
-    // tampered request could book any delivery vehicle at an arbitrary
-    // price. Full recomputation isn't possible here because out-of-station
-    // and packers/movers surcharges are legitimate customer-selected extras
-    // with no corresponding field on Booking to verify them against — so
-    // this only rejects a submitted price that's LOWER than the base fare
-    // (base price + distance charge), which is the actual exploit, while
-    // still allowing it to be higher for those extras.
-    if (!propertyId && isDeliveryVehicle && subcategory) {
-      const rateKeys = DELIVERY_VEHICLE_RATE_KEYS[subcategory.name.trim().toLowerCase()];
-
-      if (rateKeys) {
-        const settingsRows = await prisma.setting.findMany({
-          where: { key: { in: [rateKeys.baseKey, rateKeys.perKmKey, 'DELIVERY_BASE_KM'] } }
-        });
-        const settingsMap: Record<string, string> = {};
-        settingsRows.forEach((s) => { settingsMap[s.key] = s.value; });
-
-        const baseKmAllowance = settingsMap['DELIVERY_BASE_KM'] ? Number(settingsMap['DELIVERY_BASE_KM']) : 2;
-        const basePrice = settingsMap[rateKeys.baseKey] ? Number(settingsMap[rateKeys.baseKey]) : 0;
-        const perKmRate = settingsMap[rateKeys.perKmKey] ? Number(settingsMap[rateKeys.perKmKey]) : 0;
-
-        let distanceKm = 5; // Same default the client falls back to when coords are missing.
-        if (lat && lng && dropLat && dropLng) {
-          distanceKm = Math.max(1, Math.round(getDistanceFromLatLonInKm(lat, lng, dropLat, dropLng) * 10) / 10);
-        }
-
-        const extraKm = Math.max(0, distanceKm - baseKmAllowance);
-        const distanceCharge = Math.round(extraKm * perKmRate);
-        const totalDiscounts = (discountAmount || 0) + (coinsUsed || 0) + finalWalletDiscount;
-        const expectedBaseFare = Math.max(0, basePrice + distanceCharge - totalDiscounts) + paymentCharge;
-
-        if (finalTotalAmount > 0 && finalTotalAmount < expectedBaseFare - 5) {
-          res.status(400).json({ message: 'The submitted price does not match the expected fare for this trip. Please try booking again.' });
-          return;
-        }
-      }
-    }
-
     // A UPI booking is only ever created by the app AFTER the online
     // checkout reports success (see PaymentCheckoutScreen.tsx / the
     // PAYMENT_SUCCESS_ listeners) — nothing creates one on cancel/failure.
     // The payment is re-checked here (see verifyOnlinePayment above). If
     // the amount is 0 (a free visit) there's nothing to have paid for, so
     // this is skipped.
-    // DeliveryFlowScreen also offers a Card option, uppercased to 'CARD'
+    // A Card payment is uppercased to 'CARD'
     // before it reaches here — same checkout, same proof shape, so it needs
     // the exact same verification UPI gets. Previously only 'UPI' was
     // checked, so a genuinely-paid Card booking was created but left at
     // paymentStatus 'Pending' forever with no payment ids stored.
-    // (The proof keeps its old field names, razorpayOrderId and so on, for
-    // both gateways.)
+    // (The proof is Razorpay's: razorpayOrderId, razorpayPaymentId and
+    // razorpaySignature.)
     const paymentProof = { orderId: razorpayOrderId, paymentId: razorpayPaymentId, signature: razorpaySignature };
     let upiPaymentVerified = false;
     // What the gateway says was paid on the order this booking draws on (UPI
@@ -1044,9 +984,6 @@ const createBooking: RequestHandler = async (req: AuthRequest, res: Response): P
         subServicePreference,
         lat,
         lng,
-        dropAddress,
-        dropLat,
-        dropLng,
         couponCode,
         discountAmount: discountAmount || 0,
         // Already taken off totalAmount; saved so receipts can list it.

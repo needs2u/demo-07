@@ -229,7 +229,7 @@ export interface SubServiceOptions {
   loading: boolean;
   // True only when the DB actually has sub-service rows for this
   // subcategory — lets the caller fall back to a generic filter (e.g. the
-  // Standard/Express delivery speed picker) for anything not covered by
+  // Standard/Express speed picker) for anything not covered by
   // the admin-managed catalog, instead of showing an empty grid.
   hasData: boolean;
   // The catalog could not be fetched, so `hasData: false` says nothing

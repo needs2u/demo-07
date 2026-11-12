@@ -7,7 +7,7 @@ import { ChevronLeftIcon } from '../components/CustomIcons';
 import { useWorkerStore } from '../store/workerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../lib/useResponsive';
-import { getWorkerKyc, getWorkerBankInfo, getWorkerVehicles } from '../lib/api';
+import { getWorkerKyc, getWorkerBankInfo } from '../lib/api';
 
 interface ApplicationStatusScreenProps {
   onBack: () => void;
@@ -44,19 +44,16 @@ export const ApplicationStatusScreen: React.FC<ApplicationStatusScreenProps> = (
   // fields can never disagree with what those screens themselves show.
   const [kyc, setKyc] = React.useState<{ status?: string; rejectionReason?: string } | null>(null);
   const [bankInfo, setBankInfo] = React.useState<{ status?: string; rejectionReason?: string } | null>(null);
-  const [vehicles, setVehicles] = React.useState<{ status?: string; rejectionReason?: string }[]>([]);
   const [loading, setLoading] = React.useState(true);
 
   const loadStatus = React.useCallback(async () => {
     if (!worker?._id) return;
-    const [kycData, bankData, vehiclesData] = await Promise.all([
+    const [kycData, bankData] = await Promise.all([
       getWorkerKyc(worker._id).catch(() => null),
       getWorkerBankInfo(worker._id).catch(() => null),
-      getWorkerVehicles(worker._id).catch(() => []),
     ]);
     setKyc(kycData);
     setBankInfo(bankData);
-    setVehicles(vehiclesData || []);
   }, [worker?._id]);
 
   React.useEffect(() => {
@@ -73,8 +70,6 @@ export const ApplicationStatusScreen: React.FC<ApplicationStatusScreenProps> = (
 
   const kycStatus = kyc?.status || 'Not Submitted';
   const bankStatus = bankInfo?.status || 'Not Submitted';
-  const vehicle = vehicles?.[0];
-  const vehicleStatus = vehicle?.status || null; // null = worker has no vehicle at all (not every worker needs one)
 
   const sections: Array<{
     key: string;
@@ -101,16 +96,6 @@ export const ApplicationStatusScreen: React.FC<ApplicationStatusScreenProps> = (
       screen: 'BankInfo',
     },
   ];
-  if (vehicleStatus) {
-    sections.push({
-      key: 'vehicle',
-      title: 'Vehicle Verification',
-      status: vehicleStatus === 'Approved' ? 'Verified' : vehicleStatus,
-      reason: vehicle?.rejectionReason,
-      icon: <ShieldIcon color={COLORS.primary} size={22} />,
-      screen: 'Vehicles',
-    });
-  }
 
   const allVerified = sections.every((s) => s.status === 'Verified');
   const anyRejected = sections.some((s) => s.status === 'Rejected');

@@ -5,7 +5,6 @@ export const SERVICE_ICONS: Record<string, string> = {
   'daily-workers': 'https://img.icons8.com/color/96/worker-male.png',
   'apartment-community': 'https://img.icons8.com/color/96/building.png',
   'rentals': 'https://img.icons8.com/color/96/home.png',
-  'delivery-logistics': 'https://img.icons8.com/color/96/truck.png',
   'b2b': 'https://img.icons8.com/color/96/briefcase.png',
 
   // --- Daily Workers Subcategories ---
@@ -80,11 +79,6 @@ export const SERVICE_ICONS: Record<string, string> = {
   'apt-car-wash': 'https://img.icons8.com/color/96/car.png',
   'apt-care': 'https://img.icons8.com/color/96/heart-with-pulse.png',
   'apt-lift': 'https://img.icons8.com/color/96/elevator.png',
-
-  // --- Delivery Subcategories ---
-  'delivery-bike': 'https://img.icons8.com/color/96/motorcycle.png',
-  'delivery-auto': 'https://img.icons8.com/color/96/auto-rickshaw.png',
-  'delivery-trolley': 'https://img.icons8.com/color/96/truck.png',
 
   // --- B2B Subcategories ---
   'b2b-pharmaceuticals': 'https://img.icons8.com/color/96/pill.png',

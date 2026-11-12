@@ -23,7 +23,7 @@ const TABS: { id: MainScreen; labelKey: string; Icon: React.FC<{ color?: string;
   { id: 'Profile', labelKey: 'tab_profile', Icon: UserIcon },
 ];
 
-const SCREENS_WITH_TAB_BAR = ['Dashboard', 'Jobs', 'Wallet', 'Earnings', 'Notifications', 'Profile', 'Support', 'Vehicles'];
+const SCREENS_WITH_TAB_BAR = ['Dashboard', 'Jobs', 'Wallet', 'Earnings', 'Notifications', 'Profile', 'Support'];
 
 // Same base/tablet split as customerapp's tabBarShared.ts's getTabBarHeight.
 const TAB_HEIGHT = 68;
@@ -49,8 +49,7 @@ export const PartnerTabBar: React.FC<Props> = ({ activeScreen, onNavigate }) => 
   const activeIndex = TABS.findIndex(
     (tab) =>
       tab.id === activeScreen ||
-      (tab.id === 'Wallet' && activeScreen === 'Earnings') ||
-      (tab.id === 'Profile' && activeScreen === 'Vehicles')
+      (tab.id === 'Wallet' && activeScreen === 'Earnings')
   );
   const isMainTabActive = activeIndex !== -1;
 

@@ -287,7 +287,7 @@ export const renderEmail = ({
           <tr>
             <td align="center" style="padding: 22px 32px 26px 32px; background-color: ${BRAND.surface}; border-top: 1px solid ${BRAND.border};">
               <p style="margin: 0 0 6px 0; font-family: ${FONT}; font-size: 13px; font-weight: 700; color: ${BRAND.text};">Needs2U</p>
-              <p style="margin: 0 0 10px 0; font-family: ${FONT}; font-size: 12px; line-height: 1.6; color: ${BRAND.muted};">Home services, rentals, deliveries and B2B &mdash; trusted professionals, one app.</p>
+              <p style="margin: 0 0 10px 0; font-family: ${FONT}; font-size: 12px; line-height: 1.6; color: ${BRAND.muted};">Home services, rentals and B2B &mdash; trusted professionals, one app.</p>
               <p style="margin: 0 0 6px 0; font-family: ${FONT}; font-size: 11px; line-height: 1.6; color: #94A3B8;">${escapeHtml(footerNote)}</p>
               <p style="margin: 0; font-family: ${FONT}; font-size: 11px; line-height: 1.6; color: #94A3B8;">This is an automated message, please do not reply to it. &copy; ${new Date().getFullYear()} Needs2U. All rights reserved.</p>
             </td>

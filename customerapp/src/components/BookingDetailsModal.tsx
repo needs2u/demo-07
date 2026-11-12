@@ -139,8 +139,7 @@ export const BookingDetailsModal: React.FC<Props> = ({ booking, onClose, actions
           </Section>
 
           <Section title="Location">
-            <Row label={booking.dropAddress ? 'Pickup address' : 'Service address'} value={booking.address || '—'} last={!booking.dropAddress} />
-            {booking.dropAddress ? <Row label="Drop address" value={booking.dropAddress} last /> : null}
+            <Row label="Service address" value={booking.address || '—'} last />
           </Section>
 
           <Section title="Service Partner">

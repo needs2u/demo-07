@@ -11,7 +11,6 @@ export type RootStackParamList = {
   Main: NavigatorScreenParams<MainTabParamList>;
   Categories: undefined;
   Subcategory: { categoryId: string };
-  DeliveryFlow: undefined;
   ServiceForm: { subcategoryId: string; preselectedOption?: string };
   HouseWorkerDetails: { subcategoryId: string; selectedOption?: string };
   WorkerList: { 

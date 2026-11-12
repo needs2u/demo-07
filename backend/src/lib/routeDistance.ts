@@ -26,8 +26,8 @@ export const isValidLatLng = (point: Partial<LatLng> | null | undefined): point 
   Number.isFinite(point.latitude) && Number.isFinite(point.longitude) &&
   Math.abs(point.latitude as number) <= 90 && Math.abs(point.longitude as number) <= 180;
 
-// The same pickup/drop pair is asked for several times while a customer
-// moves through the delivery steps, and each answer from Google is billed.
+// The same pair of points is asked for several times, and each answer
+// from Google is billed.
 // Answers are kept for a while, keyed by the points rounded to about 11 m.
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const CACHE_MAX = 2000;

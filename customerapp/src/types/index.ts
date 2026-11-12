@@ -90,7 +90,6 @@ export interface Booking {
   discountAmount?: number;
   couponCode?: string | null;
   coinsUsed?: number;
-  dropAddress?: string | null;
   notes?: string | null;
   quantity?: number;
   chargesType?: 'Inclusive' | 'Exclusive';
@@ -117,9 +116,6 @@ export interface Booking {
   afterImage?: string;
   lat?: number;
   lng?: number;
-  // A delivery's drop-off point; lat/lng above is then its pickup.
-  dropLat?: number | null;
-  dropLng?: number | null;
   subServicePreference?: string | null;
   createdAt?: string;
   // Rentals property-visit bookings only — null for regular service bookings

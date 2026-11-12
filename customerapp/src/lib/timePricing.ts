@@ -5,8 +5,7 @@
 // period covers (or no periods at all) is charged the normal price.
 //
 // Applied to the service's discounted unit price, before fees, so GST and
-// the other fees follow the adjusted price. Delivery vehicles price by
-// distance instead and are not affected. Kept in step with the backend's
+// the other fees follow the adjusted price. Kept in step with the backend's
 // src/lib/timePricing.ts, which checks bookings against the same rules.
 export const TIME_PRICING_KEY = 'TIME_BASED_PRICING';
 

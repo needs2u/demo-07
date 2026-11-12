@@ -166,14 +166,8 @@ export const getWorkerBookings = async (workerId: string) => {
   return response.data;
 };
 
-export interface ParcelDeclaration {
-  noProhibitedItems: boolean;
-  invoiceIncluded: boolean;
-  matchesPhoto: boolean;
-}
-
-export const updateBookingStatus = async (workerId: string, bookingId: string, status: string, otp?: string, startedAt?: string, beforeImage?: string, afterImage?: string, customerRating?: number, additionalCharges?: number, additionalChargesNote?: string, parcelDeclaration?: ParcelDeclaration) => {
-  const response = await api.patch(`/api/workers/${workerId}/bookings/${bookingId}/status`, { status, otp, startedAt, beforeImage, afterImage, customerRating, additionalCharges, additionalChargesNote, parcelDeclaration });
+export const updateBookingStatus = async (workerId: string, bookingId: string, status: string, otp?: string, startedAt?: string, beforeImage?: string, afterImage?: string, customerRating?: number, additionalCharges?: number, additionalChargesNote?: string) => {
+  const response = await api.patch(`/api/workers/${workerId}/bookings/${bookingId}/status`, { status, otp, startedAt, beforeImage, afterImage, customerRating, additionalCharges, additionalChargesNote });
   return response.data;
 };
 
@@ -220,7 +214,7 @@ export const getWorkerEarnings = async (workerId: string) => {
   return { ...data, transactions };
 };
 
-// An HDFC SmartGateway payment page for topping up this partner's wallet
+// A Razorpay checkout page for topping up this partner's wallet
 // (amount in paise). The server knows who is paying from the sign-in; when
 // the partner is done, the page posts payment.success / payment.failed /
 // payment.cancelled to the WebView (see backend routes/pay.ts).
@@ -396,9 +390,7 @@ export const getWorkerProfile = async (workerId: string) => {
 };
 
 // Defensive against missing/malformed rate data (e.g. a subcategory with no
-// gstRate/convenienceRate configured in admin — this has actually happened
-// for whole categories like Delivery & Logistics, whose admin form had no
-// UI to set them at all). A single non-finite term here used to poison the
+// gstRate/convenienceRate configured in admin). A single non-finite term here used to poison the
 // entire running total via Array.reduce, silently zeroing out or breaking
 // Today/Week/Month/Lifetime earnings for every booking in that bucket, not
 // just the one with bad data. Every intermediate value is sanitized to a
@@ -409,62 +401,6 @@ export const toFiniteNumber = (val: any, fallback = 0): number => {
   const n = Number(val);
   return Number.isFinite(n) ? n : fallback;
 };
-
-// ---- Delivery & Logistics recharge plans ----------------------------------
-// Admin creates the plans (Settings > Delivery Plans); a partner buys one
-// from the wallet. While it runs, delivery jobs are paid out whole.
-export interface DeliveryPlan {
-  id: string;
-  name: string;
-  days: number;
-  price: number;
-}
-
-export interface DeliveryPlanStatus {
-  active: boolean;
-  name: string | null;
-  expiresAt: string | null;
-}
-
-// When this partner's plan ends (0 = no plan). Kept here so the payout
-// shown on every job card can take it into account without each screen
-// passing it down. Set whenever the plan is loaded or bought.
-let deliveryPlanActiveUntil = 0;
-const rememberDeliveryPlan = (current: DeliveryPlanStatus | null | undefined) => {
-  const until = current?.active && current.expiresAt ? new Date(current.expiresAt).getTime() : 0;
-  deliveryPlanActiveUntil = Number.isFinite(until) ? until : 0;
-};
-
-export const getDeliveryPlans = async (workerId: string): Promise<{ plans: DeliveryPlan[]; current: DeliveryPlanStatus; walletBalance: number }> => {
-  const response = await api.get(`/api/workers/${workerId}/delivery-plan`);
-  const data = response.data || {};
-  const current: DeliveryPlanStatus = data.current || { active: false, name: null, expiresAt: null };
-  rememberDeliveryPlan(current);
-  return {
-    plans: (Array.isArray(data.plans) ? data.plans : []).map((p: any) => ({ id: String(p.id), name: String(p.name), days: Number(p.days) || 0, price: Number(p.price) || 0 })),
-    current,
-    walletBalance: Number(data.walletBalance) || 0,
-  };
-};
-
-export const purchaseDeliveryPlan = async (workerId: string, planId: string): Promise<{ walletBalance: number; current: DeliveryPlanStatus }> => {
-  const response = await api.post(`/api/workers/${workerId}/delivery-plan/purchase`, { planId });
-  rememberDeliveryPlan(response.data?.current);
-  return { walletBalance: Number(response.data?.walletBalance) || 0, current: response.data.current };
-};
-
-// The delivery vehicles, by service name: the same list the server uses to
-// decide which jobs a plan covers.
-const DELIVERY_SERVICE_NAMES = ['2 wheeler', '3 wheeler', 'mini truck', 'truck', '14ft truck (pro)', '20ft container (max)'];
-const isDeliveryJob = (b: any): boolean => {
-  const name = String(b?.subcategory?.name || b?.subcategoryId?.name || b?.serviceName || '').trim().toLowerCase();
-  return DELIVERY_SERVICE_NAMES.includes(name);
-};
-
-// Any parcel delivery booking: one of the delivery vehicles, or anything
-// under the Delivery & Logistics category.
-export const isParcelDelivery = (b: any): boolean =>
-  isDeliveryJob(b) || b?.subcategory?.categoryId === 'delivery-logistics';
 
 // What the customer pays for the booking — the same price the customer app
 // shows. Partner screens show this next to getNetWorkerPayout (what the
@@ -477,19 +413,10 @@ export const getCustomerTotal = (b: any): number => {
 
 export const getNetWorkerPayout = (b: any): number => {
   if (!b) return 0;
-  // A delivery job on a recharge plan pays the whole fare. A finished job
-  // says so itself (the server marks it); one still open is covered when
-  // the plan is running now.
-  const onPlan = b.zeroCommission === true ||
-    (b.status !== 'Completed' && b.status !== 'Cancelled' && isDeliveryJob(b) && deliveryPlanActiveUntil > Date.now());
   // The charge for the customer's payment method (admin: Settings >
   // Payments) is on top of the price and stays with Needs2U, as the server
   // pays out (backend/src/routes/workers.ts).
   const paymentCharge = toFiniteNumber(b.paymentFee, 0);
-  if (onPlan) {
-    const fare = toFiniteNumber(b.totalAmount !== undefined ? b.totalAmount : b.amount, 0) - paymentCharge;
-    return Math.max(0, Number(fare.toFixed(2)));
-  }
   const rawAmt = b.totalAmount !== undefined ? b.totalAmount : (b.amount !== undefined ? b.amount : (b.subcategory?.price || 0));
   const gross = toFiniteNumber(rawAmt, 0);
   if (gross <= 0) return 0;

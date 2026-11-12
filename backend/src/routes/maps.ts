@@ -6,7 +6,7 @@ const router = express.Router();
 
 // GET /api/maps/road-distance?fromLat=..&fromLng=..&toLat=..&toLng=..
 //
-// The driving distance between a pickup and a drop, for the delivery fare.
+// The driving distance between two points (e.g. a partner and the customer).
 // Asked through the server so Google's key (GOOGLE_ROUTES_API_KEY) stays
 // here. Signed-in users only: every answer from Google is billed.
 //
@@ -24,7 +24,7 @@ router.get('/road-distance', authenticateToken, async (req: AuthRequest, res: Re
   const result = await getRoadDistanceKm(origin, destination);
   if (result.ok) {
     // ?path=1 also returns the route itself, for drawing it on a map. It is
-    // left out otherwise: the fare only needs the distance.
+    // left out otherwise.
     res.json(req.query.path === '1'
       ? { distanceKm: result.distanceKm, durationSeconds: result.durationSeconds, polyline: result.polyline }
       : { distanceKm: result.distanceKm });

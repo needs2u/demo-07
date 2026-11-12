@@ -7,8 +7,7 @@ import prisma from '../prismaClient';
 // period covers (or no periods at all) is charged the normal price.
 //
 // Applied to the service's discounted unit price, before fees, so GST and
-// the other fees follow the adjusted price. Delivery vehicles price by
-// distance instead and are not affected. Kept in step with the customer
+// the other fees follow the adjusted price. Kept in step with the customer
 // app's src/lib/timePricing.ts.
 export const TIME_PRICING_KEY = 'TIME_BASED_PRICING';
 

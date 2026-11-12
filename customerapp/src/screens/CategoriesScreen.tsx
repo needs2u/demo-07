@@ -77,11 +77,6 @@ const SERVICE_IMAGES: Record<string, any> = {
   generator: require('../../assets/withnobg/generator.png'),
   solar_system: require('../../assets/withnobg/solar.png'),
 
-  // Delivery & Logistics
-  delivery_bike: require('../../assets/n2pics/bike.png'),
-  delivery_auto: require('../../assets/n2pics/auto.png'),
-  delivery_trolley: require('../../assets/n2pics/8ft.png'),
-
   // Daily Workers
   construction_labor: require('../../assets/n2pics/constructionhelper.png'),
   loading_unloading: require('../../assets/n2pics/loadunload.png'),
@@ -440,15 +435,10 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
     }
 
     const needsForm = subcat.categoryId === 'skilled-professionals' ||
-      subcat.categoryId === 'delivery-logistics' ||
       subcat.categoryId === 'apartment-community';
 
     if (needsForm) {
-      if (subcat.categoryId === 'delivery-logistics') {
-        navigation.navigate('DeliveryFlow');
-      } else {
-        navigation.navigate('ServiceForm', { subcategoryId: subcat.id });
-      }
+      navigation.navigate('ServiceForm', { subcategoryId: subcat.id });
     } else {
       setSelectedSubcategory(subcat);
       navigation.navigate('Booking', { workerId: 'broadcast' });
@@ -458,9 +448,6 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const handleCategoryNavigation = (category: any) => {
     if (category.id === 'rentals') {
       navigation.navigate('RentalsHome');
-    } else if (category.id === 'delivery-logistics') {
-      setSelectedCategory(category);
-      navigation.navigate('DeliveryFlow');
     } else if (isB2BCategory(category)) {
       navigation.navigate('B2BMain');
     } else {

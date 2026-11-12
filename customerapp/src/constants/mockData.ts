@@ -51,14 +51,6 @@ export const SERVICE_IMAGES: Record<string, any> = {
   generator: require('../../assets/withnobg/generator.png'),
   solar_system: require('../../assets/withnobg/solar.png'),
 
-  // Delivery & Logistics
-  delivery_bike: require('../../assets/n2pics/bike.png'),
-  delivery_auto: require('../../assets/n2pics/auto.png'),
-  delivery_trolley: require('../../assets/n2pics/8ft.png'),
-  delivery_truck: require('../../assets/n2pics/10open.png'),
-  delivery_14ft_truck: require('../../assets/n2pics/14ftopen.png'),
-  delivery_container: require('../../assets/n2pics/14ftclosed.png'),
-
   // Daily Workers
   construction_labor: require('../../assets/n2pics/constructionhelper.png'),
   loading_unloading: require('../../assets/n2pics/loadunload.png'),
