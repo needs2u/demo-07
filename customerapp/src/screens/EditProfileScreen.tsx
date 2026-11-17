@@ -335,26 +335,6 @@ export const EditProfileScreen: React.FC<RootStackScreenProps<'EditProfile'>> = 
           </View>
         </View>
 
-        {/* Security & Password */}
-        <View className="mt-6">
-          <Text className="text-slate-800 font-extrabold text-sm mb-2 px-1">Security & Password</Text>
-          <TouchableOpacity
-            onPress={() => navigation.navigate('ChangePassword')}
-            className="flex-row items-center justify-between bg-violet-50/60 border border-violet-100 rounded-2xl p-4 active:scale-[0.99]"
-          >
-            <View className="flex-row items-center flex-1 mr-3">
-              <View className="bg-white p-2.5 rounded-full mr-3 shadow-sm border border-violet-100">
-                <LucideIcon name="Lock" size={18} color="#7c3aed" />
-              </View>
-              <View className="flex-1">
-                <Text className="text-slate-900 font-extrabold text-sm">Change Password</Text>
-                <Text className="text-slate-500 font-medium text-xs mt-0.5">Update password with OTP verification</Text>
-              </View>
-            </View>
-            <LucideIcon name="ChevronRight" size={16} color="#7c3aed" />
-          </TouchableOpacity>
-        </View>
-
         {/* Read-Only Fields */}
         <View className="mt-8 space-y-4 pb-4">
           <Text className="text-slate-800 font-extrabold text-sm mb-2 px-1">Account Information</Text>

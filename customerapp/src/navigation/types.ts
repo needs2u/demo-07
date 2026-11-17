@@ -41,7 +41,6 @@ export type RootStackParamList = {
   BookingCompleted: { bookingId: string };
   EditProfile: undefined;
   AccountSettings: undefined;
-  ChangePassword: undefined;
   PrivacySafety: undefined;
   TermsOfService: undefined;
   SupportFAQ: undefined;

@@ -300,7 +300,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
               repeated here. */}
           {renderProfileCard('Home', 'My Rental Properties', 'Manage your posted properties & tenant leads', 'bg-blue-50/50', '#083281', () => navigation.navigate('RentalsMyProperties'))}
           {renderProfileCard('Repeat', 'Subscriptions', 'Rental and B2B plans', 'bg-violet-50/50', '#7c3aed', () => navigation.navigate('Subscriptions'))}
-          {renderProfileCard('Settings', 'Account Settings', 'Edit profile, password & account deletion', 'bg-purple-50/50', '#7c3aed', () => navigation.navigate('AccountSettings'))}
+          {renderProfileCard('Settings', 'Account Settings', 'Edit profile, addresses & account deletion', 'bg-purple-50/50', '#7c3aed', () => navigation.navigate('AccountSettings'))}
         </View>
 
         {/* App Preferences Settings */}

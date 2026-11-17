@@ -28,7 +28,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.needs2u.partner",
-      "versionCode": 8,
+      "versionCode": 9,
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
@@ -58,6 +58,7 @@
     },
     "plugins": [
       "./plugins/withGradleProperties.js",
+      "./plugins/withReleaseSigning.js",
       "./plugins/withLauncherIcons.js",
       "expo-speech-recognition",
       [

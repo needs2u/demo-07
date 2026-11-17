@@ -43,8 +43,11 @@ module.exports = function withGradlePropertiesModification(config) {
     // No dependency uses the old support libraries any more, and Jetifier
     // rewriting react-android ran release builds out of memory.
     addProperty("android.enableJetifier", "false");
-    // Release builds (R8, CMake, Kotlin) need more than the 2 GB default.
-    addProperty("org.gradle.jvmargs", "-Xmx4096m -XX:MaxMetaspaceSize=1024m");
+    // Release builds (R8, CMake, Kotlin, Metro) - tuned to prevent Windows virtual memory / paging exhaustion
+    addProperty("org.gradle.jvmargs", "-Xmx2048m -XX:MaxMetaspaceSize=512m");
+    addProperty("kotlin.daemon.jvmargs", "-Xmx1024m -XX:MaxMetaspaceSize=384m -XX:-UseParallelGC");
+    addProperty("org.gradle.parallel", "false");
+    addProperty("org.gradle.workers.max", "2");
 
     return config;
   });
