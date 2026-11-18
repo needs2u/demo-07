@@ -181,12 +181,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const lastSentPhoneRef = useRef<string>('');
 
   // Validate 10-digit Indian mobile (starts with 6-9)
   const isValidPhone = (p: string) => /^[6-9]\d{9}$/.test(p.trim());
 
-  const handleLogin = async () => {
-    if (!isValidPhone(phone)) {
+  const handleLogin = async (overridePhone?: string) => {
+    const targetPhone = (overridePhone || phone).trim();
+    if (!isValidPhone(targetPhone)) {
       setError('Enter a valid 10-digit mobile number (starts with 6–9)');
       return;
     }
@@ -194,19 +196,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setLoading(true);
 
     try {
-      const response = await sendOtp(phone.trim());
+      const response = await sendOtp(targetPhone);
       setLoading(false);
       if (response.success) {
-        Alert.alert('OTP Sent', `Verification code sent to +91 ${phone.trim()} via SMS.`);
-        onLoginSuccess(phone.trim(), false, null);
+        lastSentPhoneRef.current = targetPhone;
+        Alert.alert('OTP Sent', `Verification code sent to +91 ${targetPhone} via SMS.`);
+        onLoginSuccess(targetPhone, false, null);
       } else {
+        lastSentPhoneRef.current = '';
         setError(response.message || 'Failed to send OTP');
       }
     } catch (err: any) {
       setLoading(false);
+      lastSentPhoneRef.current = '';
       setError(err.response?.data?.message || 'Server error. Please try again.');
     }
   };
+
+  React.useEffect(() => {
+    const clean = phone.trim();
+    if (isValidPhone(clean) && clean !== lastSentPhoneRef.current && !loading) {
+      handleLogin(clean);
+    }
+  }, [phone]);
 
   // Opens Google's consent screen via Supabase Auth (see lib/googleAuth.ts),
   // then exchanges the resulting Supabase session for our own app JWT via

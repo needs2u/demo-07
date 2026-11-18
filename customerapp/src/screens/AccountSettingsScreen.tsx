@@ -97,7 +97,6 @@ export const AccountSettingsScreen: React.FC<RootStackScreenProps<'AccountSettin
         <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mt-6 mb-3 px-1">Profile & Security</Text>
         <View className="bg-white rounded-[24px] border border-slate-100 overflow-hidden shadow-sm">
           {renderRow('User', '#7c3aed', '#F5F3FF', 'Edit Profile', 'Name, email, phone & profile photo', () => navigation.navigate('EditProfile'))}
-          {renderRow('Lock', '#2563EB', '#EFF6FF', 'Change Password', 'Update password with OTP verification', () => navigation.navigate('ChangePassword'))}
           {renderRow('MapPin', '#06B6D4', '#ECFEFF', 'Saved Addresses', 'Manage your service locations', () => navigation.navigate('Address'))}
           {renderRow('ShieldCheck', '#475569', '#F1F5F9', t('privacy_safety'), 'How we protect your data & account', () => navigation.navigate('PrivacySafety'), true)}
         </View>

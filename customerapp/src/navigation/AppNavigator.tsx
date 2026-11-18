@@ -59,7 +59,6 @@ import BookingCompletedScreen from '../screens/BookingCompletedScreen';
 
 import EditProfileScreen from '../screens/EditProfileScreen';
 import AccountSettingsScreen from '../screens/AccountSettingsScreen';
-import ChangePasswordScreen from '../screens/ChangePasswordScreen';
 import PrivacySafetyScreen from '../screens/PrivacySafetyScreen';
 import TermsOfServiceScreen from '../screens/TermsOfServiceScreen';
 import SupportFAQScreen from '../screens/SupportFAQScreen';
@@ -757,7 +756,6 @@ export const AppNavigator = () => {
         {/* Profile & Legal Pages */}
         <Stack.Screen name="AccountSettings" component={AccountSettingsScreen} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} />
-        <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
         <Stack.Screen name="PrivacySafety" component={PrivacySafetyScreen} />
         <Stack.Screen name="TermsOfService" component={TermsOfServiceScreen} />
         <Stack.Screen name="SupportFAQ" component={SupportFAQScreen} />
