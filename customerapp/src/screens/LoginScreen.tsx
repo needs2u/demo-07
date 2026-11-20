@@ -1,19 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, Alert } from 'react-native';
 import { Image } from 'expo-image';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackScreenProps } from '../navigation/types';
-import { LucideIcon } from '../components/LucideIcon';
 import { BackButton } from '../components/BackButton';
 import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../lib/useResponsive';
-import apiClient, { googleLogin } from '../api/client';
+import apiClient, { googleLogin, isNoReplyError, OTP_SEND_TIMEOUT_MS } from '../api/client';
 import { signInWithGoogle } from '../lib/googleAuth';
 import { OtpBoxInput } from '../components/OtpBoxInput';
+import { OtpStatus, OtpStatusRow, PhoneNumberInput } from '../components/PhoneOtpControls';
 import { GoogleIcon } from '../components/GoogleIcon';
 
 export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigation }) => {
@@ -60,14 +60,26 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
     });
     setIsSendingOtp(true);
     try {
-      await apiClient.post('/auth/send-otp', { phone });
+      await apiClient.post('/auth/send-otp', { phone }, { timeout: OTP_SEND_TIMEOUT_MS });
       setOtpSent(true);
       setOtpTimer(60);
       lastSentPhoneRef.current = phone;
       Alert.alert('OTP Sent', `A 6-digit verification code has been sent to +91 ${phone} via SMS.`);
     } catch (err: any) {
-      lastSentPhoneRef.current = '';
-      Alert.alert('Error Sending OTP', err.response?.data?.message || err.message);
+      if (isNoReplyError(err)) {
+        // No answer in time: the text may well still arrive (the server
+        // keeps going), so treat it as sent rather than failed.
+        setOtpSent(true);
+        setOtpTimer(60);
+        lastSentPhoneRef.current = phone;
+        Alert.alert(
+          'Code on its way',
+          `Sending is taking longer than usual. If an SMS arrives on +91 ${phone}, enter the code. If nothing arrives in a minute, tap Resend.`
+        );
+      } else {
+        lastSentPhoneRef.current = '';
+        Alert.alert('Error Sending OTP', err.response?.data?.message || err.message);
+      }
     } finally {
       setIsSendingOtp(false);
     }
@@ -86,6 +98,8 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
       handleSendOTP(cleanPhone);
     }
   }, [phoneNumber]);
+
+  const otpStatus: OtpStatus = isSendingOtp ? 'sending' : otpSent ? 'sent' : 'idle';
 
   const handleLogin = async () => {
     const newErrors: Record<string, string> = {};
@@ -183,56 +197,27 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
             <View className="flex-row items-center justify-between mb-1.5">
               <Text className="text-slate-700 font-bold text-sm">Mobile Number</Text>
               <Text className="text-slate-400 text-xxs font-medium">
-                {isValidPhone(phoneNumber) ? '✓ Valid 10-digit number' : 'Starts with 6–9'}
+                {isValidPhone(phoneNumber) ? '' : 'Starts with 6–9'}
               </Text>
             </View>
-            <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-3 shadow-sm shadow-slate-100">
-              <LucideIcon name="Phone" size={18} color="#083281" className="mr-2" />
-              <Text className="text-slate-400 font-semibold text-sm mr-1">+91</Text>
-              <TextInput
-                placeholder="Enter 10-digit mobile number"
-                placeholderTextColor="#94a3b8"
-                keyboardType="phone-pad"
-                maxLength={10}
-                className="flex-1 text-slate-700 font-semibold text-sm p-0 ml-1"
-                value={phoneNumber}
-                onChangeText={(val) => {
-                  const cleaned = val.replace(/[^0-9]/g, '');
-                  setPhoneNumber(cleaned);
-                  setErrors((prev) => ({ ...prev, phoneNumber: '' }));
-                  // Changing phone invalidates any sent OTP
-                  if (cleaned !== lastSentPhoneRef.current) {
-                    if (otpSent || otpCode) {
-                      setOtpSent(false);
-                      setOtpCode('');
-                      setOtpTimer(0);
-                    }
+            <PhoneNumberInput
+              value={phoneNumber}
+              status={otpStatus}
+              canSend={isValidPhone(phoneNumber)}
+              onSend={() => handleSendOTP()}
+              onChangeText={(cleaned) => {
+                setPhoneNumber(cleaned);
+                setErrors((prev) => ({ ...prev, phoneNumber: '' }));
+                // Changing phone invalidates any sent OTP
+                if (cleaned !== lastSentPhoneRef.current) {
+                  if (otpSent || otpCode) {
+                    setOtpSent(false);
+                    setOtpCode('');
+                    setOtpTimer(0);
                   }
-                }}
-              />
-              <View className="ml-2">
-                {isSendingOtp ? (
-                  <View className="flex-row items-center bg-indigo-50 px-3 py-1.5 rounded-xl border border-indigo-200">
-                    <ActivityIndicator size="small" color="#4F46E5" style={{ marginRight: 5 }} />
-                    <Text className="text-[#4F46E5] text-xs font-bold">Sending...</Text>
-                  </View>
-                ) : otpSent ? (
-                  <View className="flex-row items-center bg-emerald-50 px-2.5 py-1.5 rounded-xl border border-emerald-200">
-                    <LucideIcon name="CheckCircle2" size={14} color="#059669" style={{ marginRight: 4 }} />
-                    <Text className="text-emerald-700 text-xs font-bold">Sent</Text>
-                  </View>
-                ) : isValidPhone(phoneNumber) ? (
-                  <TouchableOpacity
-                    onPress={() => handleSendOTP()}
-                    disabled={isSendingOtp}
-                    className="bg-[#083281] px-3.5 py-1.5 rounded-xl active:bg-[#083281]/90"
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <Text className="text-white text-xs font-bold">Send OTP</Text>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            </View>
+                }
+              }}
+            />
             {!!errors.phoneNumber && (
               <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.phoneNumber}</Text>
             )}
@@ -240,38 +225,7 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
 
           {/* OTP Row */}
           <View>
-            <View className="flex-row items-center justify-between mb-2">
-              <Text className="text-slate-700 font-bold text-sm">{t('otp_code')}</Text>
-              <TouchableOpacity
-                onPress={() => handleSendOTP()}
-                disabled={otpTimer > 0 || isSendingOtp || isLoading}
-                activeOpacity={0.7}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                className={`flex-row items-center px-3 py-1.5 rounded-xl border ${
-                  otpTimer > 0
-                    ? 'bg-slate-50 border-slate-200'
-                    : 'bg-indigo-50 border-indigo-200 active:bg-indigo-100'
-                }`}
-              >
-                {isSendingOtp ? (
-                  <ActivityIndicator size="small" color="#4F46E5" style={{ marginRight: 5 }} />
-                ) : (
-                  <LucideIcon
-                    name={otpSent ? "RotateCcw" : "Send"}
-                    size={13}
-                    color={otpTimer > 0 ? '#94a3b8' : '#4F46E5'}
-                    style={{ marginRight: 5 }}
-                  />
-                )}
-                <Text className={`text-xs font-bold ${otpTimer > 0 ? 'text-slate-400' : 'text-[#4F46E5]'}`}>
-                  {isSendingOtp
-                    ? 'Sending...'
-                    : otpTimer > 0
-                      ? `${t('resend')} (${otpTimer}s)`
-                      : (otpSent ? t('resend') : t('send_otp'))}
-                </Text>
-              </TouchableOpacity>
-            </View>
+            <Text className="text-slate-700 font-bold text-sm mb-2">{t('otp_code')}</Text>
 
             <OtpBoxInput
               length={6}
@@ -284,14 +238,7 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
             {!!errors.otpCode && (
               <Text className="text-red-500 text-xxs font-bold mt-1.5 ml-1">{errors.otpCode}</Text>
             )}
-            {otpSent && (
-              <View className="flex-row items-center bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2 mt-2.5">
-                <LucideIcon name="CheckCircle2" size={14} color="#059669" className="mr-1.5" />
-                <Text className="text-emerald-700 text-xxs font-bold">
-                  OTP sent to +91 {phoneNumber} via SMS
-                </Text>
-              </View>
-            )}
+            <OtpStatusRow phone={phoneNumber} status={otpStatus} secondsLeft={otpTimer} onResend={() => handleSendOTP()} />
           </View>
 
           {/* Login Button */}

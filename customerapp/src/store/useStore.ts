@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { Category, Subcategory, Worker, Booking, Transaction } from '../types';
 import { Language } from '../constants/translations';
-import apiClient, { setAuthToken, resolveImageUrl } from '../api/client';
+import apiClient, { setAuthToken, resolveImageUrl, OTP_SEND_TIMEOUT_MS } from '../api/client';
 import { TimePricingRule, parseTimePricingRules, TIME_PRICING_KEY } from '../lib/timePricing';
 import { loadSubServiceRows, resolveEffectivePricing } from '../lib/subServiceCatalog';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -582,7 +582,7 @@ export const useStore = create<AppState>((set, get) => ({  // Auth initial state
     set({ user: updatedUser, walletBalance: updatedUser.walletBalance || 0, rewardCoins: updatedUser.rewardCoins || 0 });
   },
   sendPhoneChangeOtp: async (phone: string) => {
-    const res = await apiClient.post('/auth/phone-change/send-otp', { phone });
+    const res = await apiClient.post('/auth/phone-change/send-otp', { phone }, { timeout: OTP_SEND_TIMEOUT_MS });
     return res.data?.message || '';
   },
   confirmPhoneChange: async (phone: string, otp: string) => {
