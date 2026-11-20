@@ -88,6 +88,15 @@ export const googleLogin = async (accessToken: string) => {
 // server checks every live-tracking and chat event against it.
 let currentToken: string | null = null;
 
+// Sending an OTP waits on the SMS gateway (up to 15 s on the server, then an
+// email fallback), so the usual 10 s gave up while the text was still on its
+// way: the app said "could not send" and the SMS arrived anyway.
+export const OTP_SEND_TIMEOUT_MS = 30000;
+
+// No reply at all (timed out or offline), as opposed to the server saying
+// no. For a code request that means it may still have been sent.
+export const isNoReplyError = (err: any) => !!err && !err.response;
+
 // For io(SOCKET_URL, { auth: socketAuth }). Read again on every reconnect.
 export const socketAuth = (cb: (data: object) => void) => cb({ token: currentToken });
 

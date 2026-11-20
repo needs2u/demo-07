@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, Alert } from 'react-native';
 import { Image } from 'expo-image';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,11 +11,16 @@ import { useTranslation } from '../constants/translations';
 import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useResponsive } from '../lib/useResponsive';
-import apiClient from '../api/client';
+import apiClient, { isNoReplyError, OTP_SEND_TIMEOUT_MS } from '../api/client';
 import { OtpBoxInput } from '../components/OtpBoxInput';
+import { OtpStatus, OtpStatusRow, PhoneNumberInput } from '../components/PhoneOtpControls';
 import { GoogleIcon } from '../components/GoogleIcon';
 import { signInWithGoogle } from '../lib/googleAuth';
 import { googleLogin } from '../api/client';
+
+// What a checked code gives /register: proof the number was verified, or,
+// for a number that already has an account, its session.
+type VerifiedOtp = { signupToken: string | null; exists: boolean; session: { token: string; user: any } | null };
 
 export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ navigation }) => {
   const { width: screenWidth, layout, isTablet } = useResponsive();
@@ -35,6 +40,14 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
   // From verify-otp: proof for /register that this number was verified.
   const [signupToken, setSignupToken] = useState<string | null>(null);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  // Resend allowed again after this many seconds (the server allows one code
+  // every 30 s; a resend sends the same code while it is still valid).
+  const [otpTimer, setOtpTimer] = useState(0);
+  useEffect(() => {
+    if (otpTimer <= 0) return;
+    const id = setInterval(() => setOtpTimer((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(id);
+  }, [otpTimer > 0]);
   const [otpUserExists, setOtpUserExists] = useState(false);
   const [existingSession, setExistingSession] = useState<{ token: string; user: any } | null>(null);
 
@@ -54,7 +67,7 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
 
   // Send OTP to phone number (SMS only)
   const handleSendOTP = async (targetPhone?: string) => {
-    if (otpVerified || isSendingOtp) return;
+    if (otpVerified || isSendingOtp || otpTimer > 0) return;
     const phone = (targetPhone || mobileNumber).trim();
     if (!isValidPhone(phone)) {
       setErrors((prev) => ({ ...prev, mobileNumber: 'Enter a valid 10-digit mobile number (starts with 6–9)' }));
@@ -73,19 +86,30 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
     setIsSendingOtp(true);
     try {
       // OTP is sent to phone via SMS only; email is optional extra info
-      await apiClient.post('/auth/send-otp', {
-        phone,
-        ...(cleanEmail ? { email: cleanEmail } : {}),
-      });
+      await apiClient.post(
+        '/auth/send-otp',
+        { phone, ...(cleanEmail ? { email: cleanEmail } : {}) },
+        { timeout: OTP_SEND_TIMEOUT_MS }
+      );
       setOtpSent(true);
+      setOtpTimer(60);
       lastSentPhoneRef.current = phone;
       Alert.alert(t('verification_sent'), `OTP sent to +91 ${phone} via SMS.`);
     } catch (err: any) {
-      lastSentPhoneRef.current = '';
-      Alert.alert(
-        'Could Not Send Code',
-        err.response?.data?.message || 'Failed to send the verification code. Please check your connection and try again.'
-      );
+      if (isNoReplyError(err)) {
+        // No answer in time: the text may well still arrive (the server
+        // keeps going), so let them type it rather than calling it failed.
+        setOtpSent(true);
+        setOtpTimer(60);
+        lastSentPhoneRef.current = phone;
+        Alert.alert(
+          'Code on its way',
+          `Sending is taking longer than usual. If an SMS arrives on +91 ${phone}, enter the code below. If nothing arrives in a minute, tap Resend.`
+        );
+      } else {
+        lastSentPhoneRef.current = '';
+        Alert.alert('Could Not Send Code', err.response?.data?.message || 'Failed to send the verification code. Please try again.');
+      }
     } finally {
       setIsSendingOtp(false);
     }
@@ -106,29 +130,47 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
     }
   }, [mobileNumber]);
 
-  const handleVerifyOTP = async () => {
-    if (!otpCode || otpCode.length < 6) {
-      setErrors({ ...errors, otpCode: t('otp_required') });
-      return;
+  // Checks a code with the server. Returns what /register needs, or null
+  // (the reason is shown under the code boxes).
+  const verifyingRef = useRef(false);
+  const verifyCode = async (code: string): Promise<VerifiedOtp | null> => {
+    if (!code || code.length < 6) {
+      setErrors((prev) => ({ ...prev, otpCode: t('otp_required') }));
+      return null;
     }
+    if (verifyingRef.current) return null;
+    verifyingRef.current = true;
     setIsVerifyingOtp(true);
     try {
       // Verify against the phone number (primary identifier)
       const verifyRes = await apiClient.post('/auth/verify-otp', {
-        phone: mobileNumber,
+        phone: mobileNumber.trim(),
         ...(cleanEmail ? { email: cleanEmail } : {}),
-        otp: otpCode,
+        otp: code,
       });
-      setOtpVerified(true);
-      setSignupToken(verifyRes.data?.signupToken || null);
       const exists = !!verifyRes.data?.exists;
+      const result: VerifiedOtp = {
+        signupToken: verifyRes.data?.signupToken || null,
+        exists,
+        session: exists && verifyRes.data?.token ? { token: verifyRes.data.token, user: verifyRes.data.user } : null,
+      };
+      setOtpVerified(true);
+      setSignupToken(result.signupToken);
       setOtpUserExists(exists);
-      setExistingSession(exists && verifyRes.data?.token ? { token: verifyRes.data.token, user: verifyRes.data.user } : null);
-      setErrors({ ...errors, otpCode: '' });
+      setExistingSession(result.session);
+      setErrors((prev) => ({ ...prev, otpCode: '' }));
+      return result;
     } catch (err: any) {
       setOtpVerified(false);
-      setErrors({ ...errors, otpCode: err.response?.data?.message || 'Invalid OTP' });
+      setErrors((prev) => ({
+        ...prev,
+        otpCode:
+          err.response?.data?.message ||
+          (isNoReplyError(err) ? 'Could not check the code. Please check your connection and try again.' : 'Invalid OTP'),
+      }));
+      return null;
     } finally {
+      verifyingRef.current = false;
       setIsVerifyingOtp(false);
     }
   };
@@ -156,6 +198,8 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
     }
   };
 
+  const otpStatus: OtpStatus = otpVerified ? 'verified' : isVerifyingOtp ? 'verifying' : isSendingOtp ? 'sending' : otpSent ? 'sent' : 'idle';
+
   const handleRegister = async () => {
     const newErrors: Record<string, string> = {};
     if (!fullName.trim()) newErrors.fullName = t('name_required');
@@ -163,25 +207,30 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
       newErrors.mobileNumber = mobileNumber ? 'Enter a valid 10-digit mobile number' : t('mobile_required');
     }
     if (email && !isValidEmail) newErrors.email = 'Enter a valid email address or leave it blank';
-    if (!otpCode) newErrors.otpCode = t('otp_required');
-    else if (!otpVerified) newErrors.otpCode = 'Please verify your OTP before continuing.';
+    if (!otpCode || otpCode.length < 6) newErrors.otpCode = t('otp_required');
 
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       return;
     }
+    if (isVerifyingOtp) return;
+
+    // A typed code that hasn't been checked yet is checked here, instead of
+    // asking them to press Verify first.
+    const verified = otpVerified ? { signupToken, exists: otpUserExists, session: existingSession } : await verifyCode(otpCode);
+    if (!verified) return;
 
     setIsLoading(true);
     try {
-      if (!otpUserExists) {
+      if (!verified.exists) {
         await register({
           name: fullName.trim(),
-          phone: mobileNumber,
-          signupToken,
+          phone: mobileNumber.trim(),
+          signupToken: verified.signupToken,
           ...(cleanEmail ? { email: cleanEmail } : {}),
         });
-      } else if (existingSession) {
-        await hydrateSession(existingSession.token, existingSession.user);
+      } else if (verified.session) {
+        await hydrateSession(verified.session.token, verified.session.user);
       } else {
         Alert.alert('Account Already Exists', 'Please log in with this mobile number instead.');
         navigation.replace('Login');
@@ -251,60 +300,28 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
             <View className="flex-row items-center justify-between mb-1.5">
               <Text className="text-slate-700 font-bold text-sm">{t('mobile_number')}</Text>
               <Text className="text-slate-400 text-xxs font-medium">
-                {otpVerified ? '✓ Verified' : isValidPhone(mobileNumber) ? '✓ Valid Number' : 'Starts with 6–9'}
+                {isValidPhone(mobileNumber) ? '' : 'Starts with 6–9'}
               </Text>
             </View>
-            <View className="flex-row items-center bg-white border border-slate-200/80 rounded-2xl px-4 py-2.5 shadow-sm shadow-slate-100">
-              <LucideIcon name="Phone" size={18} color="#083281" className="mr-2" />
-              <Text className="text-slate-400 font-semibold text-sm mr-1">+91</Text>
-              <TextInput
-                placeholder="10-digit mobile number"
-                placeholderTextColor="#94a3b8"
-                keyboardType="phone-pad"
-                maxLength={10}
-                className="flex-1 text-slate-700 font-semibold text-sm p-0 ml-1"
-                value={mobileNumber}
-                onChangeText={(val) => {
-                  const cleaned = val.replace(/[^0-9]/g, '');
-                  setMobileNumber(cleaned);
-                  setErrors((prev) => ({ ...prev, mobileNumber: '' }));
-                  if (cleaned !== lastSentPhoneRef.current) {
-                    if (otpVerified || otpSent) {
-                      setOtpVerified(false);
-                      setOtpSent(false);
-                      setOtpCode('');
-                    }
+            <PhoneNumberInput
+              value={mobileNumber}
+              status={otpStatus}
+              canSend={isValidPhone(mobileNumber)}
+              onSend={() => handleSendOTP()}
+              onChangeText={(cleaned) => {
+                setMobileNumber(cleaned);
+                setErrors((prev) => ({ ...prev, mobileNumber: '' }));
+                // A different number needs its own code.
+                if (cleaned !== lastSentPhoneRef.current) {
+                  if (otpVerified || otpSent || otpCode) {
+                    setOtpVerified(false);
+                    setOtpSent(false);
+                    setOtpCode('');
+                    setOtpTimer(0);
                   }
-                }}
-              />
-              <View className="ml-2">
-                {isSendingOtp ? (
-                  <View className="flex-row items-center bg-indigo-50 px-3 py-1 rounded-xl border border-indigo-200">
-                    <ActivityIndicator size="small" color="#4F46E5" style={{ marginRight: 4 }} />
-                    <Text className="text-[#4F46E5] text-xs font-bold">Sending...</Text>
-                  </View>
-                ) : otpVerified ? (
-                  <View className="flex-row items-center bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-200">
-                    <LucideIcon name="CheckCircle2" size={13} color="#059669" style={{ marginRight: 3 }} />
-                    <Text className="text-emerald-700 text-xs font-bold">Verified</Text>
-                  </View>
-                ) : otpSent ? (
-                  <View className="flex-row items-center bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-200">
-                    <LucideIcon name="CheckCircle2" size={13} color="#059669" style={{ marginRight: 3 }} />
-                    <Text className="text-emerald-700 text-xs font-bold">Sent</Text>
-                  </View>
-                ) : isValidPhone(mobileNumber) ? (
-                  <TouchableOpacity
-                    onPress={() => handleSendOTP()}
-                    disabled={isSendingOtp}
-                    className="bg-[#083281] px-3 py-1 rounded-xl active:bg-[#083281]/90"
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <Text className="text-white text-xs font-bold">Send OTP</Text>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            </View>
+                }
+              }}
+            />
             {!!errors.mobileNumber && (
               <Text className="text-red-500 text-xxs font-bold mt-1 ml-1">{errors.mobileNumber}</Text>
             )}
@@ -338,78 +355,23 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
 
           {/* OTP Verification */}
           <View>
-            <View className="flex-row items-center justify-between mb-2">
-              <Text className="text-slate-700 font-bold text-sm">{t('otp_code')}</Text>
-              <TouchableOpacity
-                onPress={() => handleSendOTP()}
-                disabled={otpVerified || isSendingOtp || isLoading}
-                activeOpacity={0.7}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                className={`flex-row items-center px-3 py-1.5 rounded-xl border ${
-                  otpVerified
-                    ? 'bg-emerald-50 border-emerald-200'
-                    : 'bg-indigo-50 border-indigo-200 active:bg-indigo-100'
-                }`}
-              >
-                {isSendingOtp ? (
-                  <ActivityIndicator size="small" color="#4F46E5" style={{ marginRight: 5 }} />
-                ) : (
-                  <LucideIcon
-                    name={otpVerified ? "CheckCircle2" : otpSent ? "RotateCcw" : "Send"}
-                    size={13}
-                    color={otpVerified ? '#059669' : '#4F46E5'}
-                    style={{ marginRight: 5 }}
-                  />
-                )}
-                <Text className={`text-xs font-bold ${otpVerified ? 'text-emerald-700' : 'text-[#4F46E5]'}`}>
-                  {isSendingOtp
-                    ? 'Sending...'
-                    : otpVerified
-                      ? 'Verified'
-                      : otpSent
-                        ? t('resend')
-                        : t('send_otp')}
-                </Text>
-              </TouchableOpacity>
-            </View>
+            <Text className="text-slate-700 font-bold text-sm mb-2">{t('otp_code')}</Text>
             <OtpBoxInput
               length={6}
               value={otpCode}
               editable={!otpVerified}
               onChangeText={(val) => {
                 setOtpCode(val);
-                setErrors({ ...errors, otpCode: '' });
+                setErrors((prev) => ({ ...prev, otpCode: '' }));
                 if (otpVerified) setOtpVerified(false);
+                // All six digits in: check it straight away.
+                if (val.length === 6 && isValidPhone(mobileNumber)) verifyCode(val);
               }}
             />
             {!!errors.otpCode && (
               <Text className="text-red-500 text-xxs font-bold mt-1.5 ml-1">{errors.otpCode}</Text>
             )}
-            {otpSent && !otpVerified && (
-              <View className="flex-row items-center bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2 mt-2.5">
-                <LucideIcon name="CheckCircle2" size={14} color="#059669" className="mr-1.5" />
-                <Text className="text-emerald-700 text-xxs font-bold">
-                  SMS OTP sent to +91 {mobileNumber}
-                </Text>
-              </View>
-            )}
-            {otpSent && !otpVerified && (
-              <TouchableOpacity
-                onPress={handleVerifyOTP}
-                disabled={isVerifyingOtp || otpCode.length !== 6}
-                className={`mt-2.5 py-3 rounded-2xl items-center ${otpCode.length === 6 ? 'bg-[#083281] active:scale-95' : 'bg-slate-100'}`}
-              >
-                <Text className={`font-extrabold text-xs ${otpCode.length === 6 ? 'text-white' : 'text-slate-400'}`}>
-                  {isVerifyingOtp ? 'Verifying...' : 'Verify OTP'}
-                </Text>
-              </TouchableOpacity>
-            )}
-            {otpVerified && (
-              <View className="flex-row items-center mt-1.5 ml-1">
-                <LucideIcon name="CheckCircle2" size={14} color="#059669" className="mr-1" />
-                <Text className="text-emerald-600 text-xxs font-bold"> OTP Verified</Text>
-              </View>
-            )}
+            <OtpStatusRow phone={mobileNumber} status={otpStatus} secondsLeft={otpTimer} onResend={() => handleSendOTP()} />
           </View>
 
           {/* Submit */}
