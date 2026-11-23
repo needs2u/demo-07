@@ -2,7 +2,7 @@
   "expo": {
     "name": "Needs2U",
     "slug": "customerapp",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "scheme": "needs2ucustomer",
     "orientation": "default",
     "icon": "./assets/app-icon/icon-1024.png",
