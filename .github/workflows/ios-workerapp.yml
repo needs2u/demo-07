@@ -216,13 +216,17 @@ jobs:
 
           exit $XC_STATUS
 
-      # Always upload archive log
+      # Upload the archive log when something failed. Artifact uploads are
+      # optional: when the account's artifact storage quota is full the upload
+      # is refused, and that must not stop the build from reaching TestFlight.
       - name: Upload full archive log
-        if: always()
+        if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: workerapp-archive-log
           path: ${{ runner.temp }}/archive.log
+          retention-days: 3
 
       # Create IPA
       - name: Package IPA directly from the signed archive
@@ -261,12 +265,14 @@ jobs:
           echo "===== Generated IPA ====="
           ls -lah "$RUNNER_TEMP/export"
 
-      # Save IPA as GitHub artifact
+      # Save IPA as GitHub artifact (a backup copy; TestFlight gets it below)
       - name: Upload IPA artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: workerapp-ipa
           path: ${{ runner.temp }}/export/WorkerApp.ipa
+          retention-days: 7
 
       # Upload IPA to App Store Connect / TestFlight
       - name: Upload IPA to App Store Connect
