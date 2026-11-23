@@ -1114,41 +1114,6 @@ export const HomeScreen: React.FC<MainTabScreenProps<'HomeTab'>> = ({ navigation
                   </View>
                 </TouchableOpacity>
               )})}
-
-              {/* "View All" tile — replaces the old header VIEW ALL link,
-                  same destination/functionality (navigation.navigate('Categories')),
-                  now presented as an extra grid card right after B2B instead
-                  of a separate text link above the grid. */}
-              {(() => {
-                const topCatColumns = Math.max(3, gridColumns);
-                const topCatCellWidth = Math.floor(screenWidth / topCatColumns) - 24;
-                const topCatImageHeight = topCatCellWidth;
-                const topCatTileHeight = Math.round(topCatCellWidth * (108 / 76));
-                return (
-                  <TouchableOpacity
-                    key="view-all"
-                    activeOpacity={1}
-                    className="active:scale-[0.98] items-center justify-start p-1 mb-2"
-                    style={{ width: `${100 / topCatColumns}%` }}
-                    onPress={() => navigation.navigate('Categories')}
-                  >
-                    <View
-                      className="items-center justify-center rounded-2xl overflow-hidden"
-                      style={{ width: topCatCellWidth, height: topCatTileHeight, backgroundColor: '#F1F5F9' }}
-                    >
-                      <View
-                        className="items-center justify-center rounded-full"
-                        style={{ width: Math.round(topCatImageHeight * 0.4), height: Math.round(topCatImageHeight * 0.4), backgroundColor: '#E2E8F0' }}
-                      >
-                        <LucideIcon name="LayoutGrid" size={Math.round(topCatImageHeight * 0.2)} color="#475569" />
-                      </View>
-                      <Text style={{ fontSize: 10, height: 30, backgroundColor: '#F1F5F9' }} className="text-slate-700 font-extrabold text-center leading-3 mt-1 px-1" numberOfLines={2}>
-                        {t.view_all || 'View All'}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })()}
             </View>
           </View>
 
