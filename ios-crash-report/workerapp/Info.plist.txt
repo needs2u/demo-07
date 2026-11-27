@@ -1,0 +1,113 @@
+Dict {
+    CFBundleURLTypes = Array {
+        Dict {
+            CFBundleURLSchemes = Array {
+                needs2upartner
+                com.needs2u.partner
+            }
+        }
+    }
+    DTCompiler = com.apple.compilers.llvm.clang.1_0
+    CFBundleInfoDictionaryVersion = 6.0
+    UIRequiredDeviceCapabilities = Array {
+        arm64
+    }
+    DTPlatformVersion = 26.5
+    UIRequiresFullScreen = false
+    CFBundleName = Needs2UPartner
+    DTSDKName = iphonesimulator26.5
+    NSPhotoLibraryUsageDescription = Needs2U Partner needs access to your photos to upload service verification images.
+    UISupportedInterfaceOrientations~ipad = Array {
+        UIInterfaceOrientationPortrait
+        UIInterfaceOrientationPortraitUpsideDown
+        UIInterfaceOrientationLandscapeLeft
+        UIInterfaceOrientationLandscapeRight
+    }
+    UIUserInterfaceStyle = Light
+    CFBundleIcons = Dict {
+        CFBundlePrimaryIcon = Dict {
+            CFBundleIconFiles = Array {
+                AppIcon60x60
+            }
+            CFBundleIconName = AppIcon
+        }
+    }
+    NSLocationTemporaryUsageDescriptionDictionary = Dict {
+        ExpoLocationFullAccuracy = Allow Needs2UPartner to access your precise location
+    }
+    UIStatusBarStyle = UIStatusBarStyleDefault
+    UIViewControllerBasedStatusBarAppearance = true
+    NSLocationAlwaysAndWhenInUseUsageDescription = Needs2U Partner needs location access to receive nearby job alerts and navigation.
+    CFBundleDisplayName = Needs2U Partner
+    LSRequiresIPhoneOS = true
+    NSLocationWhenInUseUsageDescription = Needs2U Partner needs location access to receive nearby job alerts and navigation.
+    UIBackgroundModes = Array {
+        audio
+    }
+    DTSDKBuild = 23F81a
+    NSCameraUsageDescription = Needs2U Partner needs access to your camera to capture work photos.
+    CFBundleShortVersionString = 4.0.2
+    CFBundleSupportedPlatforms = Array {
+        iPhoneSimulator
+    }
+    NSLocationAlwaysUsageDescription = Allow Needs2UPartner to access your location
+    UISupportedInterfaceOrientations = Array {
+        UIInterfaceOrientationPortrait
+        UIInterfaceOrientationPortraitUpsideDown
+        UIInterfaceOrientationLandscapeLeft
+        UIInterfaceOrientationLandscapeRight
+    }
+    BuildMachineOSBuild = 25G332
+    DTPlatformBuild = 23F81a
+    CFBundlePackageType = APPL
+    DTXcodeBuild = 17F113
+    CFBundleDevelopmentRegion = en
+    MinimumOSVersion = 16.4
+    CFBundleVersion = 13
+    NSSpeechRecognitionUsageDescription = Needs2U Partner uses speech recognition to convert your spoken words into job searches.
+    RCTRootViewBackgroundColor = 4294967295
+    UIAppFonts = Array {
+        Inter_400Regular.ttf
+        Inter_500Medium.ttf
+    }
+    UIDeviceFamily = Array {
+        1
+        2
+    }
+    UILaunchStoryboardName = SplashScreen
+    NSMicrophoneUsageDescription = Needs2U Partner requires microphone access for voice search and hands-free job queries.
+    NSMotionUsageDescription = Allow Needs2UPartner to detect your current motion activity
+    CFBundleIdentifier = com.needs2u.partner
+    RCTMetroPort = 
+    RCTNewArchEnabled = true
+    DTXcode = 2660
+    UIApplicationSceneManifest = Dict {
+        UIApplicationSupportsMultipleScenes = false
+        UISceneConfigurations = Dict {
+            UIWindowSceneSessionRoleApplication = Array {
+                Dict {
+                    UISceneDelegateClassName = Needs2UPartner.SceneDelegate
+                    UISceneConfigurationName = Default Configuration
+                }
+            }
+        }
+    }
+    CFBundleExecutable = Needs2UPartner
+    NSAppTransportSecurity = Dict {
+        NSAllowsArbitraryLoads = false
+        NSAllowsLocalNetworking = true
+    }
+    LSMinimumSystemVersion = 12.0
+    CFBundleIcons~ipad = Dict {
+        CFBundlePrimaryIcon = Dict {
+            CFBundleIconFiles = Array {
+                AppIcon60x60
+                AppIcon76x76
+            }
+            CFBundleIconName = AppIcon
+        }
+    }
+    CFBundleSignature = ????
+    DTPlatformName = iphonesimulator
+    CADisableMinimumFrameDurationOnPhone = true
+}
