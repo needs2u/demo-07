@@ -1,0 +1,9 @@
+2026-11-27 04:50:20.943 Needs2UPartner[15012:53266] You've implemented -[<UIApplicationDelegate> application:performFetchWithCompletionHandler:], but you still need to add "fetch" to the list of your supported UIBackgroundModes in your Info.plist.
+2026-11-27 04:50:20.943 Needs2UPartner[15012:53266] You've implemented -[<UIApplicationDelegate> application:didReceiveRemoteNotification:fetchCompletionHandler:], but you still need to add "remote-notification" to the list of your supported UIBackgroundModes in your Info.plist.
+2026-11-27 04:50:20.944 Needs2UPartner[15012:53266] _setUpFeatureFlags called with release level 2
+WARNING: Logging before InitGoogleLogging() is written to STDERR
+W1127 04:50:21.167599 1876832256 ReactInstance.cpp:312] ReactInstance: evaluateJavaScript() with JS bundle
+2026-11-27 04:50:21.692 Needs2UPartner[15012:53266] Unbalanced calls to begin/end appearance transitions for <ExpoVideo.OrientationAVPlayerViewController: 0x104d84000>.
+I1127 04:50:21.737550 1876832256 UIManagerBinding.cpp:150] instanceHandle is null, event of type topLoad will be dropped
+2026-11-27 04:50:26.342 Needs2UPartner[15012:53266] Unbalanced calls to begin/end appearance transitions for <ExpoVideo.OrientationAVPlayerViewController: 0x104d84000>.
+com.needs2u.partner: 15012

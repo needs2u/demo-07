@@ -1,0 +1,13 @@
+commit: 4f3361dcb5a8aca6855ddacf90e13cb724a8b9ec
+app: /Users/runner/work/_temp/dd/Build/Products/Release-iphonesimulator/Needs2U.app
+executable: Needs2U | bundle: com.needs2u.customer | version: 1.0.1 (13)
+== @rpath libraries missing from the app:
+(end)
+main.jsbundle: present ( 8795913 bytes)
+simulator:     iPhone 17 Pro (6F076DFB-80FD-49B9-9B76-5B3E028B2E1E) (Shutdown) 
+after ~5s: NOT RUNNING
+after ~20s: running
+after ~35s: running
+after ~50s: running
+== crash reports:
+(end)
