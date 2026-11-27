@@ -15,9 +15,11 @@ type SmsConsentNative = {
 const native = Platform.OS === 'android' ? requireOptionalNativeModule<SmsConsentNative>('SmsConsent') : null;
 
 // The first run of exactly `length` digits in the message, e.g. "555587" in
-// "555587 is your Needs2U login OTP…".
+// "555587 is your Needs2U login OTP…". The backslashes are doubled: in a
+// template string "\d" is just "d", and the pattern then looked for the
+// letter d, so no code was ever found and the boxes stayed empty after Allow.
 const extractCode = (message: string, length: number): string | null =>
-  message.match(new RegExp(`(?:^|\D)(\d{${length}})(?:\D|$)`))?.[1] ?? null;
+  message.match(new RegExp(`(?:^|\\D)(\\d{${length}})(?:\\D|$)`))?.[1] ?? null;
 
 // Starts listening and returns a function that stops it. Keeps listening
 // after each code, so a resent OTP is picked up too.

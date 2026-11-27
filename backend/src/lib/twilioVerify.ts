@@ -3,7 +3,7 @@ import prisma from '../prismaClient';
 import { renderEmail, getLogoAttachments, paragraph, sectionTitle, bullets, callout, otpBlock } from '../utils/emailLayout';
 import { randomInt } from 'crypto';
 import { SmsTemplateKey, OTP_VALID_MINUTES } from './smsTemplates';
-import { missingSmsConfig, sendTemplateSms, toIndianMobile } from './sms';
+import { missingSmsConfig, sendTemplateSms, SmsRejectedError, toIndianMobile } from './sms';
 import { tooOften } from './rateLimit';
 import { resendClient } from '../utils/resendClient';
 
@@ -61,6 +61,89 @@ const codeToSend = async (storeKey: string): Promise<{ code: string; reused: boo
 // out (reused) stays: that earlier text may still arrive.
 const dropUnsentOtp = (storeKey: string, reused: boolean) =>
   reused ? Promise.resolve() : prisma.otpRequest.delete({ where: { identifier: storeKey } }).then(() => undefined, () => undefined);
+
+// What the app shows when neither a text nor an email could go out.
+const NOT_SENT_MESSAGE = 'The code could not be sent right now. Please try again in a minute.';
+
+// How long a send waits for the SMS gateway before answering the app.
+// Sands often takes 10-15 seconds to answer although the text goes out at
+// once; waiting for it made "Get OTP" slow, and when it took longer than our
+// limit the app got a server error for a code that then arrived (and had
+// been thrown away). The code is saved before sending, so answering early
+// is safe: the text works whenever it arrives.
+const SMS_ANSWER_WAIT_MS = 3000;
+
+type SmsDispatch = { outcome: 'sent' | 'pending' } | { outcome: 'failed'; error: Error };
+
+// Starts the text and waits up to SMS_ANSWER_WAIT_MS for the gateway:
+// 'sent' when it accepted, 'failed' when it refused or couldn't be reached,
+// 'pending' when it hadn't answered yet. A pending request carries on;
+// onLateFailure runs if it then fails.
+const dispatchSms = async (
+  mobile: string,
+  template: SmsTemplateKey,
+  code: string,
+  onLateFailure?: (error: Error) => void
+): Promise<SmsDispatch> => {
+  const attempt: Promise<SmsDispatch> = sendTemplateSms(mobile, template, [code]).then(
+    () => ({ outcome: 'sent' as const }),
+    (error: Error) => {
+      const how = error instanceof SmsRejectedError ? 'refused' : 'failed';
+      console.error(`[OTP] SMS ${how}: ${error.message}`);
+      return { outcome: 'failed' as const, error };
+    }
+  );
+  let timer: NodeJS.Timeout | undefined;
+  const waited = new Promise<SmsDispatch>((resolve) => {
+    timer = setTimeout(() => resolve({ outcome: 'pending' }), SMS_ANSWER_WAIT_MS);
+  });
+  const first = await Promise.race([attempt, waited]);
+  clearTimeout(timer);
+  if (first.outcome === 'pending') {
+    attempt.then((late) => {
+      if (late.outcome === 'failed') onLateFailure?.(late.error);
+      else console.log(`[OTP] SMS to ******${mobile.slice(-4)} accepted after the app was answered`);
+    });
+  }
+  return first;
+};
+
+// The code by email (Resend). Throws when it could not be sent.
+const sendOtpEmail = async (to: string, otpCode: string): Promise<void> => {
+  const resend = resendClient();
+  if (!resend) throw new Error('Email is not set up');
+  const response = await resend.emails.send({
+    from: `Needs2U <${FROM_EMAIL}>`,
+    to,
+    subject: 'Your Needs2U Verification Code',
+    html: renderEmail({
+      preheader: `Your Needs2U verification code is ${otpCode}. It is valid for 5 minutes.`,
+      title: "Verify it's you",
+      subtitle: 'One-time password for your Needs2U account',
+      footerNote: 'You are receiving this email because a verification code was requested for this email address on Needs2U.',
+      bodyHtml: [
+        paragraph('Hello,'),
+        paragraph('Use the one-time password (OTP) below to continue in the Needs2U app.'),
+        otpBlock(otpCode, 'Valid for 5 minutes'),
+        sectionTitle('Keep your account safe'),
+        bullets([
+          '<strong>Never share this code</strong> with anyone. Needs2U staff will never ask you for it.',
+          'Enter it only inside the Needs2U app.',
+          'The code works once and expires 5 minutes after it was sent.',
+        ]),
+        callout(
+          "Didn't request this?",
+          'You can safely ignore this email. Someone may have entered your details by mistake, and your account stays secure as long as you do not share the code.'
+        ),
+      ].join(''),
+    }),
+    attachments: getLogoAttachments(),
+  });
+  if (response.error) {
+    throw new Error(response.error.message || 'Resend API returned an error');
+  }
+  console.log(`[OTP] Sent OTP to email: ${to}`);
+};
 
 // Checks a code against the one stored for `storeKey`. A right code is used
 // up; after MAX_OTP_ATTEMPTS wrong ones the code is thrown away.
@@ -149,20 +232,23 @@ export const sendTwilioOTP = async (identifier: string, email?: string, options:
   // OTP_VALID_MINUTES; the SMS templates say 5 minutes too.
   await storeOtp(storeKey, otpCode);
   try {
-    // SMS first, when a template is set up for this flow. A failed SMS is
-    // logged and email goes out instead.
+    // SMS first, when a template is set up for this flow. A text the gateway
+    // refuses (or that can't reach it) is logged and email goes out instead.
     let smsSent = false;
+    let emailed = false;
     if (options.smsTemplate && targetPhone) {
       const missing = missingSmsConfig(options.smsTemplate);
       if (missing.length > 0) {
         console.warn(`[OTP] SMS not configured for ${options.smsTemplate} (missing ${missing.join(', ')}), using email`);
       } else {
-        try {
-          await sendTemplateSms(targetPhone, options.smsTemplate, [otpCode]);
-          smsSent = true;
-        } catch (error: any) {
-          console.error(`[OTP] SMS dispatch failed: ${error.message}`);
-        }
+        // Refused after the app was already told the code is on its way:
+        // email it instead, when there is an address and it wasn't emailed.
+        const emailInstead = () => {
+          if (!targetEmail || emailed) return;
+          sendOtpEmail(targetEmail, otpCode).catch((error) => console.error(`[OTP] Fallback email failed too: ${error.message}`));
+        };
+        const sms = await dispatchSms(targetPhone, options.smsTemplate, otpCode, emailInstead);
+        smsSent = sms.outcome !== 'failed';
       }
     }
 
@@ -172,42 +258,10 @@ export const sendTwilioOTP = async (identifier: string, email?: string, options:
       return { status: 'pending', sms: true };
     }
 
-    const resend = resendClient();
-    if (targetEmail && resend) {
+    if (targetEmail && resendClient()) {
       try {
-        const response = await resend.emails.send({
-          from: `Needs2U <${FROM_EMAIL}>`,
-          to: targetEmail,
-          subject: 'Your Needs2U Verification Code',
-          html: renderEmail({
-            preheader: `Your Needs2U verification code is ${otpCode}. It is valid for 5 minutes.`,
-            title: "Verify it's you",
-            subtitle: 'One-time password for your Needs2U account',
-            footerNote: 'You are receiving this email because a verification code was requested for this email address on Needs2U.',
-            bodyHtml: [
-              paragraph('Hello,'),
-              paragraph('Use the one-time password (OTP) below to continue in the Needs2U app.'),
-              otpBlock(otpCode, 'Valid for 5 minutes'),
-              sectionTitle('Keep your account safe'),
-              bullets([
-                '<strong>Never share this code</strong> with anyone. Needs2U staff will never ask you for it.',
-                'Enter it only inside the Needs2U app.',
-                'The code works once and expires 5 minutes after it was sent.',
-              ]),
-              callout(
-                "Didn't request this?",
-                'You can safely ignore this email. Someone may have entered your details by mistake, and your account stays secure as long as you do not share the code.'
-              ),
-            ].join(''),
-          }),
-          attachments: getLogoAttachments(),
-        });
-      
-        if (response.error) {
-          throw new Error(response.error.message || 'Resend API returned an error');
-        }
-
-        console.log(`[OTP] Sent OTP to email: ${targetEmail}`);
+        await sendOtpEmail(targetEmail, otpCode);
+        emailed = true;
         return { status: 'pending', email: targetEmail, sms: smsSent };
       } catch (error: any) {
         console.error(`[OTP] Resend email dispatch failed: ${error.message}`);
@@ -215,15 +269,14 @@ export const sendTwilioOTP = async (identifier: string, email?: string, options:
         if (smsSent) {
           return { status: 'pending', sms: true };
         }
-        throw new Error(`Email delivery failed: ${error.message || 'Unable to send OTP email'}`);
+        throw new Error(NOT_SENT_MESSAGE);
       }
     } else if (smsSent) {
       // No email could be sent (email is not set up), but the SMS went out.
       return { status: 'pending', sms: true };
-    } else if (targetEmail) {
-      throw new Error('The code could not be sent right now. Please try again later.');
     } else {
-      throw new Error(`No email address provided or found for ${identifier}. Please provide a valid email.`);
+      console.error(`[OTP] Nothing could be sent for ${isEmail ? 'an email address' : `******${storeKey.slice(-4)}`} (no SMS, ${targetEmail ? 'email not set up' : 'no email on file'})`);
+      throw new Error(NOT_SENT_MESSAGE);
     }
   } catch (error) {
     // Nothing went out: a new code is dropped again.
@@ -252,12 +305,11 @@ const sendSmsOnlyOTP = async (storeKey: string, mobile: string, template: SmsTem
   // saved before the text goes out.
   const { code: otpCode, reused } = await codeToSend(storeKey);
   await storeOtp(storeKey, otpCode);
-  try {
-    await sendTemplateSms(mobile, template, [otpCode]);
-  } catch (error) {
+  const sms = await dispatchSms(mobile, template, otpCode);
+  if (sms.outcome === 'failed') {
     // Nothing went out, so no new code to try, and no wait before resending.
     await dropUnsentOtp(storeKey, reused);
-    throw error;
+    throw sms.error;
   }
 };
 

@@ -43,6 +43,17 @@ export const toIndianMobile = (input: string | null | undefined): string | null 
   return /^[6-9]\d{9}$/.test(digits) ? digits : null;
 };
 
+// Sands answered and refused the text (wrong key, sender, wording...), as
+// opposed to a slow or failed connection, where it may still go out.
+export class SmsRejectedError extends Error {}
+
+// How long one request to Sands may take before we give up on it. Sands
+// often takes 10-15 seconds to answer although the text goes out at once,
+// and cutting the request off at 15 seconds made OTPs that were on their way
+// look failed. Callers don't wait this long (see dispatchSms in
+// twilioVerify.ts); this only bounds the request itself.
+const SANDS_TIMEOUT_MS = 60_000;
+
 export const sendTemplateSms = async (phone: string, key: SmsTemplateKey, values: string[]): Promise<void> => {
   const mobile = toIndianMobile(phone);
   if (!mobile) throw new Error('Not a valid Indian mobile number');
@@ -52,7 +63,7 @@ export const sendTemplateSms = async (phone: string, key: SmsTemplateKey, values
   if (!apikey || !senderid) throw new Error(`SMS is not configured for ${key}`);
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000);
+  const timer = setTimeout(() => controller.abort(), SANDS_TIMEOUT_MS);
   try {
     const response = await fetch(SANDS_SEND_URL, {
       method: 'POST',
@@ -76,7 +87,7 @@ export const sendTemplateSms = async (phone: string, key: SmsTemplateKey, values
     // isError: false means accepted for sending, not delivered — see the
     // troubleshooting note at the top of this file.
     if (!response.ok || data?.isError !== false) {
-      throw new Error(data?.errorMessage || `Sands SMS responded ${response.status}`);
+      throw new SmsRejectedError(data?.errorMessage || `Sands SMS responded ${response.status}`);
     }
     // Logged without the code itself.
     console.log(`[SMS] ${key} sent to ******${mobile.slice(-4)} (campaign ${data?.campaignId ?? '—'})`);
