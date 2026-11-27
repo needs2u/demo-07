@@ -1,4 +1,0 @@
-dyld[26008]: Symbol not found: _OBJC_CLASS_$_RCTStatusBarAppearance
-  Referenced from: <22E2FFC2-8158-3C5E-A10F-0149091237E6> /Users/runner/Library/Developer/CoreSimulator/Devices/6F076DFB-80FD-49B9-9B76-5B3E028B2E1E/data/Containers/Bundle/Application/6D2344D7-9F7D-40E7-8D65-128EF7398A82/Needs2U.app/Frameworks/ExpoModulesCore.framework/ExpoModulesCore
-  Expected in:     <450E05D8-5361-3A58-9AE7-9DB64DEF558A> /Users/runner/Library/Developer/CoreSimulator/Devices/6F076DFB-80FD-49B9-9B76-5B3E028B2E1E/data/Containers/Bundle/Application/6D2344D7-9F7D-40E7-8D65-128EF7398A82/Needs2U.app/Frameworks/React.framework/React
-com.needs2u.customer: 26008

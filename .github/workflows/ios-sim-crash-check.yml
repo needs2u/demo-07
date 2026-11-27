@@ -1,4 +1,4 @@
-name: iOS crash check - Customer App (simulator)
+name: iOS crash check - simulator
 
 # Temporary diagnosis for "the iOS app closes as soon as it opens"
 # (1.0.1 (13)). Builds the customer app in Release for the iOS simulator,
@@ -10,7 +10,7 @@ name: iOS crash check - Customer App (simulator)
 on:
   push:
     branches: [ci/ios-sim-crash-check]
-    paths: ['.github/workflows/ios-sim-crash-check.yml']
+    paths: ['.github/workflows/ios-sim-crash-check.yml', 'customerapp/package*.json', 'workerapp/package*.json']
   workflow_dispatch:
 
 permissions:
@@ -20,10 +20,14 @@ jobs:
   check:
     runs-on: macos-26
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [customerapp, workerapp]
 
     defaults:
       run:
-        working-directory: customerapp
+        working-directory: ${{ matrix.app }}
 
     steps:
       - uses: actions/checkout@v4
@@ -44,11 +48,11 @@ jobs:
         run: npx expo prebuild -p ios --clean --no-install
 
       - name: Install CocoaPods dependencies
-        working-directory: customerapp/ios
+        working-directory: ${{ matrix.app }}/ios
         run: pod install
 
       - name: Build Release for the simulator
-        working-directory: customerapp/ios
+        working-directory: ${{ matrix.app }}/ios
         run: |
           set -o pipefail
           WS=$(ls -d *.xcworkspace | head -1)
@@ -65,7 +69,7 @@ jobs:
         if: always()
         run: |
           set +e
-          OUT="$GITHUB_WORKSPACE/ios-crash-report"
+          OUT="$GITHUB_WORKSPACE/ios-crash-report/${{ matrix.app }}"
           rm -rf "$OUT"; mkdir -p "$OUT"
           R="$OUT/report.txt"
           echo "commit: $GITHUB_SHA" > "$R"
@@ -131,5 +135,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f ios-crash-report
-          git commit -m "iOS simulator crash check: report" || exit 0
-          git push origin HEAD:ci/ios-sim-crash-check
+          git commit -m "iOS simulator crash check: ${{ matrix.app }} report" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase -q origin ci/ios-sim-crash-check && git push -q origin HEAD:ci/ios-sim-crash-check && break; sleep 7; done
