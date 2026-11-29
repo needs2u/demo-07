@@ -2,7 +2,7 @@
   "expo": {
     "name": "Needs2U Partner",
     "slug": "needs2u",
-    "version": "4.0.2",
+    "version": "4.0.3",
     "scheme": "needs2upartner",
     "orientation": "default",
     "icon": "./assets/app-icon/icon-1024.png",
@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.needs2u.partner",
-      "buildNumber": "14",
+      "buildNumber": "15",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Needs2U Partner requires microphone access for voice search and hands-free job queries.",
         "NSSpeechRecognitionUsageDescription": "Needs2U Partner uses speech recognition to convert your spoken words into job searches.",
