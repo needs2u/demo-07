@@ -2,7 +2,7 @@
   "expo": {
     "name": "Needs2U",
     "slug": "customerapp",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "scheme": "needs2ucustomer",
     "orientation": "default",
     "icon": "./assets/app-icon/icon-1024.png",
@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.needs2u.customer",
-      "buildNumber": "14",
+      "buildNumber": "15",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Needs2U requires microphone access for voice search and hands-free service queries.",
         "NSSpeechRecognitionUsageDescription": "Needs2U uses speech recognition to convert your spoken words into search queries.",
