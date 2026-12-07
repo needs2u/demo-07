@@ -108,6 +108,35 @@ const pickFromGallery = async (options: PickImagesOptions): Promise<string[]> =>
   }
 };
 
+// A live photo from the camera only (front camera first), e.g. a tenant's
+// photo when they sign an agreement. null when cancelled.
+export const takeLivePhoto = async (): Promise<string | null> => {
+  try {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Camera Access Needed', 'Please allow camera access to take the photo.');
+      return null;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images'],
+      cameraType: ImagePicker.CameraType.front,
+      allowsEditing: false,
+      quality: 0.6,
+    });
+    let assets = !result.canceled ? result.assets : null;
+    if (!assets?.length && Platform.OS === 'android') {
+      const pending = await ImagePicker.getPendingResultAsync();
+      if (pending && 'canceled' in pending && !pending.canceled) assets = pending.assets;
+    }
+    if (!assets?.length) return null;
+    return await downscaleImage(assets[0].uri, 0.7, assets[0]);
+  } catch (error) {
+    console.warn('Error taking live photo:', error);
+    Alert.alert('Camera Error', 'Could not open the camera. Please try again.');
+    return null;
+  }
+};
+
 export function pickImages(options: PickImagesOptions = {}): Promise<string[]> {
   return new Promise((resolve) => {
     Alert.alert(

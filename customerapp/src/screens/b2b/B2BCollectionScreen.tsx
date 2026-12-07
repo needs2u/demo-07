@@ -69,7 +69,7 @@ export default function B2BCollectionScreen({ navigation, route }: any) {
   const contentStyle = { padding: 16, paddingBottom: insets.bottom + 24 };
 
   return (
-    <View style={{ flex: 1, backgroundColor: B.bg }}>
+    <View style={{ flex: 1, backgroundColor: B.page }}>
       <B2BHeader title={TITLES[mode]} onBack={() => navigation.goBack()} />
       {loading ? (
         <Loading />

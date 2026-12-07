@@ -116,8 +116,13 @@ api.interceptors.response.use(
   }
 );
 
+// Sending a code waits on the SMS gateway, so it gets longer than the usual
+// 10 s; with no answer at all the text may still be on its way.
+export const OTP_SEND_TIMEOUT_MS = 30000;
+export const isNoReplyError = (err: any) => !!err && !err.response;
+
 export const sendOtp = async (phone: string) => {
-  const response = await api.post('/api/workers/send-otp', { phone });
+  const response = await api.post('/api/workers/send-otp', { phone }, { timeout: OTP_SEND_TIMEOUT_MS });
   return response.data;
 };
 
@@ -141,7 +146,7 @@ export const registerWorker = async (data: any) => {
 // `required: false` means the server has no SMS set up, so there is nothing
 // to confirm.
 export const sendPartnerPhoneOtp = async (phone: string): Promise<{ required: boolean }> => {
-  const response = await api.post('/api/workers/send-phone-otp', { phone });
+  const response = await api.post('/api/workers/send-phone-otp', { phone }, { timeout: OTP_SEND_TIMEOUT_MS });
   return response.data;
 };
 
@@ -491,6 +496,20 @@ export const uploadImage = async (uri: string): Promise<string> => {
   // a PDF as "image/pdf" and can make some viewers refuse to render it.
   const contentType = ext === 'pdf' ? 'application/pdf' : `image/${ext === 'jpg' ? 'jpeg' : ext}`;
   const path = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+
+  // Local development only (workerapp/.env): files go to the local backend's
+  // own uploads folder instead of the live storage bucket. Release builds
+  // never set this, so they always use Supabase below.
+  if (process.env.EXPO_PUBLIC_LOCAL_UPLOADS === 'true') {
+    const form = new FormData();
+    if (Platform.OS === 'web') {
+      form.append('image', await (await fetch(uri)).blob(), filename);
+    } else {
+      form.append('image', { uri, name: filename, type: contentType } as any);
+    }
+    const { data } = await api.post('/api/upload', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 60000 });
+    return data.url;
+  }
 
   let uploadBody: ArrayBuffer | Blob;
   if (Platform.OS === 'web') {

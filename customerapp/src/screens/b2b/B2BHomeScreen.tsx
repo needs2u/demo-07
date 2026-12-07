@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
@@ -11,6 +12,7 @@ import useResponsive from '../../lib/useResponsive';
 import { b2bApi, B2BBusiness, B2BCategory } from './b2bApi';
 import { B, BusinessCard, CategoryTile, SearchField, SectionHeader, Loading } from './b2bUi';
 import { useSaveToggle } from './useSaveToggle';
+import { useLiveEvent } from '../../lib/liveEvents';
 
 // The three ways into the marketplace, straight under the hero.
 const ENTRIES = [
@@ -37,7 +39,7 @@ export default function B2BHomeScreen({ navigation }: any) {
   const load = useCallback(async () => {
     try {
       const [rows, promotedRows] = await Promise.all([
-        b2bApi.categories(),
+        b2bApi.browseCategories(),
         b2bApi.businesses({ promoted: 1, sort: 'relevance', limit: 10 }).catch(() => [] as B2BBusiness[]),
       ]);
       setCategories(rows);
@@ -53,6 +55,8 @@ export default function B2BHomeScreen({ navigation }: any) {
   // Refetched on every visit so a category admin adds or switches off shows
   // up without restarting the app.
   useFocusEffect(useCallback(() => { load(); }, [load]));
+  // Admin changed a category or its icon: show it now.
+  useLiveEvent('b2b_catalog_updated', () => { load(); });
 
   // Busiest categories first; ties keep admin's alphabetical order.
   const popular = [...categories].sort((a, b) => b.businessCount - a.businessCount).slice(0, POPULAR_LIMIT);
@@ -68,44 +72,45 @@ export default function B2BHomeScreen({ navigation }: any) {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: B.bg }}>
+    <View style={{ flex: 1, backgroundColor: B.page }}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: tabBarClearance }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={B.primary} />}
       >
         <LinearGradient
-          colors={[B.primaryDark, B.primary]}
+          colors={[B.headerTop, B.headerBottom]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={{ paddingTop: insets.top + 10, paddingHorizontal: 16, paddingBottom: 22, borderBottomLeftRadius: 22, borderBottomRightRadius: 22 }}
         >
+          <StatusBar style="dark" />
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <TouchableOpacity onPress={() => navigation.navigate('HomeTab')} hitSlop={12} style={{ marginRight: 10 }}>
-              <LucideIcon name="ArrowLeft" size={22} color="#fff" />
+              <LucideIcon name="ArrowLeft" size={22} color={B.headerText} />
             </TouchableOpacity>
-            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 20 }}>Needs2U</Text>
-            <View style={{ backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2, marginLeft: 8 }}>
+            <Text style={{ color: B.headerText, fontWeight: '800', fontSize: 20 }}>Needs2U</Text>
+            <View style={{ backgroundColor: B.primary, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2, marginLeft: 8 }}>
               <Text style={{ color: '#fff', fontWeight: '800', fontSize: 11 }}>B2B</Text>
             </View>
             <View style={{ flex: 1 }} />
             <TouchableOpacity onPress={() => navigation.navigate('Address')} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', maxWidth: 150 }}>
-              <LucideIcon name="MapPin" size={14} color="#fff" />
-              <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13, marginLeft: 4, flexShrink: 1 }} numberOfLines={1}>{city}</Text>
-              <LucideIcon name="ChevronDown" size={14} color="#fff" />
+              <LucideIcon name="MapPin" size={14} color={B.headerText} />
+              <Text style={{ color: B.headerText, fontWeight: '700', fontSize: 13, marginLeft: 4, flexShrink: 1 }} numberOfLines={1}>{city}</Text>
+              <LucideIcon name="ChevronDown" size={14} color={B.headerText} />
             </TouchableOpacity>
           </View>
 
-          <Text style={{ color: '#fff', fontWeight: '800', fontSize: 22, lineHeight: 28, marginTop: 18 }}>
+          <Text style={{ color: B.headerText, fontWeight: '800', fontSize: 22, lineHeight: 28, marginTop: 18 }}>
             Find the right businesses,{'\n'}products & services for your needs
           </Text>
-          <Text style={{ color: 'rgba(255,255,255,0.85)', fontSize: 13, marginTop: 6, lineHeight: 18 }}>
+          <Text style={{ color: B.headerSub, fontSize: 13, marginTop: 6, lineHeight: 18 }}>
             Connect with trusted suppliers, manufacturers and service providers.
           </Text>
 
           <SearchField
             onPress={() => navigation.navigate('B2BSearch', { fresh: Date.now() })}
-            style={{ marginTop: 16, borderWidth: 0 }}
+            style={{ marginTop: 16, borderWidth: 1, borderColor: '#D6E0F5' }}
             right={<VoiceSearchButton finalOnly onResult={(text) => navigation.navigate('B2BSearch', { query: text, fresh: Date.now() })} size={16} color={B.primary} />}
           />
         </LinearGradient>
@@ -149,6 +154,7 @@ export default function B2BHomeScreen({ navigation }: any) {
                   key={category.id}
                   name={category.name}
                   icon={category.icon}
+                  image={category.image}
                   index={index}
                   width={tileWidth}
                   onPress={() => navigation.navigate('B2BCategory', { name: category.name })}

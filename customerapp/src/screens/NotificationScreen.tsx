@@ -9,6 +9,7 @@ import { useShallow } from 'zustand/react/shallow';
 import apiClient from '../api/client';
 import { useResponsive } from '../lib/useResponsive';
 import { BackButton } from '../components/BackButton';
+import { openPgNotification } from '../lib/pgNotification';
 
 export const NotificationScreen: React.FC<RootStackScreenProps<'Notifications'>> = ({ navigation }) => {
   const { isTablet, layout } = useResponsive();
@@ -76,6 +77,8 @@ export const NotificationScreen: React.FC<RootStackScreenProps<'Notifications'>>
       } else {
         nav.navigate('B2BProfile', { id: String(data.businessId) });
       }
+    } else if (data.type === 'pg') {
+      openPgNotification((screen, params) => nav.navigate(screen, params), data);
     } else if (data.type === 'b2b_listing') {
       nav.navigate('MyB2BBusinesses');
     } else if (data.type === 'b2b_review') {

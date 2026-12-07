@@ -117,6 +117,17 @@ CREATE TABLE IF NOT EXISTS "B2BSubCategory" (
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS "B2BSubCategory_categoryId_idx" ON "B2BSubCategory"("categoryId");
+-- An icon uploaded in admin (image URL), shown in the app instead of "icon".
+ALTER TABLE "B2BSubCategory" ADD COLUMN IF NOT EXISTS "image" TEXT;
+
+-- Icons for the categories business owners typed in themselves, by name.
+CREATE TABLE IF NOT EXISTS "B2BCustomCategoryIcon" (
+    "key" TEXT PRIMARY KEY,
+    "name" TEXT NOT NULL,
+    "image" TEXT NOT NULL,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+ALTER TABLE "B2BCustomCategoryIcon" ENABLE ROW LEVEL SECURITY;
 
 -- -----------------------------------------------------------------------------
 -- 8. B2BBusiness: keep the rating figures a listing had before real reviews
@@ -140,6 +151,14 @@ CREATE INDEX IF NOT EXISTS "CouponUsage_userId_couponId_idx" ON "CouponUsage"("u
 
 -- B2B: a removed listing that has history is archived, not deleted.
 ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "archivedAt" TIMESTAMP(3);
+-- What a business offers (products / services / both) and the details asked
+-- for each. Added columns only; existing listings keep everything.
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "offers" TEXT;
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "brands" TEXT[] DEFAULT ARRAY[]::TEXT[];
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "supplyRange" TEXT;
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "serviceModes" TEXT[] DEFAULT ARRAY[]::TEXT[];
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "serviceAreas" TEXT;
+ALTER TABLE "B2BBusiness" ADD COLUMN IF NOT EXISTS "experienceYears" INTEGER;
 
 -- B2B: indexes for the lookups every screen makes.
 CREATE INDEX IF NOT EXISTS "B2BBusiness_userId_idx" ON "B2BBusiness"("userId");

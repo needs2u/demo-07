@@ -23,6 +23,9 @@ export const B2B_PLAN_PAYMENT = 'b2b-plan';
 // A rental listing or plan paid for in the app (lib/rentalCosts.ts). Not a
 // wallet movement either.
 export const RENTAL_PAYMENT = 'rental-listing';
+// A PG Management plan paid for in the app (lib/pgPlans.ts). Not a wallet
+// movement either.
+export const PG_PLAN_PAYMENT = 'pg-plan';
 
 export const lockOrder = (tx: Prisma.TransactionClient, orderId: string) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderId}))`;
@@ -33,7 +36,7 @@ export const amountAppliedToOrder = async (db: Db, orderId: string): Promise<num
     db.booking.aggregate({ where: { razorpayOrderId: orderId, paymentStatus: 'Paid' }, _sum: { totalAmount: true } }),
     db.booking.aggregate({ where: { razorpayOrderId: orderId, paymentStatus: ADVANCE_PAID }, _sum: { advanceAmount: true } }),
     // Wallet top-ups (customer or partner), bills and B2B plans paid from this order.
-    db.transaction.aggregate({ where: { razorpayOrderId: orderId, type: { in: ['credit', BOOKING_PAYMENT, B2B_PLAN_PAYMENT, RENTAL_PAYMENT] } }, _sum: { amount: true } }),
+    db.transaction.aggregate({ where: { razorpayOrderId: orderId, type: { in: ['credit', BOOKING_PAYMENT, B2B_PLAN_PAYMENT, RENTAL_PAYMENT, PG_PLAN_PAYMENT] } }, _sum: { amount: true } }),
   ]);
   return (paidAgg._sum.totalAmount || 0) + (advanceAgg._sum.advanceAmount || 0) + (recordedAgg._sum.amount || 0);
 };

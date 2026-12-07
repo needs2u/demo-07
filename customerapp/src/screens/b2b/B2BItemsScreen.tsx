@@ -124,7 +124,7 @@ export default function B2BItemsScreen({ navigation, route }: any) {
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: B.bg }}>
+    <View style={{ flex: 1, backgroundColor: B.page }}>
       <B2BHeader title={businessId ? 'Products & Services' : type === 'product' ? 'Products' : 'Services'} onBack={() => navigation.goBack()} />
 
       {businessId ? (

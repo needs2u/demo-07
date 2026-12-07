@@ -3,6 +3,7 @@ import { ArrowUpDown, Check, Download, Filter, Search, SlidersHorizontal, X } fr
 import { StatusBadge } from "./StatusBadge";
 import { TableRowsSkeleton } from "./Loading";
 import { toast } from "sonner";
+import { exportAllDetails, exportFileName } from "@/lib/exportRows";
 
 export type Column<T> = {
   key: keyof T | string;
@@ -11,6 +12,9 @@ export type Column<T> = {
   render?: (row: T) => ReactNode;
   status?: boolean;
   mono?: boolean;
+  // What the column sorts by, when the shown text doesn't sort right (dates:
+  // "10 Nov 2026" would otherwise sort by the day number).
+  sortValue?: (row: T) => number | string | null | undefined;
 };
 
 function nodeToText(n: ReactNode): string {
@@ -22,7 +26,10 @@ function nodeToText(n: ReactNode): string {
     if (n.type === "img") {
       return String((n.props as any).src || "");
     }
-    return nodeToText((n.props as any)?.children);
+    // A component that takes its text as a prop (<StatusBadge value="Paid" />).
+    const props = n.props as any;
+    if (props?.children == null && typeof props?.value === "string") return props.value;
+    return nodeToText(props?.children);
   }
   return "";
 }
@@ -78,6 +85,14 @@ export function DataTable<T extends Record<string, any>>({
       const col = columns.find((c) => String(c.key) === sortKey);
       if (col) {
         out = [...out].sort((a, b) => {
+          if (col.sortValue) {
+            // Rows with no value go last, whichever way it is sorted.
+            const as = col.sortValue(a), bs = col.sortValue(b);
+            const aNone = as == null || as === "", bNone = bs == null || bs === "";
+            if (aNone || bNone) return aNone === bNone ? 0 : aNone ? 1 : -1;
+            const cmp = typeof as === "number" && typeof bs === "number" ? as - bs : String(as).localeCompare(String(bs));
+            return sortDir === "asc" ? cmp : -cmp;
+          }
           const av = col.render ? nodeToText(col.render(a)) : a[col.key as keyof T];
           const bv = col.render ? nodeToText(col.render(b)) : b[col.key as keyof T];
           const an = typeof av === "number" ? av : parseFloat(String(av).replace(/[^\d.-]/g, ""));
@@ -100,46 +115,24 @@ export function DataTable<T extends Record<string, any>>({
     else { setSortKey(k); setSortDir("asc"); }
   };
 
+  // Every detail of the rows shown (search and filters applied): the
+  // table's columns first, as they read on screen, then every other field
+  // each record carries (lib/exportRows.ts). Buttons-only columns are left
+  // out. Was the visible columns only.
   const exportExcel = () => {
-    let tableHtml = `<html xmlns:x="urn:schemas-microsoft-com:office:excel">
-      <head><meta charset="utf-8" /></head>
-      <body><table border="1"><thead><tr>`;
-    
-    // Add Headers
-    visibleCols.forEach((c) => {
-      tableHtml += `<th style="background-color: #f3f4f6; font-weight: bold; text-align: left;">${c.label}</th>`;
+    const shown = visibleCols.filter((c) => !/^actions?$/i.test(String(c.key)) && c.label.trim() !== "" && !/^actions?$/i.test(c.label.trim()));
+    const count = exportAllDetails(exportFileName((title || "export").toLowerCase().replace(/[^a-z0-9]+/g, "-")), title || "Export", filtered, {
+      first: shown.map((c) => ({
+        key: String(c.key),
+        label: c.label,
+        value: (r: T) => {
+          if (!c.render) return r[c.key as keyof T];
+          const v = c.render(r);
+          return isValidElement(v) && v.type === "img" ? String((v.props as any).src || "") : nodeToText(v);
+        },
+      })),
     });
-    tableHtml += `</tr></thead><tbody>`;
-
-    // Add Rows
-    filtered.forEach((r) => {
-      tableHtml += `<tr>`;
-      visibleCols.forEach((c) => {
-        const v = c.render ? c.render(r) : r[c.key as keyof T];
-        
-        // If the cell renders an image, embed an actual img tag for Excel to load
-        if (isValidElement(v) && v.type === "img") {
-          const src = (v.props as any).src || "";
-          tableHtml += `<td style="vertical-align: middle; text-align: center; height: 90px; width: 90px;"><img src="${src}" height="80" width="80" /></td>`;
-        } else {
-          // Otherwise, extract text
-          const text = nodeToText(v);
-          tableHtml += `<td style="vertical-align: middle;">${String(text ?? "").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</td>`;
-        }
-      });
-      tableHtml += `</tr>`;
-    });
-    
-    tableHtml += `</tbody></table></body></html>`;
-
-    const blob = new Blob([tableHtml], { type: "application/vnd.ms-excel;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${(title || "export").toLowerCase().replace(/\s+/g, "-")}.xls`;
-    document.body.appendChild(a); a.click(); a.remove();
-    URL.revokeObjectURL(url);
-    toast.success(`Exported ${filtered.length} rows to Excel`);
+    toast.success(`Exported ${count} rows with all their details to Excel`);
   };
 
   const toggleFilter = (k: string, v: string) => {
@@ -178,7 +171,7 @@ export function DataTable<T extends Record<string, any>>({
               <Filter className="h-3 w-3" /> Filters{activeCount ? ` · ${activeCount}` : ""}
             </button>
             {showFilters && (
-              <div className="absolute z-20 mt-1 w-64 rounded-md border border-border bg-popover p-3 shadow-md">
+              <div className="absolute z-20 mt-1 w-72 max-h-[60vh] overflow-y-auto rounded-md border border-border bg-popover p-3 shadow-md">
                 {statusCols.length === 0 && <div className="text-xs text-muted-foreground">No filterable columns</div>}
                 {statusCols.map((c) => (
                   <div key={String(c.key)} className="mb-2">
@@ -274,7 +267,7 @@ export function DataTable<T extends Record<string, any>>({
                   const v = c.render ? c.render(row) : row[c.key as keyof T];
                   return (
                     <td key={String(c.key)} className={`px-3 py-2 align-middle ${c.className ?? ""} ${c.mono ? "num font-mono text-[11.5px]" : ""}`}>
-                      {c.status && !c.render ? <StatusBadge value={String(v)} /> : (v as ReactNode)}
+                      {c.status && (!c.render || typeof v === "string") ? <StatusBadge value={String(v)} /> : (v as ReactNode)}
                     </td>
                   );
                 })}

@@ -19,6 +19,8 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { StatusBadge as ValueBadge } from "@/components/admin/StatusBadge";
 import { RentalListingCostsTab, RentalPlanRequestsTab, RentalPlansTab, RentalSubscriptionsTab } from "@/components/admin/RentalCostsTabs";
+import { PgApprovalsTab, PgListingCell } from "@/components/admin/PgApprovalsTab";
+import { PgPlansTab, PgPlanSettingsTab, PgSubscriptionsTab } from "@/components/admin/PgPlansTabs";
 
 export const Route = createFileRoute("/properties")({
   head: () => ({ meta: [{ title: "Properties — needs2u Admin" }, { name: "description", content: "Manage and verify rental properties." }] }),
@@ -67,7 +69,7 @@ function Properties() {
   // Loose (untyped) read — this route has no validateSearch, so agentId/
   // agentName just pass through as plain strings when present. Arriving
   // here from the Users page's "Listings Posted" count link.
-  const search = useSearch({ strict: false }) as { agentId?: string; agentName?: string };
+  const search = useSearch({ strict: false }) as { agentId?: string; agentName?: string; tab?: string };
   const agentFilterId = search?.agentId;
   const agentFilterName = search?.agentName;
   const [selectedProperty, setSelectedProperty] = useState<any | null>(null);
@@ -80,7 +82,9 @@ function Properties() {
   const [newProperty, setNewProperty] = useState(DEFAULT_PROPERTY);
   const [isUploading, setIsUploading] = useState(false);
   const [isEditingInReview, setIsEditingInReview] = useState(false);
-  const [tab, setTab] = useState("listings");
+  // ?tab=pg-management (from the dashboard) opens that tab.
+  const [tab, setTab] = useState(search?.tab || "listings");
+  // PGs waiting for PG Management approval, counted on their tab.
   const { data: rentalRequests = [] } = useQuery({ queryKey: ["rental-plan-requests"], queryFn: api.getRentalPlanRequests });
   const openRentalRequests = (rentalRequests as any[]).filter((r) => r.status === "New" || r.status === "Contacted").length;
 
@@ -194,6 +198,8 @@ function Properties() {
       render: (r) => <StatusBadge property={r} />
     },
     { key: "listingPayment", label: "Listing payment", render: (r) => <ListingPayment property={r} /> },
+    // PG/Hostel listings: is PG Management on, and switch it on here.
+    { key: "pgManagement", label: "PG Management", render: (r) => <PgListingCell listing={r} /> },
     { 
       key: "actions", 
       label: "Actions", 
@@ -401,11 +407,28 @@ function Properties() {
               {openRentalRequests > 0 && <span className="ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] font-semibold text-destructive-foreground">{openRentalRequests}</span>}
             </TabsTrigger>
             <TabsTrigger value="subscriptions">Plan Subscriptions</TabsTrigger>
+            <TabsTrigger value="pg-management">
+              PG Management
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="costs" className="mt-4"><RentalListingCostsTab /></TabsContent>
           <TabsContent value="plans" className="mt-4"><RentalPlansTab /></TabsContent>
           <TabsContent value="plan-requests" className="mt-4"><RentalPlanRequestsTab /></TabsContent>
           <TabsContent value="subscriptions" className="mt-4"><RentalSubscriptionsTab /></TabsContent>
+          <TabsContent value="pg-management" className="mt-4">
+            <Tabs defaultValue="approvals">
+              <TabsList>
+                <TabsTrigger value="approvals">PGs</TabsTrigger>
+                <TabsTrigger value="pg-plans">PG Plans</TabsTrigger>
+                <TabsTrigger value="pg-subscriptions">PG Subscriptions</TabsTrigger>
+                <TabsTrigger value="pg-plan-settings">Trial & Settings</TabsTrigger>
+              </TabsList>
+              <TabsContent value="approvals" className="mt-4"><PgApprovalsTab /></TabsContent>
+              <TabsContent value="pg-plans" className="mt-4"><PgPlansTab /></TabsContent>
+              <TabsContent value="pg-subscriptions" className="mt-4"><PgSubscriptionsTab /></TabsContent>
+              <TabsContent value="pg-plan-settings" className="mt-4"><PgPlanSettingsTab /></TabsContent>
+            </Tabs>
+          </TabsContent>
           <TabsContent value="listings" className="mt-4 space-y-5">
         {isLoading ? (
           <TableSkeleton label="Loading properties" />

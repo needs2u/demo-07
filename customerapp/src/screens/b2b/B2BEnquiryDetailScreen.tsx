@@ -62,7 +62,7 @@ export default function B2BEnquiryDetailScreen({ navigation, route }: any) {
 
   if (!quote) {
     return (
-      <View style={{ flex: 1, backgroundColor: B.bg }}>
+      <View style={{ flex: 1, backgroundColor: B.page }}>
         <B2BHeader title="Request" onBack={() => navigation.goBack()} />
         {missing ? <Empty icon="AlertCircle" title="Request not found" subtitle="It may have been removed." /> : <Loading />}
       </View>
@@ -153,7 +153,7 @@ export default function B2BEnquiryDetailScreen({ navigation, route }: any) {
   const quantity = quote.quantity != null ? `${quote.quantity}${quote.unit ? ` ${quote.unit}` : ''}` : null;
 
   return (
-    <View style={{ flex: 1, backgroundColor: B.bg }}>
+    <View style={{ flex: 1, backgroundColor: B.page }}>
       <B2BHeader title={mode === 'owner' ? 'Enquiry' : 'Request Details'} onBack={() => navigation.goBack()} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 24 }}>
@@ -189,7 +189,7 @@ export default function B2BEnquiryDetailScreen({ navigation, route }: any) {
 
           <Text style={{ color: B.text, fontWeight: '800', fontSize: 15, marginTop: 6, marginBottom: 6 }}>Request</Text>
           <View style={[ui.card, { paddingHorizontal: 14 }]}>
-            <Line label="Type" value={quote.requestType} />
+            <Line label="Type" value={quote.requestType ? quote.requestType.charAt(0).toUpperCase() + quote.requestType.slice(1) : quote.requestType} />
             <Line label="Item" value={quote.itemName} />
             <Line label="Quantity" value={quantity} />
             <Line label="Expected delivery" value={quote.deliveryDate} />

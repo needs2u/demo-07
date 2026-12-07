@@ -32,6 +32,10 @@ import subscriptionsRoutes from './routes/subscriptions';
 import rentalCostsRoutes from './routes/rentalCosts';
 import companiesRoutes from './routes/companies';
 import propertiesRoutes from './routes/properties';
+import pgManagementRoutes from './routes/pgManagement';
+import pgTenantRoutes from './routes/pgTenant';
+import pgPlansRoutes from './routes/pgPlans';
+import { remindEndingPgPlans } from './lib/pgPlans';
 import favoritesRoutes from './routes/favorites';
 import b2bRoutes from './routes/b2b';
 import b2bMarketplaceRoutes from './routes/b2bMarketplace';
@@ -165,6 +169,11 @@ app.use('/api/subscriptions', subscriptionsRoutes);
 app.use('/api/rental-costs', rentalCostsRoutes);
 app.use('/api/companies', companiesRoutes);
 app.use('/api/properties', propertiesRoutes);
+app.use('/api/pg', pgManagementRoutes);
+// A tenant's own PG stay (customer app: Profile → My PG).
+app.use('/api/my-pg', pgTenantRoutes);
+// PG Management plans: owners' Plan screen and admin's plans and subscriptions.
+app.use('/api/pg-plans', pgPlansRoutes);
 app.use('/api/favorites', favoritesRoutes);
 app.use('/api/b2b', b2bRoutes);
 // After b2bRoutes on purpose — see the note at the top of b2bMarketplace.ts.
@@ -188,16 +197,13 @@ app.use('/api/maps', mapsRoutes);
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import { cloudStorage, contentTypeOf, publicDir as uploadsDir, putFile, readFile, syncDiskToCloud } from './lib/fileStore';
 
-// Railway's default filesystem is ephemeral — anything written to local
-// disk (including this folder) is wiped on every redeploy, silently
-// breaking every previously-uploaded image URL still referenced in the
-// database. UPLOADS_DIR lets ops point this at a mounted persistent
-// Volume (e.g. "/data/uploads") without another code change; it falls
-// back to the old relative path so local dev is unaffected.
-const uploadDir = process.env.UPLOADS_DIR
-  ? path.resolve(process.env.UPLOADS_DIR)
-  : path.join(__dirname, '../uploads');
+// Railway's filesystem is wiped on every redeploy, so uploads are kept in
+// Supabase Storage when SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are set
+// (lib/fileStore.ts). Without them (local development) they go to this disk:
+// UPLOADS_DIR, else backend/uploads. Links stay /uploads/<name> either way.
+const uploadDir = uploadsDir;
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
@@ -215,16 +221,9 @@ const ADMIN_UPLOAD_TYPES: Record<string, string> = { ...UPLOAD_TYPES, 'applicati
 const uploadTypesFor = (req: express.Request) => ((req as AuthRequest).user?.role === 'admin' ? ADMIN_UPLOAD_TYPES : UPLOAD_TYPES);
 const uniqueSuffix = () => `${Date.now()}-${Math.round(Math.random() * 1E9)}`;
 
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    cb(null, uploadDir);
-  },
-  filename: function (req, file, cb) {
-    cb(null, `${file.fieldname}-${uniqueSuffix()}${uploadTypesFor(req)[file.mimetype]}`);
-  }
-});
+// Kept in memory (10 MB at most), then saved by putFile.
 const upload = multer({
-  storage: storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
   fileFilter: (req, file, cb) => cb(null, !!uploadTypesFor(req)[file.mimetype]),
 });
@@ -233,20 +232,34 @@ const upload = multer({
 // before the checks above) are downloaded rather than shown, and an SVG
 // cannot run scripts.
 const SHOWN_INLINE = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.heic', '.heif', '.pdf']);
-app.use('/uploads', express.static(uploadDir, {
-  setHeaders: (res, filePath) => {
-    const ext = path.extname(filePath).toLowerCase();
-    if (ext === '.svg') res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
-    else if (!SHOWN_INLINE.has(ext)) res.setHeader('Content-Disposition', 'attachment');
-  },
-}));
+const uploadHeaders = (res: express.Response, filePath: string) => {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === '.svg') res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+  else if (!SHOWN_INLINE.has(ext)) res.setHeader('Content-Disposition', 'attachment');
+};
+// On this disk first (local development, and files from before Supabase).
+app.use('/uploads', express.static(uploadDir, { setHeaders: uploadHeaders }));
+// Then in Supabase Storage. Names never change, so they can be cached long.
+app.get('/uploads/:name', async (req, res) => {
+  const name = String(req.params.name);
+  const body = cloudStorage() && /^[\w-]+(\.[\w-]+)*$/.test(name) ? await readFile('public', name).catch(() => null) : null;
+  if (!body) {
+    res.status(404).json({ message: 'File not found.' });
+    return;
+  }
+  uploadHeaders(res, name);
+  res.setHeader('Content-Type', contentTypeOf(name));
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  res.send(body);
+});
 
 // Serve static files for WebView Calling
 const publicDir = path.join(__dirname, '../public');
 app.use('/public', express.static(publicDir));
 
 app.post('/api/upload', authenticateToken as express.RequestHandler, (req, res) => {
-  upload.single('image')(req, res, (err: any) => {
+  upload.single('image')(req, res, async (err: any) => {
     if (err) {
       const tooLarge = err.code === 'LIMIT_FILE_SIZE';
       res.status(tooLarge ? 413 : 400).json({ message: tooLarge ? 'The file is too large (10 MB at most).' : 'The file could not be uploaded.' });
@@ -256,9 +269,15 @@ app.post('/api/upload', authenticateToken as express.RequestHandler, (req, res) 
       res.status(400).json({ message: 'No file uploaded, or this type of file cannot be uploaded.' });
       return;
     }
-    // Construct the URL to access the uploaded file
-    const fileUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
-    res.json({ url: fileUrl });
+    const filename = `${req.file.fieldname}-${uniqueSuffix()}${uploadTypesFor(req)[req.file.mimetype]}`;
+    try {
+      await putFile('public', filename, req.file.buffer, req.file.mimetype);
+    } catch (error) {
+      console.error('Upload error:', error);
+      res.status(500).json({ message: 'The file could not be saved. Please try again.' });
+      return;
+    }
+    res.json({ url: `${req.protocol}://${req.get('host')}/uploads/${filename}` });
   });
 });
 
@@ -272,7 +291,7 @@ const imageExtension = (buf: Buffer): string | null => {
   return null;
 };
 
-app.post('/api/upload-base64', authenticateToken as express.RequestHandler, (req, res) => {
+app.post('/api/upload-base64', authenticateToken as express.RequestHandler, async (req, res) => {
   try {
     const { image } = req.body;
     if (!image || typeof image !== 'string') {
@@ -294,9 +313,7 @@ app.post('/api/upload-base64', authenticateToken as express.RequestHandler, (req
     }
 
     const finalFilename = `base64-${uniqueSuffix()}${ext}`;
-    const finalPath = path.join(uploadDir, finalFilename);
-
-    fs.writeFileSync(finalPath, buffer);
+    await putFile('public', finalFilename, buffer);
 
     const fileUrl = `${req.protocol}://${req.get('host')}/uploads/${finalFilename}`;
     res.json({ url: fileUrl });
@@ -542,6 +559,13 @@ io.on('connection', (socket) => {
 // available-jobs list / IncomingJobModal never had it removed.
 const PENDING_TIMEOUT_MS = 10 * 60 * 1000; // 10 mins
 const EXPIRY_REASON = 'No worker accepted this request in time.';
+
+// PG Management plans and trials ending soon: the owner is reminded once.
+if (process.env.DISABLE_BACKGROUND_JOBS !== 'true') {
+  const remind = () => remindEndingPgPlans().catch((error) => console.error('[PG plans] Reminders failed:', error));
+  setTimeout(remind, 60 * 1000);
+  setInterval(remind, 3 * 60 * 60 * 1000);
+}
 
 // Set DISABLE_BACKGROUND_JOBS=true when running a local copy against the live
 // database, so these sweeps only run on the deployed server.
@@ -902,6 +926,16 @@ if (process.env.SKIP_ROLE_MIGRATION !== 'true') migrateLegacyRolePermissions();
 server.listen(Number(PORT), '0.0.0.0', () => {
   console.log(`Server running on port ${PORT}`);
 });
+
+// Uploads: with Supabase Storage on, copy up any file still only on this disk
+// (it is wiped on the next redeploy). Only adds; never deletes or replaces.
+if (cloudStorage()) {
+  syncDiskToCloud()
+    .then((r) => r && console.log(`[Uploads] Supabase Storage: ${r.copied} copied, ${r.already} already there${r.failed ? `, ${r.failed} FAILED (see above)` : ''}.`))
+    .catch((error) => console.error('[Uploads] Could not copy files to Supabase Storage:', error?.message || error));
+} else if (Object.keys(process.env).some((k) => k.startsWith('RAILWAY_'))) {
+  console.warn('[Uploads] SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are not set: uploads are on this disk and are wiped on the next redeploy.');
+}
 
 // Fallback servers to catch misrouted Railway traffic. These previously
 // only wrapped `app` (plain REST), never `io` — if Railway's actual

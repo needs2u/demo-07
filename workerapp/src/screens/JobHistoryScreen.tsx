@@ -8,9 +8,8 @@ import {
   Alert,
   RefreshControl
 } from 'react-native';
-import * as Print from 'expo-print';
 import { renderPrintDocument, PrintRow } from '../lib/printDocument';
-import * as Sharing from 'expo-sharing';
+import { sharePdf } from '../lib/sharePdf';
 import { COLORS } from '../theme/colors';
 import { Card, Badge, Header } from '../components/UI';
 import { 
@@ -155,18 +154,8 @@ export const JobHistoryScreen: React.FC<JobHistoryScreenProps> = ({ onNavigateTo
         closingLine: 'Thank you for partnering with Needs2U!',
       });
 
-      const { uri } = await Print.printToFileAsync({ html: htmlContent });
-      
-      const isAvailable = await Sharing.isAvailableAsync();
-      if (isAvailable) {
-        await Sharing.shareAsync(uri, {
-          UTI: '.pdf',
-          mimeType: 'application/pdf',
-          dialogTitle: 'Download Invoice',
-        });
-      } else {
-        Alert.alert('Success', `Invoice generated at: ${uri}`);
-      }
+      // See lib/sharePdf: shared from the app's own folder, not the print file.
+      await sharePdf(htmlContent, `Needs2U-Earnings-${jobRef}`, 'Download Invoice');
     } catch (error) {
       console.error('PDF Error:', error);
       Alert.alert('Error', 'Failed to generate invoice.');

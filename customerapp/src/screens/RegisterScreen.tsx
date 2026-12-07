@@ -69,6 +69,12 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
   const handleSendOTP = async (targetPhone?: string) => {
     if (otpVerified || isSendingOtp || otpTimer > 0) return;
     const phone = (targetPhone || mobileNumber).trim();
+    // The name first: the account is created by itself as soon as the code
+    // comes in, so everything it needs must be there before the code is sent.
+    if (!fullName.trim()) {
+      setErrors((prev) => ({ ...prev, fullName: t('name_required') }));
+      return;
+    }
     if (!isValidPhone(phone)) {
       setErrors((prev) => ({ ...prev, mobileNumber: 'Enter a valid 10-digit mobile number (starts with 6–9)' }));
       return;
@@ -94,7 +100,8 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
       setOtpSent(true);
       setOtpTimer(60);
       lastSentPhoneRef.current = phone;
-      Alert.alert(t('verification_sent'), `OTP sent to +91 ${phone} via SMS.`);
+      // No pop-up (as on Login): the code boxes appear, and the line under
+      // them says where the code went.
     } catch (err: any) {
       if (isNoReplyError(err)) {
         // No answer in time: the text may well still arrive (the server
@@ -114,21 +121,6 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
       setIsSendingOtp(false);
     }
   };
-
-  // Auto-send OTP when valid 10-digit mobile number is entered
-  useEffect(() => {
-    const clean = mobileNumber.trim();
-    if (
-      isValidPhone(clean) &&
-      clean !== lastSentPhoneRef.current &&
-      !otpSent &&
-      !otpVerified &&
-      !isSendingOtp &&
-      !isLoading
-    ) {
-      handleSendOTP(clean);
-    }
-  }, [mobileNumber]);
 
   // Checks a code with the server. Returns what /register needs, or null
   // (the reason is shown under the code boxes).
@@ -199,6 +191,21 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
   };
 
   const otpStatus: OtpStatus = otpVerified ? 'verified' : isVerifyingOtp ? 'verifying' : isSendingOtp ? 'sending' : otpSent ? 'sent' : 'idle';
+  // As on Login: the code is only sent when "Send OTP" is tapped (it used to
+  // go out as soon as 10 digits were typed), and the code boxes appear from
+  // that tap on, so the SMS reader is already listening when the text arrives.
+  const otpStarted = otpSent || isSendingOtp || otpVerified;
+
+  // Creates the account by itself once all 6 digits are in, whether read
+  // from the SMS, pasted or typed (as Login signs in). Each code is tried
+  // once, so a wrong one doesn't loop.
+  const triedCodeRef = useRef('');
+  useEffect(() => {
+    if (otpSent && otpCode.length === 6 && otpCode !== triedCodeRef.current && !isLoading && !isVerifyingOtp) {
+      triedCodeRef.current = otpCode;
+      handleRegister();
+    }
+  }, [otpCode, otpSent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleRegister = async () => {
     const newErrors: Record<string, string> = {};
@@ -306,7 +313,8 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
             <PhoneNumberInput
               value={mobileNumber}
               status={otpStatus}
-              canSend={isValidPhone(mobileNumber)}
+              canSend={false}
+              showSendButton={false}
               onSend={() => handleSendOTP()}
               onChangeText={(cleaned) => {
                 setMobileNumber(cleaned);
@@ -318,6 +326,7 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
                     setOtpSent(false);
                     setOtpCode('');
                     setOtpTimer(0);
+                    triedCodeRef.current = '';
                   }
                 }
               }}
@@ -353,35 +362,38 @@ export const RegisterScreen: React.FC<RootStackScreenProps<'Register'>> = ({ nav
             )}
           </View>
 
-          {/* OTP Verification */}
+          {/* OTP boxes: only after Send OTP. Filled from the SMS by itself
+              (Android asks "Allow … to read this message?", iPhone offers
+              the code above the keyboard), then checked by itself. */}
+          {otpStarted ? (
           <View>
             <Text className="text-slate-700 font-bold text-sm mb-2">{t('otp_code')}</Text>
             <OtpBoxInput
               length={6}
               value={otpCode}
+              autoFocus
               editable={!otpVerified}
               onChangeText={(val) => {
                 setOtpCode(val);
                 setErrors((prev) => ({ ...prev, otpCode: '' }));
                 if (otpVerified) setOtpVerified(false);
-                // All six digits in: check it straight away.
-                if (val.length === 6 && isValidPhone(mobileNumber)) verifyCode(val);
               }}
             />
             {!!errors.otpCode && (
               <Text className="text-red-500 text-xxs font-bold mt-1.5 ml-1">{errors.otpCode}</Text>
             )}
-            <OtpStatusRow phone={mobileNumber} status={otpStatus} secondsLeft={otpTimer} onResend={() => handleSendOTP()} />
+            <OtpStatusRow phone={mobileNumber} status={otpStatus} secondsLeft={otpTimer} onResend={() => { setOtpCode(''); triedCodeRef.current = ''; handleSendOTP(); }} />
           </View>
+          ) : null}
 
-          {/* Submit */}
+          {/* Send OTP first; once sent, the same button creates the account. */}
           <TouchableOpacity
-            onPress={handleRegister}
-            disabled={isLoading}
-            className={`rounded-2xl py-4 items-center justify-center mt-6 shadow-md shadow-blue-900/10 active:scale-[0.98] ${isLoading ? 'bg-[#083281]/80' : 'bg-[#083281]'}`}
+            onPress={otpStarted ? handleRegister : () => handleSendOTP()}
+            disabled={isLoading || isSendingOtp}
+            className={`rounded-2xl py-4 items-center justify-center mt-6 shadow-md shadow-blue-900/10 active:scale-[0.98] ${isLoading || isSendingOtp ? 'bg-[#083281]/80' : 'bg-[#083281]'}`}
           >
             <Text className="text-white font-extrabold text-base">
-              {isLoading ? 'Creating...' : t('create_account')}
+              {isSendingOtp ? 'Sending OTP...' : !otpStarted ? 'Send OTP' : isLoading ? 'Creating...' : t('create_account')}
             </Text>
           </TouchableOpacity>
 

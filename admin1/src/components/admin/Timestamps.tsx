@@ -32,7 +32,15 @@ export const timestampColumn = <T extends { createdAt?: unknown; updatedAt?: unk
   key: "createdAt",
   label,
   render: (r: T) => <TimestampCell createdAt={r.createdAt} updatedAt={r.updatedAt} />,
+  sortValue: (r: T) => timeValue(r.createdAt),
 });
+
+// A date as a number to sort by; null when there is none.
+export const timeValue = (v: unknown): number | null => {
+  if (!v) return null;
+  const t = new Date(String(v)).getTime();
+  return Number.isNaN(t) ? null : t;
+};
 
 // "Created … · Last updated …" line for a details view.
 export function TimestampDetails({ createdAt, updatedAt, className = "" }: { createdAt?: unknown; updatedAt?: unknown; className?: string }) {

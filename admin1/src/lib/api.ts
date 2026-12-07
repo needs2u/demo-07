@@ -85,6 +85,14 @@ export const api = {
 
   // Upload
   uploadImage: async (file: File) => {
+    // Local development only (admin1/.env.local): straight to the local
+    // backend's uploads folder, never the live storage bucket.
+    if (import.meta.env.VITE_LOCAL_UPLOADS === 'true') {
+      const formData = new FormData();
+      formData.append('image', file);
+      const res = await apiClient.post('/upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+      return { url: res.data.fileUrl || res.data.url };
+    }
     try {
       const fileExt = file.name.split('.').pop();
       const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
@@ -242,6 +250,9 @@ export const api = {
 
   // B2B marketplace: sub-categories, products/services, quote requests, reviews
   getB2BSubCategories: () => apiClient.get('/b2b/subcategories').then(res => res.data),
+  setB2BCategoryIcon: (categoryId: string, image: string | null) => apiClient.put(`/b2b/categories/${categoryId}/icon`, { image }).then(res => res.data),
+  // A category an owner typed in has no row of its own; its icon is kept by name.
+  setB2BCustomCategoryIcon: (name: string, image: string | null) => apiClient.put('/b2b/custom-categories/icon', { name, image }).then(res => res.data),
   // Every B2B category as the apps see them, owner-typed ones included (custom: true).
   getB2BCategories: () => apiClient.get('/b2b/categories').then(res => res.data),
   mergeB2BCategory: (from: string, to: string) => apiClient.post('/b2b/categories/merge', { from, to }).then(res => res.data),

@@ -4,6 +4,7 @@ import { authenticateToken, requirePermission } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 import { renameB2BCategoryEverywhere } from '../lib/b2b';
 import { sendCatalog, invalidateCatalogCache } from '../lib/catalogCache';
+import { announceB2BCatalogChange } from '../lib/b2b';
 import { SERVICE_OPTION_CATEGORY_IDS, withServiceOptions } from '../lib/serviceOptions';
 
 
@@ -70,6 +71,7 @@ const createSubcategory: RequestHandler = async (req, res): Promise<void> => {
     if (typeof data.serviceCode === 'string' && data.serviceCode.trim() === '') data.serviceCode = null;
     const subcategory = await prisma.subcategory.create({ data });
     invalidateCatalogCache();
+    if (subcategory.categoryId === 'b2b') announceB2BCatalogChange(req);
     res.status(201).json({ ...subcategory, _id: subcategory.id });
   } catch (error: any) {
     if (error?.code === 'P2002' && error?.meta?.target?.includes?.('serviceCode')) {
@@ -92,6 +94,7 @@ const updateSubcategory: RequestHandler = async (req, res): Promise<void> => {
     if (before && subcategory.categoryId === 'b2b' && before.name !== subcategory.name) {
       await renameB2BCategoryEverywhere(before.name, subcategory.name);
     }
+    if (subcategory.categoryId === 'b2b' || before?.categoryId === 'b2b') announceB2BCatalogChange(req);
     res.json({ ...subcategory, _id: subcategory.id });
   } catch (error: any) {
     if (error?.code === 'P2002' && error?.meta?.target?.includes?.('serviceCode')) {
@@ -104,8 +107,9 @@ const updateSubcategory: RequestHandler = async (req, res): Promise<void> => {
 
 const deleteSubcategory: RequestHandler = async (req, res): Promise<void> => {
   try {
-    await prisma.subcategory.delete({ where: { id: req.params.subId as string } });
+    const removed = await prisma.subcategory.delete({ where: { id: req.params.subId as string } });
     invalidateCatalogCache();
+    if (removed.categoryId === 'b2b') announceB2BCatalogChange(req);
     res.json({ message: 'Deleted' });
   } catch (error) { res.status(500).json({ message: 'Error deleting subcategory' }); }
 };

@@ -4,7 +4,7 @@ import prisma from '../prismaClient';
 import { authenticateToken, adminHasPage, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 import { sendB2BVerificationEmail } from '../utils/emailService';
-import { resolveBusinessType } from '../lib/b2b';
+import { resolveBusinessType, resolveOffers, OFFERS, SUPPLY_RANGES, SERVICE_MODES } from '../lib/b2b';
 import { optionalUser, isOpenNow, distanceKm, loadB2BCategoryTree, categoryMatchNames, businessInCategory, resolveMainCategory, notifyUser, isListingLive, ownFileUrl } from '../lib/b2b';
 import { rateLimit } from '../lib/rateLimit';
 import { forBuyers, forgetEntitlements, loadEntitlements, recordProfileView, recordSearchAppearances, visibilityScore } from '../lib/b2bPlans';
@@ -14,12 +14,26 @@ import { jwtSecret } from '../lib/jwtSecret';
 // Profile fields a listing's owner (or admin) may set, beyond the original
 // name/category/contact set. Shared by create and update so the two accept
 // exactly the same things.
-const PROFILE_FIELDS = ['logo', 'coverImage', 'businessType', 'subCategory', 'whatsapp', 'openingTime', 'closingTime', 'workingDays', 'tags', 'highlights'] as const;
+const PROFILE_FIELDS = ['logo', 'coverImage', 'businessType', 'subCategory', 'whatsapp', 'openingTime', 'closingTime', 'workingDays', 'tags', 'highlights',
+  'offers', 'brands', 'supplyRange', 'serviceModes', 'serviceAreas', 'experienceYears'] as const;
 const pickProfileFields = (body: any) => {
   const data: any = {};
   for (const field of PROFILE_FIELDS) {
     if (body[field] === undefined) continue;
-    if (field === 'workingDays') {
+    if (field === 'offers') {
+      data.offers = (OFFERS as readonly string[]).includes(body.offers) ? body.offers : null;
+    } else if (field === 'supplyRange') {
+      data.supplyRange = (SUPPLY_RANGES as readonly string[]).includes(body.supplyRange) ? body.supplyRange : null;
+    } else if (field === 'serviceModes') {
+      data.serviceModes = Array.isArray(body.serviceModes) ? [...new Set(body.serviceModes.filter((m: any) => (SERVICE_MODES as readonly string[]).includes(m)))] : [];
+    } else if (field === 'brands') {
+      data.brands = Array.isArray(body.brands)
+        ? [...new Set(body.brands.map((v: any) => (typeof v === 'string' ? v.trim().slice(0, 60) : '')).filter(Boolean))].slice(0, 30)
+        : [];
+    } else if (field === 'experienceYears') {
+      const n = Number(body.experienceYears);
+      data.experienceYears = body.experienceYears === null || body.experienceYears === '' || !Number.isFinite(n) ? null : Math.max(0, Math.min(100, Math.round(n)));
+    } else if (field === 'workingDays') {
       data.workingDays = Array.isArray(body.workingDays)
         ? body.workingDays.map((d: any) => Number(d)).filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6)
         : [];
@@ -50,6 +64,8 @@ const listingProblem = (body: any, existing?: any): string | null => {
   if (text('location', 500)) return 'Location is too long.';
   if (text('description', 5000)) return 'Description is too long.';
   if (text('email', 200) || text('phone', 30) || text('altPhone', 30) || text('locationLink', 1000)) return 'One of the contact details is not valid.';
+  if (body.offers !== undefined && body.offers !== null && body.offers !== '' && !(OFFERS as readonly string[]).includes(body.offers)) return 'Please choose whether you offer products, services or both.';
+  if (text('serviceAreas', 500)) return 'Areas served is too long.';
   for (const field of ['lat', 'lng']) {
     const value = body[field];
     if (value === undefined || value === null || value === '') continue;
@@ -152,7 +168,7 @@ router.get('/dashboard-stats', authenticateToken as RequestHandler, async (req: 
 // (both apps browse this without login), but includeUnverified must not be.
 router.get('/', async (req: Request, res: Response) => {
   try {
-    const { category, includeUnverified, subCategory, businessType, minRating, q, location, sort, lat, lng, openNow, limit, offset, track, promoted } = req.query;
+    const { category, includeUnverified, subCategory, businessType, minRating, q, location, sort, lat, lng, openNow, limit, offset, track, promoted, offers } = req.query;
 
     // A removed listing kept for its history is never listed.
     let whereClause: any = { archivedAt: null };
@@ -244,6 +260,8 @@ router.get('/', async (req: Request, res: Response) => {
       // Admin's list keeps the saved value as it is: its edit form sends the
       // row back, which would otherwise save a worked-out type as if chosen.
       businessType: isAdmin ? b.businessType : resolveBusinessType(b),
+      // Same for what it offers: admin's form gets the saved value.
+      offers: isAdmin ? b.offers : resolveOffers(b),
       mainCategory: resolveMainCategory(tree, b),
       isOpenNow: isOpenNow(b),
       isSaved: savedIds.has(b.id),
@@ -259,6 +277,14 @@ router.get('/', async (req: Request, res: Response) => {
     }
     if (typeof subCategory === 'string' && subCategory) {
       businesses = businesses.filter((b) => businessInCategory(b, [subCategory.trim().toLowerCase()]));
+    }
+    // ?offers=products → businesses selling products (including those
+    // offering both); ?offers=services likewise.
+    if (offers === 'products' || offers === 'services') {
+      businesses = businesses.filter((b) => {
+        const o = resolveOffers(b);
+        return o === offers || o === 'both';
+      });
     }
     if (openNow === 'true') {
       businesses = businesses.filter((b) => b.isOpenNow === true);

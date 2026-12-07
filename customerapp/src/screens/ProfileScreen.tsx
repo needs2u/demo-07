@@ -17,6 +17,8 @@ import ReanimatedAnimated from 'react-native-reanimated';
 import { useBottomTabBarClearance } from '../lib/tabBarShared';
 import { useResponsive } from '../lib/useResponsive';
 import { useMembership } from '../lib/useMembership';
+import { useFocusEffect } from '@react-navigation/native';
+import { myPgApi, pgApi } from './rentals/pg/pgApi';
 
 export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navigation }) => {
   const { isTablet, isLargeTablet, layout } = useResponsive();
@@ -51,6 +53,43 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
 
   const handleScroll = useTabBarScrollHandler();
   const { membership } = useMembership();
+
+  // PG stays found for this account's mobile number (a PG owner added them
+  // as a tenant). "My PG" shows only when there is one.
+  const [pgStays, setPgStays] = useState<any[]>([]);
+  // PGs this account runs. "PG Management" shows only when there is one; the
+  // first is made from a PG/Hostel listing (My Rental Properties → PG
+  // Management).
+  const [ownPgs, setOwnPgs] = useState<any[]>([]);
+  useFocusEffect(
+    React.useCallback(() => {
+      if (!user) {
+        setPgStays([]);
+        setOwnPgs([]);
+        return;
+      }
+      let live = true;
+      myPgApi.stays().then((list: any[]) => live && setPgStays(list || [])).catch(() => {});
+      // Only PGs Needs2U has approved PG Management for.
+      pgApi.myPgs().then((list: any[]) => live && setOwnPgs((list || []).filter((p) => p.approvalStatus === 'approved'))).catch(() => {});
+      return () => { live = false; };
+    }, [user])
+  );
+  const pgPending = pgStays.find((s) => !s.confirmed);
+  const pgCurrent = pgStays.find((s) => s.confirmed && s.status !== 'exited') || pgStays.find((s) => s.confirmed);
+  // "My PG · Sri Sai PG": the PG's name on the button itself.
+  const pgShown = pgPending || pgCurrent;
+  const pgLabel = pgShown?.pg?.title ? `My PG · ${pgShown.pg.title}` : 'My PG';
+  const pgSubtitle = pgPending
+    ? "You've been added as a tenant here. Tap to confirm"
+    : pgCurrent
+      ? pgCurrent.status === 'exited'
+        ? 'Past stay'
+        : [pgCurrent.roomNo ? `Room ${pgCurrent.roomNo}` : null, pgCurrent.bedLabel ? `Bed ${pgCurrent.bedLabel}` : null, pgCurrent.balance > 0 ? 'Rent pending' : 'Room, rent & attendance'].filter(Boolean).join(' · ')
+      : '';
+  const ownPgSubtitle = ownPgs.length === 1
+    ? `${ownPgs[0].name || ownPgs[0].title} · rooms, tenants, rent & ledger`
+    : `${ownPgs.length} PGs · rooms, tenants, rent & ledger`;
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -298,7 +337,9 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
           {/* Wallet, Rewards, Coupons, Tickets, Saved Address, Bookings and
               B2B Posts are in Quick Actions above, so they are not
               repeated here. */}
+          {pgStays.length ? renderProfileCard('BedDouble', pgLabel, pgSubtitle, 'bg-blue-50/50', '#083281', () => navigation.navigate('MyPg')) : null}
           {renderProfileCard('Home', 'My Rental Properties', 'Manage your posted properties & tenant leads', 'bg-blue-50/50', '#083281', () => navigation.navigate('RentalsMyProperties'))}
+          {ownPgs.length ? renderProfileCard('Building2', 'PG Management', ownPgSubtitle, 'bg-blue-50/50', '#083281', () => navigation.navigate('PgList')) : null}
           {renderProfileCard('Repeat', 'Subscriptions', 'Rental and B2B plans', 'bg-violet-50/50', '#7c3aed', () => navigation.navigate('Subscriptions'))}
           {renderProfileCard('Settings', 'Account Settings', 'Edit profile, addresses & account deletion', 'bg-purple-50/50', '#7c3aed', () => navigation.navigate('AccountSettings'))}
         </View>
@@ -332,14 +373,8 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'ProfileTab'>> = ({ navi
           </TouchableOpacity>
         </View>
 
-        {/* Support & Legal settings */}
-        <Text className="text-slate-400 text-xs font-bold uppercase tracking-wider mb-3 px-1">Help & Support</Text>
-        <View className="mb-6">
-          {renderProfileCard('MessageSquare', 'Live Chat Support', 'Chat live with our support desk', 'bg-[#eaf5e8]/50', '#059669', () => navigation.navigate('LiveChat'))}
-          {renderProfileCard('ShieldAlert', t('privacy_safety'), 'Privacy guidelines & account security policies', 'bg-slate-100/50', '#475569', () => navigation.navigate('PrivacySafety'))}
-          {renderProfileCard('FileText', t('terms_service'), 'App terms & legal policies', 'bg-red-50/50', '#dc2626', () => navigation.navigate('TermsOfService'))}
-          {renderProfileCard('HelpCircle', t('support_faqs'), 'FAQs, guides & support tickets', 'bg-amber-50/50', '#b45309', () => navigation.navigate('SupportFAQ'))}
-        </View>
+        {/* Live chat, call us, tickets, FAQs, privacy and terms are on the
+            Help & Support page (Quick Actions → Support Help). */}
 
         {/* Log Out CTA */}
         <TouchableOpacity

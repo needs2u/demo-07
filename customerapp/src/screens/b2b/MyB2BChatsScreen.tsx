@@ -8,6 +8,7 @@ import apiClient from '../../api/client';
 import { useResponsive } from '../../lib/useResponsive';
 import { BackButton } from '../../components/BackButton';
 import { b2bApi } from './b2bApi';
+import { shortDate } from './b2bUi';
 
 // The owner's "In-App Chat" inbox — one row per customer who has messaged
 // any of the owner's businesses (GET /b2b/my-chats). Previously there was
@@ -86,7 +87,7 @@ export default function MyB2BChatsScreen({ navigation }: any) {
                 <Text style={globalStyles.heading2} numberOfLines={1}>{item.customerName}</Text>
                 {!!item.lastMessageAt && (
                   <Text style={{ fontSize: 11, color: colors.textLight }}>
-                    {new Date(item.lastMessageAt).toLocaleDateString()}
+                    {shortDate(item.lastMessageAt)}
                   </Text>
                 )}
               </View>

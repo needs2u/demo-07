@@ -40,7 +40,9 @@ export const PhoneNumberInput: React.FC<{
   canSend: boolean;
   onSend: () => void;
   editable?: boolean;
-}> = ({ value, onChangeText, status, canSend, onSend, editable = true }) => {
+  // Off where the screen has its own Send OTP button (Login).
+  showSendButton?: boolean;
+}> = ({ value, onChangeText, status, canSend, onSend, editable = true, showSendButton = true }) => {
   const [focused, setFocused] = useState(false);
   const sending = status === 'sending';
 
@@ -48,7 +50,7 @@ export const PhoneNumberInput: React.FC<{
   // Verified is spelled out under the code boxes; a tick is enough here.
   if (status === 'verified') action = <LucideIcon name="CheckCircle2" size={22} color={GREEN} style={{ marginRight: 6 }} />;
   else if (status === 'sent' || status === 'verifying') action = <Chip label="Sent" />;
-  else if (sending || canSend) {
+  else if (showSendButton && (sending || canSend)) {
     action = (
       <TouchableOpacity
         onPress={onSend}

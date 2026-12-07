@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Label } from "@/components/ui/label";
 import { apiClient } from "@/lib/api";
 import { toast } from "sonner";
+import { exportAllDetails, exportFileName } from "@/lib/exportRows";
 
 // Tickets raised by the earlier app carried the category inside the
 // description, as "[Category: X | Subcategory: Y]". Read it back out so
@@ -114,22 +115,28 @@ function ComplaintsPage() {
       toast.error("No tickets to export");
       return;
     }
-    const headers = ["Ticket ID", "Subject", "Issue Type", "Category", "Subcategory", "Sub-Service", "Booking ID", "Customer", "Phone", "Priority", "Date Created", "Status", "Description", "Support Reply"];
-    const escapeCsv = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const rows = complaints.map((c) => [
-      c.displayId, c.subject, c.issueType, c.category, c.subcategory, c.subService, c.bookingId, c.customerName, c.customerPhone, c.priority, c.date, c.status, c.description, c.adminResponse
-    ].map(escapeCsv).join(","));
-    const csv = [headers.map(escapeCsv).join(","), ...rows].join("\n");
-
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `support-tickets-${format(new Date(), "yyyy-MM-dd")}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    // The usual columns first, then every other detail of each ticket
+    // (who raised it, the partner, dates …), as a real Excel file.
+    exportAllDetails(exportFileName("support-tickets"), "Support tickets", complaints, {
+      first: [
+        { key: "displayId", label: "Ticket ID" },
+        { key: "subject", label: "Subject" },
+        { key: "issueType", label: "Issue Type" },
+        { key: "category", label: "Category" },
+        { key: "subcategory", label: "Subcategory" },
+        { key: "subService", label: "Sub-Service" },
+        { key: "bookingId", label: "Booking ID" },
+        { key: "customerName", label: "Customer" },
+        { key: "customerPhone", label: "Phone" },
+        { key: "priority", label: "Priority" },
+        { key: "createdAt", label: "Date Created" },
+        { key: "status", label: "Status" },
+        { key: "description", label: "Description" },
+        { key: "adminResponse", label: "Support Reply" },
+      ],
+      // Shorter copies of fields already written.
+      skip: ["date", "service"],
+    });
     toast.success(`Exported ${complaints.length} tickets`);
   };
 

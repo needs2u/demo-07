@@ -45,7 +45,7 @@ const getUsers: RequestHandler = async (req, res): Promise<void> => {
     const users = await prisma.user.findMany({
       include: {
         _count: {
-          select: { bookings: true }
+          select: { bookings: true, properties: true, b2bBusinesses: true, tickets: true, pgHostels: true }
         }
       },
       orderBy: { createdAt: 'desc' }
@@ -65,7 +65,19 @@ const getUsers: RequestHandler = async (req, res): Promise<void> => {
       // per-customer KYC or risk-scoring concept anywhere in this app (only
       // workers have KYC), and no city/address field on User at all, so
       // those three are dropped rather than faked.
-      status: u.isDeleted ? "Deleted" : "Active"
+      status: u.isDeleted ? "Deleted" : "Active",
+      // The rest of the account, for the admin's full export (never the
+      // password hash or the push token).
+      avatar: u.avatar,
+      walletBalance: u.walletBalance,
+      rewardCoins: u.rewardCoins,
+      updatedAt: u.updatedAt,
+      deletedAt: u.deletedAt,
+      permanentDeleteAt: u.permanentDeleteAt,
+      rentalListings: u._count.properties,
+      b2bBusinesses: u._count.b2bBusinesses,
+      supportTickets: u._count.tickets,
+      pgsRun: u._count.pgHostels,
     }));
     res.json(mappedUsers);
   } catch (err: any) {

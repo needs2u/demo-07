@@ -60,7 +60,7 @@ export default function B2BManageItemsScreen({ navigation }: any) {
   const visible = type ? items.filter((item) => item.type === type) : items;
 
   return (
-    <View style={{ flex: 1, backgroundColor: B.bg }}>
+    <View style={{ flex: 1, backgroundColor: B.page }}>
       <B2BHeader title="Manage Products" onBack={() => navigation.goBack()} right={<HeaderAction icon="Plus" label="Add" onPress={() => navigation.navigate('B2BItemForm')} />} />
       <View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12 }}>

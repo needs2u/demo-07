@@ -19,6 +19,7 @@ import { getPropertyImage } from './utils/imageUtils';
 import { useTranslation } from '../../constants/translations';
 import { BackButton } from '../../components/BackButton';
 import { bhkText, inr, payForListing, planEnded, rentalCostsApi, rentalTypeOf } from './utils/rentalCosts';
+import { pgApi, errorText } from './pg/pgApi';
 
 export default function RentalsMyPropertiesScreen({ navigation }) {
   const { user, properties, loadProperties, updateProperty, deleteProperty, getMyProperties } = useStore(
@@ -35,14 +36,25 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
   const [refreshing, setRefreshing] = useState(false);
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'AVAILABLE' | 'RENTED'
 
+  // PG Management of each PG listing (by listing id): not asked yet, waiting
+  // for approval, approved, not approved or switched off.
+  const [pgByListing, setPgByListing] = useState({});
+  const loadPgs = useCallback(() => {
+    pgApi.myPgs()
+      .then((list) => setPgByListing(Object.fromEntries((list || []).filter((p) => p.propertyId).map((p) => [p.propertyId, p]))))
+      .catch(() => {});
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       loadProperties();
-    }, [])
+      loadPgs();
+    }, [loadPgs])
   );
 
   const onRefresh = async () => {
     setRefreshing(true);
+    loadPgs();
     await loadProperties();
     setRefreshing(false);
   };
@@ -102,6 +114,42 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
       await loadProperties();
     } catch (error) {
       Alert.alert('Could not start the payment', error?.response?.data?.message || 'Please try again.');
+    }
+  };
+
+  // PG Management keeps its own PG record. Once it is on (free trial or a
+  // paid plan) the button opens the PG; before that it opens the PG's Plan
+  // screen, where the owner starts the free trial or pays for a plan in the app.
+  const [openingPg, setOpeningPg] = useState(null);
+  const openPgManagement = async (item) => {
+    const listingId = item.id || item._id;
+    const pg = pgByListing[listingId];
+    if (pg?.approvalStatus === 'approved') {
+      navigation.navigate('PgDashboard', { pgId: pg.id });
+      return;
+    }
+    if (pg?.approvalStatus === 'revoked') {
+      Alert.alert('PG Management is switched off', `${pg.reviewNote ? `Reason: ${pg.reviewNote}\n\n` : ''}Please contact Needs2U support to switch it on again.`);
+      return;
+    }
+    setOpeningPg(listingId);
+    try {
+      const saved = pg || await pgApi.openForListing(listingId);
+      setPgByListing((m) => ({ ...m, [listingId]: saved }));
+      navigation.navigate('PgPlan', { pgId: saved.id });
+    } catch (e) {
+      Alert.alert('Could not open PG Management', errorText(e));
+    } finally {
+      setOpeningPg(null);
+    }
+  };
+  // The button's look and words for each state.
+  const pgButton = (item) => {
+    const pg = pgByListing[item.id || item._id];
+    switch (pg?.approvalStatus) {
+      case 'approved': return { label: 'PG Management', icon: 'business-outline', bg: '#083281', fg: '#FFFFFF' };
+      case 'revoked': return { label: 'PG Management switched off', icon: 'ban-outline', bg: '#E2E8F0', fg: '#475569' };
+      default: return { label: 'PG Management · See plans', icon: 'ribbon-outline', bg: '#EEF2FB', fg: '#083281' };
     }
   };
 
@@ -340,6 +388,20 @@ export default function RentalsMyPropertiesScreen({ navigation }) {
                         </View>
                       ) : null}
                     </View>
+
+                    {/* Running the PG itself: rooms, tenants, rent, attendance … */}
+                    {!item.rejected && rentalTypeOf(item.type) === 'PG/Hostel' ? (
+                      <TouchableOpacity
+                        onPress={() => openPgManagement(item)}
+                        disabled={!!openingPg}
+                        style={{ backgroundColor: pgButton(item).bg }}
+                        className="mt-3 py-2.5 rounded-xl flex-row items-center justify-center"
+                        activeOpacity={0.7}
+                      >
+                        {openingPg === (item.id || item._id) ? <ActivityIndicator size="small" color={pgButton(item).fg} /> : <Ionicons name={pgButton(item).icon} size={15} color={pgButton(item).fg} />}
+                        <Text style={{ color: pgButton(item).fg }} className="text-xs font-black ml-1.5">{pgButton(item).label}</Text>
+                      </TouchableOpacity>
+                    ) : null}
 
                     {/* What this listing owes, its plan and vacant beds. */}
                     {!item.rejected && rentalTypeOf(item.type) === 'PG/Hostel' ? (

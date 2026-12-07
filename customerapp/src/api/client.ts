@@ -29,6 +29,12 @@ export const resolveImageUrl = (url?: string | null) => {
   // substring corrupted real external URLs whose bucket/object path also
   // happens to contain "uploads/" (which Supabase's does, since the
   // storage bucket itself is named "uploads").
+  // "localhost" (an upload made from the admin panel on a PC) means the
+  // phone itself on a phone: point it at this app's backend instead.
+  if (/^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?\//.test(resolved)) {
+    resolved = resolved.replace(/^https?:\/\/[^/]+/, SOCKET_URL);
+  }
+
   const backendHost = SOCKET_URL.replace(/^https?:\/\//, '');
   if (/^https?:\/\//.test(resolved) && !resolved.includes(backendHost)) {
     return resolved;
@@ -127,6 +133,16 @@ export const uploadImage = async (uri: string): Promise<string> => {
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   };
   const contentType = DOCUMENT_TYPES[ext.toLowerCase()] || `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+
+  // Local development only (customerapp/.env): files go to the local
+  // backend's own uploads folder instead of the live storage bucket. Release
+  // builds never set this, so they always use Supabase as described below.
+  if (process.env.EXPO_PUBLIC_LOCAL_UPLOADS === 'true') {
+    const form = new FormData();
+    form.append('image', { uri, name: filename, type: contentType } as any);
+    const { data } = await apiClient.post('/upload', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 60000 });
+    return data.url;
+  }
 
   // Upload directly to Supabase Storage — the same bucket the admin panel
   // already uploads to — so images survive backend redeploys. There is

@@ -47,7 +47,7 @@ export default function MyB2BScreen({ navigation }: any) {
   const openQuote = (quote: B2BQuote) => navigation.navigate('B2BEnquiryDetail', { quote, mode: 'buyer' });
 
   return (
-    <View style={{ flex: 1, backgroundColor: B.bg }}>
+    <View style={{ flex: 1, backgroundColor: B.page }}>
       <B2BHeader title="My B2B" onBack={() => navigation.navigate('B2BMain')} />
       <ScrollView
         showsVerticalScrollIndicator={false}

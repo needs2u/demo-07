@@ -180,6 +180,9 @@ No `.env`/`.env.example` currently exists in `backend/` — this list is reconst
 | `RAZORPAY_KEY_SECRET` / `RAZORPAY_SECRET` | Razorpay key secret; without it online payment is switched off |
 | `PUBLIC_BASE_URL` | This server's public address, for the checkout page and Razorpay's callback URL (else `https://$RAILWAY_PUBLIC_DOMAIN`, else the request's host) |
 | `RAZORPAY_X_ACCOUNT_NUMBER` | RazorpayX virtual account used as the payout source |
+| `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Uploaded files (photos, PG ID proofs and agreements) go to Supabase Storage, so they survive redeploys (`lib/fileStore.ts`). Use the project's service_role or secret key; it stays on the server only. The buckets `uploads` and `pg-private` (both private) are made on first use, and on start every file still only on the server disk is copied up. Without these, files are saved on the server disk, which Railway wipes on redeploy. Links stay `/uploads/<name>` either way. `SUPABASE_SECRET_KEY` is accepted instead of the service role key |
+| `SUPABASE_UPLOADS_BUCKET` / `SUPABASE_PRIVATE_BUCKET` | Optional bucket names (default `uploads`, `pg-private`) |
+| `UPLOADS_DIR` / `PRIVATE_UPLOADS_DIR` | Disk folders for uploads when Supabase Storage is off (default `backend/uploads`; private files default to `private_uploads` next to it) |
 | `TWILIO_ACCOUNT_SID` | Twilio account SID |
 | `TWILIO_AUTH_TOKEN` | Twilio auth token (currently read but unused after assignment) |
 | `TWILIO_TWIML_APP_SID` | TwiML App SID for outgoing voice calls |

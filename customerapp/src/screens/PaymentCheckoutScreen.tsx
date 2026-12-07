@@ -18,14 +18,15 @@ import { BackButton } from '../components/BackButton';
 // top-up; billBookingId to pay a finished booking's bill (the server then
 // charges what the booking still owes); rentalPropertyId, with rentalPlanId if
 // it is paying for a plan, to pay for a rental listing (the server then charges
-// what the listing costs).
+// what the listing costs); pgId with pgPlanId to pay for a PG Management plan
+// (the server then charges what the plan costs).
 const UPI_APP_LINK = /^(upi|intent|tez|gpay|phonepe|paytmmp|bhim|credpay):/i;
 const WebViewComp: any = WebView;
 
 export const PaymentCheckoutScreen = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { amount, bookingId, purpose, billBookingId, rentalPropertyId, rentalPlanId, onPaymentSuccess } = route.params || {};
+  const { amount, bookingId, purpose, billBookingId, rentalPropertyId, rentalPlanId, pgId, pgPlanId, onPaymentSuccess } = route.params || {};
 
   const webViewRef = useRef<any>(null);
   const [paymentUrl, setPaymentUrl] = useState<string | null>(null);
@@ -45,7 +46,7 @@ export const PaymentCheckoutScreen = () => {
   useEffect(() => {
     if (paramError) return;
     let cancelled = false;
-    apiClient.post('/pay/session', { amount: Math.round(Number(amount) || 0), purpose, billBookingId, rentalPropertyId, rentalPlanId })
+    apiClient.post('/pay/session', { amount: Math.round(Number(amount) || 0), purpose, billBookingId, rentalPropertyId, rentalPlanId, pgId, pgPlanId })
       .then((res) => {
         if (cancelled) return;
         if (res.data?.paymentUrl) setPaymentUrl(res.data.paymentUrl);
@@ -55,7 +56,7 @@ export const PaymentCheckoutScreen = () => {
         if (!cancelled) setLoadError(error?.response?.data?.message || 'Could not start the payment. Please check your connection and try again.');
       });
     return () => { cancelled = true; };
-  }, [amount, purpose, billBookingId, rentalPropertyId, rentalPlanId, paramError]);
+  }, [amount, purpose, billBookingId, rentalPropertyId, rentalPlanId, pgId, pgPlanId, paramError]);
 
   const onMessage = (event: any) => {
     let data: any;

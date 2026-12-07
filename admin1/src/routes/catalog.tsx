@@ -1181,10 +1181,25 @@ function Catalog() {
             )}
 
             <div className="space-y-1.5 mt-2">
-              <Label>{isB2BCategory || isRentalsCategory ? "Icon / Image" : "Service Image"}</Label>
+              <Label>{isB2BCategory ? "Category Icon" : isRentalsCategory ? "Icon / Image" : "Service Image"}</Label>
+              {isB2BCategory && (
+                <p className="text-[11px] text-muted-foreground">
+                  Shown as this category's icon in the app (B2B home, All Categories and Search). A square PNG with a transparent background looks best. Without one, the app shows the built-in icon.
+                </p>
+              )}
               <div className="space-y-2">
-                <Input type="file" accept="image/*" onChange={e => handleUploadImage(e, false)} />
+                <Input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => handleUploadImage(e, false)} />
               </div>
+              {isB2BCategory && editingSrv.imageKey?.startsWith('http') && (
+                <div className="flex items-center gap-3 mt-2">
+                  {/* As the app shows it: a 52px rounded tile. */}
+                  <img src={editingSrv.imageKey} className="h-16 w-16 rounded-2xl object-cover border shrink-0" alt="App preview" />
+                  <span className="text-[11px] text-muted-foreground flex-1">How it looks in the app</span>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setEditingSrv(s => ({ ...s, imageKey: "" }))}>
+                    Remove icon
+                  </Button>
+                </div>
+              )}
               <div className="mt-2 flex items-center gap-2">
                 <div className="relative group h-20 w-32 rounded-md border bg-muted/50 flex items-center justify-center overflow-hidden shrink-0">
                   {editingSrv.imageKey?.startsWith('http') ? (

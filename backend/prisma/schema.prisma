@@ -52,6 +52,8 @@ model User {
   milestones     UserMilestone[]
   cartItems      CartItem[]
   favorites      Favorite[]
+  // PGs run in PG Management (PgHostel).
+  pgHostels      PgHostel[]      @relation("PgHostelOwner")
 }
 
 model Ticket {
@@ -800,6 +802,8 @@ model Property {
   bookings    Booking[]
   chats       PropertyChat[]
   favorites   Favorite[]
+  // The PG run in PG Management for this listing, if any (PgHostel).
+  pgHostel      PgHostel?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
@@ -991,6 +995,20 @@ model B2BBusiness {
   tags         String[] @default([])
   // "Key Highlights" grid on the profile, e.g. "On-Time Delivery".
   highlights   String[] @default([])
+  // What the business offers: products | services | both. Asked first when
+  // a business is posted; the form then asks the matching details below.
+  // Null on older listings (worked out from the business type, see
+  // resolveOffers in lib/b2b.ts).
+  offers          String?
+  // Products: brands dealt in, and how far they supply (Local city |
+  // Across the state | Across India | India & abroad).
+  brands          String[] @default([])
+  supplyRange     String?
+  // Services: where the work is done (At customer's place | At our office |
+  // Online), the areas served, and years of experience.
+  serviceModes    String[] @default([])
+  serviceAreas    String?
+  experienceYears Int?
   // The rating / review count a listing carried before buyers could review
   // (entered by admin). Kept so the first real review adds to those figures
   // instead of replacing them. Null until the first review is written.
@@ -1220,12 +1238,25 @@ model B2BSubCategory {
   categoryId String   // Subcategory.id of the parent B2B category
   name       String
   icon       String?
+  // Icon uploaded in admin (a URL); shown in the app instead of `icon`.
+  image      String?
   sortOrder  Int      @default(0)
   active     Boolean  @default(true)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @default(now()) @updatedAt
 
   @@index([categoryId])
+}
+
+// Icons for the B2B categories business owners typed in themselves ("Other"
+// when listing). Those categories are not rows anywhere — they are the names
+// on businesses — so their admin-uploaded icon is kept here by name.
+model B2BCustomCategoryIcon {
+  // The category name trimmed and lower-cased, as it is matched.
+  key       String   @id
+  name      String
+  image     String
+  updatedAt DateTime @default(now()) @updatedAt
 }
 
 model B2BQuote {
@@ -1499,3 +1530,423 @@ model AnalyticsEvent {
   @@index([createdAt])
 }
 
+// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// PG management (routes/pgManagement.ts). Everything belongs to one PgHostel:
+// the PG's own record, separate from any public listing. A PG may be linked
+// to its PG/Hostel listing (PgHostel.propertyId); while it is, the listing's
+// occupancy (rooms and vacant beds) is rebuilt from the beds here. Deleting
+// the listing only clears that link; the PG and its records stay.
+// ---------------------------------------------------------------------------
+
+model PgHostel {
+  id            String    @id @default(uuid())
+  ownerId       String
+  owner         User      @relation("PgHostelOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  // Its public PG/Hostel listing, if any. A PG made from a listing before
+  // this table existed has the listing's id as its own id too.
+  propertyId    String?   @unique
+  property      Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  name          String
+  address       String
+  landmark      String?
+  locationLink  String?
+  // Boys | Girls | Co-living
+  hostelType    String?
+  contactName   String?
+  contactPhone  String?
+  // Defaults for new tenants and rental agreements.
+  defaultDueDay Int       @default(5)
+  noticeDays    Int       @default(30)
+  // e.g. "6:00 AM – 10:30 PM"
+  gateTimings   String?
+  foodIncluded  Boolean   @default(false)
+  rules         String?
+  // The PG's terms and conditions: written by the owner, read by tenants
+  // (My PG → Terms & Conditions).
+  terms          String?
+  termsUpdatedAt DateTime?
+  // The owner's signature drawn on the phone (SVG path data in a 600 x 240
+  // box) for the terms as they are now; signed again whenever they change.
+  termsOwnerSign     String?
+  termsOwnerSignedAt DateTime?
+  // PG Management is switched on for a PG only once admin approves it:
+  // pending (asked for) | approved | rejected (with reviewNote) | revoked.
+  // Until approved, neither the owner's PG screens nor its tenants' My PG
+  // open. PGs made before approvals existed were marked approved.
+  approvalStatus String   @default("pending")
+  requestedAt    DateTime?
+  reviewedAt     DateTime?
+  reviewNote     String?
+  // Free days of PG Management before a plan is needed: set when the owner
+  // starts the trial in the app, or admin switches it on (Trial & Settings).
+  trialEndsAt    DateTime?
+  // When the owner was reminded that the trial is ending.
+  trialRemindedAt DateTime?
+  planSubscriptions PgSubscription[]
+  floors        PgFloor[]
+  rooms         PgRoom[]
+  beds          PgBed[]
+  tenants       PgTenant[]
+  agreements    PgAgreement[]
+  attendance    PgAttendance[]
+  rentDues      PgRentDue[]
+  payments      PgPayment[]
+  expenses      PgExpense[]
+  complaints    PgComplaint[]
+  visitors      PgVisitor[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
+
+  @@index([ownerId])
+  @@index([approvalStatus])
+}
+
+model PgFloor {
+  id         String   @id @default(uuid())
+  pgId       String
+  pg         PgHostel @relation(fields: [pgId], references: [id], onDelete: Cascade)
+  // 0 is the ground floor.
+  number     Int
+  name       String
+  rooms      PgRoom[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@unique([pgId, number])
+}
+
+model PgRoom {
+  id         String   @id @default(uuid())
+  pgId       String
+  pg         PgHostel @relation(fields: [pgId], references: [id], onDelete: Cascade)
+  floorId    String
+  floor      PgFloor  @relation(fields: [floorId], references: [id], onDelete: Cascade)
+  roomNo     String
+  // Beds in the room (1 to 6).
+  sharing    Int
+  // Rent of one bed a month, the default for a new tenant.
+  rent       Float    @default(0)
+  beds       PgBed[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@unique([pgId, roomNo])
+  @@index([floorId])
+}
+
+model PgBed {
+  id         String     @id @default(uuid())
+  pgId       String
+  pg         PgHostel @relation(fields: [pgId], references: [id], onDelete: Cascade)
+  roomId     String
+  room       PgRoom     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  // A, B, C …
+  label      String
+  tenants    PgTenant[]
+  // Guests given this bed for their stay (the bed is theirs until marked out).
+  visitors   PgVisitor[]
+  createdAt  DateTime   @default(now())
+
+  @@unique([roomId, label])
+  @@index([pgId])
+}
+
+model PgTenant {
+  id             String         @id @default(uuid())
+  pgId           String
+  pg             PgHostel     @relation(fields: [pgId], references: [id], onDelete: Cascade)
+  // Kept after the tenant leaves, for history; emptied only if the room goes.
+  bedId          String?
+  bed            PgBed?         @relation(fields: [bedId], references: [id], onDelete: SetNull)
+  // Room and bed as they were, in case the room is later removed.
+  roomNo         String?
+  bedLabel       String?
+  // The tenant's own app account, set when someone signed in with this
+  // phone confirms "this is me" in the app (Profile → My PG). Cleared when
+  // the owner changes the phone.
+  userId         String?
+  linkedAt       DateTime?
+  // An account with this phone that said "not me", so it is not asked again.
+  declinedUserId String?
+  name           String
+  phone          String
+  photo          String?
+  // Only the last 4 digits of an Aadhaar are kept, e.g. "XXXX XXXX 9012".
+  idType         String?
+  idNumberMasked String?
+  // Photos of the ID proof (front, back …): private file names, served only
+  // to the owner and the tenant (routes/pgManagement.ts files).
+  idProofs       String[]       @default([])
+  emergencyName  String?
+  emergencyPhone String?
+  joinDate       DateTime
+  rent           Float
+  deposit        Float          @default(0)
+  // Day of the month rent is due (1 to 28).
+  dueDay         Int            @default(5)
+  // active | notice | exited
+  status         String         @default("active")
+  noticeDate     DateTime?
+  // The day they plan to leave, given with notice.
+  lastDay        DateTime?
+  exitDate       DateTime?
+  exitReason     String?
+  depositRefund  Float?
+  // Dues left unpaid at exit, after the deposit.
+  settlementDue  Float?
+  note           String?
+  attendance     PgAttendance[]
+  dues           PgRentDue[]
+  payments       PgPayment[]
+  complaints     PgComplaint[]
+  visitors       PgVisitor[]
+  agreements     PgAgreement[]
+  // The tenant's signature on the PG's terms (drawn on the phone) and which
+  // version they signed (the terms' termsUpdatedAt then): terms changed
+  // since need signing again. Via 'app' or 'in_person' (owner's phone).
+  termsSign      String?
+  termsSignedAt  DateTime?
+  termsSignedFor DateTime?
+  termsSignedVia String?
+  // The tenant's live camera photo taken when signing (a private file).
+  termsPhoto     String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @default(now()) @updatedAt
+
+  @@index([pgId, status])
+  @@index([bedId])
+  @@index([phone])
+  @@index([userId])
+}
+
+model PgAttendance {
+  id         String   @id @default(uuid())
+  pgId       String
+  pg         PgHostel @relation(fields: [pgId], references: [id], onDelete: Cascade)
+  tenantId   String
+  tenant     PgTenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  // YYYY-MM-DD, the PG's own calendar day.
+  date       String
+  // present | absent | leave
+  status     String
+  markedById String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@unique([tenantId, date])
+  @@index([pgId, date])
+}
+
+// One month's rent of one tenant. Overdue is worked out from dueDate.
+model PgRentDue {
+  id         String      @id @default(uuid())
+  pgId       String
+  pg         PgHostel  @relation(fields: [pgId], references: [id], onDelete: Cascade)
+  tenantId   String
+  tenant     PgTenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  // YYYY-MM
+  month      String
+  // "rent" for the month's rent (one per month); anything else is an extra
+  // charge (electricity, food, damage …) with its own id here, so a month
+  // can have any number of them.
+  slot       String      @default("rent")
+  // An extra charge's name, e.g. "Electricity (Nov)".
+  title      String?
+  note       String?
+  amount     Float
+  dueDate    DateTime
+  paidAmount Float       @default(0)
+  // pending | partial | paid | waived
+  status     String      @default("pending")
+  payments   PgPayment[]
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @default(now()) @updatedAt
+
+  @@unique([tenantId, month, slot])
+  @@index([pgId, month])
+}
+
+model PgPayment {
+  id           String     @id @default(uuid())
+  pgId         String
+  pg           PgHostel @relation(fields: [pgId], references: [id], onDelete: Cascade)
+  tenantId     String
+  tenant       PgTenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  dueId        String?
+  due          PgRentDue? @relation(fields: [dueId], references: [id], onDelete: SetNull)
+  amount       Float
+  // cash | upi | online | bank
+  method       String
+  paidOn       DateTime
+  receiptNo    String?
+  note         String?
+  recordedById String?
+  createdAt    DateTime   @default(now())
+
+  @@index([pgId, paidOn])
+  @@index([tenantId])
+}
+
+model PgExpense {
+  id         String   @id @default(uuid())
+  pgId       String
+  pg         PgHostel @relation(fields: [pgId], references: [id], onDelete: Cascade)
+  // electricity | food | maintenance | salary | other
+  category   String
+  title      String
+  amount     Float
+  spentOn    DateTime
+  note       String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@index([pgId, spentOn])
+}
+
+model PgComplaint {
+  id          String    @id @default(uuid())
+  pgId        String
+  pg          PgHostel  @relation(fields: [pgId], references: [id], onDelete: Cascade)
+  tenantId    String?
+  tenant      PgTenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  roomNo      String?
+  title       String
+  description String?
+  // open | in_progress | resolved
+  status      String    @default("open")
+  // owner | tenant
+  raisedBy    String    @default("owner")
+  resolvedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
+
+  @@index([pgId, status])
+}
+
+model PgVisitor {
+  id         String    @id @default(uuid())
+  pgId       String
+  pg         PgHostel  @relation(fields: [pgId], references: [id], onDelete: Cascade)
+  tenantId   String?
+  tenant     PgTenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  guestName  String
+  guestPhone String?
+  purpose    String?
+  roomNo     String?
+  // A vacant bed the guest stays in, held until they are marked out. The
+  // label is kept in case the bed is later removed.
+  bedId      String?
+  bed        PgBed?    @relation(fields: [bedId], references: [id], onDelete: SetNull)
+  bedLabel   String?
+  inTime     DateTime
+  outTime    DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([pgId, inTime])
+  @@index([bedId])
+}
+
+// A rental agreement between the PG owner and one tenant. The owner writes it
+// (terms filled from the tenant's rent and deposit); the tenant reads it in
+// the app and accepts it by typing their name. Once accepted it cannot be
+// changed, only replaced by a new one. Photos of a signed paper copy can be
+// attached (private files, like ID proofs).
+model PgAgreement {
+  id           String    @id @default(uuid())
+  pgId         String
+  pg           PgHostel  @relation(fields: [pgId], references: [id], onDelete: Cascade)
+  tenantId     String
+  tenant       PgTenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  startDate    DateTime
+  endDate      DateTime?
+  rent         Float
+  deposit      Float
+  dueDay       Int
+  noticeDays   Int       @default(30)
+  lockInMonths Int       @default(0)
+  terms        String
+  // sent | accepted
+  status       String    @default("sent")
+  acceptedAt   DateTime?
+  acceptedName String?
+  // Signatures drawn on the phone: SVG path data in a 600 x 240 box.
+  ownerSign     String?
+  ownerSignedAt DateTime?
+  tenantSign    String?
+  // The tenant's live photo taken when they signed (a private file).
+  tenantPhoto   String?
+  // app (on the tenant's own phone) | in_person (on the owner's phone)
+  acceptedVia   String?
+  documents    String[]  @default([])
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @default(now()) @updatedAt
+
+  @@index([tenantId])
+  @@index([pgId])
+}
+
+// A PG Management plan admin sells to PG owners (admin panel: Properties →
+// PG Management → PG Plans). Owners pay for it in the app; admin can also
+// give one directly. Limits left null mean no limit; features lists what the plan
+// switches off (a key missing or true: on). See lib/pgPlans.ts.
+model PgPlan {
+  id           String   @id @default(uuid())
+  name         String
+  description  String?
+  // Before GST (the GST % of Listing Costs).
+  price        Float
+  durationDays Int
+  maxTenants   Int?
+  maxRooms     Int?
+  maxBeds      Int?
+  features     Json     @default("{}")
+  color        String   @default("#1D4ED8")
+  sortOrder    Int      @default(0)
+  // Off: not offered in the app. Running subscriptions keep it until they end.
+  active       Boolean  @default(true)
+  // A plan someone has had is hidden rather than deleted.
+  archivedAt   DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+  subscriptions PgSubscription[]
+
+  @@index([active, sortOrder])
+}
+
+// One PG on a plan from startsAt until endsAt. The limits and features are
+// copied from the plan when it starts (or set by admin for this PG alone), so
+// editing a plan later does not change what an owner already has.
+model PgSubscription {
+  id             String   @id @default(uuid())
+  pgId           String
+  pg             PgHostel @relation(fields: [pgId], references: [id], onDelete: Cascade)
+  // Emptied if the plan is later deleted; planName stays.
+  planId         String?
+  plan           PgPlan?  @relation(fields: [planId], references: [id], onDelete: SetNull)
+  planName       String
+  maxTenants     Int?
+  maxRooms       Int?
+  maxBeds        Int?
+  features       Json     @default("{}")
+  startsAt       DateTime @default(now())
+  endsAt         DateTime
+  amountDue      Float?
+  amountPaid     Float    @default(0)
+  gstAmount      Float?
+  paymentMethod  String?
+  paymentReference String?
+  paidAt         DateTime?
+  source         String   @default("admin") // online | admin
+  paymentOrderId String?
+  paymentId      String?  @unique
+  cancelledAt    DateTime?
+  note           String?
+  // When the owner was last reminded that it is ending.
+  remindedAt     DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@index([pgId, endsAt])
+  @@index([planId])
+}

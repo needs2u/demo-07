@@ -9,12 +9,12 @@ import { LucideIcon } from '../../components/LucideIcon';
 import { useNavigation } from '@react-navigation/native';
 import { pickImages } from '../../lib/imagePicker';
 import * as DocumentPicker from 'expo-document-picker';
-import { B2BProfileFields, B2BProfileExtra, profileExtraFrom, profileExtraPayload } from './B2BProfileFields';
+import { B2BProfileFields, B2BProfileExtra, profileExtraFrom, profileExtraPayload, OfferChooser, offersFrom } from './B2BProfileFields';
 import { B2BItemDrafts, B2BItemDraft, saveItemDrafts } from './B2BItemDrafts';
-import { b2bApi } from './b2bApi';
+import { b2bApi, B2BOffers } from './b2bApi';
 import * as Location from 'expo-location';
 import { getDeviceLocation } from '../../lib/deviceLocation';
-import apiClient, { uploadImage, resolveImageUrl } from '../../api/client';
+import { uploadImage, resolveImageUrl } from '../../api/client';
 import { globalStyles, colors } from './b2bStyles';
 import { useStore } from '../../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -58,39 +58,26 @@ export default function EditB2BBusinessScreen({ route }: any) {
   // Fetched fresh each time the form opens, so a category admin added a
   // moment ago is offered here. The copy loaded at app start (above) only
   // fills in until this arrives, or if it fails.
-  const [freshCategories, setFreshCategories] = useState<{ id: string; name: string; icon: string }[]>([]);
+  // It includes the categories owners typed in ("custom"), so one someone
+  // else already added is offered too. (The whole list of listings used to
+  // be downloaded just to find those.)
+  const [freshCategories, setFreshCategories] = useState<{ id: string; name: string; icon: string; custom?: boolean; subCategories?: { name: string }[] }[]>([]);
   useEffect(() => {
     b2bApi.categories()
-      .then((rows) => setFreshCategories(rows.map((c) => ({ id: c.id, name: c.name, icon: c.icon }))))
+      .then((rows) => setFreshCategories(rows.map((c) => ({ id: c.id, name: c.name, icon: c.icon, custom: c.custom, subCategories: c.subCategories }))))
       .catch(() => {});
   }, []);
   const activeB2bSubcats = freshCategories.length > 0
-    ? freshCategories
+    ? freshCategories.filter((c) => !c.custom)
     : b2bSubcategories.length > 0 ? b2bSubcategories : fallbackB2bSubcategories;
-
-  // Same "custom categories already in use" list B2BHomeScreen's dropdown
-  // uses — this screen previously only offered the static/admin-managed
-  // list, so a custom category someone else already added under "Other"
-  // never showed up here even though it's a real, live category.
-  const [allBusinesses, setAllBusinesses] = useState<any[]>([]);
-  useEffect(() => {
-    apiClient.get('/b2b').then(res => {
-      if (Array.isArray(res.data)) setAllBusinesses(res.data);
-    }).catch(() => {});
-  }, []);
-  const dropdownCategories = React.useMemo(() => {
-    const list = [...activeB2bSubcats];
-    allBusinesses.forEach((biz) => {
-      if (!biz.category) return;
-      const exists = list.some(s => s.name.toLowerCase().trim() === biz.category.toLowerCase().trim());
-      if (!exists) {
-        list.push({ id: 'b2b-custom-' + biz.category.toLowerCase().trim().replace(/[^a-z0-9]/g, '-'), name: biz.category, icon: 'briefcase', categoryId: 'b2b' } as any);
-      }
-    });
-    return list.sort((a, b) => a.name.localeCompare(b.name));
-  }, [activeB2bSubcats, allBusinesses]);
+  const dropdownCategories = React.useMemo(
+    () => [...(freshCategories.length > 0 ? freshCategories : activeB2bSubcats)].sort((a, b) => a.name.localeCompare(b.name)),
+    [freshCategories, activeB2bSubcats],
+  );
 
   const isPredefined = activeB2bSubcats.some(s => s.name.toLowerCase().trim() === (business?.category || '').toLowerCase().trim());
+  // What the business offers: asked first; the rest of the form follows it.
+  const [offers, setOffers] = useState<B2BOffers | null>(() => offersFrom(business));
   
   const [name, setName] = useState(business?.name || '');
   const [selectedDropdownCategory, setSelectedDropdownCategory] = useState(isPredefined ? business?.category : (business?.category ? 'Other' : ''));
@@ -152,6 +139,26 @@ export default function EditB2BBusinessScreen({ route }: any) {
   const [altPhone, setAltPhone] = useState(formatPhone(business?.altPhone || ''));
   const [description, setDescription] = useState(business?.description || '');
   const [extra, setExtra] = useState<B2BProfileExtra>(() => profileExtraFrom(business));
+
+  // While a new category name is typed under "Other": existing categories,
+  // sub-categories and owner-typed ones that look like it ("Car decor" when
+  // "Car decors" exists), so the same thing is not added twice.
+  const typedSuggestions = React.useMemo(() => {
+    const typed = customCategoryText.trim().toLowerCase();
+    if (selectedDropdownCategory !== 'Other' || typed.length < 3) return [];
+    const stem = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/(ies)\b/g, 'y').replace(/(es|s)\b/g, '').trim();
+    const t = stem(typed);
+    const out: { label: string; category: string; subCategory?: string }[] = [];
+    for (const c of dropdownCategories as any[]) {
+      const n = stem(c.name);
+      if (n && (n.includes(t) || t.includes(n))) out.push({ label: c.name, category: c.name });
+      for (const sub of c.subCategories || []) {
+        const sn = stem(sub.name);
+        if (sn && (sn.includes(t) || t.includes(sn))) out.push({ label: `${c.name} › ${sub.name}`, category: c.name, subCategory: sub.name });
+      }
+    }
+    return out.filter((o) => o.label.toLowerCase() !== typed).slice(0, 5);
+  }, [customCategoryText, selectedDropdownCategory, dropdownCategories]);
   const [itemDrafts, setItemDrafts] = useState<B2BItemDraft[]>([]);
   
   // Image & Brochure states
@@ -224,7 +231,8 @@ export default function EditB2BBusinessScreen({ route }: any) {
     // Each problem is named, instead of one "fill all required fields" for
     // everything. Spaces alone no longer count as filled in.
     const problem =
-      !name.trim() ? 'Please enter the business name.'
+      !offers ? 'Please choose what you offer: products, services or both.'
+      : !name.trim() ? 'Please enter the business name.'
       : !categoryToSend ? 'Please choose a category.'
       : !location.trim() ? 'Please enter the location.'
       : email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? 'Please enter a valid email address.'
@@ -259,7 +267,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
         uploadedBrochure = await uploadImage(brochure);
       }
 
-      const profileFields = await profileExtraPayload(extra);
+      const profileFields = await profileExtraPayload(extra, offers as B2BOffers);
 
       if (isEditing) {
         const saved = await b2bApi.updateBusiness(business.id, {
@@ -301,8 +309,11 @@ export default function EditB2BBusinessScreen({ route }: any) {
         
         // The products and services entered on this form belong to the
         // business that was just created.
-        const notSaved = itemDrafts.length > 0 && created?.id
-          ? await saveItemDrafts(created.id, itemDrafts)
+        // Only the kinds it offers (a draft of the other kind may be left
+        // from before the choice was changed).
+        const drafts = itemDrafts.filter((d) => offers === 'both' || (offers === 'products' ? d.type === 'product' : d.type === 'service'));
+        const notSaved = drafts.length > 0 && created?.id
+          ? await saveItemDrafts(created.id, drafts)
           : [];
         const submitted = 'Your business has been submitted successfully! It will be live once verified by our team.';
         Alert.alert(
@@ -332,8 +343,16 @@ export default function EditB2BBusinessScreen({ route }: any) {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
       <ScrollView contentContainerStyle={{ padding: 20 }}>
         <View style={[globalStyles.card, centerOnTablet]}>
-          <Text style={globalStyles.heading2}>Business Details</Text>
-          
+          <Text style={globalStyles.heading2}>What do you offer? <Text style={{ color: 'red' }}>*</Text></Text>
+          <Text style={[globalStyles.textMuted, { marginTop: 4, marginBottom: 12 }]}>We'll ask the details that fit your business.</Text>
+          <OfferChooser value={offers} onChange={setOffers} />
+
+          {!offers ? (
+            <Text style={{ color: colors.textMuted, fontSize: 13, textAlign: 'center', marginTop: 18, marginBottom: 6 }}>Choose one to continue.</Text>
+          ) : (
+          <>
+          <Text style={[globalStyles.heading2, { marginTop: 24 }]}>Business Details</Text>
+
           <Text style={[globalStyles.textMuted, { marginTop: 15, marginBottom: 5 }]}>Business Name <Text style={{color:"red"}}>*</Text></Text>
           <TextInput
             style={globalStyles.input}
@@ -390,6 +409,28 @@ export default function EditB2BBusinessScreen({ route }: any) {
                 value={customCategoryText}
                 onChangeText={setCustomCategoryText}
               />
+              {typedSuggestions.length > 0 ? (
+                <View style={{ marginTop: 8 }}>
+                  <Text style={{ color: colors.textMuted, fontSize: 12, marginBottom: 6 }}>Did you mean one of these? Choosing one helps buyers find you.</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {typedSuggestions.map((s) => (
+                      <TouchableOpacity
+                        key={s.label}
+                        activeOpacity={0.85}
+                        onPress={() => {
+                          setSelectedDropdownCategory(s.category);
+                          setCustomCategoryText('');
+                          if (s.subCategory) setExtra((e) => ({ ...e, subCategory: s.subCategory as string }));
+                        }}
+                        style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primaryLight, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 }}
+                      >
+                        <LucideIcon name="CornerDownRight" size={13} color={colors.primary} />
+                        <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 12.5, marginLeft: 5 }}>{s.label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
             </View>
           )}
 
@@ -464,6 +505,7 @@ export default function EditB2BBusinessScreen({ route }: any) {
           {/* Marketplace profile: logo, cover, type, hours, tags, highlights */}
           <B2BProfileFields
             categoryName={selectedDropdownCategory === 'Other' ? customCategoryText.trim() : selectedDropdownCategory}
+            offers={offers}
             value={extra}
             onChange={setExtra}
           />
@@ -477,11 +519,11 @@ export default function EditB2BBusinessScreen({ route }: any) {
               style={{ flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 14, marginTop: 20, backgroundColor: '#fff' }}
             >
               <LucideIcon name="Package" size={20} color="#1D4ED8" />
-              <Text style={{ flex: 1, marginLeft: 12, color: colors.textMain, fontWeight: '700', fontSize: 14 }}>Manage products & services</Text>
+              <Text style={{ flex: 1, marginLeft: 12, color: colors.textMain, fontWeight: '700', fontSize: 14 }}>{offers === 'products' ? 'Manage products' : offers === 'services' ? 'Manage services' : 'Manage products & services'}</Text>
               <LucideIcon name="ChevronRight" size={18} color={colors.textMuted} />
             </TouchableOpacity>
           ) : (
-            <B2BItemDrafts value={itemDrafts} onChange={setItemDrafts} />
+            <B2BItemDrafts value={itemDrafts} onChange={setItemDrafts} offers={offers} />
           )}
 
           {/* Business Photos */}
@@ -528,8 +570,11 @@ export default function EditB2BBusinessScreen({ route }: any) {
             )}
           </View>
 
-          <TouchableOpacity 
-            style={[globalStyles.btnPrimary, { marginTop: 25 }]}
+          </>
+          )}
+
+          <TouchableOpacity
+            style={[globalStyles.btnPrimary, { marginTop: 25, opacity: offers ? 1 : 0.5 }]}
             onPress={handleUpdate}
             disabled={loading || isUploading}
           >

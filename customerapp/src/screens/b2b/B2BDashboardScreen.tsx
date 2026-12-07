@@ -84,7 +84,7 @@ export default function B2BDashboardScreen({ navigation }: any) {
   ];
 
   return (
-    <View style={{ flex: 1, backgroundColor: B.bg }}>
+    <View style={{ flex: 1, backgroundColor: B.page }}>
       <B2BHeader title="Business Dashboard" onBack={() => navigation.navigate('B2BMain')} />
       <ScrollView
         showsVerticalScrollIndicator={false}

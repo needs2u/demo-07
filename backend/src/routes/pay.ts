@@ -5,6 +5,7 @@ import { rateLimit } from '../lib/rateLimit';
 import { ADVANCE_PAID } from '../lib/advancePayment';
 import { payBookingBill } from '../lib/bookingBill';
 import { rentalCharge, settleRentalPayment } from '../lib/rentalCosts';
+import { pgPlanCharge, settlePgPlanPayment } from '../lib/pgPlans';
 import {
   RAZORPAY_ORDER_ID, RAZORPAY_PAYMENT_ID, PaymentNotConfigured, PaymentPurpose, RazorpayPayment,
   checkoutToken, checkoutTokenValid, createRazorpayOrder, fetchRazorpayOrder, fetchRazorpayPayment,
@@ -23,7 +24,7 @@ const publicBaseUrl = (req: Request): string => {
 
 const MAX_PAISE = 10_00_000 * 100;
 
-// POST /api/pay/session { amount (paise), purpose?: 'booking' | 'wallet', billBookingId?, rentalPropertyId?, rentalPlanId? }
+// POST /api/pay/session { amount (paise), purpose?: 'booking' | 'wallet', billBookingId?, rentalPropertyId?, rentalPlanId?, pgId?, pgPlanId? }
 // → { orderId, paymentUrl, amount (rupees) }
 // paymentUrl is this server's checkout page for the Razorpay order, opened
 // by the app in a WebView.
@@ -86,6 +87,20 @@ const createSession: RequestHandler = async (req: AuthRequest, res: Response): P
       rentalPlanId = charge.planId;
       rentalDescription = charge.description;
     }
+    // A PG Management plan: what the plan costs, not what the app sends.
+    const pgId = typeof req.body?.pgId === 'string' && req.body.pgId ? req.body.pgId : null;
+    const pgPlanId = typeof req.body?.pgPlanId === 'string' && req.body.pgPlanId ? req.body.pgPlanId : null;
+    let pgDescription = '';
+    if (pgId && pgPlanId && !billBookingId && !rentalPropertyId) {
+      const charge = user.role === 'customer' ? await pgPlanCharge(user.id, pgId, pgPlanId) : { error: 'PG not found.', status: 404 };
+      if ('error' in charge) {
+        res.status(charge.status || 400).json({ message: charge.error });
+        return;
+      }
+      paise = Math.round(charge.total * 100);
+      purpose = 'pgplan';
+      pgDescription = charge.description;
+    }
     if (!Number.isFinite(paise) || paise < 100 || paise > MAX_PAISE) {
       res.status(400).json({ message: 'The amount to pay must be at least ₹1.' });
       return;
@@ -106,7 +121,10 @@ const createSession: RequestHandler = async (req: AuthRequest, res: Response): P
       billBookingId,
       rentalPropertyId: purpose === 'rental' ? rentalPropertyId : null,
       rentalPlanId: purpose === 'rental' ? rentalPlanId : null,
-      description: purpose === 'rental' ? rentalDescription
+      pgId: purpose === 'pgplan' ? pgId : null,
+      pgPlanId: purpose === 'pgplan' ? pgPlanId : null,
+      description: purpose === 'pgplan' ? pgDescription
+        : purpose === 'rental' ? rentalDescription
         : purpose === 'wallet' ? 'Needs2U wallet top-up'
         : purpose === 'bill' ? `Needs2U booking #${billBookingId!.slice(-6)}`
         : 'Needs2U booking',
@@ -324,6 +342,12 @@ const paymentReturn: RequestHandler = async (req: Request, res: Response): Promi
           propertyId: order.rentalPropertyId, planId: order.rentalPlanId, orderId, paymentId, paidRupees: payment.paidRupees, ownerId: order.payerId,
         });
         if ('error' in outcome) console.warn(`[Razorpay] Rental listing ${order.rentalPropertyId} (order ${orderId}) not marked paid: ${outcome.error}`);
+      }
+      if (order.purpose === 'pgplan' && order.pgId && order.pgPlanId) {
+        const outcome = await settlePgPlanPayment({
+          pgId: order.pgId, planId: order.pgPlanId, orderId, paymentId, paidRupees: payment.paidRupees, ownerId: order.payerId,
+        });
+        if ('error' in outcome) console.warn(`[Razorpay] PG plan for ${order.pgId} (order ${orderId}) not started: ${outcome.error}`);
       }
       sendReturnPage(res, success, 'Payment successful', 'Taking you back to the Needs2U app…');
       return;

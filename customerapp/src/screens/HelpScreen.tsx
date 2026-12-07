@@ -128,6 +128,33 @@ export const HelpScreen: React.FC<MainTabScreenProps<'HelpTab'>> = ({ navigation
           </TouchableOpacity>
         </View>
 
+        {/* More help: what used to sit in Profile's "Help & Support" section. */}
+        <View style={[styles.faqCard, { marginBottom: 26 }]}>
+          {[
+            { icon: 'Ticket', color: '#0891B2', bg: '#ECFEFF', title: 'My Tickets', sub: 'Raise & track support tickets', go: () => navigation.navigate('Tickets' as any, { initialView: 'form' } as any) },
+            { icon: 'HelpCircle', color: '#b45309', bg: '#FFFBEB', title: t('support_faqs'), sub: 'FAQs, guides & support tickets', go: () => navigation.navigate('SupportFAQ' as any) },
+            { icon: 'ShieldAlert', color: '#475569', bg: '#F1F5F9', title: t('privacy_safety'), sub: 'Privacy guidelines & account security policies', go: () => navigation.navigate('PrivacySafety' as any) },
+            { icon: 'FileText', color: '#dc2626', bg: '#FEF2F2', title: t('terms_service'), sub: 'App terms & legal policies', go: () => navigation.navigate('TermsOfService' as any) },
+          ].map((row, i) => (
+            <TouchableOpacity
+              key={row.title}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              onPress={row.go}
+              style={[styles.moreRow, i ? { borderTopWidth: 1, borderTopColor: '#F1F3F7' } : null]}
+            >
+              <View style={[styles.moreIcon, { backgroundColor: row.bg }]}>
+                <LucideIcon name={row.icon} size={19} color={row.color} />
+              </View>
+              <View style={{ flex: 1, marginRight: 10 }}>
+                <Text style={{ color: HELP.text, fontSize: 15, fontWeight: '500' }}>{row.title}</Text>
+                <Text style={{ color: '#64748B', fontSize: 12, marginTop: 2 }} numberOfLines={1}>{row.sub}</Text>
+              </View>
+              <LucideIcon name="ChevronRight" size={16} color="#94a3b8" />
+            </TouchableOpacity>
+          ))}
+        </View>
+
         {/* FAQs */}
         <Text style={{ color: HELP.text, fontSize: 17, fontWeight: '500', marginBottom: 10, marginLeft: 2 }}>{t('faqs_title')}</Text>
 
@@ -182,6 +209,8 @@ const styles = StyleSheet.create({
   supportTitle: { color: '#111827', fontSize: 16, fontWeight: '500', textAlign: 'center' },
   supportPill: { marginTop: 8, borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3, backgroundColor: 'rgba(255,255,255,0.45)', maxWidth: '100%' },
   supportPillText: { fontSize: 11, fontWeight: '500' },
+  moreRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 16 },
+  moreIcon: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   faqCard: {
     backgroundColor: '#ffffff',
     borderRadius: 20,

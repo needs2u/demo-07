@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { TableSkeleton } from "@/components/admin/Loading";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Star, Paperclip } from "lucide-react";
+import { Plus, Pencil, Trash2, Star, Paperclip, Upload, X } from "lucide-react";
 import { api, resolveImageUrl } from "@/lib/api";
 import { DataTable, Column } from "@/components/admin/DataTable";
 import { timestampColumn, formatDateTime } from "@/components/admin/Timestamps";
@@ -28,6 +28,105 @@ const QUOTE_STATUS_CLASS: Record<string, string> = {
 };
 
 // ---------------------------------------------------------------------------
+// Icon upload in a table row (B2B categories and sub-categories)
+// ---------------------------------------------------------------------------
+
+// The icon as the app shows it (the picture filling a rounded tile), with
+// Upload / Change and Remove right in the row. `onSave(url | null)` stores it.
+function IconUploadCell({ image, fallback, onSave }: { image?: string | null; fallback?: string | null; onSave: (url: string | null) => Promise<unknown> }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const src = image && /^https?:\/\//.test(image) ? resolveImageUrl(image) || image : null;
+
+  const pick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    try {
+      const { url } = await api.uploadImage(file);
+      await onSave(url);
+      toast.success("Icon updated");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Could not upload the icon");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    if (!confirm("Remove this icon? The app shows the built-in icon instead.")) return;
+    setBusy(true);
+    try {
+      await onSave(null);
+      toast.success("Icon removed");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Could not remove the icon");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      {src ? (
+        // The whole picture, not cropped; click to see it full size.
+        <a href={src} target="_blank" rel="noreferrer" title="Open full size" className="shrink-0">
+          <img src={src} alt="" className="h-16 w-16 rounded-xl object-contain border bg-white hover:ring-2 hover:ring-primary/40" />
+        </a>
+      ) : (
+        <div className="h-16 w-16 shrink-0 rounded-xl bg-muted flex items-center justify-center text-[10px] text-muted-foreground text-center leading-tight px-0.5" title="Built-in icon">
+          {fallback || "—"}
+        </div>
+      )}
+      <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={pick} />
+      <Button type="button" variant="outline" size="sm" className="h-8 px-2" disabled={busy} onClick={() => input.current?.click()} title={src ? "Change icon" : "Upload icon"}>
+        <Upload className="h-3.5 w-3.5 mr-1" />{busy ? "…" : src ? "Change" : "Upload"}
+      </Button>
+      {src && (
+        <Button type="button" variant="ghost" size="sm" className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive" disabled={busy} onClick={remove} title="Remove icon">
+          <X className="h-4 w-4" />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// B2B categories (the entries under "B2B" in Catalog), with their app icons
+// ---------------------------------------------------------------------------
+
+export function B2BCategoriesTab() {
+  const queryClient = useQueryClient();
+  const { data: categories = [], isLoading } = useQuery({ queryKey: ["subcategories", "b2b"], queryFn: () => api.getSubcategories("b2b"), staleTime: 0 });
+  const { data: subCategories = [] } = useQuery({ queryKey: ["b2b-subcategories"], queryFn: api.getB2BSubCategories });
+  const { data: tree = [] } = useQuery({ queryKey: ["b2b-all-categories"], queryFn: api.getB2BCategories, staleTime: 0 });
+  const countOf = (name: string) => (tree as any[]).find((c) => !c.custom && c.name === name)?.businessCount ?? 0;
+
+  const saveIcon = (row: any) => async (url: string | null) => {
+    await api.setB2BCategoryIcon(row.id || row._id, url);
+    await queryClient.invalidateQueries({ queryKey: ["subcategories", "b2b"] });
+    queryClient.invalidateQueries({ queryKey: ["b2b-all-categories"] });
+  };
+
+  const cols: Column<any>[] = [
+    { key: "imageKey", label: "App icon", render: (r) => <IconUploadCell image={r.imageKey} fallback={r.icon} onSave={saveIcon(r)} /> },
+    { key: "name", label: "Category", className: "font-medium" },
+    { key: "subs", label: "Sub-categories", render: (r) => (subCategories as any[]).filter((sc) => sc.categoryId === (r.id || r._id)).length },
+    { key: "businesses", label: "Listed businesses", render: (r) => countOf(r.name) },
+    { key: "active", label: "Shown in app", render: (r) => (r.active === false ? <Badge variant="outline">Hidden</Badge> : <Badge className="bg-green-600 text-white">Yes</Badge>) },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground max-w-2xl">
+        The B2B categories in the app. Upload an icon for any of them; it fills the category's tile in the app (B2B home, All Categories and Search). A square image looks best. Names and other details are edited in Catalog → B2B.
+      </p>
+      {isLoading ? <TableSkeleton label="Loading categories" /> : <DataTable title="B2B categories" columns={cols} rows={[...(categories as any[])].sort((a, b) => a.name.localeCompare(b.name))} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Sub-categories
 // ---------------------------------------------------------------------------
 
@@ -39,17 +138,17 @@ function OwnerTypedCategories({ categories, subCategories }: { categories: any[]
   const [target, setTarget] = useState<Record<string, string>>({});
   const { data: all = [] } = useQuery({ queryKey: ["b2b-all-categories"], queryFn: api.getB2BCategories, staleTime: 0 });
   const typed = (all as any[]).filter((c) => c.custom);
-  const managed = [
-    ...categories.map((c: any) => c.name),
-    ...subCategories.filter((s: any) => s.active !== false).map((s: any) => s.name),
-  ].sort((a, b) => a.localeCompare(b));
-
   const mergeMutation = useMutation({
     mutationFn: ({ from, to }: { from: string; to: string }) => api.mergeB2BCategory(from, to),
     onSuccess: (result: any, variables) => {
       queryClient.invalidateQueries({ queryKey: ["b2b-all-categories"] });
       queryClient.invalidateQueries({ queryKey: ["b2b"] });
-      toast.success(`Moved ${result?.moved ?? 0} listing(s) from "${variables.from}" into "${result?.into || variables.to}"`);
+      queryClient.invalidateQueries({ queryKey: ["b2b-subcategories"] });
+      toast.success(
+        result?.subCategoryCreated
+          ? `"${variables.from}" is now a sub-category of ${result.mainCategory}; ${result?.moved ?? 0} listing(s) moved with it`
+          : `Moved ${result?.moved ?? 0} listing(s) from "${variables.from}" into ${result?.into || variables.to}`,
+      );
     },
     onError: (e: any) => toast.error(e?.response?.data?.message || "Could not move the category"),
   });
@@ -59,11 +158,16 @@ function OwnerTypedCategories({ categories, subCategories }: { categories: any[]
     <div className="rounded-lg border border-border bg-card p-4 mt-4">
       <div className="text-sm font-semibold">Categories typed by owners ({typed.length})</div>
       <p className="text-xs text-muted-foreground mt-0.5 mb-3">
-        These are shown to buyers as categories of their own. Move one into a category or sub-category you manage to tidy up the list.
+        These are shown to buyers as categories of their own. Give one an icon for the app, or move it: into a main category, it becomes a sub-category of it (its listings and icon go with it); into a sub-category, its listings join that one; into another owner-typed category, the two become one (for the same thing spelled two ways).
       </p>
       <div className="space-y-2">
         {typed.map((c) => (
           <div key={c.id} className="flex flex-wrap items-center gap-2 text-sm">
+            <IconUploadCell
+              image={c.image}
+              fallback="Default"
+              onSave={async (url) => { await api.setB2BCustomCategoryIcon(c.name, url); await queryClient.invalidateQueries({ queryKey: ["b2b-all-categories"] }); }}
+            />
             <span className="font-medium min-w-[160px]">{c.name}</span>
             <span className="text-xs text-muted-foreground w-24">{c.businessCount} listing{c.businessCount === 1 ? "" : "s"}</span>
             <select
@@ -73,13 +177,40 @@ function OwnerTypedCategories({ categories, subCategories }: { categories: any[]
               aria-label={`Move ${c.name} into`}
             >
               <option value="">Move into…</option>
-              {managed.map((name) => <option key={name} value={name}>{name}</option>)}
+              <optgroup label="Main category (becomes its sub-category)">
+                {[...categories].map((m: any) => m.name).sort((a: string, b: string) => a.localeCompare(b)).map((name: string) => <option key={`m-${name}`} value={name}>{name}</option>)}
+              </optgroup>
+              {subCategories.some((sc: any) => sc.active !== false) && (
+                <optgroup label="Sub-category">
+                  {subCategories.filter((sc: any) => sc.active !== false).map((sc: any) => (
+                    <option key={`s-${sc.id}`} value={sc.name}>{`${categories.find((m: any) => (m.id || m._id) === sc.categoryId)?.name ?? ''} › ${sc.name}`}</option>
+                  ))}
+                </optgroup>
+              )}
+              {typed.length > 1 && (
+                <optgroup label="Another owner-typed category (same thing, other spelling)">
+                  {typed.filter((o) => o.name !== c.name).map((o) => (
+                    <option key={`o-${o.id}`} value={o.name}>{`${o.name} (${o.businessCount})`}</option>
+                  ))}
+                </optgroup>
+              )}
             </select>
             <Button
               size="sm"
               variant="outline"
               disabled={!target[c.name] || mergeMutation.isPending}
-              onClick={() => { if (confirm(`Move every listing under "${c.name}" into "${target[c.name]}"? This cannot be undone.`)) mergeMutation.mutate({ from: c.name, to: target[c.name] }); }}
+              onClick={() => {
+                const intoMain = categories.some((m: any) => m.name === target[c.name]);
+                const intoSub = subCategories.some((sc: any) => sc.name === target[c.name]);
+                const what = intoMain
+                  ? `"${c.name}" becomes a sub-category of "${target[c.name]}", and its ${c.businessCount} listing(s) are filed under ${target[c.name]} › ${c.name}.`
+                  : intoSub
+                    ? `Its ${c.businessCount} listing(s) are filed under the sub-category "${target[c.name]}".`
+                    : `"${c.name}" is merged into "${target[c.name]}": its ${c.businessCount} listing(s) take that name, and "${c.name}" disappears.`;
+                if (confirm(`${what}
+
+This cannot be undone. Continue?`)) mergeMutation.mutate({ from: c.name, to: target[c.name] });
+              }}
             >
               Move
             </Button>
@@ -93,12 +224,30 @@ function OwnerTypedCategories({ categories, subCategories }: { categories: any[]
 export function B2BSubCategoriesTab() {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<any | null>(null);
+  const [uploading, setUploading] = useState(false);
+
+  // The icon shown in the app for this sub-category; replaces the icon name.
+  const uploadIcon = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploading(true);
+    try {
+      const { url } = await api.uploadImage(file);
+      setEditing((row: any) => (row ? { ...row, image: url } : row));
+    } catch {
+      toast.error("Could not upload the icon");
+    } finally {
+      setUploading(false);
+    }
+  };
 
   // B2B categories are the services under the "B2B" category in Catalog.
   const { data: categories = [] } = useQuery({ queryKey: ["subcategories", "b2b"], queryFn: () => api.getSubcategories("b2b"), staleTime: 0 });
   const { data: subCategories = [], isLoading } = useQuery({ queryKey: ["b2b-subcategories"], queryFn: api.getB2BSubCategories });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["b2b-subcategories"] });
+  const refreshAll = () => Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: ["b2b-all-categories"] })]);
   const onError = (e: any) => toast.error(e?.response?.data?.message || "Something went wrong");
 
   const saveMutation = useMutation({
@@ -122,7 +271,16 @@ export function B2BSubCategoriesTab() {
   const cols: Column<any>[] = [
     { key: "name", label: "Sub-category", className: "font-medium" },
     { key: "categoryId", label: "Category", render: (r) => <Badge variant="outline">{categoryName(r.categoryId)}</Badge> },
-    { key: "icon", label: "Icon", render: (r) => <span className="text-muted-foreground">{r.icon || "—"}</span> },
+    {
+      key: "icon", label: "App icon",
+      render: (r) => (
+        <IconUploadCell
+          image={r.image}
+          fallback={r.icon}
+          onSave={async (url) => { await api.updateB2BSubCategory(r.id, { image: url || "" }); await refreshAll(); }}
+        />
+      ),
+    },
     { key: "sortOrder", label: "Order" },
     timestampColumn<any>(),
     {
@@ -146,7 +304,7 @@ export function B2BSubCategoriesTab() {
         <p className="text-sm text-muted-foreground max-w-2xl">
           The second level under each B2B category, e.g. "Hospitals" and "Clinics" under "Healthcare". A business whose category or sub-category matches one of these names appears under that category in the app.
         </p>
-        <Button size="sm" onClick={() => setEditing({ categoryId: "", name: "", icon: "", sortOrder: 0, active: true })} disabled={categories.length === 0}>
+        <Button size="sm" onClick={() => setEditing({ categoryId: "", name: "", icon: "", image: "", sortOrder: 0, active: true })} disabled={categories.length === 0}>
           <Plus className="h-4 w-4 mr-1.5" />New sub-category
         </Button>
       </div>
@@ -184,11 +342,29 @@ export function B2BSubCategoriesTab() {
                 <div className="space-y-1.5"><Label>Icon name</Label><Input value={editing.icon || ""} onChange={(e) => setEditing({ ...editing, icon: e.target.value })} placeholder="e.g. Stethoscope" /></div>
                 <div className="space-y-1.5"><Label>Order</Label><Input type="number" value={editing.sortOrder ?? 0} onChange={(e) => setEditing({ ...editing, sortOrder: e.target.value })} /></div>
               </div>
+              <div className="space-y-1.5">
+                <Label>Icon image</Label>
+                <p className="text-[11px] text-muted-foreground">
+                  Shown on this sub-category's tile in the app, instead of the icon name. A square PNG with a transparent background looks best.
+                </p>
+                <Input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadIcon} disabled={uploading} />
+                {uploading && <p className="text-[11px] text-muted-foreground">Uploading…</p>}
+                {editing.image && (
+                  <div className="flex items-center gap-3 mt-1">
+                    {/* As the app shows it: a 52px rounded tile. */}
+                    <a href={resolveImageUrl(editing.image) || editing.image} target="_blank" rel="noreferrer" title="Open full size" className="shrink-0">
+                      <img src={resolveImageUrl(editing.image) || editing.image} className="h-24 w-24 rounded-2xl object-contain border bg-white" alt="Icon" />
+                    </a>
+                    <span className="text-[11px] text-muted-foreground flex-1">The whole image (click to open it full size). In the app it fills a square tile, so a square image shows completely.</span>
+                    <Button type="button" variant="outline" size="sm" onClick={() => setEditing({ ...editing, image: "" })}>Remove icon</Button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
-            <Button onClick={() => saveMutation.mutate(editing)} disabled={!editing?.name?.trim() || !editing?.categoryId || saveMutation.isPending}>Save</Button>
+            <Button onClick={() => saveMutation.mutate(editing)} disabled={!editing?.name?.trim() || !editing?.categoryId || uploading || saveMutation.isPending}>Save</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -8,6 +8,8 @@ export interface B2BSubCategory {
   id: string;
   name: string;
   icon: string | null;
+  // Icon uploaded in admin; shown instead of `icon` when set.
+  image?: string | null;
   businessCount?: number;
 }
 
@@ -49,6 +51,18 @@ export interface B2BBusiness {
   workingDays?: number[];
   tags?: string[];
   highlights?: string[];
+  // What it offers (asked first when posting). On a listing from before
+  // this was asked, the server works it out; the owner's own copy may be null.
+  offers?: B2BOffers | null;
+  // Worked out even for the owner (business page only).
+  offersResolved?: B2BOffers;
+  // Products: brands and how far they supply.
+  brands?: string[];
+  supplyRange?: string | null;
+  // Services: where the work is done, areas served, years in the trade.
+  serviceModes?: string[];
+  serviceAreas?: string | null;
+  experienceYears?: number | null;
   rating: number;
   reviews: number;
   views?: number;
@@ -131,8 +145,30 @@ export interface B2BBusinessDetail extends B2BBusiness {
   myReview: B2BReview | null;
 }
 
+export type B2BOffers = 'products' | 'services' | 'both';
+
+// The choices for what a business offers and the details asked for each.
+// (Same lists as backend/src/lib/b2b.ts.)
+export const OFFER_OPTIONS: { value: B2BOffers; label: string; icon: string; hint: string }[] = [
+  { value: 'products', label: 'Products', icon: 'Package', hint: 'You make, supply or sell goods' },
+  { value: 'services', label: 'Services', icon: 'Wrench', hint: 'You do work for customers' },
+  { value: 'both', label: 'Both', icon: 'Layers', hint: 'Goods and services' },
+];
+export const SUPPLY_RANGES = ['Local city', 'Across the state', 'Across India', 'India & abroad'];
+export const SERVICE_MODES = ["At customer's place", 'At our office', 'Online'];
+// Seller types for a business that sells products; one offering only
+// services is a "Service Provider".
+export const PRODUCT_BUSINESS_TYPES = ['Manufacturer', 'Supplier', 'Wholesaler', 'Retailer'];
+
+export const offersLabel = (offers?: B2BOffers | null) =>
+  offers === 'both' ? 'Products & Services' : offers === 'services' ? 'Services' : offers === 'products' ? 'Products' : '';
+export const offersProducts = (offers?: B2BOffers | null) => offers === 'products' || offers === 'both';
+export const offersServices = (offers?: B2BOffers | null) => offers === 'services' || offers === 'both';
+
 export interface BusinessQuery {
   q?: string;
+  // 'products' or 'services': businesses offering it (or both).
+  offers?: 'products' | 'services';
   category?: string;
   subCategory?: string;
   businessType?: string;
@@ -408,11 +444,20 @@ const emptyIfMissing = <T,>(fallback: T) => (error: any): T => {
   throw error;
 };
 
+// For browsing: only categories (and sub-categories) with listings buyers
+// can see, so no tile opens on an empty page. The add/edit business form
+// uses the full list, so an empty category can still be chosen there.
+const withListings = (rows: B2BCategory[]) =>
+  rows
+    .filter((c) => (c.businessCount ?? 1) > 0)
+    .map((c) => ({ ...c, subCategories: (c.subCategories || []).filter((s: any) => (s.businessCount ?? 1) > 0) }));
+
 export const b2bApi = {
   categories: () => get<B2BCategory[]>('/b2b/categories').catch((error) => {
     if (isMissingRoute(error)) return legacyCategories();
     throw error;
   }),
+  browseCategories: () => b2bApi.categories().then(withListings),
   businesses: async (query: BusinessQuery = {}) => {
     const rows = await get<B2BBusiness[]>('/b2b', query);
     if (!fromOlderBackend(rows)) return rows;

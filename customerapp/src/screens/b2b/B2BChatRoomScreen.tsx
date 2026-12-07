@@ -148,19 +148,20 @@ export default function B2BChatRoomScreen({ route, navigation }: any) {
 
 const styles = StyleSheet.create({
   header: {
-    backgroundColor: colors.primary,
+    // Light blue with navy text, like the other B2B headers.
+    backgroundColor: '#E3EAF8',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 14,
   },
   headerName: {
-    color: '#fff',
+    color: '#1E3A8A',
     fontWeight: 'bold',
     fontSize: 16,
   },
   headerSub: {
-    color: 'rgba(255,255,255,0.8)',
+    color: '#475569',
     fontSize: 12,
     marginTop: 1,
   },

@@ -4,11 +4,13 @@ import { BrandSquares } from "@/components/admin/Loading";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, Column } from "@/components/admin/DataTable";
 import { KpiCard } from "@/components/admin/KpiCard";
+import { formatDateTime, timeValue } from "@/components/admin/Timestamps";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { ShieldCheck, Download, Check, X, FileText, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, resolveImageUrl, downloadImage } from "@/lib/api";
+import { exportAllDetails, exportFileName } from "@/lib/exportRows";
 import { useAuth } from "@/lib/auth";
 import { RequirePermission } from "@/components/admin/RequirePermission";
 import React from "react";
@@ -116,12 +118,30 @@ const DocThumb = ({ label, alt, url, sizeClass = "w-20 h-20", bg = "bg-white" }:
   </div>
 );
 
+// A date on one line and its time (plus an optional note) under it.
+const DateTimeCell = ({ value, note }: { value: unknown; note?: string }) => {
+  const text = formatDateTime(value);
+  const cut = text.lastIndexOf(', ');
+  if (cut < 0) return <span className="text-muted-foreground">{text}</span>;
+  return (
+    <div className="leading-tight whitespace-nowrap">
+      <div>{text.slice(0, cut)}</div>
+      <div className="text-[11px] text-muted-foreground">{text.slice(cut + 2)}{note ? ` (${note})` : ''}</div>
+    </div>
+  );
+};
+
+// When a partner's KYC was approved, to sort by (null when not verified).
+const verifiedTime = (r: any) => (r.kyc?.status === 'Verified' ? timeValue(r.kyc.verifiedAt || r.kyc.updatedAt) : null);
+
 function WorkersPage() {
   const queryClient = useQueryClient();
   const { hasPermission } = useAuth();
   const { data: workers = [], isLoading } = useQuery({
     queryKey: ['workers'],
     queryFn: api.getWorkers,
+    // New sign-ups and approvals show up without reloading the page.
+    refetchInterval: 30_000,
   });
 
   const [queueOpen, setQueueOpen] = React.useState(false);
@@ -280,10 +300,18 @@ function WorkersPage() {
   // the Worker Directory list previously had no delete action at all, only
   // the detail dialog opened by clicking a row did.
   const cols: Column<any>[] = [
-    { key: "_id", label: "Partner ID", mono: true },
-    { key: "name", label: "Name" },
-    { key: "profession", label: "Category", render: (r) => r.subcategories?.[0]?.name || "N/A" },
-    { key: "address", label: "Location", render: (r) => <span className="truncate block max-w-[180px]" title={r.address || ''}>{r.address || 'N/A'}</span> },
+    // The first 8 characters are enough to tell partners apart; the full ID
+    // shows on hover and goes into the export.
+    { key: "partnerId", label: "Partner ID", mono: true,
+      render: (r) => <span title={r._id}>{String(r._id || '').slice(0, 8)}</span> },
+    { key: "name", label: "Name", sortValue: (r) => (r.name || '').toLowerCase(),
+      render: (r) => (
+        <div className="min-w-[120px]">
+          <div className="font-medium">{r.name}</div>
+          <div className="text-[11px] text-muted-foreground">{r.subcategories?.[0]?.name || 'No service yet'}</div>
+        </div>
+      ) },
+    { key: "address", label: "Location", render: (r) => <span className="truncate block max-w-[140px]" title={r.address || ''}>{r.address || 'N/A'}</span> },
     { key: "rating", label: "Rating", mono: true, className: "text-right",
       render: (r) => <span className="num">★ {r.rating || 0}</span> },
     { key: "jobs", label: "Jobs", mono: true, className: "text-right", render: (r) => r.completedJobs || 0 },
@@ -291,6 +319,21 @@ function WorkersPage() {
       render: (r) => <span className="num">₹{Number(r.walletBalance || 0).toFixed(2)}</span> },
     { key: "onlineStatus", label: "Status",
       render: (r) => <StatusBadge value={r.onlineStatus ? "Online" : "Offline"} /> },
+    // When the partner signed up, from their account record.
+    { key: "createdAt", label: "Account created", sortValue: (r) => timeValue(r.createdAt),
+      render: (r) => <DateTimeCell value={r.createdAt} /> },
+    // When KYC was approved (first time). KYC approved before that time was
+    // saved shows when the KYC was last changed, marked approx.
+    { key: "verifiedAt", label: "Verified", sortValue: verifiedTime,
+      render: (r) => {
+        if (r.kyc?.status !== 'Verified') return <span className="text-muted-foreground whitespace-nowrap">Not verified</span>;
+        if (r.kyc?.verifiedAt) return <DateTimeCell value={r.kyc.verifiedAt} />;
+        return (
+          <span title="Approved before the approval time was saved. This is when the KYC was last changed.">
+            <DateTimeCell value={r.kyc?.updatedAt} note="approx." />
+          </span>
+        );
+      } },
     { key: "verification", label: "KYC", status: true, render: (r) => r.kyc?.status || "Not Submitted" },
     { key: "bank", label: "Bank", status: true, render: (r) => r.bankInfo?.status || "Not Submitted" },
     ...(hasPermission('page.partners') ? [{
@@ -473,25 +516,26 @@ function WorkersPage() {
     }
   };
 
+  // Every detail of every partner loaded here: profile, services, KYC,
+  // bank and vehicle details, ratings, as a real Excel file. Was a CSV of 6
+  // fields.
   const onExport = () => {
-    const csvContent = [
-      ["Partner ID", "Name", "Location", "Rating", "Jobs", "Joined"],
-      ...workers.map((w: any) => [
-        // Address is free text and likely contains commas — quote it so
-        // the CSV column alignment doesn't break (every other field here
-        // is an id/number/date we control, so left unquoted).
-        w._id, w.name, `"${(w.address || '').replace(/"/g, '""')}"`, w.rating, w.completedJobs, new Date(w.createdAt || Date.now()).toLocaleDateString()
-      ])
-    ].map(e => e.join(",")).join("\n");
-    
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `workers_export_${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("Partners exported successfully");
+    const count = exportAllDetails(exportFileName("partners"), "Partners", workers as any[], {
+      first: [
+        { key: "_id", label: "Partner ID" },
+        { key: "name", label: "Name" },
+        { key: "phone", label: "Phone" },
+        { key: "email", label: "Email" },
+        { key: "address", label: "Address" },
+        { key: "kycStatus", label: "KYC status" },
+        { key: "rating", label: "Rating" },
+        { key: "completedJobs", label: "Jobs completed" },
+        { key: "createdAt", label: "Joined" },
+      ],
+      // Internal duplicate of _id.
+      skip: ["id"],
+    });
+    toast.success(`Exported ${count} partners with all their details`);
   };
 
   // Grouped category-wise (category → its subcategories), same structure

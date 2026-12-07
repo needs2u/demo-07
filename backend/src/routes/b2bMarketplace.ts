@@ -3,10 +3,10 @@ import prisma from '../prismaClient';
 import { authenticateToken, adminHasPage, requirePermission, AuthRequest } from '../middleware/auth';
 import { ADMIN_PAGES as P } from '../lib/adminPages';
 import {
-  optionalUser, isOpenNow, loadB2BCategoryTree, categoryMatchNames, businessInCategory,
-  resolveMainCategory, notifyUser, refreshBusinessRating, resolveBusinessType, renameB2BCategoryEverywhere, isListingLive, ownFileUrl,
+  optionalUser, isOpenNow, resolveOffers, loadB2BCategoryTree, categoryMatchNames, businessInCategory, resolveMainCategory, notifyUser, refreshBusinessRating, resolveBusinessType, renameB2BCategoryEverywhere, isListingLive, ownFileUrl, announceB2BCatalogChange,
 } from '../lib/b2b';
 import { rateLimit } from '../lib/rateLimit';
+import { invalidateCatalogCache } from '../lib/catalogCache';
 import { forBuyers, loadEntitlements } from '../lib/b2bPlans';
 
 // The B2B marketplace on top of the listings in routes/b2b.ts: categories,
@@ -25,6 +25,12 @@ const QUOTE_STATUSES = ['Pending', 'Quote Received', 'Confirmed', 'Rejected'] as
 const ITEM_TYPES = ['product', 'service'];
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+// An uploaded icon's address, or null to go back to the built-in icon.
+const imageUrl = (v: unknown): string | null | 'bad' => {
+  const s = str(v);
+  if (!s) return null;
+  return /^https?:\/\/\S+$/.test(s) && s.length <= 1000 ? s : 'bad';
+};
 const num = (v: unknown): number | null => {
   if (v === '' || v === null || v === undefined) return null;
   const n = Number(v);
@@ -50,13 +56,15 @@ const businessCard = { id: true, name: true, location: true, logo: true, images:
 // landing page.
 router.get('/categories', async (_req: Request, res: Response) => {
   try {
-    const [tree, allBusinesses, offCategories, offSubCategories, entitlements] = await Promise.all([
+    const [tree, allBusinesses, offCategories, offSubCategories, entitlements, customIcons] = await Promise.all([
       loadB2BCategoryTree(),
       prisma.b2BBusiness.findMany({ where: { isVerified: true, archivedAt: null }, select: { id: true, category: true, subCategory: true } }),
       prisma.subcategory.findMany({ where: { categoryId: 'b2b', active: false }, select: { id: true, name: true } }),
       prisma.b2BSubCategory.findMany({ select: { name: true, active: true, categoryId: true } }),
       loadEntitlements(),
+      prisma.b2BCustomCategoryIcon.findMany({ select: { key: true, image: true } }),
     ]);
+    const customIcon = new Map(customIcons.map((row) => [row.key, row.image]));
     // Counted only when buyers can see them.
     const businesses = allBusinesses.filter((b) => entitlements.listed(b.id));
     // A category or sub-category admin switched off must not come back
@@ -99,7 +107,7 @@ router.get('/categories', async (_req: Request, res: Response) => {
         id: `custom-${key.replace(/[^a-z0-9]+/g, '-')}`,
         name: entry.name,
         icon: 'Briefcase',
-        image: null,
+        image: customIcon.get(key) ?? null,
         custom: true,
         businessCount: entry.count,
         subCategories: [],
@@ -128,25 +136,155 @@ router.post('/categories/merge', auth, adminOnly, async (req: Request, res: Resp
       res.status(400).json({ message: 'Those are the same category' });
       return;
     }
-    // The destination must be one admin manages, so a merge cannot create
+    // The destination must be one admin manages, so a move cannot create
     // another stray name.
+    const norm = (v: string | null | undefined) => (v || '').trim().toLowerCase();
     const tree = await loadB2BCategoryTree();
-    const managed = tree.flatMap((c) => [c.name, ...c.subCategories.map((sub) => sub.name)]);
-    const target = managed.find((name) => name.trim().toLowerCase() === to.toLowerCase());
-    if (!target) {
-      res.status(400).json({ message: 'The destination must be one of your B2B categories or sub-categories' });
+    const mainNode = tree.find((c) => norm(c.name) === norm(to));
+    const subOwner = mainNode ? null : tree.find((c) => c.subCategories.some((sub) => norm(sub.name) === norm(to)));
+    const node = mainNode || subOwner;
+    if (!node) {
+      // Into another owner-typed category ("Car decor" into "Car decors"):
+      // the listings take that name, and nothing else changes.
+      const target = await prisma.b2BBusiness.findFirst({ where: { category: { equals: to, mode: 'insensitive' }, archivedAt: null }, select: { category: true } })
+        ?? await prisma.b2BBusiness.findFirst({ where: { category: { contains: to, mode: 'insensitive' }, archivedAt: null }, select: { category: true } }).then((row) => (row && norm(row.category) === norm(to) ? row : null));
+      if (!target) {
+        res.status(400).json({ message: 'The destination must be one of your B2B categories, sub-categories or an owner-typed category in use' });
+        return;
+      }
+      const toName = target.category.trim();
+      const near = { contains: from, mode: 'insensitive' as const };
+      const same = (v: string | null) => norm(v) === norm(from);
+      const [rows, itemSpellings, topSpellings, fromIcon, toIcon] = await Promise.all([
+        prisma.b2BBusiness.findMany({ where: { OR: [{ category: near }, { subCategory: near }] }, select: { id: true, category: true, subCategory: true } }),
+        prisma.b2BItem.findMany({ where: { category: near }, select: { category: true }, distinct: ['category'] }).then((r) => r.map((x) => x.category).filter(same) as string[]),
+        prisma.b2BSubscription.findMany({ where: { categoryName: near }, select: { categoryName: true }, distinct: ['categoryName'] }).then((r) => r.map((x) => x.categoryName).filter(same) as string[]),
+        prisma.b2BCustomCategoryIcon.findUnique({ where: { key: from.toLowerCase() } }),
+        prisma.b2BCustomCategoryIcon.findUnique({ where: { key: toName.toLowerCase() } }),
+      ]);
+      const asCategory = rows.filter((r) => same(r.category)).map((r) => r.id);
+      const asSub = rows.filter((r) => !same(r.category) && same(r.subCategory)).map((r) => r.id);
+      await prisma.$transaction([
+        prisma.b2BBusiness.updateMany({ where: { id: { in: asCategory } }, data: { category: toName } }),
+        prisma.b2BBusiness.updateMany({ where: { id: { in: asSub } }, data: { subCategory: toName } }),
+        prisma.b2BItem.updateMany({ where: { category: { in: itemSpellings } }, data: { category: toName } }),
+        prisma.b2BSubscription.updateMany({ where: { categoryName: { in: topSpellings } }, data: { categoryName: toName } }),
+        // Its uploaded icon goes along when the destination has none.
+        ...(fromIcon && !toIcon ? [prisma.b2BCustomCategoryIcon.create({ data: { key: toName.toLowerCase(), name: toName, image: fromIcon.image } })] : []),
+        prisma.b2BCustomCategoryIcon.deleteMany({ where: { key: from.toLowerCase() } }),
+      ]);
+      invalidateCatalogCache();
+      announceB2BCatalogChange(req);
+      res.json({ success: true, moved: asCategory.length + asSub.length, into: toName, mainCategory: null, subCategory: null, subCategoryCreated: false });
       return;
     }
-    // Counted the way the move itself matches: the same name once trimmed,
-    // whatever its capitals or stray spaces.
+
+    // Into a main category: the owner-typed name becomes a sub-category of it
+    // (made now, or the one already there), so it shows as a sub-category in
+    // admin and in the app. Into a sub-category: filed under that one.
+    const customIcon = await prisma.b2BCustomCategoryIcon.findUnique({ where: { key: from.toLowerCase() } });
+    let subName: string;
+    let createdSub = false;
+    if (mainNode) {
+      const existing = (await prisma.b2BSubCategory.findMany({ where: { categoryId: mainNode.id } })).find((row) => norm(row.name) === norm(from));
+      if (existing) {
+        subName = existing.name;
+        if (!existing.active || (!existing.image && customIcon)) {
+          await prisma.b2BSubCategory.update({ where: { id: existing.id }, data: { active: true, ...(!existing.image && customIcon ? { image: customIcon.image } : {}) } });
+        }
+      } else {
+        const created = await prisma.b2BSubCategory.create({ data: { categoryId: mainNode.id, name: from, icon: 'Briefcase', image: customIcon?.image ?? null, active: true } });
+        subName = created.name;
+        createdSub = true;
+      }
+    } else {
+      subName = subOwner!.subCategories.find((sub) => norm(sub.name) === norm(to))!.name;
+      // The uploaded icon goes with it when the sub-category has none.
+      const target = await prisma.b2BSubCategory.findFirst({ where: { categoryId: subOwner!.id, name: subName } });
+      if (target && !target.image && customIcon) await prisma.b2BSubCategory.update({ where: { id: target.id }, data: { image: customIcon.image } });
+    }
+    const mainName = node.name;
+
+    // Every business carrying the name (any capitals or stray spaces): its
+    // category becomes the main category and its sub-category this one. A
+    // different sub-category the owner chose themselves is kept.
     const near = { contains: from, mode: 'insensitive' as const };
-    const candidates = await prisma.b2BBusiness.findMany({ where: { OR: [{ category: near }, { subCategory: near }] }, select: { category: true, subCategory: true } });
-    const isSame = (value: string | null) => (value || '').trim().toLowerCase() === from.toLowerCase();
-    const moved = candidates.filter((row) => isSame(row.category) || isSame(row.subCategory)).length;
-    await renameB2BCategoryEverywhere(from, target);
-    res.json({ success: true, moved, into: target });
+    const same = (v: string | null) => norm(v) === norm(from);
+    const rows = await prisma.b2BBusiness.findMany({ where: { OR: [{ category: near }, { subCategory: near }] }, select: { id: true, category: true, subCategory: true } });
+    const both = rows.filter((r) => same(r.category) && (!r.subCategory?.trim() || same(r.subCategory))).map((r) => r.id);
+    const ownSub = rows.filter((r) => same(r.category) && r.subCategory?.trim() && !same(r.subCategory)).map((r) => r.id);
+    const asSub = rows.filter((r) => !same(r.category) && same(r.subCategory)).map((r) => r.id);
+    const itemSpellings = (await prisma.b2BItem.findMany({ where: { category: near }, select: { category: true }, distinct: ['category'] }))
+      .map((row) => row.category).filter(same) as string[];
+    const topSpellings = (await prisma.b2BSubscription.findMany({ where: { categoryName: near }, select: { categoryName: true }, distinct: ['categoryName'] }))
+      .map((row) => row.categoryName).filter(same) as string[];
+    await prisma.$transaction([
+      prisma.b2BBusiness.updateMany({ where: { id: { in: both } }, data: { category: mainName, subCategory: subName } }),
+      prisma.b2BBusiness.updateMany({ where: { id: { in: ownSub } }, data: { category: mainName } }),
+      prisma.b2BBusiness.updateMany({ where: { id: { in: asSub } }, data: { subCategory: subName } }),
+      prisma.b2BItem.updateMany({ where: { category: { in: itemSpellings } }, data: { category: subName } }),
+      // A Top position goes to the category page it is shown on.
+      prisma.b2BSubscription.updateMany({ where: { categoryName: { in: topSpellings } }, data: { categoryName: mainName } }),
+      // Not a category of its own any more; its icon went to the sub-category.
+      prisma.b2BCustomCategoryIcon.deleteMany({ where: { key: from.toLowerCase() } }),
+    ]);
+    invalidateCatalogCache();
+    announceB2BCatalogChange(req);
+    res.json({ success: true, moved: both.length + ownSub.length + asSub.length, into: `${mainName} › ${subName}`, mainCategory: mainName, subCategory: subName, subCategoryCreated: createdSub });
   } catch (error: any) {
     res.status(500).json({ message: 'Error merging categories', error: error.message });
+  }
+});
+
+// Admin (B2B page): the app icon of a category an owner typed in ("Other").
+// { name, image: url | null }; null goes back to the built-in icon. Kept by
+// the name as it is matched (trimmed, any capitals), so every business
+// carrying that name shows under the same icon.
+router.put('/custom-categories/icon', auth, adminOnly, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const name = str(req.body?.name);
+    if (!name || name.length > 120) {
+      res.status(400).json({ message: 'Which category is this icon for?' });
+      return;
+    }
+    const image = imageUrl(req.body?.image);
+    if (image === 'bad') {
+      res.status(400).json({ message: 'The icon could not be saved. Please upload it again.' });
+      return;
+    }
+    const key = name.toLowerCase();
+    if (image === null) {
+      await prisma.b2BCustomCategoryIcon.deleteMany({ where: { key } });
+    } else {
+      await prisma.b2BCustomCategoryIcon.upsert({ where: { key }, create: { key, name, image }, update: { name, image } });
+    }
+    announceB2BCatalogChange(req);
+    res.json({ success: true, name, image });
+  } catch (error: any) {
+    res.status(500).json({ message: 'Error saving the icon', error: error.message });
+  }
+});
+
+// Admin (B2B page): a B2B category's app icon only. { image: url | null };
+// null goes back to the built-in icon. Everything else about the category is
+// edited in Catalog.
+router.put('/categories/:categoryId/icon', auth, adminOnly, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const image = imageUrl(req.body?.image);
+    if (image === 'bad') {
+      res.status(400).json({ message: 'The icon could not be saved. Please upload it again.' });
+      return;
+    }
+    const { count } = await prisma.subcategory.updateMany({ where: { id: String(req.params.categoryId), categoryId: 'b2b' }, data: { imageKey: image ?? '' } });
+    if (!count) {
+      res.status(404).json({ message: 'B2B category not found' });
+      return;
+    }
+    invalidateCatalogCache();
+    announceB2BCatalogChange(req);
+    res.json({ success: true, image });
+  } catch (error: any) {
+    res.status(500).json({ message: 'Error saving the icon', error: error.message });
   }
 });
 
@@ -172,9 +310,15 @@ router.post('/subcategories', auth, adminOnly, async (req: Request, res: Respons
       res.status(400).json({ message: 'That is not a B2B category' });
       return;
     }
+    const image = imageUrl(req.body.image);
+    if (image === 'bad') {
+      res.status(400).json({ message: 'The icon could not be saved. Please upload it again.' });
+      return;
+    }
     const created = await prisma.b2BSubCategory.create({
-      data: { categoryId, name, icon: str(req.body.icon), sortOrder: num(req.body.sortOrder) ?? 0, active: req.body.active !== false },
+      data: { categoryId, name, icon: str(req.body.icon), image, sortOrder: num(req.body.sortOrder) ?? 0, active: req.body.active !== false },
     });
+    announceB2BCatalogChange(req);
     res.status(201).json(created);
   } catch (error: any) {
     res.status(500).json({ message: 'Error creating sub-category', error: error.message });
@@ -193,11 +337,20 @@ router.put('/subcategories/:subId', auth, adminOnly, async (req: Request, res: R
       data.name = name;
     }
     if (req.body.icon !== undefined) data.icon = str(req.body.icon);
+    if (req.body.image !== undefined) {
+      const image = imageUrl(req.body.image);
+      if (image === 'bad') {
+        res.status(400).json({ message: 'The icon could not be saved. Please upload it again.' });
+        return;
+      }
+      data.image = image;
+    }
     if (req.body.sortOrder !== undefined) data.sortOrder = num(req.body.sortOrder) ?? 0;
     if (req.body.active !== undefined) data.active = !!req.body.active;
     const before = await prisma.b2BSubCategory.findUnique({ where: { id: req.params.subId as string }, select: { name: true } });
     const updated = await prisma.b2BSubCategory.update({ where: { id: req.params.subId as string }, data });
     if (before && before.name !== updated.name) await renameB2BCategoryEverywhere(before.name, updated.name);
+    announceB2BCatalogChange(req);
     res.json(updated);
   } catch (error: any) {
     res.status(500).json({ message: 'Error updating sub-category', error: error.message });
@@ -207,6 +360,7 @@ router.put('/subcategories/:subId', auth, adminOnly, async (req: Request, res: R
 router.delete('/subcategories/:subId', auth, adminOnly, async (req: Request, res: Response) => {
   try {
     await prisma.b2BSubCategory.delete({ where: { id: req.params.subId as string } });
+    announceB2BCatalogChange(req);
     res.json({ success: true });
   } catch (error: any) {
     res.status(500).json({ message: 'Error deleting sub-category', error: error.message });
@@ -229,7 +383,17 @@ router.get('/items', async (req: Request, res: Response) => {
     // Only from businesses buyers can see, looked for in the query itself so
     // that hidden ones don't use up the 200 below.
     else if (entitlements.listedIds) where.b2bBusinessId = { in: entitlements.listedIds };
-    if (typeof category === 'string' && category && category !== 'All') where.category = { equals: category, mode: 'insensitive' };
+    let inCategory: any = null;
+    if (typeof category === 'string' && category && category !== 'All') {
+      // Like businesses: the category or any of its sub-categories, on the
+      // item itself or on the business that lists it (so a business moved
+      // into a category brings its products and services with it).
+      const tree = await loadB2BCategoryTree();
+      const names = categoryMatchNames(tree, category);
+      const businesses = await prisma.b2BBusiness.findMany({ where: { archivedAt: null }, select: { id: true, category: true, subCategory: true } });
+      const ids = businesses.filter((b) => businessInCategory(b, names)).map((b) => b.id);
+      inCategory = { OR: [{ b2bBusinessId: { in: ids } }, ...names.map((n) => ({ category: { equals: n, mode: 'insensitive' } }))] };
+    }
     const min = num(minPrice);
     const max = num(maxPrice);
     if (min != null || max != null) where.price = { ...(min != null ? { gte: min } : {}), ...(max != null ? { lte: max } : {}) };
@@ -247,6 +411,7 @@ router.get('/items', async (req: Request, res: Response) => {
         ],
       }));
     }
+    if (inCategory) where.AND = [...(where.AND || []), inCategory];
     const orderBy = sort === 'price_asc' ? { price: 'asc' as const }
       : sort === 'price_desc' ? { price: 'desc' as const }
       : { createdAt: 'desc' as const };
@@ -742,6 +907,9 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
       seedRating: undefined,
       seedReviews: undefined,
       businessType: resolveBusinessType(business),
+      // The owner's edit form needs what was actually chosen (null = not yet).
+      offers: isOwner ? business.offers : resolveOffers(business, [...new Set(items.filter((i) => i.active).map((i) => i.type))]),
+      offersResolved: resolveOffers(business, [...new Set(items.filter((i) => i.active).map((i) => i.type))]),
       mainCategory: resolveMainCategory(tree, business),
       isOpenNow: isOpenNow(business),
       isSaved: !!saved,

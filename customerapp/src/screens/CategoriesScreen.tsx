@@ -282,7 +282,7 @@ export const CategoriesScreen: React.FC<any> = ({ navigation }) => {
   const [b2bCategoryList, setB2bCategoryList] = useState<{ id: string; name: string; image: string | null }[]>([]);
   useEffect(() => {
     let cancelled = false;
-    b2bApi.categories()
+    b2bApi.browseCategories()
       .then((list) => { if (!cancelled) setB2bCategoryList(list.map((c) => ({ id: c.id, name: c.name, image: c.image }))); })
       .catch(() => { /* The catalog rows are shown instead. */ });
     return () => { cancelled = true; };

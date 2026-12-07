@@ -64,7 +64,6 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
       setOtpSent(true);
       setOtpTimer(60);
       lastSentPhoneRef.current = phone;
-      Alert.alert('OTP Sent', `A 6-digit verification code has been sent to +91 ${phone} via SMS.`);
     } catch (err: any) {
       if (isNoReplyError(err)) {
         // No answer in time: the text may well still arrive (the server
@@ -85,21 +84,21 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
     }
   };
 
-  // Auto-send OTP once a valid 10-digit phone number is entered
-  useEffect(() => {
-    const cleanPhone = phoneNumber.trim();
-    if (
-      isValidPhone(cleanPhone) &&
-      cleanPhone !== lastSentPhoneRef.current &&
-      otpTimer === 0 &&
-      !isSendingOtp &&
-      !isLoading
-    ) {
-      handleSendOTP(cleanPhone);
-    }
-  }, [phoneNumber]);
-
+  // The code is only sent when "Send OTP" is tapped (it used to go out as soon
+  // as 10 digits were typed). The code boxes appear from that tap on, so the
+  // SMS reader is already listening when the text arrives.
+  const otpStarted = otpSent || isSendingOtp;
   const otpStatus: OtpStatus = isSendingOtp ? 'sending' : otpSent ? 'sent' : 'idle';
+
+  // Signs in by itself once all 6 digits are in, whether read from the SMS,
+  // pasted or typed. Each code is tried once, so a wrong one doesn't loop.
+  const triedCodeRef = useRef('');
+  useEffect(() => {
+    if (otpSent && otpCode.length === 6 && otpCode !== triedCodeRef.current && !isLoading) {
+      triedCodeRef.current = otpCode;
+      handleLogin();
+    }
+  }, [otpCode, otpSent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLogin = async () => {
     const newErrors: Record<string, string> = {};
@@ -188,7 +187,7 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
               {t('welcome_back')}
             </Text>
             <Text className="text-slate-400 text-xs font-semibold mt-1">
-              Enter your mobile number to receive an OTP
+              {otpStarted ? 'Enter the 6-digit code we sent you' : 'Enter your mobile number and tap Send OTP'}
             </Text>
           </View>
 
@@ -203,7 +202,8 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
             <PhoneNumberInput
               value={phoneNumber}
               status={otpStatus}
-              canSend={isValidPhone(phoneNumber)}
+              canSend={false}
+              showSendButton={false}
               onSend={() => handleSendOTP()}
               onChangeText={(cleaned) => {
                 setPhoneNumber(cleaned);
@@ -214,6 +214,7 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
                     setOtpSent(false);
                     setOtpCode('');
                     setOtpTimer(0);
+                    triedCodeRef.current = '';
                   }
                 }
               }}
@@ -223,32 +224,38 @@ export const LoginScreen: React.FC<RootStackScreenProps<'Login'>> = ({ navigatio
             )}
           </View>
 
-          {/* OTP Row */}
-          <View>
-            <Text className="text-slate-700 font-bold text-sm mb-2">{t('otp_code')}</Text>
+          {/* OTP boxes: only after Send OTP. Filled from the SMS by itself
+              (Android asks "Allow … to read this message?", iPhone offers
+              the code above the keyboard), then sign-in happens by itself. */}
+          {otpStarted ? (
+            <View>
+              <Text className="text-slate-700 font-bold text-sm mb-2">{t('otp_code')}</Text>
 
-            <OtpBoxInput
-              length={6}
-              value={otpCode}
-              onChangeText={(val) => {
-                setOtpCode(val);
-                setErrors((prev) => ({ ...prev, otpCode: '' }));
-              }}
-            />
-            {!!errors.otpCode && (
-              <Text className="text-red-500 text-xxs font-bold mt-1.5 ml-1">{errors.otpCode}</Text>
-            )}
-            <OtpStatusRow phone={phoneNumber} status={otpStatus} secondsLeft={otpTimer} onResend={() => handleSendOTP()} />
-          </View>
+              <OtpBoxInput
+                length={6}
+                value={otpCode}
+                autoFocus
+                onChangeText={(val) => {
+                  setOtpCode(val);
+                  setErrors((prev) => ({ ...prev, otpCode: '' }));
+                }}
+              />
+              {!!errors.otpCode && (
+                <Text className="text-red-500 text-xxs font-bold mt-1.5 ml-1">{errors.otpCode}</Text>
+              )}
+              <OtpStatusRow phone={phoneNumber} status={isLoading ? 'verifying' : otpStatus} secondsLeft={otpTimer} onResend={() => { setOtpCode(''); triedCodeRef.current = ''; handleSendOTP(); }} />
+            </View>
+          ) : null}
 
-          {/* Login Button */}
+          {/* Send OTP first; once sent, the same place logs in (also done
+              by itself when the code is filled). */}
           <TouchableOpacity
-            onPress={handleLogin}
-            disabled={isLoading}
-            className={`rounded-2xl py-4 items-center justify-center mt-2 shadow-md shadow-blue-900/10 active:scale-[0.98] ${isLoading ? 'bg-[#083281]/80' : 'bg-[#083281]'}`}
+            onPress={otpStarted ? handleLogin : () => handleSendOTP()}
+            disabled={isLoading || isSendingOtp}
+            className={`rounded-2xl py-4 items-center justify-center mt-2 shadow-md shadow-blue-900/10 active:scale-[0.98] ${isLoading || isSendingOtp ? 'bg-[#083281]/80' : 'bg-[#083281]'}`}
           >
             <Text className="text-white font-extrabold text-base">
-              {isLoading ? 'Please wait...' : 'Log In with OTP'}
+              {isSendingOtp ? 'Sending OTP...' : !otpStarted ? 'Send OTP' : isLoading ? 'Logging in...' : 'Log In with OTP'}
             </Text>
           </TouchableOpacity>
 

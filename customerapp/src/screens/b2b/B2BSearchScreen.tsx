@@ -10,6 +10,7 @@ import { useBottomTabBarClearance } from '../../lib/tabBarShared';
 import { b2bApi, B2BCategory, sortByName } from './b2bApi';
 import { B, B2BHeader, CategoryTile, Chip, PrimaryButton, SearchField, SectionHeader, ui } from './b2bUi';
 import { BUSINESS_TYPES } from './B2BBusinessListScreen';
+import { useLiveEvent } from '../../lib/liveEvents';
 
 type Scope = 'businesses' | 'products' | 'services';
 const SCOPES: { key: Scope; label: string }[] = [
@@ -75,9 +76,11 @@ export default function B2BSearchScreen({ navigation, route }: any) {
       AsyncStorage.getItem(RECENT_KEY)
         .then((raw) => setRecent(raw ? JSON.parse(raw) : []))
         .catch(() => setRecent([]));
-      b2bApi.categories().then(setCategories).catch(() => undefined);
+      b2bApi.browseCategories().then(setCategories).catch(() => undefined);
     }, [])
   );
+  // Admin changed a category or its icon: show it now.
+  useLiveEvent('b2b_catalog_updated', () => { b2bApi.browseCategories().then(setCategories).catch(() => undefined); });
 
   const isBusinesses = scope === 'businesses';
   const term = query.trim();
@@ -172,7 +175,7 @@ export default function B2BSearchScreen({ navigation, route }: any) {
   const applyLabel = `Apply Filters${count != null ? ` (${count} ${count === 1 ? 'result' : 'results'})` : ''}`;
 
   return (
-    <View style={{ flex: 1, backgroundColor: B.bg }}>
+    <View style={{ flex: 1, backgroundColor: B.page }}>
       <B2BHeader title="Search B2B" onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('B2BMain'))} />
 
       <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 16 }}>
@@ -211,7 +214,7 @@ export default function B2BSearchScreen({ navigation, route }: any) {
             <SectionHeader title="Categories" actionLabel="View All" onAction={() => navigation.navigate('B2BCategories')} />
             <View style={{ flexDirection: 'row' }}>
               {categories.slice(0, 4).map((entry, index) => (
-                <CategoryTile key={entry.id} name={entry.name} icon={entry.icon} index={index} width="25%" onPress={() => navigation.navigate('B2BCategory', { name: entry.name })} />
+                <CategoryTile key={entry.id} name={entry.name} icon={entry.icon} image={entry.image} index={index} width="25%" onPress={() => navigation.navigate('B2BCategory', { name: entry.name })} />
               ))}
             </View>
           </View>

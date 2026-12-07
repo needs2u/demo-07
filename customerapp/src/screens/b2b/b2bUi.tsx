@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, TextInput, StyleSheet, ActivityIndicator, StyleProp, ViewStyle, TextProps } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
+import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { ICON_MAP } from '../../constants/lucideIconMap';
@@ -17,6 +18,9 @@ export const B = {
   primaryDark: '#1E3A8A',
   primarySoft: '#EFF6FF',
   bg: '#F8FAFC',
+  // Behind every B2B page. (bg above stays for small grey surfaces: tags,
+  // switches.)
+  page: '#FFFFFF',
   card: '#FFFFFF',
   border: '#E2E8F0',
   text: '#0F172A',
@@ -28,6 +32,12 @@ export const B = {
   amberSoft: '#FEF3C7',
   red: '#EF4444',
   redSoft: '#FEE2E2',
+  // Screen headers: a light blue band with navy title and icons (was a
+  // dark blue gradient with white text).
+  headerTop: '#DCE6FA',
+  headerBottom: '#EEF3FD',
+  headerText: '#1E3A8A',
+  headerSub: '#475569',
 };
 
 // Soft tile colours cycled through category grids, so neighbouring tiles
@@ -108,11 +118,12 @@ export const B2BHeader: React.FC<{
 }> = ({ title, onBack, right, children }) => {
   const insets = useSafeAreaInsets();
   return (
-    <LinearGradient colors={[B.primaryDark, B.primary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[ui.header, { paddingTop: insets.top + 10 }]}>
+    <LinearGradient colors={[B.headerTop, B.headerBottom]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[ui.header, { paddingTop: insets.top + 10 }]}>
+      <StatusBar style="dark" />
       <View style={ui.headerRow}>
         {onBack ? (
           <TouchableOpacity onPress={onBack} hitSlop={12} style={{ marginRight: 12 }}>
-            <LucideIcon name="ArrowLeft" size={22} color="#fff" />
+            <LucideIcon name="ArrowLeft" size={22} color={B.headerText} />
           </TouchableOpacity>
         ) : null}
         <Tx style={ui.headerTitle} numberOfLines={1}>{title}</Tx>
@@ -125,8 +136,8 @@ export const B2BHeader: React.FC<{
 
 export const HeaderAction: React.FC<{ icon: string; label?: string; onPress: () => void }> = ({ icon, label, onPress }) => (
   <TouchableOpacity onPress={onPress} hitSlop={10} style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 14 }}>
-    <LucideIcon name={icon} size={18} color="#fff" />
-    {label ? <Tx style={{ color: '#fff', fontWeight: '700', fontSize: 13, marginLeft: 5 }}>{label}</Tx> : null}
+    <LucideIcon name={icon} size={18} color={B.headerText} />
+    {label ? <Tx style={{ color: B.headerText, fontWeight: '700', fontSize: 13, marginLeft: 5 }}>{label}</Tx> : null}
   </TouchableOpacity>
 );
 
@@ -282,13 +293,25 @@ export const SectionHeader: React.FC<{ title: string; actionLabel?: string; onAc
 // Category tile
 // ---------------------------------------------------------------------------
 
-export const CategoryTile: React.FC<{ name: string; icon?: string | null; index: number; width: number | `${number}%`; onPress: () => void }> = ({ name, icon, index, width, onPress }) => {
+// `image`: the icon admin uploaded for the category or sub-category (admin:
+// B2B → Categories / Sub-categories). The whole image is shown, never cropped,
+// as large as fits the tile and with no coloured box around it; without one
+// the built-in icon sits on a coloured tile of the same size.
+const TILE = 64;
+export const CategoryTile: React.FC<{ name: string; icon?: string | null; image?: string | null; index: number; width: number | `${number}%`; onPress: () => void }> = ({ name, icon, image, index, width, onPress }) => {
   const color = tileColor(index);
+  // 'contain': the image server scales the picture down whole instead of
+  // cutting a square out of it.
+  const uploaded = image ? resolveThumbnailUrl(image, 256, 256, 'contain') : null;
   return (
     <TouchableOpacity onPress={onPress} activeOpacity={0.8} style={{ width, alignItems: 'center', marginBottom: 16 }}>
-      <View style={{ width: 52, height: 52, borderRadius: 16, backgroundColor: color.bg, alignItems: 'center', justifyContent: 'center' }}>
-        <LucideIcon name={safeIcon(icon)} size={24} color={color.fg} />
-      </View>
+      {uploaded ? (
+        <Image source={{ uri: uploaded }} style={{ width: TILE, height: TILE, borderRadius: 14 }} contentFit="contain" transition={120} recyclingKey={uploaded} />
+      ) : (
+        <View style={{ width: TILE, height: TILE, borderRadius: 18, backgroundColor: color.bg, alignItems: 'center', justifyContent: 'center' }}>
+          <LucideIcon name={safeIcon(icon)} size={28} color={color.fg} />
+        </View>
+      )}
       <Tx style={{ color: B.text, fontSize: 11.5, fontWeight: '600', textAlign: 'center', marginTop: 6, paddingHorizontal: 2 }} numberOfLines={2}>{name}</Tx>
     </TouchableOpacity>
   );
@@ -452,7 +475,7 @@ export const ui = StyleSheet.create({
     borderBottomRightRadius: 18,
   },
   headerRow: { flexDirection: 'row', alignItems: 'center', minHeight: 30 },
-  headerTitle: { color: '#fff', fontWeight: '800', fontSize: 18, flex: 1 },
+  headerTitle: { color: B.headerText, fontWeight: '800', fontSize: 18, flex: 1 },
   search: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useRef } from 'react';
 import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -6,6 +6,7 @@ import useResponsive from '../../lib/useResponsive';
 import { b2bApi, B2BBusiness, B2BCategory, B2BItem } from './b2bApi';
 import { B, B2BHeader, HeaderAction, CategoryTile, BusinessCard, ItemRow, SectionHeader, Loading, Empty } from './b2bUi';
 import { useSaveToggle } from './useSaveToggle';
+import { useLiveEvent } from '../../lib/liveEvents';
 
 type Tab = 'businesses' | 'products' | 'services';
 const TABS: { key: Tab; label: string }[] = [
@@ -30,25 +31,33 @@ export default function B2BCategoryScreen({ navigation, route }: any) {
   const [loading, setLoading] = useState(true);
   const toggleSave = useSaveToggle(setBusinesses);
 
-  useFocusEffect(
-    useCallback(() => {
-      let cancelled = false;
-      Promise.all([
-        b2bApi.categories(),
-        b2bApi.businesses({ category: name, sort: 'relevance' }),
-        b2bApi.items({ category: name }),
-      ])
-        .then(([categories, businessRows, itemRows]) => {
-          if (cancelled) return;
-          setCategory(categories.find((c) => c.name === name) || null);
-          setBusinesses(businessRows);
-          setItems(itemRows);
-        })
-        .catch((error) => console.warn('Failed to load B2B category:', error))
-        .finally(() => { if (!cancelled) setLoading(false); });
-      return () => { cancelled = true; };
-    }, [name])
-  );
+  // Its sub-categories, businesses and items. Only the latest request is
+  // used, so a slow older one cannot overwrite a newer one.
+  const requestId = useRef(0);
+  const load = useCallback(() => {
+    const mine = ++requestId.current;
+    Promise.all([
+      b2bApi.categories(),
+      b2bApi.businesses({ category: name, sort: 'relevance' }),
+      b2bApi.items({ category: name }),
+    ])
+      .then(([categories, businessRows, itemRows]) => {
+        if (mine !== requestId.current) return;
+        setCategory(categories.find((c) => c.name === name) || null);
+        setBusinesses(businessRows);
+        setItems(itemRows);
+      })
+      .catch((error) => console.warn('Failed to load B2B category:', error))
+      .finally(() => { if (mine === requestId.current) setLoading(false); });
+  }, [name]);
+
+  useFocusEffect(useCallback(() => {
+    load();
+    return () => { requestId.current += 1; };
+  }, [load]));
+  // Admin changed categories: an icon, a sub-category, or listings moved
+  // into this category from one an owner typed. Show it now.
+  useLiveEvent('b2b_catalog_updated', load);
 
   const columns = isTablet ? Math.max(4, gridColumns) : 4;
   const tabItems = items.filter((item) => item.type === (tab === 'products' ? 'product' : 'service'));
@@ -56,7 +65,7 @@ export default function B2BCategoryScreen({ navigation, route }: any) {
     navigation.navigate('B2BRequestQuote', { businessId: item.b2bBusinessId, businessName: item.business?.name, item });
 
   return (
-    <View style={{ flex: 1, backgroundColor: B.bg }}>
+    <View style={{ flex: 1, backgroundColor: B.page }}>
       <B2BHeader
         title={name}
         onBack={() => navigation.goBack()}
@@ -84,13 +93,14 @@ export default function B2BCategoryScreen({ navigation, route }: any) {
           <Loading />
         ) : tab === 'businesses' ? (
           <>
-            {category && category.subCategories.length > 0 ? (
+            {category && category.subCategories.some((sub: any) => (sub.businessCount ?? 1) > 0) ? (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 6 }}>
-                {category.subCategories.map((sub, index) => (
+                {category.subCategories.filter((sub: any) => (sub.businessCount ?? 1) > 0).map((sub, index) => (
                   <CategoryTile
                     key={sub.id}
                     name={sub.name}
                     icon={sub.icon}
+                    image={sub.image}
                     index={index}
                     width={`${100 / columns}%`}
                     onPress={() => navigation.navigate('B2BBusinessList', { title: sub.name, category: name, subCategory: sub.name })}

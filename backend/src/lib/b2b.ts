@@ -44,6 +44,27 @@ export const resolveBusinessType = (business: { businessType?: string | null; ca
   return match ? match[0] : 'Service Provider';
 };
 
+// What a business offers. Asked when it is posted; an older listing has
+// none saved, so it is read off its products/services when it has any, else
+// off its business type (a service provider offers services, the rest
+// products).
+export const OFFERS = ['products', 'services', 'both'] as const;
+export const SUPPLY_RANGES = ['Local city', 'Across the state', 'Across India', 'India & abroad'] as const;
+export const SERVICE_MODES = ["At customer's place", 'At our office', 'Online'] as const;
+export const resolveOffers = (
+  business: { offers?: string | null; businessType?: string | null; category?: string | null; subCategory?: string | null },
+  itemTypes?: string[],
+): 'products' | 'services' | 'both' => {
+  if (business.offers && (OFFERS as readonly string[]).includes(business.offers)) return business.offers as any;
+  if (itemTypes?.length) {
+    const products = itemTypes.includes('product');
+    const services = itemTypes.includes('service');
+    if (products && services) return 'both';
+    if (products || services) return products ? 'products' : 'services';
+  }
+  return resolveBusinessType(business) === 'Service Provider' ? 'services' : 'products';
+};
+
 const toMinutes = (hhmm: string | null | undefined): number | null => {
   const m = /^(\d{1,2}):(\d{2})$/.exec((hhmm || '').trim());
   if (!m) return null;
@@ -95,7 +116,7 @@ export const loadB2BCategoryTree = async () => {
     image: c.imageKey && c.imageKey.startsWith('http') ? c.imageKey : null,
     subCategories: subCategories
       .filter((s) => s.categoryId === c.id)
-      .map((s) => ({ id: s.id, name: s.name, icon: s.icon })),
+      .map((s) => ({ id: s.id, name: s.name, icon: s.icon, image: s.image && /^https?:\/\//.test(s.image) ? s.image : null })),
   }));
 };
 
@@ -151,6 +172,17 @@ export const renameB2BCategoryEverywhere = async (oldName: string, newName: stri
 
 // In-app notification row plus a push, the same pair bookings use. Never
 // throws: a failed notification must not fail the request that caused it.
+// Tells every open app that B2B categories, sub-categories or their icons
+// changed, so B2B screens reload them at once (event 'b2b_catalog_updated').
+// Carries nothing private; never throws.
+export const announceB2BCatalogChange = (req: Request) => {
+  try {
+    req.app.get('io')?.emit('b2b_catalog_updated', { at: Date.now() });
+  } catch {
+    // A missed announcement only means the app updates on its next visit.
+  }
+};
+
 export const notifyUser = async (userId: string | null | undefined, title: string, message: string, data?: Record<string, unknown>) => {
   if (!userId) return;
   try {

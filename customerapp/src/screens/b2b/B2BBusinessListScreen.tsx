@@ -6,6 +6,7 @@ import { useStore } from '../../store/useStore';
 import { b2bApi, B2BBusiness, BusinessQuery } from './b2bApi';
 import { B, B2BHeader, HeaderAction, BusinessCard, Chip, Loading, Empty } from './b2bUi';
 import { useSaveToggle } from './useSaveToggle';
+import { useLiveEvent } from '../../lib/liveEvents';
 
 export const BUSINESS_TYPES = ['Manufacturer', 'Supplier', 'Wholesaler', 'Retailer', 'Service Provider'];
 
@@ -82,6 +83,8 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
       }
     }
   }, [fetchPage]);
+  // Admin moved listings between categories (or changed them): reload.
+  useLiveEvent('b2b_catalog_updated', () => { load(); });
 
   const loadMore = useCallback(async () => {
     if (!hasMore || loadingMore || loading) return;
@@ -117,7 +120,7 @@ export default function B2BBusinessListScreen({ navigation, route }: any) {
   const sortLabel = SORTS.find((s) => s.key === sort)?.label || 'Sort';
 
   return (
-    <View style={{ flex: 1, backgroundColor: B.bg }}>
+    <View style={{ flex: 1, backgroundColor: B.page }}>
       <B2BHeader title={title} onBack={() => navigation.goBack()} right={<HeaderAction icon="ArrowUpDown" label="Sort" onPress={() => setSortOpen(true)} />} />
 
       <View>

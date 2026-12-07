@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { B2BSubCategoriesTab, B2BItemsTab, B2BQuotesTab, B2BReviewsTab } from "@/components/admin/B2BMarketplaceTabs";
+import { B2BCategoriesTab, B2BSubCategoriesTab, B2BItemsTab, B2BQuotesTab, B2BReviewsTab } from "@/components/admin/B2BMarketplaceTabs";
 import { B2BPlanRequestsTab, B2BPlansTab, B2BSubscriptionsTab, B2BPlanAnalyticsTab } from "@/components/admin/B2BPlansTabs";
 
 export const Route = createFileRoute("/b2b")({
@@ -38,7 +38,13 @@ const DEFAULT_BUSINESS = {
   ownerAccount: "",
   businessType: "", subCategory: "", whatsapp: "", openingTime: "", closingTime: "",
   tags: [] as string[], highlights: [] as string[], logo: null as string | null, coverImage: null as string | null,
+  // What it offers and the details for each (asked first in the app).
+  offers: "", brands: [] as string[], supplyRange: "", serviceModes: [] as string[], serviceAreas: "", experienceYears: "" as string | number,
 };
+
+const OFFERS = [["products", "Products"], ["services", "Services"], ["both", "Products & Services"]];
+const SUPPLY_RANGES = ["Local city", "Across the state", "Across India", "India & abroad"];
+const SERVICE_MODES = ["At customer's place", "At our office", "Online"];
 
 const BUSINESS_TYPES = ["Manufacturer", "Supplier", "Wholesaler", "Retailer", "Service Provider"];
 
@@ -177,45 +183,70 @@ function B2BBusinesses() {
     return counts;
   }, {});
 
+  // Kept to columns that fit the page without scrolling sideways: location
+  // sits under the name, email under the phone, and Sponsored with Listing.
   const cols: Column<any>[] = [
-    { 
-      key: "images", 
-      label: "Image", 
+    {
+      key: "images",
+      label: "Image",
+      className: "w-[56px]",
       render: (r) => (
         r.images?.[0] ? (
           <img
             src={resolveImageUrl(r.images[0])}
             alt={r.name}
-            className="w-12 h-12 object-cover rounded border"
+            className="w-10 h-10 object-cover rounded border"
           />
         ) : (
-          // Was a hardcoded https://via.placeholder.com/150 fallback — that
-          // third-party service is unreliable and fails with
-          // ERR_CONNECTION_CLOSED, leaving a broken image icon. A local
-          // placeholder never depends on network access.
-          <div className="w-12 h-12 flex items-center justify-center rounded border bg-muted text-muted-foreground">
-            <Briefcase className="w-5 h-5" />
+          // A local placeholder: no network needed.
+          <div className="w-10 h-10 flex items-center justify-center rounded border bg-muted text-muted-foreground">
+            <Briefcase className="w-4 h-4" />
           </div>
         )
       )
     },
-    { key: "name", label: "Business Name", className: "font-medium" },
-    { key: "category", label: "Category", render: (r) => <Badge variant="outline">{r.category}</Badge> },
-    { key: "location", label: "Location", render: (r) => <div className="max-w-[150px] truncate" title={r.location}>{r.location}</div> },
-    { key: "email", label: "Email", render: (r) => <div className="max-w-[150px] truncate text-muted-foreground">{r.email}</div> },
+    {
+      key: "name",
+      label: "Business",
+      sortValue: (r) => (r.name || "").toLowerCase(),
+      render: (r) => (
+        <div className="min-w-[160px] max-w-[210px]">
+          <button type="button" onClick={() => setSelectedBusiness(r)} className="font-medium text-foreground text-left hover:text-primary hover:underline">
+            {r.name}
+          </button>
+          <div className="text-[11px] text-muted-foreground truncate" title={r.location}>{r.location || "No location"}</div>
+        </div>
+      ),
+    },
+    {
+      key: "category",
+      label: "Category",
+      status: true,
+      sortValue: (r) => (r.category || "").toLowerCase(),
+      render: (r) => <span className="inline-block max-w-[130px] truncate rounded-md border px-1.5 py-0.5 text-[11px] font-medium" title={r.category}>{r.category || "None"}</span>,
+    },
+    {
+      key: "phone",
+      label: "Contact",
+      sortValue: (r) => r.phone || r.email || "",
+      render: (r) => (
+        <div className="max-w-[150px] leading-tight">
+          <div className="whitespace-nowrap">{r.phone || r.whatsapp || <span className="text-muted-foreground">No phone</span>}</div>
+          {r.email ? <div className="text-[11px] text-muted-foreground truncate" title={r.email}>{r.email}</div> : null}
+        </div>
+      ),
+    },
     timestampColumn<any>(),
     {
       key: "isVerified",
       label: "Status",
-      render: (r) => (
-        <Badge variant={r.isVerified ? "default" : "secondary"} className={r.isVerified ? 'bg-green-600' : 'bg-yellow-500 text-white'}>
-          {r.isVerified ? 'Verified' : 'Pending'}
-        </Badge>
-      )
+      status: true,
+      render: (r) => (r.isVerified ? "Verified" : "Pending"),
     },
     {
       key: "items",
-      label: "Products / Services",
+      label: "Products & Services",
+      sortValue: (r) => (itemCounts[r.id] ? itemCounts[r.id].product + itemCounts[r.id].service : 0),
       render: (r) => {
         const count = itemCounts[r.id];
         if (!count) return <span className="text-muted-foreground">None</span>;
@@ -232,44 +263,39 @@ function B2BBusinesses() {
       },
     },
     {
-      key: "isSponsored",
-      label: "Sponsored",
-      render: (r) => (
-        <Badge variant={r.isSponsored ? "default" : "outline"} className={r.isSponsored ? 'bg-amber-500' : ''}>
-          {r.isSponsored ? 'Sponsored' : 'Standard'}
-        </Badge>
-      )
-    },
-    {
       key: "freeListing",
       label: "Listing",
+      status: true,
       render: (r) => (
-        <Badge variant="outline" className={r.freeListing ? 'border-green-600 text-green-700' : ''}>
-          {r.freeListing ? 'Free listing' : 'Package needed'}
-        </Badge>
+        <div className="flex flex-col items-start gap-1">
+          <Badge variant="outline" className={`whitespace-nowrap ${r.freeListing ? 'border-green-600 text-green-700' : ''}`}>
+            {r.freeListing ? 'Free listing' : 'Package needed'}
+          </Badge>
+          {r.isSponsored && <Badge className="bg-amber-500 whitespace-nowrap">Sponsored</Badge>}
+        </div>
       )
     },
     {
       key: "actions",
-      label: "Actions", 
-      className: "w-[120px]",
+      label: "Actions",
+      className: "w-[100px]",
       render: (row: any) => (
-        <div className="flex items-center gap-1 justify-end">
-          <button 
+        <div className="flex items-center gap-1">
+          <button
             onClick={() => setSelectedBusiness(row)}
             className="h-7 w-7 rounded hover:bg-accent inline-flex items-center justify-center text-muted-foreground hover:text-foreground"
             title="Review"
           >
             <Eye className="h-3.5 w-3.5" />
           </button>
-          <button 
+          <button
             onClick={() => openEdit(row)}
             className="h-7 w-7 rounded hover:bg-accent inline-flex items-center justify-center text-muted-foreground hover:text-foreground"
             title="Edit"
           >
             <Edit2 className="h-3.5 w-3.5" />
           </button>
-          <button 
+          <button
             onClick={() => { if(confirm("Remove this business? Buyers will no longer see it and requests still waiting will be closed. Requests, chats and reviews already made are kept.")) deleteMutation.mutate(row.id) }}
             className="h-7 w-7 rounded hover:bg-destructive/10 inline-flex items-center justify-center text-muted-foreground hover:text-destructive"
             title="Delete"
@@ -364,6 +390,61 @@ function B2BBusinesses() {
             {BUSINESS_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
           </select>
         </div>
+        <div className="space-y-1.5">
+          <Label>Offers</Label>
+          <select
+            className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+            value={state.offers || ""}
+            onChange={e => setState({...state, offers: e.target.value})}
+          >
+            <option value="">Not set (worked out from type)</option>
+            {OFFERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+        {(state.offers === "products" || state.offers === "both") && (
+          <>
+            <div className="space-y-1.5">
+              <Label>Brands (comma separated)</Label>
+              <Input
+                value={state.__brandsText ?? (state.brands || []).join(", ")}
+                onChange={e => setState({...state, __brandsText: e.target.value, brands: toList(e.target.value)})}
+                placeholder="Tata, Havells, own brand"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Supplies to</Label>
+              <select
+                className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                value={state.supplyRange || ""}
+                onChange={e => setState({...state, supplyRange: e.target.value})}
+              >
+                <option value="">Not set</option>
+                {SUPPLY_RANGES.map(r => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </div>
+          </>
+        )}
+        {(state.offers === "services" || state.offers === "both") && (
+          <>
+            <div className="space-y-1.5 col-span-2">
+              <Label>Service at</Label>
+              <div className="flex flex-wrap gap-3 text-sm">
+                {SERVICE_MODES.map(mode => (
+                  <label key={mode} className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={(state.serviceModes || []).includes(mode)}
+                      onChange={e => setState({...state, serviceModes: e.target.checked ? [...(state.serviceModes || []), mode] : (state.serviceModes || []).filter((m: string) => m !== mode)})}
+                    />
+                    {mode}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-1.5"><Label>Areas served</Label><Input value={state.serviceAreas || ""} onChange={e => setState({...state, serviceAreas: e.target.value})} placeholder="Hyderabad, Secunderabad" /></div>
+            <div className="space-y-1.5"><Label>Years of experience</Label><Input type="number" min={0} max={100} value={state.experienceYears ?? ""} onChange={e => setState({...state, experienceYears: e.target.value})} /></div>
+          </>
+        )}
         <div className="space-y-1.5"><Label>Opens At</Label><Input type="time" value={state.openingTime || ''} onChange={e => setState({...state, openingTime: e.target.value})} /></div>
         <div className="space-y-1.5"><Label>Closes At</Label><Input type="time" value={state.closingTime || ''} onChange={e => setState({...state, closingTime: e.target.value})} /></div>
         <div className="space-y-1.5 col-span-2">
@@ -567,8 +648,9 @@ function B2BBusinesses() {
         </div>
         
         <Tabs value={tab} onValueChange={setTab}>
-          <TabsList>
+          <TabsList className="flex-wrap h-auto justify-start">
             <TabsTrigger value="businesses">Businesses</TabsTrigger>
+            <TabsTrigger value="categories">Categories</TabsTrigger>
             <TabsTrigger value="subcategories">Sub-categories</TabsTrigger>
             <TabsTrigger value="items">Products & Services</TabsTrigger>
             <TabsTrigger value="quotes">Quote Requests</TabsTrigger>
@@ -588,6 +670,7 @@ function B2BBusinesses() {
               <DataTable title="All Businesses" columns={cols} rows={businesses} />
             )}
           </TabsContent>
+          <TabsContent value="categories" className="mt-4"><B2BCategoriesTab /></TabsContent>
           <TabsContent value="subcategories" className="mt-4"><B2BSubCategoriesTab /></TabsContent>
           <TabsContent value="items" className="mt-4"><B2BItemsTab /></TabsContent>
           <TabsContent value="quotes" className="mt-4"><B2BQuotesTab /></TabsContent>

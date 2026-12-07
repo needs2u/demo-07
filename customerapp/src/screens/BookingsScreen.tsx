@@ -11,15 +11,10 @@ import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from '../constants/translations';
 import { useTabBarScrollHandler } from '../lib/useTabBarScrollHandler';
 import ReanimatedAnimated from 'react-native-reanimated';
-import * as Print from 'expo-print';
 import { renderPrintDocument, PrintRow } from '../lib/printDocument';
 import { bookingAdvance } from '../lib/advancePayment';
 import { paymentChargeLabel } from '../lib/paymentCharges';
-import * as Sharing from 'expo-sharing';
-// SDK 57's main 'expo-file-system' export is the newer File/Directory/Paths
-// class API — cacheDirectory/copyAsync only exist on this explicit legacy
-// subpath now (the plain names throw at runtime from the main entry point).
-import * as FileSystem from 'expo-file-system/legacy';
+import { sharePdf } from '../lib/sharePdf';
 import CancelBookingModal from '../components/CancelBookingModal';
 import { BookingDetailsModal, getBookingServiceImage } from '../components/BookingDetailsModal';
 import apiClient from '../api/client';
@@ -199,31 +194,8 @@ export const BookingsScreen: React.FC<RootStackScreenProps<'Bookings'>> = ({ nav
         closingLine: 'Thank you for choosing Needs2U!',
       });
 
-      const { uri } = await Print.printToFileAsync({ html: htmlContent });
-
-      // expo-print writes the PDF directly via native Android APIs, bypassing
-      // expo-file-system's own write path — expo-sharing's shareAsync then
-      // runs its own internal read-permission check (expo-modules-core's
-      // FilePermissionService) against that file, which is known to
-      // intermittently reject a perfectly valid file with "Not allowed to
-      // read file under given URL" on some devices (unresolved upstream:
-      // github.com/expo/expo/issues/18887). Re-saving the file through
-      // FileSystem's own copyAsync first — a plain JS-level file operation —
-      // works around it in practice, so share the copy instead of the raw
-      // print output.
-      const shareableUri = `${FileSystem.cacheDirectory}invoice-${Date.now()}.pdf`;
-      await FileSystem.copyAsync({ from: uri, to: shareableUri });
-
-      const isAvailable = await Sharing.isAvailableAsync();
-      if (isAvailable) {
-        await Sharing.shareAsync(shareableUri, {
-          UTI: '.pdf',
-          mimeType: 'application/pdf',
-          dialogTitle: 'Download Invoice',
-        });
-      } else {
-        Alert.alert('Success', `Invoice generated at: ${shareableUri}`);
-      }
+      // See lib/sharePdf for why the PDF is not copied from the print file.
+      await sharePdf(htmlContent, `Needs2U-Invoice-${String(booking?._id || booking?.id || Date.now()).slice(-8).toUpperCase()}`, 'Download Invoice');
     } catch (error) {
       console.error('PDF Error:', error);
       Alert.alert('Error', 'Failed to generate invoice.');

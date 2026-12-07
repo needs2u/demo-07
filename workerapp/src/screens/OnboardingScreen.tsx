@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   View, 
   Text, 
@@ -169,7 +169,7 @@ const pickPdfWeb = (callback: (uri: string) => void) => {
 
 import { Card, Button, Input, ProgressBar } from '../components/UI';
 import { CategorySvgIcon, getCategoryIconType } from '../components/CategorySvgIcon';
-import { getCategories, getSubcategories, resolveImageUrl, checkWorkerExists, sendPartnerPhoneOtp, verifyPartnerPhoneOtp } from '../lib/api';
+import { getCategories, getSubcategories, resolveImageUrl, checkWorkerExists, sendPartnerPhoneOtp, verifyPartnerPhoneOtp, isNoReplyError } from '../lib/api';
 import { OtpBoxInput } from '../components/OtpBoxInput';
 interface ServiceCategory {
   id: string;
@@ -533,11 +533,22 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
         return 'not-required';
       }
       setPhoneOtp('');
+      triedPhoneOtpRef.current = '';
       setPhoneOtpError('');
       setPhoneOtpResendIn(30);
       setPhoneOtpVisible(true);
       return 'sent';
     } catch (err: any) {
+      if (isNoReplyError(err)) {
+        // No answer in time: the text usually still arrives, so show the
+        // code dialog; Resend is there if it doesn't.
+        setPhoneOtp('');
+        triedPhoneOtpRef.current = '';
+        setPhoneOtpError('Sending is taking longer than usual. If the SMS arrives, enter the code; otherwise tap Resend.');
+        setPhoneOtpResendIn(30);
+        setPhoneOtpVisible(true);
+        return 'sent';
+      }
       const message = err?.response?.data?.message || 'Could not send the code. Please check your connection and try again.';
       if (phoneOtpVisible) {
         setPhoneOtpError(message);
@@ -568,6 +579,18 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onComplete, 
       setIsVerifyingPhone(false);
     }
   };
+
+  // Checks the code by itself once all 6 digits are in, whether read from
+  // the SMS (Android's "Allow … to read this message?", the iPhone keyboard
+  // suggestion), pasted or typed, then moves on to step 2. Each code is
+  // tried once, so a wrong one doesn't loop.
+  const triedPhoneOtpRef = useRef('');
+  useEffect(() => {
+    if (phoneOtpVisible && phoneOtp.length === 6 && phoneOtp !== triedPhoneOtpRef.current && !isVerifyingPhone) {
+      triedPhoneOtpRef.current = phoneOtp;
+      verifyPhoneCode();
+    }
+  }, [phoneOtp, phoneOtpVisible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // "Resend code" countdown while the dialog is open.
   useEffect(() => {

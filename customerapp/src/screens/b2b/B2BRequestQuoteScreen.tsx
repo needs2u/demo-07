@@ -71,6 +71,15 @@ export default function B2BRequestQuoteScreen({ navigation, route }: any) {
     ? (business?.items || []).find((item) => item.name === itemChoice) || (presetItem?.name === itemChoice ? presetItem : undefined)
     : undefined;
 
+  // Start the quantity in the unit the business sells the picked item in
+  // ("bag", "trip"), so asking for 50 is not sent as 50 pieces.
+  const listedUnit = (pickedItem?.moqUnit || pickedItem?.unit || '').trim();
+  const itemUnit = UNITS.find((u) => u.toLowerCase() === listedUnit.toLowerCase()) || listedUnit;
+  useEffect(() => {
+    if (itemUnit) setUnit(itemUnit);
+  }, [itemUnit]);
+  const unitOptions = itemUnit && !UNITS.includes(itemUnit) ? [itemUnit, ...UNITS] : UNITS;
+
   const pickAttachment = async () => {
     try {
       const result = await DocumentPicker.getDocumentAsync({
@@ -136,7 +145,7 @@ export default function B2BRequestQuoteScreen({ navigation, route }: any) {
   const logo = business?.logo ? resolveThumbnailUrl(business.logo, 120) : null;
 
   return (
-    <View style={{ flex: 1, backgroundColor: B.bg }}>
+    <View style={{ flex: 1, backgroundColor: B.page }}>
       <B2BHeader title="Request Quote" onBack={() => navigation.goBack()} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 24 }}>
@@ -195,7 +204,7 @@ export default function B2BRequestQuoteScreen({ navigation, route }: any) {
               keyboardType="numeric"
               style={[ui.input, { flex: 1 }]}
             />
-            <B2BSelect value={unit} options={UNITS} onChange={setUnit} title="Unit" style={{ width: 130, marginLeft: 8 }} />
+            <B2BSelect value={unit} options={unitOptions} onChange={setUnit} title="Unit" style={{ width: 130, marginLeft: 8 }} />
           </View>
 
           <FieldLabel label="Expected Delivery Date" required />

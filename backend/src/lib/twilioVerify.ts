@@ -48,7 +48,19 @@ const storeOtp = (storeKey: string, otpCode: string) => {
 // still usable, else a new one. The SMS gateway can take 10-15 seconds, so
 // people tap Resend before the first text arrives; with a new code each
 // time, the text that arrived first held a code that no longer worked.
+// Local development only: with LOCAL_DEV_LOG_OTP=true in backend/.env (and
+// never when NODE_ENV is production) every code is 123456 and nothing is
+// texted or emailed. Never set LOCAL_DEV_LOG_OTP on a real server. It is also
+// ignored on Railway (which sets RAILWAY_* variables), so a stray variable
+// can never make every login code 123456 on live.
+const LOCAL_DEV_OTP = '123456';
+const localDevOtp = () =>
+  process.env.LOCAL_DEV_LOG_OTP === 'true'
+  && process.env.NODE_ENV !== 'production'
+  && !Object.keys(process.env).some((k) => k.startsWith('RAILWAY_'));
+
 const codeToSend = async (storeKey: string): Promise<{ code: string; reused: boolean }> => {
+  if (localDevOtp()) return { code: LOCAL_DEV_OTP, reused: false };
   const current = await prisma.otpRequest.findUnique({ where: { identifier: storeKey } });
   if (current && current.expiresAt.getTime() > Date.now() && current.attempts < MAX_OTP_ATTEMPTS) {
     return { code: current.otp, reused: true };
@@ -75,10 +87,20 @@ const SMS_ANSWER_WAIT_MS = 3000;
 
 type SmsDispatch = { outcome: 'sent' | 'pending' } | { outcome: 'failed'; error: Error };
 
+// A fault on Sands' side rather than a refusal of this text: it answered
+// "Internal server error" (or a 5xx), or never answered at all. Sands often
+// delivers the SMS anyway — the user then got a code the app had already
+// thrown away, an error on screen, and no code boxes. So these count as
+// "may be on its way": the code is kept and the app shows the boxes; if no
+// text comes, the user taps Resend once the wait is over.
+const mayHaveSent = (error: Error) =>
+  error instanceof SmsRejectedError ? error.uncertain : error.name === 'AbortError';
+
 // Starts the text and waits up to SMS_ANSWER_WAIT_MS for the gateway:
-// 'sent' when it accepted, 'failed' when it refused or couldn't be reached,
-// 'pending' when it hadn't answered yet. A pending request carries on;
-// onLateFailure runs if it then fails.
+// 'sent' when it accepted, 'failed' when it refused it or couldn't be
+// reached, 'pending' when it hadn't answered yet or answered with a fault of
+// its own (see mayHaveSent). A pending request carries on; onLateFailure
+// runs if it then clearly fails.
 const dispatchSms = async (
   mobile: string,
   template: SmsTemplateKey,
@@ -88,8 +110,12 @@ const dispatchSms = async (
   const attempt: Promise<SmsDispatch> = sendTemplateSms(mobile, template, [code]).then(
     () => ({ outcome: 'sent' as const }),
     (error: Error) => {
+      if (mayHaveSent(error)) {
+        console.warn(`[OTP] SMS gateway fault for ******${mobile.slice(-4)} ("${error.message}"); it may still arrive, so the code is kept`);
+        return { outcome: 'pending' as const };
+      }
       const how = error instanceof SmsRejectedError ? 'refused' : 'failed';
-      console.error(`[OTP] SMS ${how}: ${error.message}`);
+      console.error(`[OTP] SMS ${how} for ******${mobile.slice(-4)}: ${error.message}`);
       return { outcome: 'failed' as const, error };
     }
   );
@@ -102,7 +128,7 @@ const dispatchSms = async (
   if (first.outcome === 'pending') {
     attempt.then((late) => {
       if (late.outcome === 'failed') onLateFailure?.(late.error);
-      else console.log(`[OTP] SMS to ******${mobile.slice(-4)} accepted after the app was answered`);
+      else if (late.outcome === 'sent') console.log(`[OTP] SMS to ******${mobile.slice(-4)} accepted after the app was answered`);
     });
   }
   return first;
@@ -234,6 +260,10 @@ export const sendTwilioOTP = async (identifier: string, email?: string, options:
   try {
     // SMS first, when a template is set up for this flow. A text the gateway
     // refuses (or that can't reach it) is logged and email goes out instead.
+    if (localDevOtp()) {
+      console.log(`[OTP][LOCAL DEV] Code for ******${storeKey.slice(-4)}: ${otpCode} (nothing sent)`);
+      return { status: 'pending', sms: true };
+    }
     let smsSent = false;
     let emailed = false;
     if (options.smsTemplate && targetPhone) {
@@ -305,6 +335,10 @@ const sendSmsOnlyOTP = async (storeKey: string, mobile: string, template: SmsTem
   // saved before the text goes out.
   const { code: otpCode, reused } = await codeToSend(storeKey);
   await storeOtp(storeKey, otpCode);
+  if (localDevOtp()) {
+    console.log(`[OTP][LOCAL DEV] Code for ******${mobile.slice(-4)}: ${otpCode} (nothing sent)`);
+    return;
+  }
   const sms = await dispatchSms(mobile, template, otpCode);
   if (sms.outcome === 'failed') {
     // Nothing went out, so no new code to try, and no wait before resending.

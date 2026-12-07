@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import { pickImages } from '../../lib/imagePicker';
 import { uploadImage } from '../../api/client';
-import { b2bApi } from './b2bApi';
+import { b2bApi, B2BOffers } from './b2bApi';
 import { B, PrimaryButton, inr, ui } from './b2bUi';
 import { B2BSelect, FieldLabel } from './B2BSelect';
 
@@ -28,9 +28,9 @@ export interface B2BItemDraft {
 const PRODUCT_UNITS = ['piece', 'box', 'kg', 'meter', 'litre', 'unit', 'set', 'pack'];
 const SERVICE_UNITS = ['service', 'package', 'hour', 'day', 'month', 'visit', 'course', 'consultation'];
 
-const blankDraft = (): B2BItemDraft => ({
+const blankDraft = (type: 'product' | 'service' = 'product'): B2BItemDraft => ({
   key: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-  type: 'product', name: '', description: '', price: '', unit: '', moq: '', moqUnit: '', tag: '', image: null,
+  type, name: '', description: '', price: '', unit: '', moq: '', moqUnit: '', tag: '', image: null,
 });
 
 // Saves every draft to the newly created business. Returns the names that
@@ -64,7 +64,12 @@ export const saveItemDrafts = async (businessId: string, drafts: B2BItemDraft[])
 export const B2BItemDrafts: React.FC<{
   value: B2BItemDraft[];
   onChange: (value: B2BItemDraft[]) => void;
-}> = ({ value, onChange }) => {
+  // What the business offers: only products, only services, or both kinds.
+  offers?: B2BOffers | null;
+}> = ({ value, onChange, offers = 'both' }) => {
+  const kinds: ('product' | 'service')[] = offers === 'products' ? ['product'] : offers === 'services' ? ['service'] : ['product', 'service'];
+  const what = offers === 'products' ? 'Products' : offers === 'services' ? 'Services' : 'Products & Services';
+  const one = offers === 'products' ? 'a product' : offers === 'services' ? 'a service' : 'a product or service';
   const insets = useSafeAreaInsets();
   const [editing, setEditing] = useState<B2BItemDraft | null>(null);
 
@@ -88,9 +93,9 @@ export const B2BItemDrafts: React.FC<{
 
   return (
     <View style={{ marginTop: 6 }}>
-      <FieldLabel label="Products & Services" optional />
+      <FieldLabel label={what} optional />
       <Text style={{ color: B.faint, fontSize: 11.5, marginBottom: 8 }}>
-        Add what you sell or offer, so buyers can request a quote for it. You can add more later from your dashboard.
+        {offers === 'services' ? 'Add the services you offer' : offers === 'products' ? 'Add what you sell' : 'Add what you sell or offer'}, so buyers can request a quote for it. You can add more later from your dashboard.
       </Text>
 
       {value.map((draft) => (
@@ -116,24 +121,24 @@ export const B2BItemDrafts: React.FC<{
 
       <TouchableOpacity
         activeOpacity={0.85}
-        onPress={() => setEditing(blankDraft())}
+        onPress={() => setEditing(blankDraft(kinds[0]))}
         style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: B.primary, borderStyle: 'dashed', borderRadius: 10, backgroundColor: '#fff', paddingVertical: 12 }}
       >
         <LucideIcon name="Plus" size={16} color={B.primary} />
-        <Text style={{ color: B.primary, fontWeight: '700', fontSize: 13.5, marginLeft: 6 }}>Add a product or service</Text>
+        <Text style={{ color: B.primary, fontWeight: '700', fontSize: 13.5, marginLeft: 6 }}>{`Add ${one}`}</Text>
       </TouchableOpacity>
 
       <Modal visible={!!editing} transparent animationType="slide" onRequestClose={() => setEditing(null)}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' }}>
           <View style={{ backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '88%', paddingBottom: insets.bottom + 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, paddingBottom: 8 }}>
-              <Text style={{ flex: 1, color: B.text, fontWeight: '800', fontSize: 16 }}>Product or service</Text>
+              <Text style={{ flex: 1, color: B.text, fontWeight: '800', fontSize: 16 }}>{kinds.length > 1 ? 'Product or service' : kinds[0] === 'service' ? 'Service' : 'Product'}</Text>
               <TouchableOpacity onPress={() => setEditing(null)} hitSlop={10}><LucideIcon name="X" size={20} color={B.muted} /></TouchableOpacity>
             </View>
             {editing ? (
               <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 12 }}>
-                <View style={{ flexDirection: 'row', backgroundColor: B.bg, borderRadius: 12, borderWidth: 1, borderColor: B.border, padding: 3 }}>
-                  {(['product', 'service'] as const).map((key) => {
+                {kinds.length > 1 ? <View style={{ flexDirection: 'row', backgroundColor: B.bg, borderRadius: 12, borderWidth: 1, borderColor: B.border, padding: 3 }}>
+                  {kinds.map((key) => {
                     const on = editing.type === key;
                     return (
                       <TouchableOpacity key={key} onPress={() => set({ type: key, unit: '' })} activeOpacity={0.85} style={{ flex: 1, paddingVertical: 8, borderRadius: 9, alignItems: 'center', backgroundColor: on ? B.primary : 'transparent' }}>
@@ -141,7 +146,7 @@ export const B2BItemDrafts: React.FC<{
                       </TouchableOpacity>
                     );
                   })}
-                </View>
+                </View> : null}
 
                 <FieldLabel label="Name" required />
                 <TextInput value={editing.name} onChangeText={(name) => set({ name })} placeholder={editing.type === 'product' ? 'e.g. Industrial Valves' : 'e.g. AC Installation Service'} placeholderTextColor={B.faint} style={ui.input} />

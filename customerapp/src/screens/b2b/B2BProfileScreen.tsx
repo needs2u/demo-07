@@ -8,7 +8,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LucideIcon } from '../../components/LucideIcon';
 import apiClient, { resolveImageUrl, resolveThumbnailUrl } from '../../api/client';
-import { b2bApi, B2BBusinessDetail, B2BItem, b2bErrorMessage } from './b2bApi';
+import { b2bApi, B2BBusinessDetail, B2BItem, b2bErrorMessage, offersLabel, offersProducts, offersServices } from './b2bApi';
 import { B, VerifiedBadge, Rating, ItemRow, PrimaryButton, Loading, Empty, hoursRange, shortDate, ui } from './b2bUi';
 import { rememberBusiness } from './b2bRecent';
 
@@ -107,11 +107,11 @@ export default function B2BProfileScreen({ navigation, route }: any) {
   }, [chatOpen, id]);
 
   if (loading) {
-    return <View style={{ flex: 1, backgroundColor: B.bg, paddingTop: insets.top + 40 }}><Loading /></View>;
+    return <View style={{ flex: 1, backgroundColor: B.page, paddingTop: insets.top + 40 }}><Loading /></View>;
   }
   if (notFound || !business) {
     return (
-      <View style={{ flex: 1, backgroundColor: B.bg, paddingTop: insets.top + 40 }}>
+      <View style={{ flex: 1, backgroundColor: B.page, paddingTop: insets.top + 40 }}>
         <Empty icon="AlertCircle" title="Business not found" subtitle="It may have been removed, or is not approved yet." action={<PrimaryButton label="Go Back" onPress={() => navigation.goBack()} />} />
       </View>
     );
@@ -122,6 +122,11 @@ export default function B2BProfileScreen({ navigation, route }: any) {
   const logo = b.logo ? resolveThumbnailUrl(b.logo, 160) : null;
   const hours = hoursRange(b);
   const categoryLine = [b.mainCategory || b.category, b.subCategory && b.subCategory !== b.mainCategory ? b.subCategory : null].filter(Boolean).join(' · ');
+  // What it offers (as worked out by the server for an older listing).
+  const offers = b.offersResolved || b.offers || null;
+  const productItems = b.items.filter((i) => i.type !== 'service');
+  const serviceItems = b.items.filter((i) => i.type === 'service');
+  const itemsTabLabel = offersLabel(offers) || 'Products & Services';
   const photos = (b.images || []).filter(Boolean);
 
   const toggleSave = async () => {
@@ -221,15 +226,15 @@ export default function B2BProfileScreen({ navigation, route }: any) {
   const photoSize = Math.floor((width - 32 - 16) / 3);
 
   return (
-    <View style={{ flex: 1, backgroundColor: B.bg }}>
+    <View style={{ flex: 1, backgroundColor: B.page }}>
       <ScrollView showsVerticalScrollIndicator={false} stickyHeaderIndices={[2]} contentContainerStyle={{ paddingBottom: 24 }}>
         {/* 0: cover */}
         <View>
           {cover ? (
             <Image source={{ uri: resolveThumbnailUrl(cover, 900, 520) || undefined }} style={{ width: '100%', height: 200 }} contentFit="cover" transition={150} />
           ) : (
-            <View style={{ width: '100%', height: 200, backgroundColor: B.primary, alignItems: 'center', justifyContent: 'center' }}>
-              <LucideIcon name="Building2" size={54} color="rgba(255,255,255,0.5)" />
+            <View style={{ width: '100%', height: 200, backgroundColor: B.headerTop, alignItems: 'center', justifyContent: 'center' }}>
+              <LucideIcon name="Building2" size={54} color="rgba(30,58,138,0.35)" />
             </View>
           )}
           <View style={{ position: 'absolute', top: insets.top + 8, left: 14, right: 14, flexDirection: 'row' }}>
@@ -260,6 +265,22 @@ export default function B2BProfileScreen({ navigation, route }: any) {
               {b.isVerified ? <View style={{ alignSelf: 'flex-start', marginBottom: 4 }}><VerifiedBadge /></View> : null}
               <Text style={{ color: B.text, fontWeight: '800', fontSize: 18 }}>{b.name}</Text>
               {categoryLine ? <Text style={{ color: B.muted, fontSize: 12.5, marginTop: 2 }}>{categoryLine}</Text> : null}
+              {offers ? (
+                <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
+                  {offersProducts(offers) ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: B.primarySoft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 }}>
+                      <LucideIcon name="Package" size={12} color={B.primary} />
+                      <Text style={{ color: B.primary, fontWeight: '700', fontSize: 11.5, marginLeft: 4 }}>Products</Text>
+                    </View>
+                  ) : null}
+                  {offersServices(offers) ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#ECFDF5', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 }}>
+                      <LucideIcon name="Wrench" size={12} color={B.green} />
+                      <Text style={{ color: B.green, fontWeight: '700', fontSize: 11.5, marginLeft: 4 }}>Services</Text>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
               <View style={{ marginTop: 5 }}><Rating rating={b.rating} reviews={b.reviews} /></View>
               <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 5 }}>
                 <LucideIcon name="MapPin" size={12} color={B.faint} />
@@ -308,7 +329,7 @@ export default function B2BProfileScreen({ navigation, route }: any) {
               const active = tab === entry.key;
               return (
                 <TouchableOpacity key={entry.key} onPress={() => setTab(entry.key)} style={{ paddingHorizontal: 12, paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: active ? B.primary : 'transparent' }}>
-                  <Text style={{ color: active ? B.primary : B.muted, fontWeight: '700', fontSize: 13.5 }}>{entry.label}</Text>
+                  <Text style={{ color: active ? B.primary : B.muted, fontWeight: '700', fontSize: 13.5 }}>{entry.key === 'items' ? itemsTabLabel : entry.label}</Text>
                 </TouchableOpacity>
               );
             })}
@@ -341,7 +362,13 @@ export default function B2BProfileScreen({ navigation, route }: any) {
               <Text style={{ color: B.text, fontWeight: '800', fontSize: 15.5, marginTop: 14, marginBottom: 8 }}>Details</Text>
               <View style={{ backgroundColor: '#fff', borderRadius: 14, borderWidth: 1, borderColor: B.border, paddingHorizontal: 14 }}>
                 {([
+                  offers ? ['Layers', 'Offers', offersLabel(offers), undefined] : null,
                   b.businessType ? ['Briefcase', 'Business type', b.businessType, undefined] : null,
+                  offersProducts(offers) && b.brands?.length ? ['Tag', 'Brands', b.brands.join(', '), undefined] : null,
+                  offersProducts(offers) && b.supplyRange ? ['Truck', 'Supplies to', b.supplyRange, undefined] : null,
+                  offersServices(offers) && b.serviceModes?.length ? ['MapPinned', 'Service at', b.serviceModes.join(', '), undefined] : null,
+                  offersServices(offers) && b.serviceAreas ? ['Map', 'Areas served', b.serviceAreas, undefined] : null,
+                  offersServices(offers) && b.experienceYears ? ['Award', 'Experience', `${b.experienceYears} year${b.experienceYears === 1 ? '' : 's'}`, undefined] : null,
                   hours ? ['Clock', 'Hours', hours, undefined] : null,
                   b.phone ? ['Phone', 'Phone', b.phone, call] : null,
                   b.email ? ['Mail', 'Email', b.email, () => Linking.openURL(`mailto:${b.email}`).catch(() => undefined)] : null,
@@ -366,10 +393,20 @@ export default function B2BProfileScreen({ navigation, route }: any) {
               <Empty icon="Package" title="Nothing listed yet" subtitle="You can still tell this business what you need." action={b.isOwner ? undefined : <PrimaryButton label="Request Quote" onPress={() => requestQuote()} />} />
             ) : (
               <>
-                {b.items.slice(0, 8).map((item) => (
+                {productItems.length && serviceItems.length ? (
+                  // Both kinds: products first, then services, each headed.
+                  ([['Products', productItems], ['Services', serviceItems]] as [string, B2BItem[]][]).map(([title, list]) => (
+                    <View key={title} style={{ marginBottom: 6 }}>
+                      <Text style={{ color: B.text, fontWeight: '800', fontSize: 15, marginBottom: 8 }}>{`${title} (${list.length})`}</Text>
+                      {list.slice(0, 4).map((item) => (
+                        <ItemRow key={item.id} item={item} onAdd={b.isOwner ? undefined : () => requestQuote(item)} />
+                      ))}
+                    </View>
+                  ))
+                ) : b.items.slice(0, 8).map((item) => (
                   <ItemRow key={item.id} item={item} onAdd={b.isOwner ? undefined : () => requestQuote(item)} />
                 ))}
-                {b.items.length > 8 ? (
+                {b.items.length > (productItems.length && serviceItems.length ? Math.min(4, productItems.length) + Math.min(4, serviceItems.length) : 8) ? (
                   <PrimaryButton label={`View all ${b.items.length}`} variant="outline" onPress={() => navigation.navigate('B2BItems', { businessId: b.id, businessName: b.name })} />
                 ) : null}
               </>
@@ -465,7 +502,7 @@ export default function B2BProfileScreen({ navigation, route }: any) {
 
       {/* Chat with the business */}
       <Modal visible={chatOpen} animationType="slide" onRequestClose={() => setChatOpen(false)}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: B.bg }}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: B.page }}>
           <View style={{ backgroundColor: B.primary, paddingTop: insets.top + 10, paddingBottom: 12, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center' }}>
             <TouchableOpacity onPress={() => setChatOpen(false)} hitSlop={12} style={{ marginRight: 12 }}>
               <LucideIcon name="ArrowLeft" size={22} color="#fff" />

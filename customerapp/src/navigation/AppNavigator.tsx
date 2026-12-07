@@ -77,6 +77,33 @@ import RentalsChatsScreen from '../screens/rentals/RentalsChatsScreen';
 import RentalsChatRoomScreen from '../screens/rentals/RentalsChatRoomScreen';
 import RentalsAmenitiesScreen from '../screens/rentals/RentalsAmenitiesScreen';
 import RentalsApplyScreen from '../screens/rentals/RentalsApplyScreen';
+import PgDashboardScreen from '../screens/rentals/pg/PgDashboardScreen';
+import PgListScreen from '../screens/rentals/pg/PgListScreen';
+import PgFormScreen from '../screens/rentals/pg/PgFormScreen';
+import PgSetupScreen from '../screens/rentals/pg/PgSetupScreen';
+import PgRoomsScreen from '../screens/rentals/pg/PgRoomsScreen';
+import PgTenantsScreen from '../screens/rentals/pg/PgTenantsScreen';
+import PgTenantFormScreen from '../screens/rentals/pg/PgTenantFormScreen';
+import PgTenantDetailScreen from '../screens/rentals/pg/PgTenantDetailScreen';
+import PgMoveOutScreen from '../screens/rentals/pg/PgMoveOutScreen';
+import PgAttendanceScreen from '../screens/rentals/pg/PgAttendanceScreen';
+import PgPaymentsScreen from '../screens/rentals/pg/PgPaymentsScreen';
+import PgRecordPaymentScreen from '../screens/rentals/pg/PgRecordPaymentScreen';
+import PgExpensesScreen from '../screens/rentals/pg/PgExpensesScreen';
+import PgComplaintsScreen from '../screens/rentals/pg/PgComplaintsScreen';
+import PgVisitorsScreen from '../screens/rentals/pg/PgVisitorsScreen';
+import PgReportsScreen from '../screens/rentals/pg/PgReportsScreen';
+import MyPgScreen from '../screens/rentals/pg/MyPgScreen';
+import MyPgStayScreen from '../screens/rentals/pg/MyPgStayScreen';
+import MyPgComplaintsScreen from '../screens/rentals/pg/MyPgComplaintsScreen';
+import MyPgDetailsScreen from '../screens/rentals/pg/MyPgDetailsScreen';
+import MyPgAttendanceScreen from '../screens/rentals/pg/MyPgAttendanceScreen';
+import MyPgHistoryScreen from '../screens/rentals/pg/MyPgHistoryScreen';
+import PgLedgerScreen from '../screens/rentals/pg/PgLedgerScreen';
+import PgCashBookScreen from '../screens/rentals/pg/PgCashBookScreen';
+import PgAgreementScreen from '../screens/rentals/pg/PgAgreementScreen';
+import PgTermsScreen from '../screens/rentals/pg/PgTermsScreen';
+import PgPlanScreen from '../screens/rentals/pg/PgPlanScreen';
 import RentalsMyPropertiesScreen from '../screens/rentals/RentalsMyPropertiesScreen';
 import RentalsEditPropertyScreen from '../screens/rentals/RentalsEditPropertyScreen';
 
@@ -103,6 +130,7 @@ import B2BItemFormScreen from '../screens/b2b/B2BItemFormScreen';
 import B2BInsightsScreen from '../screens/b2b/B2BInsightsScreen';
 import { B2BTabBar, B2B_TAB_ROUTES } from '../screens/b2b/B2BTabBar';
 import { startAnalytics, trackScreen } from '../lib/analytics';
+import { openPgNotification } from '../lib/pgNotification';
 
 Notifications?.setNotificationHandler({
   handleNotification: async () => ({
@@ -693,6 +721,8 @@ export const AppNavigator = () => {
         } else {
           navigationRef.current?.navigate('B2BProfile', { id: String(data.businessId) });
         }
+      } else if (data?.type === 'pg') {
+        openPgNotification((screen, params) => (navigationRef.current as any)?.navigate(screen, params), data);
       } else if (data?.type === 'b2b_listing') {
         navigationRef.current?.navigate('MyB2BBusinesses');
       } else if (data?.type === 'b2b_review') {
@@ -791,6 +821,37 @@ export const AppNavigator = () => {
         <Stack.Screen name="RentalsChatRoom" component={RentalsChatRoomScreen} options={{ headerShown: false }} />
         <Stack.Screen name="RentalsAmenities" component={RentalsAmenitiesScreen} options={{ headerShown: false }} />
         <Stack.Screen name="RentalsApply" component={RentalsApplyScreen} options={{ headerShown: false }} />
+
+        {/* PG management (owner side), opened from My Properties */}
+        <Stack.Screen name="PgList" component={PgListScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgForm" component={PgFormScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgDashboard" component={PgDashboardScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgSetup" component={PgSetupScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgRooms" component={PgRoomsScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgTenants" component={PgTenantsScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgTenantForm" component={PgTenantFormScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgTenantDetail" component={PgTenantDetailScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgMoveOut" component={PgMoveOutScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgAttendance" component={PgAttendanceScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgPayments" component={PgPaymentsScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgRecordPayment" component={PgRecordPaymentScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgExpenses" component={PgExpensesScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgComplaints" component={PgComplaintsScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgVisitors" component={PgVisitorsScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgReports" component={PgReportsScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgCashBook" component={PgCashBookScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgLedger" component={PgLedgerScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgAgreement" component={PgAgreementScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgTerms" component={PgTermsScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="PgPlan" component={PgPlanScreen} options={{ headerShown: false }} />
+
+        {/* PG stay (tenant side), opened from Profile → My PG */}
+        <Stack.Screen name="MyPg" component={MyPgScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="MyPgStay" component={MyPgStayScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="MyPgComplaints" component={MyPgComplaintsScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="MyPgDetails" component={MyPgDetailsScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="MyPgAttendance" component={MyPgAttendanceScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="MyPgHistory" component={MyPgHistoryScreen} options={{ headerShown: false }} />
 
         {/* B2B Screens */}
         <Stack.Screen name="B2BProfile" component={B2BProfileScreen} options={{ headerShown: false }} />

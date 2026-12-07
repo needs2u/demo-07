@@ -317,9 +317,9 @@ export function B2BPlansTab() {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border align-top">
-              <th className="text-left p-3 font-medium text-muted-foreground min-w-[240px]">Feature</th>
+              <th className="text-left p-3 font-medium text-muted-foreground min-w-[200px]">Feature</th>
               {shown.map((plan) => (
-                <th key={plan.id} className="text-left p-3 font-normal min-w-[190px]">
+                <th key={plan.id} className="text-left p-3 font-normal min-w-[160px]">
                   <div className="flex items-center gap-2">
                     <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: plan.color }} />
                     <span className="font-semibold">{plan.name}</span>

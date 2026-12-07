@@ -45,7 +45,16 @@ export const toIndianMobile = (input: string | null | undefined): string | null 
 
 // Sands answered and refused the text (wrong key, sender, wording...), as
 // opposed to a slow or failed connection, where it may still go out.
-export class SmsRejectedError extends Error {}
+// `uncertain`: Sands answered with a fault of its own (an HTTP 5xx, or its
+// "Internal server error" message) rather than refusing this text. It often
+// sends the SMS anyway in that case, so the code must not be thrown away.
+export class SmsRejectedError extends Error {
+  constructor(message: string, public uncertain = false) {
+    super(message);
+  }
+}
+
+const GATEWAY_FAULT = /internal server error|server error|service unavailable|bad gateway|gateway time-?out|timed? ?out|temporar|try again/i;
 
 // How long one request to Sands may take before we give up on it. Sands
 // often takes 10-15 seconds to answer although the text goes out at once,
@@ -87,7 +96,8 @@ export const sendTemplateSms = async (phone: string, key: SmsTemplateKey, values
     // isError: false means accepted for sending, not delivered — see the
     // troubleshooting note at the top of this file.
     if (!response.ok || data?.isError !== false) {
-      throw new SmsRejectedError(data?.errorMessage || `Sands SMS responded ${response.status}`);
+      const message = data?.errorMessage || `Sands SMS responded ${response.status}`;
+      throw new SmsRejectedError(message, response.status >= 500 || GATEWAY_FAULT.test(message));
     }
     // Logged without the code itself.
     console.log(`[SMS] ${key} sent to ******${mobile.slice(-4)} (campaign ${data?.campaignId ?? '—'})`);

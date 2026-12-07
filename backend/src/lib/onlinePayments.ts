@@ -59,7 +59,7 @@ export const RAZORPAY_PAYMENT_ID = /^pay_[A-Za-z0-9]{6,30}$/;
 // What the payment is for, kept on the order (notes.purpose). A bill and a
 // rental listing are settled by the return page itself (see routes/pay.ts);
 // the others are made by the app afterwards.
-export type PaymentPurpose = 'booking' | 'wallet' | 'bill' | 'rental';
+export type PaymentPurpose = 'booking' | 'wallet' | 'bill' | 'rental' | 'pgplan';
 export type PayerRole = 'customer' | 'worker';
 
 export class PaymentNotConfigured extends Error {}
@@ -76,6 +76,9 @@ export type RazorpayOrder = {
   billBookingId: string | null;
   rentalPropertyId: string | null;
   rentalPlanId: string | null;
+  // A PG Management plan: the PG and the plan.
+  pgId: string | null;
+  pgPlanId: string | null;
 };
 
 const orderFromApi = (data: any): RazorpayOrder => {
@@ -91,6 +94,8 @@ const orderFromApi = (data: any): RazorpayOrder => {
     billBookingId: notes.billBookingId ? String(notes.billBookingId) : null,
     rentalPropertyId: notes.rentalPropertyId ? String(notes.rentalPropertyId) : null,
     rentalPlanId: notes.rentalPlanId ? String(notes.rentalPlanId) : null,
+    pgId: notes.pgId ? String(notes.pgId) : null,
+    pgPlanId: notes.pgPlanId ? String(notes.pgPlanId) : null,
   };
 };
 
@@ -103,6 +108,8 @@ export const createRazorpayOrder = async (opts: {
   // A rental listing, and the plan if it is paying for one.
   rentalPropertyId?: string | null;
   rentalPlanId?: string | null;
+  pgId?: string | null;
+  pgPlanId?: string | null;
   description: string;
 }): Promise<RazorpayOrder> => {
   const cfg = razorpayConfig();
@@ -122,6 +129,8 @@ export const createRazorpayOrder = async (opts: {
       billBookingId: opts.billBookingId || '',
       rentalPropertyId: opts.rentalPropertyId || '',
       rentalPlanId: opts.rentalPlanId || '',
+      pgId: opts.pgId || '',
+      pgPlanId: opts.pgPlanId || '',
     },
   });
   if (!ok || typeof data?.id !== 'string') {

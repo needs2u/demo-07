@@ -50,7 +50,7 @@ export default function B2BEnquiriesScreen({ navigation, route }: any) {
   const title = route.params?.title || (mode === 'owner' ? 'Enquiries' : 'My Enquiries');
 
   return (
-    <View style={{ flex: 1, backgroundColor: B.bg }}>
+    <View style={{ flex: 1, backgroundColor: B.page }}>
       <B2BHeader title={title} onBack={() => navigation.goBack()} />
       <View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12 }}>

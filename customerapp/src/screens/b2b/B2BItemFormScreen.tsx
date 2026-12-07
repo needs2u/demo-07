@@ -44,6 +44,17 @@ export default function B2BItemFormScreen({ navigation, route }: any) {
       .finally(() => setLoading(false));
   }, [editing]);
 
+  // A new item for a business that offers only one kind starts as that kind.
+  useEffect(() => {
+    if (editing) return;
+    const offers = businesses.find((b) => b.id === businessId)?.offers;
+    const only = offers === 'products' ? 'product' : offers === 'services' ? 'service' : null;
+    if (only && type !== only) {
+      setType(only);
+      setUnit('');
+    }
+  }, [businesses, businessId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const pickPhoto = async () => {
     const uris = await pickImages({ multiple: false, quality: 0.8 });
     if (uris.length > 0) setImage(uris[0]);
@@ -86,11 +97,11 @@ export default function B2BItemFormScreen({ navigation, route }: any) {
 
   const title = editing ? 'Edit Item' : 'Add Product / Service';
   if (loading) {
-    return <View style={{ flex: 1, backgroundColor: B.bg }}><B2BHeader title={title} onBack={() => navigation.goBack()} /><Loading /></View>;
+    return <View style={{ flex: 1, backgroundColor: B.page }}><B2BHeader title={title} onBack={() => navigation.goBack()} /><Loading /></View>;
   }
   if (!editing && businesses.length === 0) {
     return (
-      <View style={{ flex: 1, backgroundColor: B.bg }}>
+      <View style={{ flex: 1, backgroundColor: B.page }}>
         <B2BHeader title={title} onBack={() => navigation.goBack()} />
         <Empty icon="Store" title="List a business first" subtitle="Products and services belong to a business listing." action={<PrimaryButton label="List your business" onPress={() => navigation.navigate('EditB2BBusiness')} />} />
       </View>
@@ -99,9 +110,13 @@ export default function B2BItemFormScreen({ navigation, route }: any) {
 
   const photoUri = image ? (image.startsWith('http') ? resolveImageUrl(image) : image) : null;
   const selectedBusiness = businesses.find((b) => b.id === businessId);
+  // A business that offers only products (or only services) adds only that
+  // kind; one that offers both, or has not said, chooses each time.
+  const offers = selectedBusiness?.offers;
+  const kinds: ('product' | 'service')[] = editing || !offers || offers === 'both' ? ['product', 'service'] : offers === 'products' ? ['product'] : ['service'];
 
   return (
-    <View style={{ flex: 1, backgroundColor: B.bg }}>
+    <View style={{ flex: 1, backgroundColor: B.page }}>
       <B2BHeader title={title} onBack={() => navigation.goBack()} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: 24 }}>
@@ -117,8 +132,8 @@ export default function B2BItemFormScreen({ navigation, route }: any) {
             </>
           ) : null}
 
-          <View style={{ flexDirection: 'row', backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: B.border, padding: 3, marginTop: 14 }}>
-            {(['product', 'service'] as const).map((key) => {
+          {kinds.length > 1 ? <View style={{ flexDirection: 'row', backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: B.border, padding: 3, marginTop: 14 }}>
+            {kinds.map((key) => {
               const on = type === key;
               return (
                 <TouchableOpacity key={key} onPress={() => { setType(key); setUnit(''); }} activeOpacity={0.85} style={{ flex: 1, paddingVertical: 8, borderRadius: 9, alignItems: 'center', backgroundColor: on ? B.primary : 'transparent' }}>
@@ -126,7 +141,7 @@ export default function B2BItemFormScreen({ navigation, route }: any) {
                 </TouchableOpacity>
               );
             })}
-          </View>
+          </View> : null}
 
           <FieldLabel label="Name" required />
           <TextInput value={name} onChangeText={setName} placeholder={type === 'product' ? 'e.g. Industrial Valves' : 'e.g. AC Installation Service'} placeholderTextColor={B.faint} style={ui.input} />

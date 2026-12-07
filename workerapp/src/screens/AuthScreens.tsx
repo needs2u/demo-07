@@ -14,7 +14,7 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../theme/colors';
 import { useWorkerStore } from '../store/workerStore';
-import { sendOtp, verifyOtp, googleLogin } from '../lib/api';
+import { sendOtp, verifyOtp, googleLogin, isNoReplyError } from '../lib/api';
 import { signInWithGoogle } from '../lib/googleAuth';
 import { Button, Input, Card } from '../components/UI';
 import { OtpBoxInput } from '../components/OtpBoxInput';
@@ -200,7 +200,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       setLoading(false);
       if (response.success) {
         lastSentPhoneRef.current = targetPhone;
-        Alert.alert('OTP Sent', `Verification code sent to +91 ${targetPhone} via SMS.`);
+        // Straight to the code boxes (no "OTP Sent" alert in the way of
+        // Android's "Allow … to read this message?" prompt).
         onLoginSuccess(targetPhone, false, null);
       } else {
         lastSentPhoneRef.current = '';
@@ -208,17 +209,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       }
     } catch (err: any) {
       setLoading(false);
+      if (isNoReplyError(err)) {
+        // No answer in time: the server keeps going and the text usually
+        // still arrives, so open the code boxes rather than getting stuck.
+        lastSentPhoneRef.current = targetPhone;
+        onLoginSuccess(targetPhone, false, null);
+        return;
+      }
       lastSentPhoneRef.current = '';
-      setError(err.response?.data?.message || 'Server error. Please try again.');
+      setError(err.response?.data?.message || 'Could not send the code. Please try again.');
     }
   };
 
-  React.useEffect(() => {
-    const clean = phone.trim();
-    if (isValidPhone(clean) && clean !== lastSentPhoneRef.current && !loading) {
-      handleLogin(clean);
-    }
-  }, [phone]);
+  // The code is sent only when "Send OTP" is tapped. It used to go out as
+  // soon as 10 digits were typed.
 
   // Opens Google's consent screen via Supabase Auth (see lib/googleAuth.ts),
   // then exchanges the resulting Supabase session for our own app JWT via
@@ -263,7 +267,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
       <View style={styles.authHeader}>
         <Text style={styles.authTitle}>Welcome Back!</Text>
-        <Text style={styles.authSub}>Enter your mobile number to receive an SMS OTP</Text>
+        <Text style={styles.authSub}>Enter your mobile number and tap Send OTP</Text>
       </View>
 
       <Card style={styles.authCard}>
@@ -284,8 +288,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
         <Button 
-          title={loading ? "Sending OTP..." : "Send Verification Code"} 
-          onPress={handleLogin} 
+          title={loading ? "Sending OTP..." : "Send OTP"} 
+          onPress={() => handleLogin()} 
           variant="primary" 
           size="lg" 
           style={styles.submitBtn}
@@ -344,6 +348,17 @@ export const OTPScreen: React.FC<OTPScreenProps> = ({
   const [timer, setTimer] = useState(30);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resent, setResent] = useState(false);
+
+  // Verifies by itself once all 6 digits are in, whether read from the SMS,
+  // pasted or typed. Each code is tried once, so a wrong one doesn't loop.
+  const triedRef = useRef('');
+  React.useEffect(() => {
+    if (otp.length === digitCount && otp !== triedRef.current && !loading) {
+      triedRef.current = otp;
+      handleVerify();
+    }
+  }, [otp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   React.useEffect(() => {
     if (timer > 0) {
@@ -377,10 +392,12 @@ export const OTPScreen: React.FC<OTPScreenProps> = ({
     setError('');
     setTimer(30);
     setOtp('');
+    triedRef.current = '';
+    setResent(false);
     try {
       const response = await sendOtp(mobile);
       if (response.success) {
-        alert("A new verification code has been generated.");
+        setResent(true);
       } else {
         setError(response.message || 'Failed to resend OTP');
       }
@@ -408,14 +425,16 @@ export const OTPScreen: React.FC<OTPScreenProps> = ({
           <OtpBoxInput
             length={digitCount}
             value={otp}
+            autoFocus
             onChangeText={(val) => { setOtp(val); setError(''); }}
           />
         </View>
 
         {error ? <Text style={styles.errorTextCenter}>{error}</Text> : null}
+        {!error && resent ? <Text style={styles.resendTimer}>A new code has been sent.</Text> : null}
 
         <Button 
-          title={loading ? "Verifying..." : "Verify & Proceed"} 
+          title={loading ? "Logging in..." : "Verify & Log In"} 
           onPress={handleVerify} 
           variant="primary" 
           size="lg" 

@@ -174,6 +174,9 @@ import {
   Handshake,
   Images,
   Zap,
+  SquareCheck,
+  Square,
+  MapPinned,
 } from 'lucide-react-native';
 
 // Explicit name -> component map for every Lucide icon name referenced
@@ -226,6 +229,9 @@ export const ICON_MAP: Record<string, React.ComponentType<any>> = {
   Camera,
   Car,
   Check,
+  CheckSquare: SquareCheck,
+  Square,
+  MapPinned,
   CheckCircle,
   CheckCircle2,
   ChefHat,

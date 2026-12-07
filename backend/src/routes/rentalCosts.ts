@@ -205,6 +205,12 @@ router.put('/vacancy/:propertyId', auth, async (req: AuthRequest, res: Response)
       res.status(403).json({ message: 'Vacancy control comes with a plan. Please choose a plan for this property.' });
       return;
     }
+    // Once rooms are set up in PG Management, vacant beds follow its real
+    // beds and tenants (routes/pgManagement.ts), so they are not typed here.
+    if (await prisma.pgRoom.count({ where: { pg: { propertyId: property.id } } })) {
+      res.status(409).json({ message: 'Your vacant beds now update from PG Management as tenants join and leave.' });
+      return;
+    }
     const occupancy = cleanOccupancy(req.body?.occupancy);
     const totals = occupancyTotals(occupancy);
     if (totals.rooms === 0) {

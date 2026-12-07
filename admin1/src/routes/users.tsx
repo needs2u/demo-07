@@ -9,6 +9,7 @@ import { Download, Briefcase, UserMinus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { exportAllDetails, exportFileName } from "@/lib/exportRows";
 import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/users")({
@@ -147,22 +148,26 @@ function UsersPage() {
     },
   ];
 
+  // Every detail of every customer account (not only the table's columns),
+  // as a real Excel file. Was a CSV of 8 fields that broke on a comma.
   const onExport = () => {
-    const csvContent = [
-      ["User ID", "Name", "Phone", "Email", "Status", "Wallet", "Bookings", "Joined"],
-      ...users.map((u: any) => [
-        u._id, u.name, u.phone, u.email || "", u.status, u.wallet, u.bookings, new Date(u.createdAt || Date.now()).toLocaleDateString()
-      ])
-    ].map(e => e.join(",")).join("\n");
-    
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `users_export_${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("Users exported successfully");
+    const count = exportAllDetails(exportFileName("users"), "Users", users as any[], {
+      first: [
+        { key: "_id", label: "User ID" },
+        { key: "name", label: "Name" },
+        { key: "phone", label: "Phone" },
+        { key: "email", label: "Email" },
+        { key: "role", label: "Role" },
+        { key: "status", label: "Status" },
+        { key: "walletBalance", label: "Wallet (₹)" },
+        { key: "rewardCoins", label: "Reward coins" },
+        { key: "bookings", label: "Bookings" },
+        { key: "createdAt", label: "Joined" },
+      ],
+      // A formatted copy of walletBalance.
+      skip: ["wallet"],
+    });
+    toast.success(`Exported ${count} users with all their details`);
   };
   return (
     <RequirePermission permission="page.users">
