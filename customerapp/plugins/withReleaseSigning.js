@@ -3,9 +3,35 @@ const fs = require("fs");
 const path = require("path");
 
 const MARKER = "// @needs2u release-signing";
+const GUARD_MARKER = "// @needs2u release-signing: never the debug key";
+
+// A release must never be signed with the debug key: Google Play rejects it
+// ("signed with the wrong key"). Without the release keystore, bundleRelease /
+// assembleRelease stop with a clear error. Debug builds are unaffected.
+const releaseGuard = `
+${GUARD_MARKER}
+gradle.taskGraph.whenReady { graph ->
+    def releaseTask = graph.allTasks.find { t -> t.project == project && t.name ==~ /(bundle|assemble|package)Release/ }
+    def storeFileName = keystoreProperties['storeFile'] ?: 'release.keystore'
+    if (releaseTask && (!keystorePropertiesFile.exists() || !file(storeFileName).exists())) {
+        throw new GradleException("Release signing key missing: put release.keystore and keystore.properties in " + projectDir + " (or in the app folder before prebuild). Releases are never signed with the debug key.")
+    }
+}
+`;
+
+// Earlier versions fell back to the debug key when keystore.properties was missing.
+const debugFallback = /\s*\}\s*else\s*\{\s*storeFile file\('debug\.keystore'\)\s*storePassword 'android'\s*keyAlias 'androiddebugkey'\s*keyPassword 'android'\s*\}(\s*\}\s*\n\s*\}\s*\n\s*buildTypes)/;
+
+const removeDebugFallback = (contents) => {
+  contents = contents.replace(debugFallback, "\n            }$1");
+  if (!contents.includes(GUARD_MARKER)) {
+    contents = contents.replace(/(\n\s*android\s*\{)/, `${releaseGuard}$1`);
+  }
+  return contents;
+};
 
 const applyReleaseSigning = (contents) => {
-  if (contents.includes(MARKER)) return contents;
+  if (contents.includes(MARKER)) return removeDebugFallback(contents);
 
   // Insert keystoreProperties loading right above android {
   const androidBlock = /(android\s*\{)/;
@@ -37,11 +63,6 @@ if (keystorePropertiesFile.exists()) {
                 storePassword keystoreProperties['storePassword']
                 keyAlias keystoreProperties['keyAlias']
                 keyPassword keystoreProperties['keyPassword']
-            } else {
-                storeFile file('debug.keystore')
-                storePassword 'android'
-                keyAlias 'androiddebugkey'
-                keyPassword 'android'
             }
         }`;
 
@@ -53,7 +74,7 @@ if (keystorePropertiesFile.exists()) {
     contents = contents.replace(releaseBuildType, "$1signingConfig signingConfigs.release");
   }
 
-  return contents;
+  return removeDebugFallback(contents);
 };
 
 module.exports = function withReleaseSigning(config) {
